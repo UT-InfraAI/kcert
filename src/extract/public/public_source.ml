@@ -32,11 +32,11 @@ let ascii c = let v = Char.code c in let bit i = v land (1 lsl i) <> 0 in K.Asci
 let coq_string s = let rec go i acc = if i < 0 then acc else go (i-1) (K.String (ascii s.[i],acc)) in go (String.length s - 1) K.EmptyString
 let native_string s = let b = Buffer.create 128 in let rec go = function K.EmptyString -> Buffer.contents b
   | K.String (K.Ascii (a,c,d,e,f,g,h,i),rest) -> let _,v=List.fold_left (fun (n,v) bit -> n+1,v lor (if bit then 1 lsl n else 0)) (0,0) [a;c;d;e;f;g;h;i] in Buffer.add_char b (Char.chr v);go rest in go s
-let rec positive v = if v = 1L then K.XH else let p=positive (Int64.shift_right_logical v 1) in if Int64.logand v 1L = 0L then K.XO p else K.XI p
-let z v = if v = 0L then K.Z0 else if v > 0L then K.Zpos (positive v) else K.Zneg (positive (Int64.neg v))
-let zi n = z (Int64.of_int n)
-let rec positive_value = function K.XH -> 1L | K.XO p -> Int64.mul 2L (positive_value p) | K.XI p -> Int64.add 1L (Int64.mul 2L (positive_value p))
-let native_z = function K.Z0 -> 0L | K.Zpos p -> positive_value p | K.Zneg p -> Int64.neg (positive_value p)
+let positive = Coq_conv.positive
+let z = Coq_conv.z_of_int64
+let zi = Coq_conv.zi
+let positive_value = Coq_conv.int64_of_positive
+let native_z = Coq_conv.int64_of_z
 let decimal_z value =
   let step text bit =
     let count=String.length text in let output=Bytes.make (count+1) '0' in let carry=ref bit in
@@ -48,7 +48,7 @@ let decimal_z value =
       (Bytes.set output 0 (Char.chr (48+ !carry));Bytes.to_string output) in
   let rec digits = function K.XH -> "1" | K.XO rest -> step (digits rest) 0 | K.XI rest -> step (digits rest) 1 in
   match value with K.Z0 -> "0" | K.Zpos value -> digits value | K.Zneg value -> "-"^digits value
-let coq_n n = if n = 0 then K.N0 else K.Npos (positive (Int64.of_int n))
+let coq_n = Coq_conv.coq_n
 let build = "SOURCE_BUILD_SOURCE_IDENTITY"
 let build_identity () = build
 

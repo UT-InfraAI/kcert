@@ -898,6 +898,8 @@ Definition grid_runtime_contract := Kcert.Spec.target.GridBarrier.grid_runtime_c
 Notation Build_grid_runtime_contract := Kcert.Spec.target.GridBarrier.Build_grid_runtime_contract (only parsing).
 Notation contract_grid_y := Kcert.Spec.target.GridBarrier.contract_grid_y (only parsing).
 Notation contract_grid_z := Kcert.Spec.target.GridBarrier.contract_grid_z (only parsing).
+Notation contract_block_y := Kcert.Spec.target.GridBarrier.contract_block_y (only parsing).
+Notation contract_block_z := Kcert.Spec.target.GridBarrier.contract_block_z (only parsing).
 Notation contract_blocks := Kcert.Spec.target.GridBarrier.contract_blocks (only parsing).
 Notation contract_full_grid := Kcert.Spec.target.GridBarrier.contract_full_grid (only parsing).
 Notation contract_counter_zero := Kcert.Spec.target.GridBarrier.contract_counter_zero (only parsing).
@@ -909,9 +911,9 @@ Notation contract_counter_separated := Kcert.Spec.target.GridBarrier.contract_co
 Theorem grid_structure_launch_ok : forall spec l init, persistent_spec_check spec = true ->
   grid_launch_body l = persistent_body spec -> grid_runtime_contract l init -> grid_barrier_launch_ok l init.
 Proof.
-  intros spec l init Check Body Contract; destruct Contract as [Cy Cz Cb Cf C0 Ca Cs].
-  exact (conj Cy (conj Cz (conj Cb (conj Cf
+  intros spec l init Check Body Contract; destruct Contract as [Cy Cz Cby Cbz Cb Cf C0 Ca Cs].
+  exact (conj Cy (conj Cz (conj Cby (conj Cbz (conj Cb (conj Cf
     (conj C0 (conj Ca (conj Cs
-      (grid_occurrences_aligned_structure spec l init Check Body)))))))).
+      (grid_occurrences_aligned_structure spec l init Check Body)))))))))).
 
 Qed.

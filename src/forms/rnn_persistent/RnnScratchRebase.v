@@ -332,7 +332,7 @@ Qed.
 Lemma rnn_rebased_grid_contract : forall l init aligned,rnn_rebased_memory init aligned ->
  grid_runtime_contract l init -> grid_runtime_contract l aligned.
 Proof.
- intros l init aligned Rel [Y Z Blocks Full Counter Align Apart];constructor;try assumption.
+ intros l init aligned Rel [Y Z BY BZ Blocks Full Counter Align Apart];constructor;try assumption.
  intros id a Found Domain;rewrite Rel in Found.
  destruct (init id) as [[dom b size live read write cells]|] eqn:A;[|discriminate].
  destruct dom;cbn[option_map rnn_aligned_allocation] in Found;injection Found as <-;try discriminate.

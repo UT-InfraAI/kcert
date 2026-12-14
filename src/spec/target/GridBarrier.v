@@ -3,7 +3,8 @@
     The premise P1 of study/compiler_requests/rnn-persistent/REQUEST.md, as the user approved it:
 
     Let a kernel be launched with [cuLaunchCooperativeKernel] on an a100@v0 device with a one-dimensional grid of
-    n blocks, 1 <= n < 2^31, the launch returning [CUDA_SUCCESS]. Let [ctr] be a 32-bit global word of a
+    n blocks, 1 <= n < 2^31, and a one-dimensional block (dim_y = 1, dim_z = 1, so only thread 0 of each block has
+    %tid.x = 0), the launch returning [CUDA_SUCCESS]. Let [ctr] be a 32-bit global word of a
     launch-private argument: it holds 0 at launch, and no instruction of the launch accesses it except the ones
     below. Let every thread of the kernel execute the same number of grid-barrier occurrences, each printed as the
     fixed sequence
@@ -80,6 +81,8 @@ Definition grid_counter_separated (l : grid_launch) (init : byte_memory) : Prop 
 Definition grid_barrier_launch_ok (l : grid_launch) (init : byte_memory) : Prop :=
   dim_y (launch_grid (settings_shape (grid_launch_settings l))) = 1%Z /\
   dim_z (launch_grid (settings_shape (grid_launch_settings l))) = 1%Z /\
+  dim_y (launch_block (settings_shape (grid_launch_settings l))) = 1%Z /\
+  dim_z (launch_block (settings_shape (grid_launch_settings l))) = 1%Z /\
   (1 <= grid_launch_blocks l < 2 ^ 31)%Z /\
   (forall b, (0 <= b < grid_launch_blocks l)%Z -> In (Z.to_N b) (map participant_block (grid_launch_participants l))) /\
   grid_counter_at_launch l = 0%Z /\
@@ -220,13 +223,15 @@ Proof.
 Qed.
 
 (** The runtime contract of a cooperative launch (runtime/launch/cooperative.py): a one-dimensional grid of
-    1 <= n < 2^31 blocks, all present (the driver launches the whole grid or refuses), and the counter: its own
-    128-byte-aligned allocation, outside every global allocation of the model memory, zeroed before the launch.
-    None of it is a hypothesis of the premise beyond P1's own. (Moved here unchanged from
-    analyses/grid/GridStructure.v, which re-exports it.) *)
+    1 <= n < 2^31 blocks and a one-dimensional block (dim_y = 1, dim_z = 1), all blocks present (the driver
+    launches the whole grid or refuses), and the counter: its own 128-byte-aligned allocation, outside every global
+    allocation of the model memory, zeroed before the launch. None of it is a hypothesis of the premise beyond P1's
+    own. (Moved here from analyses/grid/GridStructure.v, which re-exports it.) *)
 Record grid_runtime_contract (l : grid_launch) (init : byte_memory) : Prop := {
   contract_grid_y : dim_y (launch_grid (settings_shape (grid_launch_settings l))) = 1%Z;
   contract_grid_z : dim_z (launch_grid (settings_shape (grid_launch_settings l))) = 1%Z;
+  contract_block_y : dim_y (launch_block (settings_shape (grid_launch_settings l))) = 1%Z;
+  contract_block_z : dim_z (launch_block (settings_shape (grid_launch_settings l))) = 1%Z;
   contract_blocks : (1 <= grid_launch_blocks l < 2 ^ 31)%Z;
   contract_full_grid : forall b, (0 <= b < grid_launch_blocks l)%Z ->
     In (Z.to_N b) (map participant_block (grid_launch_participants l));

@@ -23,21 +23,19 @@ For each kernel, you supply three things:
 
 The compiler then gives these guarantees.
 
-1. **Admission.** For every caller that the contract permits, the source has a complete modeled execution. This covers memory safety, progress, memory framing, target validity and defined observations.
-2. **Transformation.** Each accepted pass produces a new program that refines the previous stage, for every permitted caller, with complete runs. The guarantees compose, so the final candidate refines the original source.
-3. **Numerics.** Each output slot is equal to the source word (or NaN-class equal), or within a stated budget of it. All other memory is unchanged.
+1. **Admission.** For every caller that the contract permits, standard stages prove a complete modeled execution via `admitted_source_family` in [BaselineSource.v](https://github.com/ut-infraai/kcert/blob/main/src/spec/problem/BaselineSource.v). This covers memory safety, progress, termination, memory framing, target validity and defined observations.
+2. **Transformation.** Each accepted pass produces a new program that refines the previous stage for every permitted caller. The top-level theorems `source_refines` and `source_numerical_refines` in [SourceGuarantee.v](https://github.com/ut-infraai/kcert/blob/main/src/spec/contract/SourceGuarantee.v) state safety refinement implications over complete runs (every complete candidate outcome is an original outcome, or within budget of one); completeness and termination for standard stages are proved separately via `admitted_source_family`. The guarantees compose, so the final candidate refines the original source. By contrast, cooperative grid stages (`grid_stage_refines` in [GridSourceRefinement.v](https://github.com/ut-infraai/kcert/blob/main/src/spec/problem/GridSourceRefinement.v)) are **safety-only** without a termination proof because block co-residency (P2) is excluded from all statements and enforced as a runtime contract.
+3. **Numerics.** Each output slot is equal to the source word (or NaN-class equal), or within a stated budget of it (`floating_budget_equiv` in [FloatingNumericalBudget.v](https://github.com/ut-infraai/kcert/blob/main/src/spec/ir/FloatingNumericalBudget.v)). All other memory is unchanged. Note that at `budget = 0`, `floating_budget_equiv` identifies `+0.0` and `-0.0` (both map to `0` finite units) as well as NaN payloads, whereas exact `source_refines` distinguishes signed zeros.
 4. **Replay.** A replay record rebuilds the candidate from the source and the list of applied passes. It checks the exact candidate and emission identities.
 5. **Native build.** A build receipt binds the emitted text, the tool hashes, the intermediate files, the binary bytes, the ABI, the target and the launch.
-
-The main theorems are `source_refines` and `source_numerical_refines` in [SourceGuarantee.v](https://github.com/ut-infraai/kcert/blob/main/src/spec/contract/SourceGuarantee.v).
 
 ## What Rocq proves
 
 | Result | Statement |
 | --- | --- |
-| Source-stage refinement | Each accepted stage refines the previous stage for every caller in the contract, with complete runs. |
-| Numerical refinement | Each output slot is NaN-class equal to the source, or within a stated budget. Other memory is framed. |
-| Stage completion | A complete run exists, and every maximal finite execution is equivalent to it. |
+| Source-stage refinement | Safety refinement implication: every complete run of an accepted stage produces an outcome of the previous stage (distinguishing `+0.0` and `-0.0`). |
+| Numerical refinement | Safety refinement implication: each output slot is NaN-class equal to the source, or within a stated unit budget (`floating_budget_equiv`, which identifies `+0.0` and `-0.0` at `budget = 0`). Other memory is framed. |
+| Stage completion | For standard stages (`admitted_source_family` in `BaselineSource.v`), a complete run exists, no infinite execution exists, and every maximal finite execution is equivalent to it. Cooperative grid stages (`grid_stage_refines`) are safety-only without a termination proof. |
 | Caller checks | The input-contract, value-premise, launch and resource checkers are sound. |
 | IEEE FP32 semantics | Add, multiply, FMA, subtract, divide, square root, conversions and comparisons are bit-exact. Subnormals are kept. FMA occurs only where the source writes `math.fma`. |
 | Declared software functions | The declared FP32 exp, erf, log and division profiles are fixed graphs of strict operations with proved accuracy bounds. |
@@ -47,7 +45,7 @@ The main theorems are `source_refines` and `source_numerical_refines` in [Source
 
 The development declares no axioms of its own.
 The strict audit checks `20,970` listed statements (`20,960` statement + `10` division theorems) under the global context, and `ci/check_assumptions.py` pins the SHA-256 hash of `src/spec/contract/SourceGuarantee.v` (`source_refines` and `source_numerical_refines`).
-Numerical results use at most four standard axioms from the Rocq real numbers and Flocq (see [numerical correctness](numerics.md#mathematical-foundations)).
+Numerical results use at most four standard axioms from the Rocq real numbers and Flocq (see [numerical correctness](numerics.md#mathematical-foundations)), including `src/spec/profiles/h100_v0/Tanh.v`, which imports classical `Stdlib.Reals.Reals` within this same set of four axioms.
 They do not assert anything about kernels, compilers or devices.
 
 ## Hardware hypotheses
@@ -56,15 +54,20 @@ Theorems state device behavior as named **hypotheses**, never as axioms.
 A theorem that needs a hypothesis has it in its statement, so you can see exactly what it depends on.
 Each hypothesis has a general form and one named instance per target profile.
 
-| Hypothesis | Claim | Evidence |
+| Hypothesis family | Claim | Evidence summary |
 | --- | --- | --- |
 | FP32 approximate instructions (A100, H100) | `ex2.approx`, `rcp.approx` and `lg2.approx` results are in declared sets, and the device is deterministic. | Exhaustive sweeps of all 2^32 inputs on each device, with no violations. |
-| TF32 `mma.sync` envelope (A100, H100) | Each scalar result of `mma.sync.aligned.m16n8k8.row.col.f32.tf32.tf32.f32` is finite and within the stated envelope, for zero-or-normal operands. | A100: 530,304 outputs, largest error 32.4% of the budget. H100: 2,371,328 zero-or-normal outputs, no violations. |
-| TF32 `mma.sync` operand bits (A100) | The instruction reads only bits [31:13] of each operand register. | About 3.4 × 10^10 outputs over four word families, bitwise equal, with a negative control. |
-| TF32 `mma.sync` responds | The instruction returns for every guarded input. | Native execution. |
-| Hopper TF32 `wgmma` envelope | Each scalar result of `wgmma.mma_async.sync.aligned.m64nNk8.f32.tf32.tf32` with zero-or-normal operands is within the stated envelope. | Derived from the PTX ISA text. Validated on an H100: 107,176,960 outputs, no violations, largest error 10.5% of the budget. |
+| H100 transcendentals & approx scalar ops | Non-FTZ `tanh.approx.f32` (`2^-11` relative error on normals), `rsqrt.approx.f32` (`8990688 / 2^46` relative error on positive normals), and `div.approx.f32` (within 2 representable FP32 steps of the rounded quotient on finite `|a| < 2^127`, `b ∈ [1, 2^126]`). | GH200 sweeps: exhaustive over all 2,130,706,432 positive normals for `rsqrt`, 4.16M normals + all subnormals/specials for `tanh`, and 18.39M pairs for `div`, all with 0 violations. |
+| FP16 `mma.sync` envelopes (A100) | Conditional envelopes for `m16n8k16` FP16 inputs with FP16 (`MmaNumerics.v`) or FP32 (`MmaSingleNumerics.v`) accumulators, zero-or-normal operands, 18 allowances. Unbound H100 mirrors exist (19 allowances). | Conditional specification envelopes; `a100_mma_single_numerical_conformance` has a native probe (no recorded GPU sweep in `docs/validation/`). |
+| TF32 `mma.sync` envelope, operand bits & progress (A100, H100) | `m16n8k8` TF32 scalar results lie within the envelope for zero-or-normal operands (10 allowances A100, 11 H100); instruction responds; on A100, reads only bits [31:13] of A/B operand registers. | A100: 530,304 outputs (32.4% worst budget) and 3.4 × 10^10 operand-bit outputs. H100: 2,371,328 zero-or-normal outputs (0 violations). |
+| BF16 MMA & `wgmma` envelopes (A100, H100) | `mma.sync` `m16n8k16` (A100) and `wgmma` `m64n8k16` (H100) with zero-or-normal BF16 operands lie within 18 allowances of the exact dot (subnormals excluded). | A100: 104,275,550 outputs (0 violations). GH200: 43,711,648 outputs (0 violations; not yet tested on PCIe/SXM H100). |
+| Hopper TF32 & FP8 `wgmma` envelopes | TF32 `m64nNk8` (zero-or-normal operands, 20 allowances) and FP8 E4M3/E5M2 `m64n8k32` (34 allowances, `fp8_mma_error` dual bound) lie within their stated envelopes. | TF32 validated on H100 (107,176,960 outputs, 10.5% worst budget). FP8 validated on GH200 (~301M outputs each for E4M3 and E5M2, 0 violations; not yet tested on PCIe/SXM H100). |
+| Hopper TMA TFloat32 RNE, im2col, multicast, bulk store & prefetch | Exact nearest-even TF32 landing for in-bounds packed rank-3 SW128 boxes (standard and deep `K = 32768`); rank-4/rank-5 unit-stride im2col completion and placement (plus proposed strided rank-4); 2-CTA multicast; bulk-store epoch ordering and clipping; L2 prefetch as a pure cache hint. | GH200 litmus suites: 532M+ im2col words (0 wrong; `-16B` control trapped), 147,456 deep RNE words, multicast/bulk-store/prefetch probes with 0 failures (bulk-store and multicast race controls did not trigger failures). |
+| Warp butterfly shuffles (A100, H100) | Full-warp (`ptx_shfl_sync_bfly`, 1D whole-warp blocks, mask `0xffffffff`) and partial-warp (`ptx_shfl_sync_bfly_partial`, 1D `2^k`-thread blocks, `1 <= k <= 4`) `shfl.sync.bfly.b32` exchange `lane xor delta` words without claiming memory ordering. | Validated on A100 and GH200: all 85 checked full- and partial-warp cases passed (0 failures) with 4/4 out-of-block-delta controls detecting mismatches. |
+| Cooperative grid barrier (A100, H100) | Sense-reversal grid barrier (`grid_barrier_conformance`, `grid_barrier_term_conformance`) in a 1D grid (`1 <= n < 2^31`) and 1D block on a launch-private zeroed counter refines `GridRelease.execute_grid` on global memory. Safety-only: co-residency (P2) is excluded. | Validated on A100 (780,000 rounds, 1–432 blocks) and GH200 (2,160,000 rounds) with 0 mismatches; `bar.sync`-only control failed for >= 2 blocks (relaxed-atomics diagnostic did not fail). |
+| Async epoch bridge & PTX sync premises (P1–P7, H0–H5) | Warp-granular `bar.sync` (P1), `gpu.barrier` as `bar.sync 0` (P2), SMEM slot/descriptor layout (P3a/P3b), TMA box bytes (P4), launch shape (P5), block-uniform branches (P6), warp vote (P7), `ptx_epoch_bridge` (including WAR proxy-fence and `ldmatrix.x4` clauses), and 2-CTA cluster premises H0–H5 (H4 unused). | Validated by A100 and GH200 litmus suites with hazard controls; P3a, P6, H0, and the launch half of P5 remain unchecked launch/program preconditions. |
 
-The CI script `ci/hardware_axioms.py` tracks where each hypothesis appears.
+The CI script `ci/hardware_axioms.py` tracks where active hypotheses appear; see [TRUST_BOUNDARY.md](https://github.com/ut-infraai/kcert/blob/main/docs/TRUST_BOUNDARY.md#hardware-hypotheses) for full theorem names, exact scope limits, and litmus evidence records.
 
 !!! warning "Subnormal TF32 operands"
     On A100 and H100, a TF32 dot in which a subnormal A or B operand multiplies a large partner can exceed the envelope.
@@ -90,7 +93,7 @@ The TF32 machines model the PTX fragment layout.
 The `wgmma` machine also models the shared-memory descriptors and the addresses that each instruction reads.
 
 Every emission path carries a verified assurance label (`general`, `proved`, `proved+occupancy-hint`, or `async-sync-proved`); `Session` refuses any emission outside those verified labels.
-For `async-sync-proved` composites, Rocq proves that every schedule of the synchronization/staging protocol is race-free and settled on the epoch machine; the correspondence to real device execution (`ptx_epoch_bridge`, launch preconditions P1–P6) and the scalar/address arithmetic inside those composites remain part of the trusted printer boundary.
+For `async-sync-proved` composites, Rocq proves that every schedule of the synchronization/staging protocol is race-free and settled on the epoch machine; the correspondence to real device execution (`ptx_epoch_bridge`, P1–P7, and 2-CTA cluster premises H0–H5) and the scalar/address arithmetic inside those composites remain part of the trusted printer boundary.
 
 ## Outside the proofs
 
@@ -108,7 +111,7 @@ The table shows how each is checked.
 | `ptxas` 12.3.107 | PTX to SASS translation | Flags `-O3 --fmad=false` with the profile's architecture; tool hash checked and recorded | Low to medium |
 | libdevice | The math bitcode | SHA-256 pin | Low |
 | CUDA driver and device | Loading, launch, memory and instructions | Driver string, compute capability and device name checked against the profile; guard bytes | Medium |
-| Extraction to OCaml | `nat` maps to OCaml `int` with an overflow failure | Allow-list check of extraction directives | Low to medium |
+| Extraction to OCaml | `nat` maps to OCaml `int` with an overflow failure; `src/extract/public/coq_conv.ml` enforces non-negative `coq_n` and checked signed 64-bit bounds in `int64_of_z` (raising on overflow rather than wrapping) | Allow-list check of extraction directives | Low to medium |
 | Launch glue (`runtime/launch/`) | Argument marshalling, allocation, grid and block values, stream order | Extracted checkers examine callers at actual addresses | Medium |
 | Host tensor maps (`runtime/launch/tensor_map.py`) | TMA descriptors for Hopper kernels | Refuses maps that differ from the printed layout; CPU cross-check against the Rocq staging constants | Medium |
 | Native comparators | Byte, budget and NaN-class comparison | Python | Medium |
@@ -168,7 +171,7 @@ The full gate runs locally, because the proof build needs the pinned Rocq toolch
 | Tool content hashes come from the pins or from one recorded host | A new host must record its own hashes. |
 | The full merge gate is local and not required by GitHub; the manifest certifies itself | Unchecked changes to trusted files could be merged. |
 | Certificate arithmetic is manual Python | A transcription error could weaken a label silently. |
-| Async composite arithmetic and hardware bridge (`ptx_epoch_bridge`, P1–P6) | For `async-sync-proved` kernels, synchronization is proved on the epoch machine, while scalar/address arithmetic and unchecked launch preconditions rely on the bridge premise and native checks. |
+| Async composite arithmetic and hardware bridge (`ptx_epoch_bridge`, P1–P7, H0–H5) | For `async-sync-proved` kernels, synchronization is proved on the epoch machine, while scalar/address arithmetic and unchecked launch/program preconditions rely on the bridge premises and native checks. |
 
 ## Further reading
 

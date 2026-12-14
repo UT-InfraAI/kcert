@@ -628,14 +628,17 @@ End Protocol.
     memset writes; that it does is part of the contract, not checked here. *)
 Definition grid_barrier_launch_checkb (l : grid_launch) : bool :=
   let grid := launch_grid (settings_shape (grid_launch_settings l)) in
-  (dim_y grid =? 1)%Z && (dim_z grid =? 1)%Z && (1 <=? dim_x grid)%Z && (dim_x grid <? 2 ^ 31)%Z &&
+  let block := launch_block (settings_shape (grid_launch_settings l)) in
+  (dim_y grid =? 1)%Z && (dim_z grid =? 1)%Z &&
+  (dim_y block =? 1)%Z && (dim_z block =? 1)%Z &&
+  (1 <=? dim_x grid)%Z && (dim_x grid <? 2 ^ 31)%Z &&
   (grid_counter_at_launch l =? 0)%Z && (grid_counter_address l mod 128 =? 0)%Z.
 Theorem grid_barrier_launch_checkb_contract : forall l init, grid_barrier_launch_checkb l = true ->
   (forall b, (0 <= b < grid_launch_blocks l)%Z -> In (Z.to_N b) (map participant_block (grid_launch_participants l))) ->
   grid_counter_separated l init -> grid_runtime_contract l init.
 Proof.
   intros l init Check Full Separated. unfold grid_barrier_launch_checkb in Check.
-  rewrite !andb_true_iff, !Z.eqb_eq, Z.leb_le, Z.ltb_lt in Check. destruct Check as [[[[[Y Z] L] U] C] Al].
+  rewrite !andb_true_iff, !Z.eqb_eq, Z.leb_le, Z.ltb_lt in Check. destruct Check as [[[[[[[Y Z] BY] BZ] L] U] C] Al].
   constructor; auto.
 Qed.
 

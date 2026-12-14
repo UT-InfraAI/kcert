@@ -19,19 +19,45 @@ let native_string s =
       let v = List.fold_left (fun (i,v) b -> (i+1, v lor (if b then 1 lsl i else 0)))
         (0,0) [a;b;c;d;e;f;g;h] |> snd in
       Buffer.add_char buf (Char.chr v); go rest in go s
-let rec positive z =
+let rec positive_unsigned z =
   if z = 1L then K.XH else
-  let p = positive (Int64.shift_right_logical z 1) in
+  let p = positive_unsigned (Int64.shift_right_logical z 1) in
   if Int64.logand z 1L = 0L then K.XO p else K.XI p
+let positive z =
+  if z <= 0L then invalid_arg "non-positive integer" else positive_unsigned z
 let z_of_int64 z = if z = 0L then K.Z0 else
-  if z > 0L then K.Zpos (positive z) else K.Zneg (positive (Int64.neg z))
+  if z > 0L then K.Zpos (positive_unsigned z) else K.Zneg (positive_unsigned (Int64.neg z))
 let zi n = z_of_int64 (Int64.of_int n)
-let coq_n n = if n = 0 then K.N0 else K.Npos (positive (Int64.of_int n))
+let coq_n n =
+  if n < 0 then invalid_arg "negative natural"
+  else if n = 0 then K.N0
+  else K.Npos (positive_unsigned (Int64.of_int n))
+let max_int64_half = Int64.div Int64.max_int 2L
+let min_int64_half = Int64.div Int64.min_int 2L
 let rec int64_of_positive = function
-  | K.XH -> 1L | K.XO p -> Int64.mul 2L (int64_of_positive p)
-  | K.XI p -> Int64.add 1L (Int64.mul 2L (int64_of_positive p))
+  | K.XH -> 1L
+  | K.XO p ->
+    let v = int64_of_positive p in
+    if v > max_int64_half then invalid_arg "integer overflow"
+    else Int64.mul 2L v
+  | K.XI p ->
+    let v = int64_of_positive p in
+    if v > max_int64_half then invalid_arg "integer overflow"
+    else Int64.add 1L (Int64.mul 2L v)
+let rec neg_int64_of_positive = function
+  | K.XH -> -1L
+  | K.XO p ->
+    let v = neg_int64_of_positive p in
+    if v < min_int64_half then invalid_arg "integer overflow"
+    else Int64.mul 2L v
+  | K.XI p ->
+    let v = neg_int64_of_positive p in
+    if v <= min_int64_half then invalid_arg "integer overflow"
+    else Int64.sub (Int64.mul 2L v) 1L
 let int64_of_z = function
-  | K.Z0 -> 0L | K.Zpos p -> int64_of_positive p | K.Zneg p -> Int64.neg (int64_of_positive p)
+  | K.Z0 -> 0L
+  | K.Zpos p -> int64_of_positive p
+  | K.Zneg p -> neg_int64_of_positive p
 
 module Json = struct
   type t =

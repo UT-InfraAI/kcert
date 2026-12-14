@@ -49,6 +49,10 @@ def grid_blocks(binding: dict[str, Any]) -> int:
     grid = list(binding["grid_dim"])
     if len(grid) != 3 or grid[1] != 1 or grid[2] != 1:
         raise CooperativePlanRejected("cooperative: the grid must be one-dimensional")
+    if "block_dim" in binding:
+        block = list(binding["block_dim"])
+        if len(block) != 3 or block[1] != 1 or block[2] != 1 or int(block[0]) < 1:
+            raise CooperativePlanRejected("cooperative: the thread block must be one-dimensional")
     n = int(grid[0])
     if not 1 <= n < GRID_BLOCK_LIMIT:
         raise CooperativePlanRejected("cooperative: the grid must have 1 <= n < 2^31 blocks")
