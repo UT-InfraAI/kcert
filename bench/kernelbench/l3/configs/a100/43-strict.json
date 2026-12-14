@@ -1,0 +1,131 @@
+{
+ "n": 43,
+ "name": "MinGPTCausalAttention",
+ "track": "strict",
+ "window": "i1445b",
+ "source": "kdv:issue-1445b/beam/cand-43/beam.json",
+ "compiler": {
+  "label": "main-4ff33d101",
+  "sha256": "0265c49c936d4bb71bc4c876e2f0c27de193e66344b75b0576a7ca552a04eb1b"
+ },
+ "env": {
+  "KDSL_L3_INLINE": "1"
+ },
+ "decision": "below",
+ "model_tier": "tight",
+ "ratios": {
+  "1907": {
+   "graphs": 0.9508,
+   "events": 0.9629,
+   "host": 0.9614
+  },
+  "1234": {
+   "graphs": 0.949,
+   "events": 0.9625,
+   "host": 0.9628
+  }
+ },
+ "medians_ms": {
+  "1907": {
+   "graphs": {
+    "kdsl": 28.199936,
+    "eager_fp32": 31.415809,
+    "compile_fp32": 26.811392
+   },
+   "events": {
+    "kdsl": 28.234241,
+    "eager_fp32": 31.494144,
+    "compile_fp32": 27.185664
+   },
+   "host": {
+    "kdsl": 28.280506,
+    "eager_fp32": 31.565626,
+    "compile_fp32": 27.187809
+   }
+  },
+  "1234": {
+   "graphs": {
+    "kdsl": 28.467199,
+    "eager_fp32": 31.698432,
+    "compile_fp32": 27.01568
+   },
+   "events": {
+    "kdsl": 28.468224,
+    "eager_fp32": 31.75168,
+    "compile_fp32": 27.401216
+   },
+   "host": {
+    "kdsl": 28.542834,
+    "eager_fp32": 31.787617,
+    "compile_fp32": 27.481673
+   }
+  }
+ },
+ "errors": [
+  {
+   "seed": 1907,
+   "guards_intact": true,
+   "class": {
+    "fp32": 0.00297,
+    "compile_fp32": 0.00309
+   },
+   "fp64": 0.008179,
+   "state_class": {
+    "fp32": 0.0
+   },
+   "fp32_vs_fp64": 0.008179,
+   "eager_tf32_vs_fp64": 4.204122,
+   "state_fp64": 0.0,
+   "state_fp32_vs_fp64": 0.0,
+   "state_eager_tf32_vs_fp64": 0.0,
+   "premise_check": {
+    "premise": "none: no premised stage",
+    "stage_inputs_checked": 0,
+    "words_checked": 0,
+    "violations": 0,
+    "flagged_views": 0,
+    "flags_set": 0,
+    "max_abs": 0.0
+   }
+  },
+  {
+   "seed": 1234,
+   "guards_intact": true,
+   "class": {
+    "fp32": 0.002711,
+    "compile_fp32": 0.003022
+   },
+   "fp64": 0.009374,
+   "state_class": {
+    "fp32": 0.0
+   },
+   "fp32_vs_fp64": 0.009374,
+   "eager_tf32_vs_fp64": 4.193256,
+   "state_fp64": 0.0,
+   "state_fp32_vs_fp64": 0.0,
+   "state_eager_tf32_vs_fp64": 0.0,
+   "premise_check": {
+    "premise": "none: no premised stage",
+    "stage_inputs_checked": 0,
+    "words_checked": 0,
+    "violations": 0,
+    "flagged_views": 0,
+    "flags_set": 0,
+    "max_abs": 0.0
+   }
+  }
+ ],
+ "groups": [
+ {"count":1,"first":0,"plan":{"kind":"gemm_tiles","tile":[128,128,16,32,64,4,2]}},
+ {"count":1,"first":1,"plan":{"block":256,"grid":65535,"kind":"elementwise"}},
+ {"count":1,"first":2,"plan":{"block":1024,"grid":864,"kind":"elementwise"}},
+ {"count":1,"first":3,"plan":{"kind":"bmm_tiles","tile":[32,64,16,32,32,4,1]}},
+ {"count":1,"first":4,"plan":{"block":256,"grid":1024,"kind":"elementwise"}},
+ {"count":2,"first":5,"plan":{"block":256,"grid":65535,"kind":"elementwise"}},
+ {"count":2,"first":7,"plan":{"kind":"softmax_row","lanes":32,"order":"single","packet":1,"reciprocal":true,"steps":16,"warps":8}},
+ {"count":1,"first":9,"plan":{"block":256,"grid":65535,"kind":"elementwise"}},
+ {"count":1,"first":10,"plan":{"kind":"bmm_tiles","tile":[64,48,8,32,48,8,1]}},
+ {"count":1,"first":11,"plan":{"block":1024,"grid":216,"kind":"elementwise"}},
+ {"count":1,"first":12,"plan":{"kind":"gemm_tiles","tile":[128,128,16,32,64,4,2]}}
+ ]
+}

@@ -1,0 +1,477 @@
+{
+  "buffers": [
+    {
+      "alignment": 4,
+      "argument": 0,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 1,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 2,
+      "role": "input"
+    },
+    {
+      "alignment": 16,
+      "argument": 3,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 4,
+      "role": "input"
+    },
+    {
+      "alignment": 16,
+      "argument": 5,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 6,
+      "role": "input"
+    },
+    {
+      "alignment": 16,
+      "argument": 7,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 8,
+      "role": "input"
+    },
+    {
+      "alignment": 16,
+      "argument": 9,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 10,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 11,
+      "role": "state"
+    },
+    {
+      "alignment": 4,
+      "argument": 12,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 13,
+      "role": "state"
+    },
+    {
+      "alignment": 4,
+      "argument": 14,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 15,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 16,
+      "role": "state"
+    },
+    {
+      "alignment": 4,
+      "argument": 17,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 18,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 19,
+      "role": "output"
+    },
+    {
+      "alignment": 4,
+      "argument": 20,
+      "role": "input"
+    }
+  ],
+  "scalars": [],
+  "schema": "kcert.program-contract/v1",
+  "separations": [
+    [
+      0,
+      11
+    ],
+    [
+      0,
+      13
+    ],
+    [
+      0,
+      16
+    ],
+    [
+      0,
+      19
+    ],
+    [
+      1,
+      11
+    ],
+    [
+      1,
+      13
+    ],
+    [
+      1,
+      16
+    ],
+    [
+      1,
+      19
+    ],
+    [
+      2,
+      11
+    ],
+    [
+      2,
+      13
+    ],
+    [
+      2,
+      16
+    ],
+    [
+      2,
+      19
+    ],
+    [
+      3,
+      11
+    ],
+    [
+      3,
+      13
+    ],
+    [
+      3,
+      16
+    ],
+    [
+      3,
+      19
+    ],
+    [
+      4,
+      11
+    ],
+    [
+      4,
+      13
+    ],
+    [
+      4,
+      16
+    ],
+    [
+      4,
+      19
+    ],
+    [
+      5,
+      11
+    ],
+    [
+      5,
+      13
+    ],
+    [
+      5,
+      16
+    ],
+    [
+      5,
+      19
+    ],
+    [
+      6,
+      11
+    ],
+    [
+      6,
+      13
+    ],
+    [
+      6,
+      16
+    ],
+    [
+      6,
+      19
+    ],
+    [
+      7,
+      11
+    ],
+    [
+      7,
+      13
+    ],
+    [
+      7,
+      16
+    ],
+    [
+      7,
+      19
+    ],
+    [
+      8,
+      11
+    ],
+    [
+      8,
+      13
+    ],
+    [
+      8,
+      16
+    ],
+    [
+      8,
+      19
+    ],
+    [
+      9,
+      11
+    ],
+    [
+      9,
+      13
+    ],
+    [
+      9,
+      16
+    ],
+    [
+      9,
+      19
+    ],
+    [
+      10,
+      11
+    ],
+    [
+      10,
+      13
+    ],
+    [
+      10,
+      16
+    ],
+    [
+      10,
+      19
+    ],
+    [
+      11,
+      12
+    ],
+    [
+      11,
+      13
+    ],
+    [
+      11,
+      14
+    ],
+    [
+      11,
+      15
+    ],
+    [
+      11,
+      16
+    ],
+    [
+      11,
+      17
+    ],
+    [
+      11,
+      18
+    ],
+    [
+      11,
+      19
+    ],
+    [
+      11,
+      20
+    ],
+    [
+      12,
+      13
+    ],
+    [
+      12,
+      16
+    ],
+    [
+      12,
+      19
+    ],
+    [
+      13,
+      14
+    ],
+    [
+      13,
+      15
+    ],
+    [
+      13,
+      16
+    ],
+    [
+      13,
+      17
+    ],
+    [
+      13,
+      18
+    ],
+    [
+      13,
+      19
+    ],
+    [
+      13,
+      20
+    ],
+    [
+      14,
+      16
+    ],
+    [
+      14,
+      19
+    ],
+    [
+      15,
+      16
+    ],
+    [
+      15,
+      19
+    ],
+    [
+      16,
+      17
+    ],
+    [
+      16,
+      18
+    ],
+    [
+      16,
+      19
+    ],
+    [
+      16,
+      20
+    ],
+    [
+      17,
+      19
+    ],
+    [
+      18,
+      19
+    ],
+    [
+      19,
+      20
+    ]
+  ],
+  "values": [
+    {
+      "argument": 11,
+      "format": "f32",
+      "kind": "finite-magnitude",
+      "magnitude_below_power": 54
+    },
+    {
+      "argument": 11,
+      "format": "f32",
+      "kind": "no-subnormal"
+    },
+    {
+      "argument": 12,
+      "format": "f32",
+      "kind": "finite-magnitude",
+      "magnitude_below_power": 54
+    },
+    {
+      "argument": 12,
+      "format": "f32",
+      "kind": "no-subnormal"
+    },
+    {
+      "argument": 13,
+      "format": "f32",
+      "kind": "finite-magnitude",
+      "magnitude_below_power": 54
+    },
+    {
+      "argument": 13,
+      "format": "f32",
+      "kind": "no-subnormal"
+    },
+    {
+      "argument": 15,
+      "format": "f32",
+      "kind": "finite-magnitude",
+      "magnitude_below_power": 54
+    },
+    {
+      "argument": 15,
+      "format": "f32",
+      "kind": "no-subnormal"
+    },
+    {
+      "argument": 16,
+      "format": "f32",
+      "kind": "finite-magnitude",
+      "magnitude_below_power": 54
+    },
+    {
+      "argument": 18,
+      "format": "f32",
+      "kind": "finite-magnitude",
+      "magnitude_below_power": 54
+    },
+    {
+      "argument": 16,
+      "format": "f32",
+      "kind": "no-subnormal"
+    },
+    {
+      "argument": 18,
+      "format": "f32",
+      "kind": "no-subnormal"
+    }
+  ]
+}

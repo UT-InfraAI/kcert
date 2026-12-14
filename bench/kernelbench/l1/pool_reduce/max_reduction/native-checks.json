@@ -1,0 +1,226 @@
+{
+  "schema": "kcert.max-reduction-native-checks/v1",
+  "created_utc": "2026-10-10T23:26:10.517650+00:00",
+  "device": "cuda-uuid:redacted",
+  "gpu_sharing": "authorized; unrelated workloads retained",
+  "timing_scope": "correctness only; no timing samples",
+  "conditions_before": {
+    "gpus": "0, GPU-REDACTED, NVIDIA A100 80GB PCIe, 99 %, 59121 MiB\n1, GPU-REDACTED, NVIDIA A100 80GB PCIe, 8 %, 4 MiB\n",
+    "processes": "2517923, GPU-REDACTED, <workspace>/alpha-evolve-sparsity/venv/bin/python\n"
+  },
+  "sources": [
+    {
+      "rows": 4,
+      "source_sha256": "8e2b4495f368108afd502d75a56fd33ae586295922f4464814934c66b9677835",
+      "compiler_executable_sha256": "5811142d978943d091b3b6de32489851a4b1673f836fef26809d224553160572",
+      "build_identity": "579acf2c2489a0859409879805b283a6e9a70da580da21d61adf303b9081d7be",
+      "passes": [],
+      "receipt": "/tmp/kdsl-nested-rebuild-EhrdDW9m/outputs/kernelbench-max-reduction/serial-native-final/rows-4/build.json",
+      "receipt_sha256": "67e97259107a3c0ede3aba0348b93c4a3f82b9f9ee19c85b494b484c1752d2cc",
+      "resources": {
+        "reg_count": 14,
+        "stack_bytes": 0,
+        "static_smem_bytes": 0,
+        "local_bytes": 0
+      },
+      "native_observation": {
+        "schema": "exact-initialized-bytes/v1"
+      },
+      "cases": [
+        {
+          "values": "finite",
+          "batches": 0,
+          "native_complete_allocations": "pass",
+          "storage_oracle": "pass",
+          "torch_active_output_bits": "pass"
+        },
+        {
+          "values": "finite",
+          "batches": 1,
+          "native_complete_allocations": "pass",
+          "storage_oracle": "pass",
+          "torch_active_output_bits": "pass"
+        },
+        {
+          "values": "finite",
+          "batches": 2,
+          "native_complete_allocations": "pass",
+          "storage_oracle": "pass",
+          "torch_active_output_bits": "pass"
+        },
+        {
+          "values": "signed-zero-and-quiet-nan",
+          "batches": 0,
+          "native_complete_allocations": "pass",
+          "storage_oracle": "pass",
+          "torch_active_output_bits": "pass"
+        },
+        {
+          "values": "signed-zero-and-quiet-nan",
+          "batches": 1,
+          "native_complete_allocations": "pass",
+          "storage_oracle": "pass",
+          "torch_active_output_bits": "pass"
+        },
+        {
+          "values": "signed-zero-and-quiet-nan",
+          "batches": 2,
+          "native_complete_allocations": "pass",
+          "storage_oracle": "pass",
+          "torch_active_output_bits": "pass"
+        },
+        {
+          "values": "signaling-nan-infinity-subnormal",
+          "batches": 0,
+          "native_complete_allocations": "pass",
+          "storage_oracle": "pass",
+          "torch_active_output_bits": "pass"
+        },
+        {
+          "values": "signaling-nan-infinity-subnormal",
+          "batches": 1,
+          "native_complete_allocations": "pass",
+          "storage_oracle": "pass",
+          "torch_active_output_bits": "pass"
+        },
+        {
+          "values": "signaling-nan-infinity-subnormal",
+          "batches": 2,
+          "native_complete_allocations": "pass",
+          "storage_oracle": "pass",
+          "torch_active_output_bits": "pass"
+        },
+        {
+          "values": "negative-and-equal",
+          "batches": 0,
+          "native_complete_allocations": "pass",
+          "storage_oracle": "pass",
+          "torch_active_output_bits": "pass"
+        },
+        {
+          "values": "negative-and-equal",
+          "batches": 1,
+          "native_complete_allocations": "pass",
+          "storage_oracle": "pass",
+          "torch_active_output_bits": "pass"
+        },
+        {
+          "values": "negative-and-equal",
+          "batches": 2,
+          "native_complete_allocations": "pass",
+          "storage_oracle": "pass",
+          "torch_active_output_bits": "pass"
+        }
+      ]
+    },
+    {
+      "rows": 1,
+      "source_sha256": "3d20a7c0af573cf1cab64fb947573448c2f1e56391e57af2b101c40927b464ed",
+      "compiler_executable_sha256": "5811142d978943d091b3b6de32489851a4b1673f836fef26809d224553160572",
+      "build_identity": "579acf2c2489a0859409879805b283a6e9a70da580da21d61adf303b9081d7be",
+      "passes": [],
+      "receipt": "/tmp/kdsl-nested-rebuild-EhrdDW9m/outputs/kernelbench-max-reduction/serial-native-final/rows-1/build.json",
+      "receipt_sha256": "47a5d8c206813ae1b1522001258300cea9897daf49727946328a63316bc05778",
+      "resources": {
+        "reg_count": 22,
+        "stack_bytes": 0,
+        "static_smem_bytes": 0,
+        "local_bytes": 0
+      },
+      "native_observation": {
+        "schema": "exact-initialized-bytes/v1"
+      },
+      "cases": [
+        {
+          "values": "finite",
+          "batches": 0,
+          "native_complete_allocations": "pass",
+          "storage_oracle": "pass",
+          "torch_active_output_bits": "pass"
+        },
+        {
+          "values": "finite",
+          "batches": 1,
+          "native_complete_allocations": "pass",
+          "storage_oracle": "pass",
+          "torch_active_output_bits": "pass"
+        },
+        {
+          "values": "finite",
+          "batches": 2,
+          "native_complete_allocations": "pass",
+          "storage_oracle": "pass",
+          "torch_active_output_bits": "pass"
+        },
+        {
+          "values": "signed-zero-and-quiet-nan",
+          "batches": 0,
+          "native_complete_allocations": "pass",
+          "storage_oracle": "pass",
+          "torch_active_output_bits": "pass"
+        },
+        {
+          "values": "signed-zero-and-quiet-nan",
+          "batches": 1,
+          "native_complete_allocations": "pass",
+          "storage_oracle": "pass",
+          "torch_active_output_bits": "pass"
+        },
+        {
+          "values": "signed-zero-and-quiet-nan",
+          "batches": 2,
+          "native_complete_allocations": "pass",
+          "storage_oracle": "pass",
+          "torch_active_output_bits": "pass"
+        },
+        {
+          "values": "signaling-nan-infinity-subnormal",
+          "batches": 0,
+          "native_complete_allocations": "pass",
+          "storage_oracle": "pass",
+          "torch_active_output_bits": "pass"
+        },
+        {
+          "values": "signaling-nan-infinity-subnormal",
+          "batches": 1,
+          "native_complete_allocations": "pass",
+          "storage_oracle": "pass",
+          "torch_active_output_bits": "pass"
+        },
+        {
+          "values": "signaling-nan-infinity-subnormal",
+          "batches": 2,
+          "native_complete_allocations": "pass",
+          "storage_oracle": "pass",
+          "torch_active_output_bits": "pass"
+        },
+        {
+          "values": "negative-and-equal",
+          "batches": 0,
+          "native_complete_allocations": "pass",
+          "storage_oracle": "pass",
+          "torch_active_output_bits": "pass"
+        },
+        {
+          "values": "negative-and-equal",
+          "batches": 1,
+          "native_complete_allocations": "pass",
+          "storage_oracle": "pass",
+          "torch_active_output_bits": "pass"
+        },
+        {
+          "values": "negative-and-equal",
+          "batches": 2,
+          "native_complete_allocations": "pass",
+          "storage_oracle": "pass",
+          "torch_active_output_bits": "pass"
+        }
+      ]
+    }
+  ],
+  "torch_version": "2.11.0+cu128",
+  "conditions_after": {
+    "gpus": "0, GPU-REDACTED, NVIDIA A100 80GB PCIe, 0 %, 533 MiB\n1, GPU-REDACTED, NVIDIA A100 80GB PCIe, 1 %, 503 MiB\n",
+    "processes": "2517923, GPU-REDACTED, [No data]\n2526673, GPU-REDACTED, <workspace>/alpha-evolve-sparsity/venv/bin/python\n"
+  }
+}

@@ -1,0 +1,75 @@
+{
+  "schema": "kcert.awq-native-conformance/v1",
+  "passed": true,
+  "device": "cuda-uuid:redacted",
+  "compiler_build_identity": "84853be1eb926906e510e58bef32d4cedf7201a065e9490843f1b16b51329ad6",
+  "finite_case_count": 12,
+  "edge_case_count": 4,
+  "edge_cases": [
+    {
+      "format": "f16",
+      "rows": 1,
+      "caller_sha256": "5d3a916202308a57aa4a7f3b9e2215bf641718a29659226ddd7832d01fc263d6",
+      "build_receipt_sha256": "95eac1f1db8371590b73e333d99091633c85f48308039dfeecd2e299bbb62f57",
+      "native_observation": {
+        "schema": "arithmetic-nan-outputs/v3",
+        "format": "f16",
+        "count_argument": 4,
+        "elements_per_count": 8,
+        "output_arguments": [
+          3
+        ]
+      },
+      "passed": true
+    },
+    {
+      "format": "f16",
+      "rows": 129,
+      "caller_sha256": "c64a00c0ca02a9802b8b8eab53312161a5f192833c0631afc0958d0b45d5484d",
+      "build_receipt_sha256": "95eac1f1db8371590b73e333d99091633c85f48308039dfeecd2e299bbb62f57",
+      "native_observation": {
+        "schema": "arithmetic-nan-outputs/v3",
+        "format": "f16",
+        "count_argument": 4,
+        "elements_per_count": 8,
+        "output_arguments": [
+          3
+        ]
+      },
+      "passed": true
+    },
+    {
+      "format": "f32",
+      "rows": 1,
+      "caller_sha256": "9046a4ad278dc74d298fce9f1216413a44ebcbd2b9b3b87e80b4a9648f11032f",
+      "build_receipt_sha256": "d79b1667560c36a2bb3cedca51ddccb65460b1f94d4e4dcaa95a0fe8398b7b34",
+      "native_observation": {
+        "schema": "arithmetic-nan-outputs/v2",
+        "count_argument": 4,
+        "output_arguments": [
+          3
+        ],
+        "elements_per_count": 8
+      },
+      "passed": true
+    },
+    {
+      "format": "f32",
+      "rows": 129,
+      "caller_sha256": "4a4f403ca1fe37fc3f112f4951f4e14e4260151744a8b61f37698e0b77cdf70c",
+      "build_receipt_sha256": "d79b1667560c36a2bb3cedca51ddccb65460b1f94d4e4dcaa95a0fe8398b7b34",
+      "native_observation": {
+        "schema": "arithmetic-nan-outputs/v2",
+        "count_argument": 4,
+        "output_arguments": [
+          3
+        ],
+        "elements_per_count": 8
+      },
+      "passed": true
+    }
+  ],
+  "timing": "unmeasured",
+  "comparison": "complete initialized observations; finite independent reference plus modeled subnormal, infinity, signed zero, NaN and overflow cases; inactive NaN payloads and allocation frames stay exact",
+  "external_correspondence": "compiler and physical target refinement premises remain"
+}

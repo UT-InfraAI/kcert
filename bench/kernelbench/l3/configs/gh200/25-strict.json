@@ -1,0 +1,117 @@
+{
+ "n": 25,
+ "name": "ShuffleNetUnit",
+ "track": "strict",
+ "class": "strict",
+ "window": "l3-gh200",
+ "source": "l3-gh200/25/beam.json",
+ "compiler": null,
+ "code": null,
+ "decision": "win",
+ "model_tier": "tight",
+ "ratios": {
+  "1907": {
+   "events": 1.3267,
+   "graphs": 1.3133,
+   "host": 1.3222
+  },
+  "1234": {
+   "events": 1.3258,
+   "graphs": 1.3133,
+   "host": 1.3221
+  }
+ },
+ "medians_ms": {
+  "1907": {
+   "events": {
+    "kdsl": 7.209888,
+    "eager_fp32": 10.118976,
+    "compile_fp32": 9.565344
+   },
+   "graphs": {
+    "kdsl": 7.14784,
+    "eager_fp32": 10.042192,
+    "compile_fp32": 9.387392
+   },
+   "host": {
+    "kdsl": 7.224279,
+    "eager_fp32": 10.127545,
+    "compile_fp32": 9.551615
+   }
+  },
+  "1234": {
+   "events": {
+    "kdsl": 7.21056,
+    "eager_fp32": 10.118992,
+    "compile_fp32": 9.559904
+   },
+   "graphs": {
+    "kdsl": 7.146544,
+    "eager_fp32": 10.040336,
+    "compile_fp32": 9.385616
+   },
+   "host": {
+    "kdsl": 7.227639,
+    "eager_fp32": 10.128347,
+    "compile_fp32": 9.555807
+   }
+  }
+ },
+ "errors": [
+  {
+   "seed": 1907,
+   "guards_intact": true,
+   "class": {
+    "fp32": 0.128055,
+    "compile_fp32": 0.125847
+   },
+   "state_class": {
+    "fp32": 0.000927
+   },
+   "fp64": 0.124534,
+   "state_fp64": 0.000948,
+   "fp32_vs_fp64": 0.070431,
+   "state_fp32_vs_fp64": 0.000294,
+   "eager_tf32_vs_fp64": 21.132928,
+   "state_eager_tf32_vs_fp64": 0.221427
+  },
+  {
+   "seed": 1234,
+   "guards_intact": true,
+   "class": {
+    "fp32": 0.10315,
+    "compile_fp32": 0.100806
+   },
+   "state_class": {
+    "fp32": 0.000923
+   },
+   "fp64": 0.102075,
+   "state_fp64": 0.000831,
+   "fp32_vs_fp64": 0.069463,
+   "state_fp32_vs_fp64": 0.000304,
+   "eager_tf32_vs_fp64": 21.767647,
+   "state_eager_tf32_vs_fp64": 0.221456
+  }
+ ],
+ "run": {
+  "env": {},
+  "beam_py": "beam.py --tracks strict"
+ },
+ "rewrites": null,
+ "groups": [
+ {"count":1,"first":0,"plan":{"batch":"all","block":256,"kind":"conv_grouped_gemm","tile":[8,64,8,8,64,2,1]}},
+ {"count":1,"first":1,"plan":{"block":128,"grid":216,"kind":"elementwise"}},
+ {"count":1,"first":2,"plan":{"base":[256,"two_pass","contiguous"],"block":32,"chunking":"strided","kind":"bn_stats","map":"tiled","moments":"shifted","reduce_unroll":0,"split":512,"unroll":0}},
+ {"count":2,"first":3,"plan":{"block":512,"grid":29400,"kind":"bn_apply","vector":true}},
+ {"count":1,"first":5,"plan":{"block":256,"grid":864,"kind":"conv_folds"}},
+ {"count":1,"first":6,"plan":{"base":[256,"two_pass","contiguous"],"block":32,"chunking":"strided","kind":"bn_stats","map":"tiled","moments":"shifted","reduce_unroll":0,"split":512,"unroll":0}},
+ {"count":1,"first":7,"plan":{"block":256,"grid":58800,"kind":"bn_apply","vector":true}},
+ {"count":1,"first":8,"plan":{"block":256,"grid":65535,"kind":"elementwise"}},
+ {"count":1,"first":9,"plan":{"batch":"all","block":256,"kind":"conv_grouped_gemm","tile":[16,64,8,16,64,2,1]}},
+ {"count":1,"first":10,"plan":{"base":[256,"two_pass","contiguous"],"block":64,"chunking":"strided","kind":"bn_stats","map":"tiled","moments":"shifted","reduce_unroll":0,"split":256,"unroll":0}},
+ {"count":2,"first":11,"plan":{"block":512,"grid":65535,"kind":"bn_apply","vector":true}},
+ {"count":1,"first":13,"plan":{"batch":"groups","block":256,"kind":"conv_grouped_gemm","tile":[64,128,16,32,64,4,1]}},
+ {"count":1,"first":14,"plan":{"base":[256,"two_pass","contiguous"],"block":64,"chunking":"strided","kind":"bn_stats","map":"tiled","moments":"shifted","reduce_unroll":0,"split":256,"unroll":0}},
+ {"count":2,"first":15,"plan":{"block":1024,"grid":58800,"kind":"bn_apply","vector":true}}
+ ]
+}

@@ -1,0 +1,72 @@
+[
+  {
+    "problem": 91,
+    "seed": 20261026,
+    "record": "samegrid-91/result.json",
+    "record_sha256": "5b8c8dae643e3086f304fce26403dce98eff7fe089f41aa49a3d6f6fc13e8f4e",
+    "word_mismatches": {
+      "staged215": 0,
+      "staged323": 0,
+      "staged431": 0,
+      "graph:old431": 0,
+      "graph:staged215": 0,
+      "graph:staged323": 0,
+      "graph:staged431": 0,
+      "post:old431": 0,
+      "post:staged215": 0,
+      "post:staged323": 0,
+      "post:staged431": 0,
+      "post:graph:old431": 0,
+      "post:graph:staged215": 0,
+      "post:graph:staged323": 0,
+      "post:graph:staged431": 0
+    },
+    "event_ms": {
+      "old431": 14.589951992034912,
+      "staged215": 14.739968299865723,
+      "staged323": 14.44761610031128,
+      "staged431": 14.513152122497559
+    },
+    "graph_ms": {
+      "graph:old431": 14.602240085601807,
+      "graph:staged215": 14.766079902648926,
+      "graph:staged323": 14.466047763824463,
+      "graph:staged431": 14.522368431091309
+    }
+  },
+  {
+    "problem": 100,
+    "seed": 20261026,
+    "record": "samegrid-100/result.json",
+    "record_sha256": "7ae4d7ebce68b5a6bee24c0ad2b400f3fdcee803c31b8ece836d803a482ec839",
+    "word_mismatches": {
+      "staged215": 0,
+      "staged323": 0,
+      "staged431": 0,
+      "graph:old431": 0,
+      "graph:staged215": 0,
+      "graph:staged323": 0,
+      "graph:staged431": 0,
+      "post:old431": 0,
+      "post:staged215": 0,
+      "post:staged323": 0,
+      "post:staged431": 0,
+      "post:graph:old431": 0,
+      "post:graph:staged215": 0,
+      "post:graph:staged323": 0,
+      "post:graph:staged431": 0
+    },
+    "event_ms": {
+      "old431": 45.22496032714844,
+      "staged215": 49.844736099243164,
+      "staged323": 49.95686340332031,
+      "staged431": 49.27334403991699
+    },
+    "graph_ms": {
+      "graph:old431": 45.68985557556152,
+      "graph:staged215": 50.33625602722168,
+      "graph:staged323": 50.315263748168945,
+      "graph:staged431": 49.834495544433594
+    }
+  }
+]

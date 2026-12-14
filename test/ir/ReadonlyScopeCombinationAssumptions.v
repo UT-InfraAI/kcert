@@ -1,0 +1,97 @@
+From Kcert.Analyses Require Import memory.RenamedReadonlyChains.
+Print Assumptions Kcert.Analyses.memory.RenamedReadonlyChains.renamed_lane_frame.
+Print Assumptions Kcert.Analyses.memory.RenamedReadonlyChains.renamed_readonly_primitive_with_other_lane.
+Print Assumptions Kcert.Analyses.memory.RenamedReadonlyChains.checked_renamed_readonly_instruction.
+Print Assumptions Kcert.Analyses.memory.RenamedReadonlyChains.renamed_readonly_chain_with_other_lane.
+Print Assumptions Kcert.Analyses.memory.RenamedReadonlyChains.interleave_primitive_chains.
+Print Assumptions Kcert.Analyses.memory.RenamedReadonlyChains.interleave_primitive_chains_nil.
+Print Assumptions Kcert.Analyses.memory.RenamedReadonlyChains.renamed_readonly_interleaved_chains.
+Print Assumptions Kcert.Analyses.memory.RenamedReadonlyChains.renamed_readonly_interleaved_outputs.
+Print Assumptions Kcert.Analyses.memory.RenamedReadonlyChains.renamed_readonly_bounded.
+Print Assumptions Kcert.Analyses.memory.RenamedReadonlyChains.renamed_readonly_effect.
+Print Assumptions Kcert.Analyses.memory.RenamedReadonlyChains.renamed_readonly_syntax.
+Print Assumptions Kcert.Analyses.memory.RenamedReadonlyChains.renamed_readonly_frame.
+From Kcert.Analyses Require Import memory.RenamedReadonlyCaptures.
+Print Assumptions Kcert.Analyses.memory.RenamedReadonlyCaptures.renamed_runtime_values.
+Print Assumptions Kcert.Analyses.memory.RenamedReadonlyCaptures.renamed_bind_keeps_other_lane.
+Print Assumptions Kcert.Analyses.memory.RenamedReadonlyCaptures.fresh_above_bound.
+Print Assumptions Kcert.Analyses.memory.RenamedReadonlyCaptures.fresh_lane_initial_agreement.
+Print Assumptions Kcert.Analyses.memory.RenamedReadonlyCaptures.distinct_lane_capture_names.
+Print Assumptions Kcert.Analyses.memory.RenamedReadonlyCaptures.distinct_lane_capture_list.
+Print Assumptions Kcert.Analyses.memory.RenamedReadonlyCaptures.paired_renamed_capture_bindings.
+From Kcert.Analyses Require Import memory.RenamedReadonlyScopeBody.
+Print Assumptions Kcert.Analyses.memory.RenamedReadonlyScopeBody.renamed_common_scope.
+Print Assumptions Kcert.Analyses.memory.RenamedReadonlyScopeBody.renamed_common_scope_complete.
+From Kcert.Analyses Require Import memory.CompletedReadonlyFreshness.
+Print Assumptions Kcert.Analyses.memory.CompletedReadonlyFreshness.successful_fresh_binding_was_absent.
+Print Assumptions Kcert.Analyses.memory.CompletedReadonlyFreshness.completed_primitive_results_were_absent.
+Print Assumptions Kcert.Analyses.memory.CompletedReadonlyFreshness.completed_primitive_chain_initial_results_absent.
+Print Assumptions Kcert.Analyses.memory.CompletedReadonlyFreshness.successful_runtime_value_bindings_were_absent.
+Print Assumptions Kcert.Analyses.memory.CompletedReadonlyFreshness.completed_captured_chain_initial_locals_absent.
+From Kcert.Analyses Require Import readonly.ReadonlyScopeSource.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopeSource.completed_value_alias_captures.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopeSource.captured_readonly_chain.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopeSource.completed_captured_readonly_chain_source.
+From Kcert.Analyses Require Import readonly.ReadonlyScopeChecks.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopeChecks.renamed_lane_frameb.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopeChecks.renamed_lane_frameb_sound.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopeChecks.certify_renamed_readonly_instruction.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopeChecks.certify_renamed_readonly_chain.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopeChecks.checked_renamed_chain_readonly.
+From Kcert.Analyses Require Import readonly.ReadonlyScopeSourceCombination.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopeSourceCombination.renamed_common_scope_from_completed_sources.
+
+From Kcert.Analyses Require Import readonly.ReadonlyScopeReparent.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopeReparent.completed_captured_chain_reparent.
+From Kcert.Analyses Require Import readonly.ReadonlyScopeSequential.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopeSequential.completed_true_scoped_region.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopeSequential.completed_sequential_readonly_scopes.
+From Kcert.Analyses Require Import readonly.ReadonlyScopeSequentialCombination.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopeSequentialCombination.renamed_common_scope_from_sequential_source.
+From Kcert.Analyses Require Import readonly.ReadonlyScopeLoop.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopeLoop.fresh_above_after_bound_arguments.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopeLoop.scope_reference_body.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopeLoop.scope_combined_body.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopeLoop.combined_scope_loop_evaluation.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopeLoop.combined_scope_actual_for_instruction.
+
+From Kcert.Analyses Require Import readonly.ReadonlyScopePlan.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopePlan.readonly_scope_member.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopePlan.readonly_scope_instruction.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopePlan.readonly_scope_decode_chain.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopePlan.decode_readonly_scope_member.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopePlan.readonly_scope_pair_source.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopePlan.readonly_scope_local_ids.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopePlan.readonly_scope_member_ids.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopePlan.readonly_scope_pair_bound.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopePlan.checked_readonly_scope_pair.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopePlan.certify_readonly_scope_pair.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopePlan.rsm_arguments.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopePlan.rsm_input_types.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopePlan.rsm_operands.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopePlan.rsm_results.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopePlan.rsm_types.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopePlan.rsm_instructions.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopePlan.rsm_outputs.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopePlan.rsm_fallback.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopePlan.rsp_condition.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopePlan.rsp_first.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopePlan.rsp_second.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopePlan.rsp_exact.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopePlan.rsp_bound_fresh.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopePlan.rsp_left_arguments.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopePlan.rsp_right_arguments.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopePlan.rsp_left_outputs.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopePlan.rsp_right_outputs.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopePlan.rsp_left_results.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopePlan.rsp_right_operands.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopePlan.rsp_right_body.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopePlan.rsp_left_mapped.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopePlan.rsp_right_mapped.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopePlan.rsp_left_checked.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopePlan.rsp_right_checked.
+From Kcert.Analyses Require Import readonly.ReadonlyScopePlanExecution.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopePlanExecution.readonly_scope_plan_candidate.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopePlanExecution.readonly_scope_plan_cost.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopePlanExecution.readonly_scope_plan_complete.
+Print Assumptions Kcert.Analyses.readonly.ReadonlyScopePlanExecution.readonly_scope_plan_actual_for.

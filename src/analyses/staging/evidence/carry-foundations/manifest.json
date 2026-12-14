@@ -1,0 +1,99 @@
+{
+  "schema": "kdsl.exact-carry-foundations/v1",
+  "base_commit": "95a691bc72e2348316af96eb28181cf637fdb167",
+  "registered_carry_transformation": false,
+  "native_or_performance_claim": false,
+  "closed_declarations": 100,
+  "new_modules": 15,
+  "existing_modules_extended": 1,
+  "source_regression": "FMA and separate mul/add accepted; inconsistent C pitch and reordered FMA operand refused",
+  "sources": [
+    {
+      "path": "analyses/memory/ActualAffinePrefix.v",
+      "sha256": "cd394b7cc87069d1dd3b3b8977566daf24b173ee32f36807e7a955fa0085a832"
+    },
+    {
+      "path": "analyses/staging/DeferredMemberStores.v",
+      "sha256": "032b2b9e11c94195060869afa3a84868852f491fd98c8b33b00a70385628e723"
+    },
+    {
+      "path": "analyses/staging/DenseMemberCallback.v",
+      "sha256": "065a7fff9a2a54fb1b02fd696dae26d88789ff98bf5948b9367a24be6ad40e19"
+    },
+    {
+      "path": "analyses/staging/DenseMemberSourceBinding.v",
+      "sha256": "04c82b9be4abb61fc7f5c27b0bb3f2776ae3f5c267ac17be8a0488cdacfca3bf"
+    },
+    {
+      "path": "analyses/staging/DenseMemberSourceStep.v",
+      "sha256": "9541b30f710a7dc53ae0d8ab48fd1c312044940491d864d7f0cf8caab3dff6df"
+    },
+    {
+      "path": "analyses/staging/DenseOutputIndices.v",
+      "sha256": "bf7f56c985c356e66f1ec5bf7075a63c7bd3c11d8fd98b4f0d04e9b19004d797"
+    },
+    {
+      "path": "analyses/staging/DenseOutputSource.v",
+      "sha256": "a29d7b4c1f96837552400f66fb107eea2e28842d24011dc41d45a7c7632bea0d"
+    },
+    {
+      "path": "analyses/staging/FiniteMemberExpansion.v",
+      "sha256": "5bf6b8b0b193cfb70f98409aa2135ddc6d996e6f1ee1142d6c0214585ee80c69"
+    },
+    {
+      "path": "analyses/staging/GuardedMemberLoop.v",
+      "sha256": "6e10e50b6f86050c59bb9dd9bd21ffa3391b40dceabddc65dbfcf7f61d7967be"
+    },
+    {
+      "path": "analyses/staging/GuardedMemberSource.v",
+      "sha256": "95bf0210986c02ebaceb1ea040b2a10ac7f99e2b4484a7d7527fb890f9a99383"
+    },
+    {
+      "path": "analyses/staging/GuardedMemberYield.v",
+      "sha256": "2d983dee2ce0abbc8a89a1d30778793b4b2217f87fc74e4cb30cf4e029996c8e"
+    },
+    {
+      "path": "analyses/staging/ScopedMemberProduct.v",
+      "sha256": "192a25fdcfdbe2adb5ed9b1fcbe08d3a1a7767a1136751e1e28380c852ad94cb"
+    },
+    {
+      "path": "analyses/staging/ScopedRegisterLoop.v",
+      "sha256": "09f0988e5685da3e0aa36eadee828823aed29600a2549dd1510f8c554cec7e45"
+    },
+    {
+      "path": "analyses/staging/ScopedRegisterProduct.v",
+      "sha256": "cb04d647e144beebe7268c5d96b2d96921fe69e0e3e4e855723722fc3897d3a4"
+    },
+    {
+      "path": "analyses/staging/SourceMemberEnvironment.v",
+      "sha256": "149b7de52ba9f0e33ad7515f1891eee3844081c07995e930e52c77f67fb90987"
+    },
+    {
+      "path": "analyses/staging/ReadonlyRegisterProduct.v",
+      "sha256": "4ba4a85f47d85ff1ca0faf38d04bac622ad6fef559b69535de71524e15493e48"
+    }
+  ],
+  "records": [
+    {
+      "source": "outputs/gemm-staging/carry-proof.log",
+      "artifact": "carry-proof.log.gz",
+      "bytes": 190,
+      "sha256": "02ed5f97e54b0b686ae6d67a85ca785c2ef371f565efa150234d01d525c97559",
+      "compressed_sha256": "7592a83d0c06fe850dc4b4b68b4eada56d85fd38473c8e63c6ea0e9c3fbbd60a"
+    },
+    {
+      "source": "outputs/gemm-staging/carry-assumptions.log",
+      "artifact": "carry-assumptions.log.gz",
+      "bytes": 3200,
+      "sha256": "cd4ea4b175a89a0d994aa8f11030b32ae5769a98a16fe9331fdd5f21b9667b9e",
+      "compressed_sha256": "a27f71965487fab90bbdc8b14d208b55b846f2ede5da00f4eedac1b9fbdabe08"
+    },
+    {
+      "source": "outputs/gemm-staging/carry-source-regression.log",
+      "artifact": "carry-source-regression.log.gz",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "compressed_sha256": "9ceffb7310338057cfe71a4ae1e2c98d2c485d81cdef906532a801f457a38d64"
+    }
+  ]
+}

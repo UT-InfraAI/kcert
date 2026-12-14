@@ -1,0 +1,74 @@
+{
+  "buffers": [
+    {
+      "alignment": 4,
+      "argument": 0,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 1,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 2,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 3,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 4,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 5,
+      "role": "output"
+    }
+  ],
+  "scalars": [
+    {
+      "argument": 6,
+      "lower": 0,
+      "upper": 8192
+    },
+    {
+      "argument": 7,
+      "lower": 0,
+      "upper": 2048
+    },
+    {
+      "argument": 8,
+      "lower": 0,
+      "upper": 128
+    }
+  ],
+  "schema": "kcert.program-contract/v1",
+  "separations": [
+    [
+      0,
+      5
+    ],
+    [
+      1,
+      5
+    ],
+    [
+      2,
+      5
+    ],
+    [
+      3,
+      5
+    ],
+    [
+      4,
+      5
+    ]
+  ]
+}

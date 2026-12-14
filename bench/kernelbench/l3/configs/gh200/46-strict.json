@@ -1,0 +1,133 @@
+{
+ "n": 46,
+ "name": "NetVladWithGhostClusters",
+ "track": "strict",
+ "class": "strict",
+ "window": "i1424inl/l3",
+ "source": "i1424inl/l3/46/beam.json",
+ "compiler": {
+  "executable_sha256": "6301a752181fa8b70b0f2b9bc2c156ef3730df3e87263bec2f402361b3b347d5",
+  "profile": "h100@v0"
+ },
+ "code": {
+  "main": "707c6542b026f1ce79701cb769ade4335738f349",
+  "branch": "claude/issue-1424",
+  "branch_commit": "8ce379f28",
+  "runs_changed_files": [
+   "study/compiler_requests/l3-autotune/beam.py",
+   "study/compiler_requests/l3-autotune/runner.py"
+  ],
+  "compiler_sha256": "6301a752181fa8b70b0f2b9bc2c156ef3730df3e87263bec2f402361b3b347d5",
+  "profile": "h100@v0",
+  "settings": "candidate: KDSL_L3_INLINE=1 beam.py --tracks strict --class-references --start <the i1424 configuration> --rounds 4; same-window control (ctl/): the i1424 configuration, --confirm-only, same tree and compiler"
+ },
+ "decision": "win",
+ "model_tier": "tight",
+ "ratios": {
+  "1907": {
+   "events": 1.1364,
+   "graphs": 1.0562,
+   "host": 1.1246
+  },
+  "1234": {
+   "events": 1.1383,
+   "graphs": 1.056,
+   "host": 1.1284
+  }
+ },
+ "medians_ms": {
+  "1907": {
+   "events": {
+    "kdsl": 1.079184,
+    "eager_fp32": 1.536592,
+    "compile_fp32": 1.226336
+   },
+   "graphs": {
+    "kdsl": 1.050832,
+    "eager_fp32": 1.46032,
+    "compile_fp32": 1.109872
+   },
+   "host": {
+    "kdsl": 1.090488,
+    "eager_fp32": 1.539924,
+    "compile_fp32": 1.226358
+   }
+  },
+  "1234": {
+   "events": {
+    "kdsl": 1.079072,
+    "eager_fp32": 1.536672,
+    "compile_fp32": 1.228336
+   },
+   "graphs": {
+    "kdsl": 1.05152,
+    "eager_fp32": 1.461552,
+    "compile_fp32": 1.1104
+   },
+   "host": {
+    "kdsl": 1.094231,
+    "eager_fp32": 1.545971,
+    "compile_fp32": 1.234711
+   }
+  }
+ },
+ "errors": [
+  {
+   "seed": 1907,
+   "guards_intact": true,
+   "class": {
+    "fp32": 0.00012,
+    "compile_fp32": 9.3e-05
+   },
+   "state_class": {
+    "fp32": 0.000339
+   },
+   "fp64": 0.000101,
+   "state_fp64": 0.000275,
+   "fp32_vs_fp64": 0.000118,
+   "state_fp32_vs_fp64": 0.000275,
+   "eager_tf32_vs_fp64": 0.026579,
+   "state_eager_tf32_vs_fp64": 0.323852
+  },
+  {
+   "seed": 1234,
+   "guards_intact": true,
+   "class": {
+    "fp32": 0.000157,
+    "compile_fp32": 0.000157
+   },
+   "state_class": {
+    "fp32": 0.000624
+   },
+   "fp64": 0.00017,
+   "state_fp64": 0.00037,
+   "fp32_vs_fp64": 0.000104,
+   "state_fp32_vs_fp64": 0.00028,
+   "eager_tf32_vs_fp64": 0.023714,
+   "state_eager_tf32_vs_fp64": 0.323748
+  }
+ ],
+ "run": {
+  "env": {
+   "KDSL_L3_INLINE": "1"
+  },
+  "beam_py": "beam.py --tracks strict --class-references --start <the i1424 configuration> --rounds 4"
+ },
+ "rewrites": {
+  "hoisted": 0,
+  "counters": 0,
+  "concat_recurrences": 0,
+  "dead": 0
+ },
+ "groups": [
+ {"count":1,"first":0,"plan":{"kind":"bmm_tiles","tile":[128,48,16,32,48,8,2]}},
+ {"count":1,"first":1,"plan":{"block":256,"grid":1,"kind":"elementwise"}},
+ {"count":1,"first":2,"plan":{"base":[256,"two_pass","contiguous"],"block":256,"chunking":"strided","fused_update":true,"kind":"bn_stats","map":"tiled","moments":"shifted","reduce_unroll":16,"split":512,"unroll":16}},
+ {"count":1,"first":3,"plan":{"block":256,"grid":3456,"kind":"bn_apply","vector":true}},
+ {"count":2,"first":4,"plan":{"kind":"softmax_row","lanes":4,"order":"single","packet":4,"reciprocal":true,"steps":3,"warps":4}},
+ {"count":1,"first":6,"plan":{"block":64,"groups":2048,"kind":"reduce","map":"folds"}},
+ {"count":7,"first":7,"plan":{"kind":"inline","plans":[{"block":128,"grid":1728,"kind":"elementwise"},{"kind":"bmm_tiles","tile":[32,128,8,32,64,4,1]},{"block":1024,"grid":1728,"kind":"elementwise"},{"final":{"block":32,"groups":2048,"kind":"reduce","map":"tiled","tiles":1},"kind":"reduce","map":"split","part":{"block":128,"groups":2048,"kind":"reduce","map":"tiled","tiles":2},"split":8},{"block":512,"grid":128,"kind":"elementwise"},{"block":1024,"grid":1728,"kind":"elementwise"},{"block":256,"grid":65535,"kind":"elementwise"}],"producers":[7,9,11,12]}},
+ {"count":1,"first":14,"plan":{"final":{"block":512,"groups":1,"kind":"reduce","map":"tiled","tiles":4},"kind":"reduce","map":"split","part":{"block":128,"groups":2048,"kind":"reduce","map":"tiled","tiles":1},"split":32}},
+ {"count":2,"first":15,"plan":{"kind":"inline","plans":[{"block":512,"grid":432,"kind":"elementwise"},{"block":1024,"grid":1728,"kind":"elementwise"}],"producers":[15]}}
+ ]
+}

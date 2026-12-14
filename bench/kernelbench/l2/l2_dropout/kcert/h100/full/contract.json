@@ -1,0 +1,18 @@
+{
+  "buffers": [
+    {
+      "alignment": 4,
+      "argument": 0,
+      "role": "output"
+    }
+  ],
+  "scalars": [
+    {
+      "argument": 1,
+      "lower": 0,
+      "upper": 110215168
+    }
+  ],
+  "schema": "kcert.program-contract/v1",
+  "separations": []
+}

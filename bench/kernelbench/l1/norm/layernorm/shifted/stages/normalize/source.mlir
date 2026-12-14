@@ -1,0 +1,24 @@
+module attributes {gpu.container_module} {
+  gpu.module @device {
+    gpu.func @layer_normalize(%x: memref<128xf32>, %w: memref<64xf32>, %b: memref<64xf32>, %mean: memref<2xf32>, %denom: memref<2xf32>, %y: memref<128xf32>, %count: index) kernel {
+      %zero = arith.constant 0 : index
+      %one = arith.constant 1 : index
+      %slice_pitch = arith.constant 64 : index
+      scf.for %index = %zero to %count step %one {
+        %slice = arith.divui %index, %slice_pitch : index
+        %element = arith.remui %index, %slice_pitch : index
+        %center = memref.load %mean[%slice] : memref<2xf32>
+        %scale = memref.load %denom[%slice] : memref<2xf32>
+        %gain = memref.load %w[%element] : memref<64xf32>
+        %offset = memref.load %b[%element] : memref<64xf32>
+        %v = memref.load %x[%index] : memref<128xf32>
+        %difference = arith.subf %v, %center : f32
+        %normalized = arith.divf %difference, %scale : f32
+        %scaled = arith.mulf %normalized, %gain : f32
+        %shifted = arith.addf %scaled, %offset : f32
+        memref.store %shifted, %y[%index] : memref<128xf32>
+      }
+      gpu.return
+    }
+  }
+}

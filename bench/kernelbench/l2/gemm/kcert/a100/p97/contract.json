@@ -1,0 +1,202 @@
+{
+  "buffers": [
+    {
+      "alignment": 4,
+      "argument": 0,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 1,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 2,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 3,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 4,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 5,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 6,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 7,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 8,
+      "role": "output"
+    },
+    {
+      "alignment": 4,
+      "argument": 9,
+      "role": "output"
+    },
+    {
+      "alignment": 4,
+      "argument": 10,
+      "role": "output"
+    }
+  ],
+  "scalars": [
+    {
+      "argument": 11,
+      "lower": 0,
+      "upper": 1024
+    },
+    {
+      "argument": 12,
+      "lower": 0,
+      "upper": 8192
+    },
+    {
+      "argument": 13,
+      "lower": 0,
+      "upper": 32
+    },
+    {
+      "argument": 14,
+      "lower": 0,
+      "upper": 32
+    },
+    {
+      "argument": 15,
+      "lower": 0,
+      "upper": 32
+    },
+    {
+      "argument": 16,
+      "lower": 0,
+      "upper": 32
+    }
+  ],
+  "schema": "kcert.program-contract/v1",
+  "separations": [
+    [
+      0,
+      8
+    ],
+    [
+      0,
+      9
+    ],
+    [
+      0,
+      10
+    ],
+    [
+      1,
+      8
+    ],
+    [
+      1,
+      9
+    ],
+    [
+      1,
+      10
+    ],
+    [
+      2,
+      8
+    ],
+    [
+      2,
+      9
+    ],
+    [
+      2,
+      10
+    ],
+    [
+      3,
+      8
+    ],
+    [
+      3,
+      9
+    ],
+    [
+      3,
+      10
+    ],
+    [
+      4,
+      8
+    ],
+    [
+      4,
+      9
+    ],
+    [
+      4,
+      10
+    ],
+    [
+      5,
+      8
+    ],
+    [
+      5,
+      9
+    ],
+    [
+      5,
+      10
+    ],
+    [
+      6,
+      8
+    ],
+    [
+      6,
+      9
+    ],
+    [
+      6,
+      10
+    ],
+    [
+      7,
+      8
+    ],
+    [
+      7,
+      9
+    ],
+    [
+      7,
+      10
+    ],
+    [
+      8,
+      9
+    ],
+    [
+      8,
+      10
+    ],
+    [
+      9,
+      10
+    ]
+  ]
+}

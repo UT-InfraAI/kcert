@@ -1,0 +1,321 @@
+{
+  "schema": "kcert.kernelbench-problem/v1",
+  "problem_id": "kernelbench/level1/71_conv_transposed_2D__asymmetric_input__square_kernel",
+  "upstream": {
+    "repository": "https://github.com/ScalingIntelligence/KernelBench",
+    "commit": "423217d9fda91e0c2d67e4a43bf62f96f6d104f1",
+    "source_path": "KernelBench/level1/71_conv_transposed_2D__asymmetric_input__square_kernel.py",
+    "source_sha256": "02bb0b2e7744eb4c7d6576e135400b03da21efa4b999cef2ab4e5a44f49fd295",
+    "license": "MIT",
+    "license_sha256": "fb5917dd8e4476fa75e89ef6f03dccf07d4859636bc23c7db50e6c0413887b9e",
+    "evaluator_path": "src/kernelbench/eval.py",
+    "evaluator_sha256": "b42ce1268ec64ee7274db307ab98945c1e868792b54689554014b28c41787ee6",
+    "evaluator_copy": "../kernelbench_conv_standard/upstream/eval.py"
+  },
+  "benchmark": {
+    "dtype": "float32",
+    "module": "nn.ConvTranspose2d(32, 32, 3, stride=1, padding=0, output_padding=0, groups=1, bias=False)",
+    "module_repr": "ConvTranspose2d(32, 32, kernel_size=(3, 3), stride=(1, 1), bias=False)",
+    "init_inputs": [
+      32,
+      32,
+      3
+    ],
+    "configuration": {
+      "in_channels": 32,
+      "out_channels": 32,
+      "kernel": [
+        3,
+        3
+      ],
+      "stride": [
+        1,
+        1
+      ],
+      "padding": [
+        0,
+        0
+      ],
+      "output_padding": [
+        0,
+        0
+      ],
+      "dilation": [
+        1,
+        1
+      ],
+      "groups": 1,
+      "bias": false,
+      "padding_mode": "zeros"
+    },
+    "input_shape": [
+      8,
+      32,
+      512,
+      1024
+    ],
+    "weight_shape": [
+      32,
+      32,
+      3,
+      3
+    ],
+    "bias_shape": null,
+    "output_shape": [
+      8,
+      32,
+      514,
+      1026
+    ],
+    "input_distribution": "torch.rand (uniform [0,1))",
+    "weight_state": {
+      "initialization": "default ConvTranspose2d initialization on the CPU after eval.set_seed(42); then moved to the device; passed to the source as a runtime input in the original [IC, OC/G, K...] layout",
+      "weight": {
+        "shape": [
+          32,
+          32,
+          3,
+          3
+        ],
+        "dtype": "torch.float32",
+        "bytes": 36864,
+        "sha256": "5301352f7700567fad05be2248adde04ffdee82492db6374ba3fdcb496de3eef"
+      },
+      "bias": null
+    },
+    "input_bytes": 536870912,
+    "output_bytes": 540020736,
+    "fma_count": 38654705664,
+    "terms_per_output": 288,
+    "pinned_precision_modes": {
+      "evaluator_sets": "nothing: no allow_tf32, cudnn.benchmark, cudnn.deterministic or float32 matmul precision setting anywhere in KernelBench 423217d9",
+      "recorded_on": "CPU, torch 2.11.0+cu128 / cuDNN 91900",
+      "torch.backends.cudnn.allow_tf32": true,
+      "torch.backends.cudnn.conv.fp32_precision": "tf32",
+      "torch.backends.cuda.matmul.allow_tf32": false,
+      "torch.backends.cudnn.benchmark": false,
+      "torch.backends.cudnn.deterministic": false
+    },
+    "reference_kernels": {
+      "evidence": "../kernelbench_conv_transpose_common/evidence/reference-kernels.json",
+      "class": "fp32",
+      "compile_tf32_allowed": {
+        "class": "TF32 tensor core",
+        "convolution_kernels": [
+          "triton_poi_fused_convolution_0",
+          "triton_poi_fused_convolution_1",
+          "void cutlass__5x_cudnn::Kernel<cutlass_tensorop_s1688dgrad_optimized_tf32_128x64_32x3_nhwc_unity_stride_align4>(cutlass_tensorop_s1688dgrad_optimized_tf32_128x64_32x3_nhwc_unity_stride_align4::Params)",
+          "triton_poi_fused_convolution_2"
+        ],
+        "median_ms": [
+          4.3637,
+          4.393
+        ],
+        "allclose_violations_vs_pinned_eager": 21746185
+      },
+      "compile_tf32_off": {
+        "class": "FP32 (no TF32 marker)",
+        "convolution_kernels": [
+          "triton_poi_fused_convolution_0",
+          "triton_poi_fused_convolution_1",
+          "void cudnn::winograd::generateWinogradTilesKernel<0, float, float>(cudnn::winograd::GenerateWinogradTilesParams<float, float>)",
+          "_5x_cudnn_ampere_scudnn_winograd_128x128_ldg1_ldg4_relu_tile148t_nt_v1",
+          "triton_poi_fused_convolution_2"
+        ],
+        "median_ms": [
+          6.2929,
+          6.2996
+        ],
+        "allclose_violations_vs_pinned_eager": 0
+      },
+      "eager_tf32_allowed": {
+        "class": "FP32 (no TF32 marker)",
+        "convolution_kernels": [
+          "void cudnn::winograd::generateWinogradTilesKernel<0, float, float>(cudnn::winograd::GenerateWinogradTilesParams<float, float>)",
+          "_5x_cudnn_ampere_scudnn_winograd_128x128_ldg1_ldg4_relu_tile148t_nt_v1"
+        ],
+        "median_ms": [
+          3.1975,
+          3.292
+        ],
+        "allclose_violations_vs_pinned_eager": 0
+      },
+      "eager_tf32_off": {
+        "class": "FP32 (no TF32 marker)",
+        "convolution_kernels": [
+          "void cudnn::winograd::generateWinogradTilesKernel<0, float, float>(cudnn::winograd::GenerateWinogradTilesParams<float, float>)",
+          "_5x_cudnn_ampere_scudnn_winograd_128x128_ldg1_ldg4_relu_tile148t_nt_v1"
+        ],
+        "median_ms": [
+          3.3076,
+          3.2782
+        ],
+        "allclose_violations_vs_pinned_eager": 0
+      }
+    }
+  },
+  "numerical_contract": {
+    "tf32_source": "per output, a +0 FP32 accumulator updated by 288 single-rounding FP32 FMAs acc = fma(rna(w[ic, oc mod OCg, K-1-k']), rna(x[b, ic, (o + k'*d - P)/s]), acc), ic within the group outer and the flipped taps k' row-major inside, P = d*(K-1)-p = [2, 2]; absent terms (not a non-negative multiple of s below s*L) skipped with select; rna is tf32-rna/v1 spelled as integer operations",
+    "strict_source": "the same chain without operand rounding (workload.source(g, rounded=False))",
+    "relation_for_this_problem": "strict_source (cuDNN picks FP32 kernels; the TF32 relation fails the pinned criterion)",
+    "policy": "exact",
+    "upstream_criterion": {
+      "rtol": 0.0001,
+      "atol": 0.0001,
+      "equal_nan": false
+    },
+    "criterion_viability": {
+      "evidence": "../kernelbench_conv_transpose_common/evidence/viability.json",
+      "violations": {
+        "tf32_source": 21743479,
+        "strict_fp32": 0
+      },
+      "elements": 135005184
+    },
+    "boundary": "No universal PyTorch implementation equivalence is claimed; finite comparisons are separate from the KDSL refinement proof."
+  },
+  "formal_scope": {
+    "small_source_capacities": [
+      {
+        "rows": 4,
+        "out_channels": 2,
+        "in_channels": 2,
+        "spatial": [
+          2,
+          2
+        ],
+        "kernel": [
+          3,
+          3
+        ],
+        "stride": [
+          1,
+          1
+        ],
+        "padding": [
+          0,
+          0
+        ],
+        "output_padding": [
+          0,
+          0
+        ],
+        "dilation": [
+          1,
+          1
+        ],
+        "groups": 1,
+        "output": [
+          4,
+          4
+        ]
+      },
+      {
+        "rows": 6,
+        "out_channels": 3,
+        "in_channels": 3,
+        "spatial": [
+          2,
+          3
+        ],
+        "kernel": [
+          3,
+          3
+        ],
+        "stride": [
+          1,
+          1
+        ],
+        "padding": [
+          0,
+          0
+        ],
+        "output_padding": [
+          0,
+          0
+        ],
+        "dilation": [
+          1,
+          1
+        ],
+        "groups": 1,
+        "output": [
+          4,
+          5
+        ]
+      }
+    ],
+    "fixture": "source-tf32.mlir (the first capacity)",
+    "full_fixture_generator": "bench/problems/kernelbench_conv_transpose_common/workload.py (ConvTranspose.original)",
+    "contract": "contract.json",
+    "witness": "witness.json",
+    "kernel_specific_production_proofs": false
+  },
+  "tf32_mma": {
+    "pass": "contraction.tf32_mma/v1",
+    "outcome": "refused",
+    "reason": "unproved-premise",
+    "blocked_by": [
+      "fp32-reference"
+    ],
+    "refused_on_main_8f0357f8_by": [
+      "transposed-weight-address",
+      "padding",
+      "fp32-reference"
+    ],
+    "evidence": "evidence/checks.json.gz",
+    "ceiling_proxy": null
+  },
+  "winograd_fp32_conv": {
+    "pass": "contraction.ordered_fp32_conv/v1 [2, 1, 216]",
+    "outcome": "mapped (fused FP32 Winograd F(2x2, 3x3), #466)",
+    "source": "bench/problems/kernelbench_conv_transpose_common/winograd.py (the algorithm and its operation order are the source)",
+    "refinement": "WinogradConvRefinement.source_api_winograd_conv_refinement (exact, no device premise)",
+    "error_bound": "WinogradValueError.wg_value_error, from PolicyWinograd.winograd_output_error",
+    "candidate": "winograd-2-1-216",
+    "candidate_sha256": "e5d7230854cc336436dd94cbe2ce22968da5a4aaaee569b4d7c70076b4df9802",
+    "resources": {
+      "reg_count": 128,
+      "stack_bytes": 0,
+      "static_smem_bytes": 46592,
+      "local_bytes": 0
+    },
+    "grid": [
+      216,
+      1,
+      1
+    ],
+    "block": [
+      256,
+      1,
+      1
+    ],
+    "dynamic_smem_bytes": 0,
+    "evidence": [
+      "evidence/winograd-construction.json",
+      "evidence/winograd-native-small.json",
+      "evidence/winograd-sanitizer.json",
+      "evidence/winograd-original-seed20261026.json.gz",
+      "evidence/winograd-original-seed20261027.json.gz"
+    ],
+    "device_event_median_ms": {
+      "20261026": {
+        "winograd-2-1-216": 3.1175678968429565,
+        "winograd-4-1-216": 3.272704005241394,
+        "torch_eager_pinned": 3.2015360593795776,
+        "torch_compile_pinned": 4.190720081329346
+      },
+      "20261027": {
+        "winograd-2-1-216": 3.12883198261261,
+        "winograd-4-1-216": 3.284991979598999,
+        "torch_eager_pinned": 3.2005120515823364,
+        "torch_compile_pinned": 4.191232204437256
+      }
+    }
+  },
+  "label": {
+    "label": "win 1.02x",
+    "summary": "seed 20261026: KDSL 3.12 ms, eager 3.20, compile 4.19; seed 20261027: KDSL 3.13 ms, eager 3.20, compile 4.19"
+  },
+  "starting_revision": "8f0357f86ee3fbd8fa2b41e64e9cbdbac8d37a55"
+}

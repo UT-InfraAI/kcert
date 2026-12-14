@@ -1,0 +1,173 @@
+{
+  "schema": "kdsl.h100-tma-bulk-store-litmus/v1",
+  "premise": "h100_tma_bulk_store_conformance",
+  "statement": "reads before reuse (wait_group.read 0 and a barrier), completion at exit (wait_group 0), clipping to the tensor map extents",
+  "created_utc": "2026-11-26T22:17:25.142995+00:00",
+  "scope": "finite observations; the premise stays an explicit hypothesis of the theorems that use it",
+  "source_sha256": {
+    "test/native/h100_tma_bulk_store.cu": "f4b22742fc0a7c9ce9a93223380d8d0a4339afce0f3c0c33b2821f4ccff35440",
+    "test/native/check_h100_tma_bulk_store.py": "d57e195bb5296a739a8df7512af498c8d0e425869bc1097eaafc12adb011781e",
+    "spec/target/TmaBulkStore.v": "b14e52bac8c9e2debcbf77d1880d7737ba05a218560c5aebd58d757e68795b5e",
+    "emit/WgmmaConvPrinter.v": "236dfafac8d066c97fc107e2b0f975751a321d19d999cdb2cf2fd7cc3704f433"
+  },
+  "library_sha256": "d82b650a8c375618b90a799cb1d78a3826db703eca1ae0f1ca4f462535ef42c0",
+  "sass_sha256": "21108fd187a4a958766355509c90483bec0f7d6a13861fadfaffc6d0e810db44",
+  "compile_command": [
+    "<work>/vista/kdv-vista/toolchains/cuda-12.3/bin/nvcc",
+    "-std=c++17",
+    "-O2",
+    "-arch=sm_90a",
+    "-shared",
+    "-Xcompiler",
+    "-fPIC",
+    "/scratch/11936/<user>/kdv/kcert-wave.6fTtwsWE/1193/promotion-repo/test/native/h100_tma_bulk_store.cu",
+    "-lcuda",
+    "-o",
+    "/scratch/11936/<user>/kdv/kcert-wave.6fTtwsWE/1194-bulk-store/build/probe.so"
+  ],
+  "nvcc": "nvcc: NVIDIA (R) Cuda compiler driver\nCopyright (c) 2005-2023 NVIDIA Corporation\nBuilt on Wed_Nov_22_11:03:34_PST_2023\nCuda compilation tools, release 12.3, V12.3.107\nBuild cuda_12.3.r12.3/compiler.33567101_0\n",
+  "gpu": "NVIDIA GH200 120GB, GPU-REDACTED, 615.71.09",
+  "sm_count": 132,
+  "cuda_visible_devices": "0",
+  "seed": 20261115,
+  "rounds": 2,
+  "map_in_global_memory": true,
+  "features": [
+    "wgmma",
+    "producer",
+    "bigsmem",
+    "ring8"
+  ],
+  "row_pitch": 1020,
+  "flag_bits": 66847216,
+  "stopped_at": null,
+  "protocol_runs": 4,
+  "protocol_failures": 0,
+  "protocol_tensor_words_checked": 31457280,
+  "results": [
+    {
+      "case": "aligned-1020",
+      "extents": [
+        16320,
+        128,
+        2
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 132,
+      "blocks_per_sm": 1,
+      "concurrent_kernel": false,
+      "mode": "protocol",
+      "map_in_global_memory": true,
+      "features": [
+        "wgmma",
+        "producer",
+        "bigsmem",
+        "ring8"
+      ],
+      "row_pitch": 1020,
+      "rounds": 2,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 7864320
+    },
+    {
+      "case": "aligned-1020",
+      "extents": [
+        16320,
+        128,
+        2
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 132,
+      "blocks_per_sm": 1,
+      "concurrent_kernel": true,
+      "mode": "protocol",
+      "map_in_global_memory": true,
+      "features": [
+        "wgmma",
+        "producer",
+        "bigsmem",
+        "ring8"
+      ],
+      "row_pitch": 1020,
+      "rounds": 2,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 7864320
+    },
+    {
+      "case": "aligned-1020",
+      "extents": [
+        16320,
+        128,
+        2
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 264,
+      "blocks_per_sm": 2,
+      "concurrent_kernel": false,
+      "mode": "protocol",
+      "map_in_global_memory": true,
+      "features": [
+        "wgmma",
+        "producer",
+        "bigsmem",
+        "ring8"
+      ],
+      "row_pitch": 1020,
+      "rounds": 2,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 7864320
+    },
+    {
+      "case": "aligned-1020",
+      "extents": [
+        16320,
+        128,
+        2
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 264,
+      "blocks_per_sm": 2,
+      "concurrent_kernel": true,
+      "mode": "protocol",
+      "map_in_global_memory": true,
+      "features": [
+        "wgmma",
+        "producer",
+        "bigsmem",
+        "ring8"
+      ],
+      "row_pitch": 1020,
+      "rounds": 2,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 7864320
+    }
+  ]
+}

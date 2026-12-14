@@ -1,0 +1,16 @@
+[
+ [
+  "loop.map_output_folds_tiled",
+  [
+   21
+  ],
+  [
+   2,
+   8,
+   8
+  ],
+  [
+   "static_launch"
+  ]
+ ]
+]

@@ -1,0 +1,174 @@
+{
+  "arguments": [
+    {
+      "allocation": 0
+    },
+    {
+      "allocation": 1
+    },
+    {
+      "allocation": 2
+    },
+    {
+      "allocation": 3
+    },
+    {
+      "integer": 1
+    }
+  ],
+  "allocations": [
+    {
+      "identity": 0,
+      "base": 1073741824,
+      "virtual_base": 1073741824,
+      "size": 48,
+      "live": true,
+      "readable": true,
+      "writable": false,
+      "buffer": {
+        "kind": "segments",
+        "segments": [
+          {
+            "size": 32,
+            "buffer": {
+              "kind": "pattern",
+              "bytes": [
+                128,
+                127,
+                0,
+                255,
+                1,
+                129,
+                64,
+                192,
+                128,
+                127,
+                0,
+                255,
+                1,
+                129,
+                64,
+                192
+              ]
+            }
+          },
+          {
+            "size": 16,
+            "buffer": {
+              "kind": "pattern",
+              "bytes": [
+                208
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "identity": 1,
+      "base": 2147483648,
+      "virtual_base": 2147483648,
+      "size": 144,
+      "live": true,
+      "readable": true,
+      "writable": false,
+      "buffer": {
+        "kind": "segments",
+        "segments": [
+          {
+            "size": 128,
+            "buffer": {
+              "kind": "pattern",
+              "bytes": [
+                221,
+                102,
+                187,
+                102
+              ]
+            }
+          },
+          {
+            "size": 16,
+            "buffer": {
+              "kind": "pattern",
+              "bytes": [
+                209
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "identity": 2,
+      "base": 3221225472,
+      "virtual_base": 3221225472,
+      "size": 24,
+      "live": true,
+      "readable": true,
+      "writable": false,
+      "buffer": {
+        "kind": "segments",
+        "segments": [
+          {
+            "size": 8,
+            "buffer": {
+              "kind": "pattern",
+              "bytes": [
+                4,
+                2,
+                1,
+                60,
+                0,
+                0,
+                64,
+                63
+              ]
+            }
+          },
+          {
+            "size": 16,
+            "buffer": {
+              "kind": "pattern",
+              "bytes": [
+                210
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "identity": 3,
+      "base": 4294967296,
+      "virtual_base": 4294967296,
+      "size": 80,
+      "live": true,
+      "readable": true,
+      "writable": true,
+      "buffer": {
+        "kind": "segments",
+        "segments": [
+          {
+            "size": 64,
+            "buffer": {
+              "kind": "pattern",
+              "bytes": [
+                165
+              ]
+            }
+          },
+          {
+            "size": 16,
+            "buffer": {
+              "kind": "pattern",
+              "bytes": [
+                211
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

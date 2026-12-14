@@ -1,0 +1,143 @@
+{
+ "n": 11,
+ "name": "VGG16",
+ "track": "tf32",
+ "window": "tf32-catchup-2",
+ "source": "kdv:a100-tf32-catchup/beam/x-11-ic3/beam.json",
+ "compiler": {
+  "label": "main-916b01458",
+  "sha256": "37b3c48a4df0aa9d41f7d6d9e501782192375900e105496bae4efc64fc2a0aea"
+ },
+ "env": {},
+ "decision": "below",
+ "model_tier": "tight",
+ "ratios": {
+  "1907": {
+   "graphs": 0.7908,
+   "events": 0.8612,
+   "host": 0.8574
+  },
+  "1234": {
+   "graphs": 0.79,
+   "events": 0.8624,
+   "host": 0.8601
+  }
+ },
+ "medians_ms": {
+  "1907": {
+   "graphs": {
+    "kdsl": 6.87616,
+    "eager": 6.150144,
+    "eager_tf32": 5.819904,
+    "compile": 5.437952
+   },
+   "events": {
+    "kdsl": 7.036928,
+    "eager": 6.41792,
+    "eager_tf32": 6.116352,
+    "compile": 6.060544
+   },
+   "host": {
+    "kdsl": 7.018845,
+    "eager": 6.381864,
+    "eager_tf32": 6.079015,
+    "compile": 6.017988
+   }
+  },
+  "1234": {
+   "graphs": {
+    "kdsl": 6.895616,
+    "eager": 6.17984,
+    "eager_tf32": 5.850624,
+    "compile": 5.44768
+   },
+   "events": {
+    "kdsl": 7.057408,
+    "eager": 6.451712,
+    "eager_tf32": 6.141952,
+    "compile": 6.086144
+   },
+   "host": {
+    "kdsl": 7.050602,
+    "eager": 6.391117,
+    "eager_tf32": 6.103044,
+    "compile": 6.063992
+   }
+  }
+ },
+ "errors": [
+  {
+   "seed": 1907,
+   "guards_intact": true,
+   "class": {
+    "eager_tf32": 0.04023
+   },
+   "fp64": 0.003006,
+   "state_class": {
+    "eager_tf32": 0.0
+   },
+   "fp32_vs_fp64": 3.2e-05,
+   "eager_tf32_vs_fp64": 0.04132,
+   "state_fp64": 0.0,
+   "state_fp32_vs_fp64": 0.0,
+   "state_eager_tf32_vs_fp64": 0.0,
+   "premise_check": {
+    "premise": "(|x| < 2^54, no-subnormal), declared per stage; tf32-flagged (with the flag set: tf32-rna/v1 words, |x| < 2^56) on pre-rounded convolutions",
+    "stage_inputs_checked": 26,
+    "words_checked": 130830028,
+    "violations": 0,
+    "flagged_views": 12,
+    "flags_set": 12,
+    "max_abs": 1.3037489652633667
+   }
+  },
+  {
+   "seed": 1234,
+   "guards_intact": true,
+   "class": {
+    "eager_tf32": 0.040637
+   },
+   "fp64": 0.003073,
+   "state_class": {
+    "eager_tf32": 0.0
+   },
+   "fp32_vs_fp64": 3.7e-05,
+   "eager_tf32_vs_fp64": 0.039603,
+   "state_fp64": 0.0,
+   "state_fp32_vs_fp64": 0.0,
+   "state_eager_tf32_vs_fp64": 0.0,
+   "premise_check": {
+    "premise": "(|x| < 2^54, no-subnormal), declared per stage; tf32-flagged (with the flag set: tf32-rna/v1 words, |x| < 2^56) on pre-rounded convolutions",
+    "stage_inputs_checked": 26,
+    "words_checked": 130830028,
+    "violations": 0,
+    "flagged_views": 12,
+    "flags_set": 12,
+    "max_abs": 1.3824684619903564
+   }
+  }
+ ],
+ "groups": [
+ {"count":2,"first":0,"plan":{"block":256,"chunk":64,"grid":216,"kind":"conv_tf32","pass":"contraction.tf32_window_narrow"}},
+ {"count":2,"first":2,"plan":{"block":256,"chunk":64,"grid":216,"kind":"conv_tf32","pass":"contraction.tf32_window_narrow"}},
+ {"count":1,"first":4,"plan":{"block":256,"groups":511,"kind":"pool","launch":"static_launch","layout":"plane","map":"tiled","narrow":true,"omax":true,"out_unroll":0,"tiles":16,"unroll":4}},
+ {"count":2,"first":5,"plan":{"block":256,"chunk":128,"grid":216,"kind":"conv_tf32","pass":"contraction.tf32_window_narrow"}},
+ {"count":2,"first":7,"plan":{"block":256,"chunk":128,"grid":216,"kind":"conv_tf32","pass":"contraction.tf32_window_narrow"}},
+ {"count":1,"first":9,"plan":{"block":256,"groups":630,"kind":"pool","launch":"","layout":"plane","map":"tiled","narrow":true,"omax":false,"out_unroll":0,"tiles":13,"unroll":0}},
+ {"count":2,"first":10,"plan":{"block":256,"chunk":256,"grid":432,"kind":"conv_tf32","pass":"contraction.tf32_window_prerounded"}},
+ {"count":2,"first":12,"plan":{"block":256,"chunk":256,"grid":432,"kind":"conv_tf32","pass":"contraction.tf32_window_prerounded"}},
+ {"count":2,"first":14,"plan":{"block":256,"chunk":256,"grid":432,"kind":"conv_tf32","pass":"contraction.tf32_window_prerounded"}},
+ {"count":1,"first":16,"plan":{"block":256,"groups":864,"kind":"pool","launch":"static_launch","layout":"plane","map":"tiled","narrow":true,"omax":true,"out_unroll":0,"tiles":4,"unroll":4}},
+ {"count":2,"first":17,"plan":{"block":256,"chunk":512,"grid":432,"kind":"conv_tf32","pass":"contraction.tf32_window_prerounded"}},
+ {"count":2,"first":19,"plan":{"block":256,"chunk":512,"grid":432,"kind":"conv_tf32","pass":"contraction.tf32_window_prerounded"}},
+ {"count":2,"first":21,"plan":{"block":256,"chunk":512,"grid":432,"kind":"conv_tf32","pass":"contraction.tf32_window_prerounded"}},
+ {"count":1,"first":23,"plan":{"block":256,"groups":1728,"kind":"pool","launch":"static_launch","layout":"plane","map":"tiled","narrow":true,"omax":true,"out_unroll":2,"tiles":1,"unroll":0}},
+ {"count":2,"first":24,"plan":{"block":256,"body":"single","chunk":10,"kind":"conv_gemm","partials":[128],"slices":2}},
+ {"count":2,"first":26,"plan":{"block":256,"body":"single","chunk":10,"kind":"conv_gemm","partials":[128],"slices":2}},
+ {"count":2,"first":28,"plan":{"block":256,"body":"single","chunk":10,"kind":"conv_gemm","partials":[128],"slices":2}},
+ {"count":1,"first":30,"plan":{"block":256,"groups":6,"kind":"pool","launch":"static_launch","layout":"flat","map":"tiled","narrow":true,"omax":true,"out_unroll":0,"tiles":98,"unroll":4}},
+ {"count":2,"first":31,"plan":{"kind":"gemm_splitk_t","partials":[128,8,8,128,8,32,1],"slices":16}},
+ {"count":2,"first":33,"plan":{"kind":"gemm_splitk_t","partials":[64,8,16,64,8,16,1],"slices":8}},
+ {"count":1,"first":35,"plan":{"kind":"gemm_tiles","tile":[8,64,8,8,64,2,1]}}
+ ]
+}

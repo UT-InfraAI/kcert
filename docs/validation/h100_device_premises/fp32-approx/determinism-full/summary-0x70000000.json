@@ -1,0 +1,24 @@
+{
+ "schema": "kdsl.hw-determinism/v1",
+ "tiles": 65536,
+ "words_per_tile": 4096,
+ "runs": 2,
+ "sms_used_per_run": [
+  132,
+  132
+ ],
+ "pairs": [
+  {
+   "runs": [
+    "<outputs>/claude-h100-premises-588/h100-workspace/approx/determinism-full/0x70000000-a.txt",
+    "<outputs>/claude-h100-premises-588/h100-workspace/approx/determinism-full/0x70000000-b.txt"
+   ],
+   "tiles_on_different_sms": 65060,
+   "ex2_digest_mismatches": 0,
+   "rcp_digest_mismatches": 0,
+   "lg2_digest_mismatches": 0
+  }
+ ],
+ "lg2_recorded": true,
+ "bitwise_identical": true
+}

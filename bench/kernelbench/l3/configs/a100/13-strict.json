@@ -1,0 +1,105 @@
+{
+ "n": 13,
+ "name": "DenseNet121TransitionLayer",
+ "track": "strict",
+ "window": "sweep-integ-next",
+ "source": "outputs:sweep-integ-next/13/beam.json",
+ "compiler": {
+  "label": "g2-main-a53eb7e7",
+  "sha256": null
+ },
+ "env": {},
+ "decision": "win",
+ "model_tier": "tight",
+ "ratios": {
+  "1907": {
+   "graphs": 1.3214,
+   "events": 1.3586,
+   "host": 1.3481
+  },
+  "1234": {
+   "graphs": 1.3252,
+   "events": 1.3544,
+   "host": 1.3518
+  }
+ },
+ "medians_ms": {
+  "1907": {
+   "graphs": {
+    "kdsl": 7.853056,
+    "eager_fp32": 16.122881,
+    "compile_fp32": 10.377216
+   },
+   "events": {
+    "kdsl": 7.8848,
+    "eager_fp32": 16.297984,
+    "compile_fp32": 10.712576
+   },
+   "host": {
+    "kdsl": 7.900194,
+    "eager_fp32": 16.285388,
+    "compile_fp32": 10.650337
+   }
+  },
+  "1234": {
+   "graphs": {
+    "kdsl": 7.852032,
+    "eager_fp32": 16.137729,
+    "compile_fp32": 10.405376
+   },
+   "events": {
+    "kdsl": 7.91296,
+    "eager_fp32": 16.338943,
+    "compile_fp32": 10.717184
+   },
+   "host": {
+    "kdsl": 7.920827,
+    "eager_fp32": 16.305952,
+    "compile_fp32": 10.707434
+   }
+  }
+ },
+ "errors": [
+  {
+   "seed": 1907,
+   "guards_intact": true,
+   "class": {
+    "fp32": 0.026996,
+    "compile_fp32": 0.027216
+   },
+   "fp64": 0.027133,
+   "state_class": {
+    "fp32": 0.000625
+   },
+   "fp32_vs_fp64": 0.003956,
+   "eager_tf32_vs_fp64": 4.981923,
+   "state_fp64": 0.000607,
+   "state_fp32_vs_fp64": 0.00032,
+   "state_eager_tf32_vs_fp64": 0.00032
+  },
+  {
+   "seed": 1234,
+   "guards_intact": true,
+   "class": {
+    "fp32": 0.02068,
+    "compile_fp32": 0.020606
+   },
+   "fp64": 0.020715,
+   "state_class": {
+    "fp32": 0.000674
+   },
+   "fp32_vs_fp64": 0.004078,
+   "eager_tf32_vs_fp64": 4.979012,
+   "state_fp64": 0.000624,
+   "state_fp32_vs_fp64": 0.000305,
+   "state_eager_tf32_vs_fp64": 0.000305
+  }
+ ],
+ "groups": [
+ {"count":1,"first":0,"plan":{"block":256,"grid":1,"kind":"elementwise"}},
+ {"count":1,"first":1,"plan":{"base":[256,"two_pass","contiguous"],"block":128,"chunking":"strided","kind":"bn_stats","map":"tiled","moments":"shifted","reduce_unroll":0,"split":2048,"unroll":8}},
+ {"count":2,"first":2,"plan":{"block":1024,"grid":65535,"kind":"bn_apply","vector":true}},
+ {"count":1,"first":4,"plan":{"block":256,"kind":"conv_direct","tile":[64,128,24,16,64,2,1]}},
+ {"count":1,"first":5,"plan":{"block":1024,"groups":4095,"kind":"pool","launch":"static_launch","layout":"plane","map":"tiled","narrow":true,"omax":false,"out_unroll":0,"tiles":16,"unroll":0}}
+ ]
+}

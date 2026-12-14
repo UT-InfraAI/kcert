@@ -1,0 +1,7713 @@
+{
+ "rule": "A100 Level 3 rule (MODEL_SWEEP.md): per seed and scope, the fastest same-class torch over KCert; win > 1.00 everywhere, parity >= 0.95 everywhere, else below. Strict: FP32 torch (eager_fp32, compile_fp32; eager alone where torch.compile cannot wrap the model).",
+ "device": "A100 80GB PCIe (a100@v0), a100-host host",
+ "track": "strict",
+ "seeds": [
+  1907,
+  1234
+ ],
+ "scopes": [
+  "graphs",
+  "events",
+  "host"
+ ],
+ "excluded_utc": [
+  {
+   "from": "2026-11-29T06:52:00Z",
+   "to": "2026-11-29T07:05:00Z",
+   "why": "another user's job on GPU 1 outside the shared lock (seen by #1362's readings)"
+  },
+  {
+   "from": "2026-11-29T07:22:00Z",
+   "to": "2026-11-29T07:28:59Z",
+   "why": "foreign GPU 1 load around 07:24 (#1362's readings; quiet again 07:25-07:29)"
+  },
+  {
+   "from": "2026-11-29T08:14:00Z",
+   "to": "2026-11-29T14:43:00Z",
+   "why": "another user's job on GPU 1 outside the shared lock, about 40% SM (#1034, #1445, #1446, #1459)"
+  },
+  {
+   "from": "2026-11-29T20:27:00Z",
+   "to": "2026-11-29T20:36:30Z",
+   "why": "another user's llama-server on GPU 1 outside the shared lock, 87% busy (#1470's first #45 attempt was stopped before timing)"
+  }
+ ],
+ "windows": [
+  {
+   "id": "beam-v5-g2",
+   "date": "2026-11-16",
+   "compiler": {
+    "label": "g2-main-a53eb7e7",
+    "sha256": null
+   },
+   "intervals_utc": [
+    [
+     "2026-11-16T00:00:00Z",
+     "2026-11-17T00:00:00Z"
+    ]
+   ],
+   "about": "#1-#12 rerun on the a100-host A100s with the G2 TF32 convolution (DESIGN.md, Results)"
+  },
+  {
+   "id": "sweep-integ-next",
+   "date": "2026-11-16",
+   "compiler": {
+    "label": "g2-main-a53eb7e7",
+    "sha256": null
+   },
+   "intervals_utc": [
+    [
+     "2026-11-16T00:00:00Z",
+     "2026-11-17T00:00:00Z"
+    ]
+   ],
+   "about": "the #13-#50 sweep (DESIGN.md, Results: #13-#50)"
+  },
+  {
+   "id": "rnn-34b",
+   "date": "2026-11-16",
+   "compiler": {
+    "label": "g2-main-a53eb7e7",
+    "sha256": null
+   },
+   "intervals_utc": [
+    [
+     "2026-11-16T00:00:00Z",
+     "2026-11-17T00:00:00Z"
+    ]
+   ],
+   "about": "#34 VanillaRNNHidden, transposed split-K with tanh fused (DESIGN.md, Issue #1368's correction)"
+  },
+  {
+   "id": "rnn-cell",
+   "date": "2026-11-17",
+   "compiler": {
+    "label": "g2-main-a53eb7e7",
+    "sha256": null
+   },
+   "intervals_utc": [
+    [
+     "2026-11-17T00:00:00Z",
+     "2026-11-17T03:00:00Z"
+    ]
+   ],
+   "about": "#35-#42 unrolled with the input-projection hoist and the fused LSTM/GRU cells (DESIGN.md, the fused-cell tables)"
+  },
+  {
+   "id": "softmax-row-v2",
+   "date": "2026-11-17",
+   "compiler": {
+    "label": "wrs-v2-171a7af7",
+    "sha256": null
+   },
+   "intervals_utc": [
+    [
+     "2026-11-17T00:00:00Z",
+     "2026-11-17T06:00:00Z"
+    ]
+   ],
+   "about": "#43 with the one-pass softmax (DESIGN.md, footnote 1)"
+  },
+  {
+   "id": "missing",
+   "date": "2026-11-18",
+   "compiler": {
+    "label": "main-158eb9ee",
+    "sha256": null
+   },
+   "intervals_utc": [
+    [
+     "2026-11-18T12:00:00Z",
+     "2026-11-19T06:00:00Z"
+    ]
+   ],
+   "about": "the models missing from the sweep (DESIGN.md, footnote 3)"
+  },
+  {
+   "id": "strict-opt",
+   "date": "2026-11-19",
+   "compiler": {
+    "label": "main-89913df0",
+    "sha256": null
+   },
+   "intervals_utc": [
+    [
+     "2026-11-18T12:00:00Z",
+     "2026-11-19T12:00:00Z"
+    ]
+   ],
+   "about": "strict re-search with the unfused Winograd GEMM, batched grouped GEMMs, space-to-depth and masked chains (DESIGN.md, footnote 6)"
+  },
+  {
+   "id": "netvlad",
+   "date": "2026-11-19",
+   "compiler": {
+    "label": "main-89913df0",
+    "sha256": null
+   },
+   "intervals_utc": [
+    [
+     "2026-11-19T00:00:00Z",
+     "2026-11-19T12:00:00Z"
+    ]
+   ],
+   "about": "family_bmm tiles with BN = 48 and BM = 32, packed pitched A (DESIGN.md, footnote 5)"
+  },
+  {
+   "id": "i1367",
+   "date": "2026-11-28",
+   "issue": 1367,
+   "pr": 1374,
+   "compiler": {
+    "label": "main-8d0155a0",
+    "sha256": "2238c0740795feac7b573a92ee562a36e7cc8e010a6e0e58abcb34cb8c37761e"
+   },
+   "intervals_utc": [
+    [
+     "2026-11-28T16:00:00Z",
+     "2026-11-28T20:05:00Z"
+    ]
+   ],
+   "about": "split row reductions for the NetVLAD norm chain (DESIGN.md, Issue #1367)"
+  },
+  {
+   "id": "i1365",
+   "date": "2026-11-28",
+   "issue": 1365,
+   "pr": 1417,
+   "compiler": {
+    "label": "main-8d0155a0",
+    "sha256": "2238c0740795feac7b573a92ee562a36e7cc8e010a6e0e58abcb34cb8c37761e"
+   },
+   "intervals_utc": [
+    [
+     "2026-11-28T19:00:00Z",
+     "2026-11-29T02:05:00Z"
+    ]
+   ],
+   "about": "the Level 1 tiled depthwise schedule as an opt-in conv_folds move (DESIGN.md, Issue #1365)"
+  },
+  {
+   "id": "i1377",
+   "date": "2026-11-28",
+   "issue": 1377,
+   "pr": 1398,
+   "compiler": {
+    "label": "main-8d0155a0",
+    "sha256": "2238c0740795feac7b573a92ee562a36e7cc8e010a6e0e58abcb34cb8c37761e"
+   },
+   "intervals_utc": [
+    [
+     "2026-11-28T22:00:00Z",
+     "2026-11-29T00:05:00Z"
+    ]
+   ],
+   "about": "dead-stage elimination drops #31's discarded attention-weight mean (DESIGN.md, Issue #1377)"
+  },
+  {
+   "id": "i1366",
+   "date": "2026-11-28",
+   "issue": 1366,
+   "pr": 1403,
+   "compiler": {
+    "label": "main-8d0155a0",
+    "sha256": "2238c0740795feac7b573a92ee562a36e7cc8e010a6e0e58abcb34cb8c37761e"
+   },
+   "intervals_utc": [
+    [
+     "2026-11-28T22:30:00Z",
+     "2026-11-29T01:00:00Z"
+    ]
+   ],
+   "about": "#17's expand convolutions stored into their cat slots (DESIGN.md, Issue #1366)"
+  },
+  {
+   "id": "i1368",
+   "date": "2026-11-29",
+   "issue": 1368,
+   "pr": 1399,
+   "compiler": {
+    "label": "main-8d0155a0",
+    "sha256": "2238c0740795feac7b573a92ee562a36e7cc8e010a6e0e58abcb34cb8c37761e"
+   },
+   "intervals_utc": [
+    [
+     "2026-11-28T23:30:00Z",
+     "2026-11-29T00:15:00Z"
+    ]
+   ],
+   "about": "#34's concat recurrence split into one warp-fold step per timestep, re-confirmed on the current compiler (DESIGN.md, Issue #1368)"
+  },
+  {
+   "id": "i1376",
+   "date": "2026-11-29",
+   "issue": 1376,
+   "pr": 1406,
+   "compiler": {
+    "label": "main-8d0155a0",
+    "sha256": "2238c0740795feac7b573a92ee562a36e7cc8e010a6e0e58abcb34cb8c37761e"
+   },
+   "intervals_utc": [
+    [
+     "2026-11-28T23:30:00Z",
+     "2026-11-29T00:30:00Z"
+    ]
+   ],
+   "about": "bmm_lanes for the S = 2 attention QK^T of #28 and #32; control and candidate confirmed back to back in one process (DESIGN.md, Issue #1376)"
+  },
+  {
+   "id": "i1423",
+   "date": "2026-11-29",
+   "issue": 1423,
+   "pr": 1454,
+   "compiler": {
+    "label": "main-8d0155a0",
+    "sha256": "2238c0740795feac7b573a92ee562a36e7cc8e010a6e0e58abcb34cb8c37761e"
+   },
+   "intervals_utc": [
+    [
+     "2026-11-29T04:15:00Z",
+     "2026-11-29T05:30:00Z"
+    ]
+   ],
+   "about": "the checked persistent LSTM/GRU layers as tuner groups, every layer persistent at the A100 start schedule, confirmed by beam.py (DESIGN.md, Issue #1423, A100 functional check)"
+  },
+  {
+   "id": "i1419",
+   "date": "2026-11-29",
+   "issue": 1419,
+   "pr": 1435,
+   "compiler": {
+    "label": "main-52d94cc3b",
+    "sha256": "c4d8158d5e7a72df9a857922ba6c83e0f30af7dab677cb6ee0f230f4b16533da"
+   },
+   "intervals_utc": [
+    [
+     "2026-11-29T06:00:00Z",
+     "2026-11-29T06:25:00Z"
+    ]
+   ],
+   "env": {
+    "KDSL_L3_INLINE": "1"
+   },
+   "about": "checked producer inlining (F3) for the NetVLAD chain, the published configurations re-confirmed on the current-main compiler (DESIGN.md, Issue #1419)"
+  },
+  {
+   "id": "i1445",
+   "date": "2026-11-29",
+   "issue": 1445,
+   "pr": 1460,
+   "compiler": {
+    "label": "main-52d94cc3b",
+    "sha256": "c4d8158d5e7a72df9a857922ba6c83e0f30af7dab677cb6ee0f230f4b16533da"
+   },
+   "intervals_utc": [
+    [
+     "2026-11-29T14:43:00Z",
+     "2026-11-29T16:16:00Z"
+    ]
+   ],
+   "env": {
+    "KDSL_L3_INLINE": "1"
+   },
+   "about": "F3 producer inlining as merged (KDSL_L3_INLINE=1, defaults otherwise): a one-round beam from each model's start configuration against that configuration confirmed in the same window (DESIGN.md, Issue #1445)"
+  },
+  {
+   "id": "a100-rnn-reconfirm",
+   "date": "2026-11-29",
+   "pr": 1467,
+   "compiler": {
+    "label": "main-52d94cc3b",
+    "sha256": "c4d8158d5e7a72df9a857922ba6c83e0f30af7dab677cb6ee0f230f4b16533da"
+   },
+   "intervals_utc": [
+    [
+     "2026-11-29T16:42:00Z",
+     "2026-11-29T17:19:00Z"
+    ],
+    [
+     "2026-11-29T17:42:00Z",
+     "2026-11-29T18:15:00Z"
+    ]
+   ],
+   "env": {
+    "KDSL_L3_PERSISTENT_START": "1"
+   },
+   "about": "the checked persistent LSTM/GRU layers re-confirmed through beam.py/family_persistent on both tracks (the FP64 tight rule applies), with same-window slices-8 controls for the #35-#37 and #39/#40 schedules (DESIGN.md, A100 persistent RNN re-confirmation)"
+  },
+  {
+   "id": "i1445b",
+   "date": "2026-11-29",
+   "issue": 1445,
+   "pr": 1476,
+   "compiler": {
+    "label": "main-4ff33d101",
+    "sha256": "0265c49c936d4bb71bc4c876e2f0c27de193e66344b75b0576a7ca552a04eb1b"
+   },
+   "intervals_utc": [
+    [
+     "2026-11-29T18:39:00Z",
+     "2026-11-29T19:33:00Z"
+    ]
+   ],
+   "env": {
+    "KDSL_L3_INLINE": "1"
+   },
+   "about": "#1445 E1 (transcendental producers inlined) and E2-LN (residual add into the raw-order gathered LayerNorm) on the tuner PR's branch: a 2-round beam from each start next to its same-window control (the standing records' configurations, --confirm-only); #28's receipt replays its candidate --confirm-only without KDSL_LAYERNORM_RAW (DESIGN.md, Issue #1445, E1 + E2-LN in the tuner)"
+  },
+  {
+   "id": "i1471",
+   "date": "2026-11-29",
+   "issue": 1471,
+   "pr": 1484,
+   "compiler": {
+    "label": "main-4ff33d101",
+    "sha256": "0265c49c936d4bb71bc4c876e2f0c27de193e66344b75b0576a7ca552a04eb1b"
+   },
+   "intervals_utc": [
+    [
+     "2026-11-29T21:08:00Z",
+     "2026-11-29T23:00:30Z"
+    ]
+   ],
+   "about": "#1471: family_pool's split global mean and family_bmm's BN = 16 tile (PR 1481). Runs used the branch's tuner (eb3f23a9e, then 5d43b519a after the rebase; the tuner files are main's at 3350534a2). Each is a beam from the record next to its same-window control (the standing record's configuration, --confirm-only): two seeds, every scope, the premise check (DESIGN.md, Issue #1471)"
+  },
+  {
+   "id": "i1472",
+   "date": "2026-11-30",
+   "issue": 1472,
+   "pr": 1499,
+   "compiler": {
+    "label": "main-664346b09",
+    "sha256": "102914a74803c22463ae19e3a2d752be0a63cd2125e2e6bd597a58f4ec0b0813"
+   },
+   "intervals_utc": [
+    [
+     "2026-11-30T03:14:00Z",
+     "2026-11-30T04:11:30Z"
+    ]
+   ],
+   "about": "#1472 G2-W: the warp GEMV moves (gemv_warp.py: conv_gemv_warp for 1x1 convolutions at 1x1 spatial size, gemm_warp for addmm with a Linear weight and M <= 8, through the merged loop.warp_fold_tree pass; tuner only, 'reordered'). Each is a 2-round beam from the record on the branch's tuner (2e2bee631 on main 664346b09; main 11b710e3b's tuner differs from it only by h100@v0 moves), next to its same-window control (the standing record's configuration, --confirm-only): two seeds, every scope, the premise check, A100 GPU 1 (DESIGN.md, Issue #1472)"
+  },
+  {
+   "id": "i1523",
+   "date": "2026-11-30",
+   "issue": 1523,
+   "pr": 1543,
+   "compiler": {
+    "label": "main-04697f77c",
+    "sha256": "b6c2422caba2cc4bc91ec7d80d2c131d0b6af93bad67f5ecfdd1bdf337f38468"
+   },
+   "intervals_utc": [
+    [
+     "2026-11-30T22:45:00Z",
+     "2026-11-30T23:17:30Z"
+    ]
+   ],
+   "about": "#1523: #31's P.V (stage 8, bmm 8 x 16384 x 32 x 16384, the record's FP32 bmm_folds at 143.8 ms of 168.7) replaced, one stage, in the i1377 record's configuration (issue-1523/candidate.py): tf32 the new bmm_tn_single (family_bmm.py: the transposed product as the single-pass TF32 contraction.tf32_mma_gemm, R = 64 stacked rows with small-64x64w2, g256; tuner only), strict the existing BN = 16 FP32 tile (64, 16, 16, 32, 16, 8, 2) of #1471. Confirmed --confirm-only (--class-references --phased-references, as i1377) on branch claude/issue-1523 between two same-window controls (the i1377 record's receipt, --confirm-only): two seeds, every scope, the premise check, A100 GPU 1 (DESIGN.md, Issue #1523)"
+  }
+ ],
+ "models": [
+  {
+   "n": 1,
+   "name": "MLP",
+   "track": "strict",
+   "decision": "win",
+   "reason": null,
+   "min_ratio": 1.0559,
+   "ratios": {
+    "1907": {
+     "graphs": 1.0559,
+     "events": 1.0707,
+     "host": 1.0716
+    },
+    "1234": {
+     "graphs": 1.0578,
+     "events": 1.0775,
+     "host": 1.0763
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "graphs": {
+      "kdsl": 11.081728,
+      "eager_fp32": 11.821056,
+      "compile_fp32": 11.701248
+     },
+     "events": {
+      "kdsl": 11.122688,
+      "eager_fp32": 11.908608,
+      "compile_fp32": 11.984896
+     },
+     "host": {
+      "kdsl": 11.041759,
+      "eager_fp32": 11.832705,
+      "compile_fp32": 11.933119
+     }
+    },
+    "1234": {
+     "graphs": {
+      "kdsl": 11.076608,
+      "eager_fp32": 11.857408,
+      "compile_fp32": 11.71712
+     },
+     "events": {
+      "kdsl": 11.113472,
+      "eager_fp32": 11.974656,
+      "compile_fp32": 12.0192
+     },
+     "host": {
+      "kdsl": 11.064073,
+      "eager_fp32": 11.908736,
+      "compile_fp32": 11.97543
+     }
+    }
+   },
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "window": "beam-v5-g2",
+   "date": "2026-11-16",
+   "issue": null,
+   "pr": null,
+   "source": "outputs:beam-v5-g2/01/beam.json",
+   "compiler": {
+    "label": "g2-main-a53eb7e7",
+    "sha256": null
+   },
+   "timing": {
+    "receipt": "outputs:beam-v5-g2/01/beam.json",
+    "end_utc": "2026-11-16T02:03:51Z"
+   },
+   "env": {},
+   "flags": {},
+   "note": null,
+   "errors": [
+    {
+     "seed": 1907,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.009173,
+      "compile_fp32": 0.009173
+     },
+     "fp64": 0.006314,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.00753,
+     "eager_tf32_vs_fp64": 1.222061,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0
+    },
+    {
+     "seed": 1234,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.008751,
+      "compile_fp32": 0.008751
+     },
+     "fp64": 0.007257,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.007749,
+     "eager_tf32_vs_fp64": 1.252882,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0
+    }
+   ],
+   "config": {
+    "file": "configs/01-strict.json",
+    "sha256": "0cce6b21db8c16cd65ee86206c72eea8abb6178806cfba6258fc1f8f52a20837",
+    "groups": 5,
+    "summary": "elementwise x2, gemm_splitk x2, gemm_tiles x1"
+   }
+  },
+  {
+   "n": 2,
+   "name": "ShallowWideMLP",
+   "track": "strict",
+   "decision": "win",
+   "reason": null,
+   "min_ratio": 1.0824,
+   "ratios": {
+    "1907": {
+     "graphs": 1.0898,
+     "events": 1.0941,
+     "host": 1.1001
+    },
+    "1234": {
+     "graphs": 1.0932,
+     "events": 1.0824,
+     "host": 1.0934
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "graphs": {
+      "kdsl": 34.098688,
+      "eager_fp32": 37.161985,
+      "compile_fp32": 39.901695
+     },
+     "events": {
+      "kdsl": 34.24,
+      "eager_fp32": 37.462017,
+      "compile_fp32": 40.341503
+     },
+     "host": {
+      "kdsl": 34.298575,
+      "eager_fp32": 37.731183,
+      "compile_fp32": 40.335477
+     }
+    },
+    "1234": {
+     "graphs": {
+      "kdsl": 34.283007,
+      "eager_fp32": 37.477377,
+      "compile_fp32": 40.153599
+     },
+     "events": {
+      "kdsl": 34.575872,
+      "eager_fp32": 37.425665,
+      "compile_fp32": 40.372736
+     },
+     "host": {
+      "kdsl": 34.296337,
+      "eager_fp32": 37.499925,
+      "compile_fp32": 40.598154
+     }
+    }
+   },
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "window": "beam-v5-g2",
+   "date": "2026-11-16",
+   "issue": null,
+   "pr": null,
+   "source": "outputs:beam-v5-g2/02/beam.json",
+   "compiler": {
+    "label": "g2-main-a53eb7e7",
+    "sha256": null
+   },
+   "timing": {
+    "receipt": "outputs:beam-v5-g2/02/beam.json",
+    "end_utc": "2026-11-16T02:29:33Z"
+   },
+   "env": {},
+   "flags": {},
+   "note": null,
+   "errors": [
+    {
+     "seed": 1907,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.010417,
+      "compile_fp32": 0.009245
+     },
+     "fp64": 0.006414,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.009116,
+     "eager_tf32_vs_fp64": 1.421335,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0
+    },
+    {
+     "seed": 1234,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.010227,
+      "compile_fp32": 0.009657
+     },
+     "fp64": 0.00663,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.009735,
+     "eager_tf32_vs_fp64": 1.363248,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0
+    }
+   ],
+   "config": {
+    "file": "configs/02-strict.json",
+    "sha256": "19c1cb5268d0dd8dd9beb7b6086c3b598827d4dc55d31fcb10cc602fd06bebdd",
+    "groups": 4,
+    "summary": "elementwise x1, gemm_splitk x3"
+   }
+  },
+  {
+   "n": 3,
+   "name": "DeepNarrowMLP",
+   "track": "strict",
+   "decision": "parity",
+   "reason": null,
+   "min_ratio": 0.9929,
+   "ratios": {
+    "1907": {
+     "graphs": 0.9941,
+     "events": 1.0257,
+     "host": 1.0221
+    },
+    "1234": {
+     "graphs": 0.9929,
+     "events": 1.0273,
+     "host": 1.0268
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "graphs": {
+      "kdsl": 4.182016,
+      "eager_fp32": 4.884992,
+      "compile_fp32": 4.15744
+     },
+     "events": {
+      "kdsl": 4.243456,
+      "eager_fp32": 4.980736,
+      "compile_fp32": 4.352512
+     },
+     "host": {
+      "kdsl": 4.217327,
+      "eager_fp32": 4.981171,
+      "compile_fp32": 4.310353
+     }
+    },
+    "1234": {
+     "graphs": {
+      "kdsl": 4.210688,
+      "eager_fp32": 4.911104,
+      "compile_fp32": 4.180992
+     },
+     "events": {
+      "kdsl": 4.275712,
+      "eager_fp32": 5.005312,
+      "compile_fp32": 4.392448
+     },
+     "host": {
+      "kdsl": 4.25255,
+      "eager_fp32": 4.98831,
+      "compile_fp32": 4.366401
+     }
+    }
+   },
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "window": "beam-v5-g2",
+   "date": "2026-11-16",
+   "issue": null,
+   "pr": null,
+   "source": "outputs:beam-v5-g2/03/beam.json",
+   "compiler": {
+    "label": "g2-main-a53eb7e7",
+    "sha256": null
+   },
+   "timing": {
+    "receipt": "outputs:beam-v5-g2/03/beam.json",
+    "end_utc": "2026-11-16T02:35:48Z"
+   },
+   "env": {},
+   "flags": {},
+   "note": null,
+   "errors": [
+    {
+     "seed": 1907,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.000223,
+      "compile_fp32": 0.000258
+     },
+     "fp64": 0.000369,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.000392,
+     "eager_tf32_vs_fp64": 0.123009,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0
+    },
+    {
+     "seed": 1234,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.000241,
+      "compile_fp32": 0.00022
+     },
+     "fp64": 0.000409,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.000409,
+     "eager_tf32_vs_fp64": 0.127095,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0
+    }
+   ],
+   "config": {
+    "file": "configs/03-strict.json",
+    "sha256": "ca1dfeab6b2e12319bd547b887cf705921fa952db6adcb4439e85a4904ef1667",
+    "groups": 17,
+    "summary": "gemm_splitk x16, gemm_tiles x1"
+   }
+  },
+  {
+   "n": 4,
+   "name": "LeNet5",
+   "track": "strict",
+   "decision": "win",
+   "reason": null,
+   "min_ratio": 1.7238,
+   "ratios": {
+    "1907": {
+     "graphs": 1.7238,
+     "events": 1.8643,
+     "host": 1.8311
+    },
+    "1234": {
+     "graphs": 1.7288,
+     "events": 1.8776,
+     "host": 1.8411
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "graphs": {
+      "kdsl": 0.776704,
+      "eager_fp32": 1.509376,
+      "compile_fp32": 1.33888
+     },
+     "events": {
+      "kdsl": 0.80384,
+      "eager_fp32": 1.577472,
+      "compile_fp32": 1.498624
+     },
+     "host": {
+      "kdsl": 0.81499,
+      "eager_fp32": 1.572269,
+      "compile_fp32": 1.492317
+     }
+    },
+    "1234": {
+     "graphs": {
+      "kdsl": 0.774144,
+      "eager_fp32": 1.511424,
+      "compile_fp32": 1.338368
+     },
+     "events": {
+      "kdsl": 0.807424,
+      "eager_fp32": 1.581568,
+      "compile_fp32": 1.516032
+     },
+     "host": {
+      "kdsl": 0.815629,
+      "eager_fp32": 1.576325,
+      "compile_fp32": 1.501682
+     }
+    }
+   },
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "window": "beam-v5-g2",
+   "date": "2026-11-16",
+   "issue": null,
+   "pr": null,
+   "source": "outputs:beam-v5-g2/04/beam.json",
+   "compiler": {
+    "label": "g2-main-a53eb7e7",
+    "sha256": null
+   },
+   "timing": {
+    "receipt": "outputs:beam-v5-g2/04/beam.json",
+    "end_utc": "2026-11-16T01:51:56Z"
+   },
+   "env": {},
+   "flags": {},
+   "note": null,
+   "errors": [
+    {
+     "seed": 1907,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.000518,
+      "compile_fp32": 0.000643
+     },
+     "fp64": 0.000573,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.00039,
+     "eager_tf32_vs_fp64": 0.619321,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0
+    },
+    {
+     "seed": 1234,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.000481,
+      "compile_fp32": 0.000575
+     },
+     "fp64": 0.000538,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.000369,
+     "eager_tf32_vs_fp64": 0.672474,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0
+    }
+   ],
+   "config": {
+    "file": "configs/04-strict.json",
+    "sha256": "74289b660c18422d17993b6590da8e3deb37cb8826e27ce303a4aa71a8fe1558",
+    "groups": 7,
+    "summary": "conv_direct x1, conv_folds x1, gemm_folds x1, gemm_splitk x1, gemm_tiles x1, pool x2"
+   }
+  },
+  {
+   "n": 5,
+   "name": "AlexNet",
+   "track": "strict",
+   "decision": "parity",
+   "reason": null,
+   "min_ratio": 0.9923,
+   "ratios": {
+    "1907": {
+     "graphs": 1.0003,
+     "events": 0.9923,
+     "host": 0.9935
+    },
+    "1234": {
+     "graphs": 1.0049,
+     "events": 1.0127,
+     "host": 0.9981
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "graphs": {
+      "kdsl": 85.460991,
+      "eager_fp32": 85.48864,
+      "compile_fp32": 90.803711
+     },
+     "events": {
+      "kdsl": 87.163906,
+      "eager_fp32": 86.490112,
+      "compile_fp32": 92.453888
+     },
+     "host": {
+      "kdsl": 87.318028,
+      "eager_fp32": 86.749405,
+      "compile_fp32": 93.599941
+     }
+    },
+    "1234": {
+     "graphs": {
+      "kdsl": 86.292992,
+      "eager_fp32": 86.711807,
+      "compile_fp32": 93.199871
+     },
+     "events": {
+      "kdsl": 85.972481,
+      "eager_fp32": 87.067646,
+      "compile_fp32": 93.613056
+     },
+     "host": {
+      "kdsl": 86.882065,
+      "eager_fp32": 86.719316,
+      "compile_fp32": 92.885742
+     }
+    }
+   },
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "window": "strict-opt",
+   "date": "2026-11-19",
+   "issue": null,
+   "pr": null,
+   "source": "outputs:strict-opt/05/beam.json",
+   "compiler": {
+    "label": "main-89913df0",
+    "sha256": null
+   },
+   "timing": {
+    "receipt": "outputs:strict-opt/05/beam.json",
+    "end_utc": "2026-11-19T00:08:55Z"
+   },
+   "env": {},
+   "flags": {},
+   "note": null,
+   "errors": [
+    {
+     "seed": 1907,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.000195,
+      "compile_fp32": 0.000202
+     },
+     "fp64": 0.000118,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.000176,
+     "eager_tf32_vs_fp64": 0.068063,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0
+    },
+    {
+     "seed": 1234,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.000183,
+      "compile_fp32": 0.000186
+     },
+     "fp64": 0.00012,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.000187,
+     "eager_tf32_vs_fp64": 0.072244,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0
+    }
+   ],
+   "superseded": [
+    {
+     "window": "beam-v5-g2",
+     "date": "2026-11-16",
+     "source": "outputs:beam-v5-g2/05/beam.json",
+     "decision": "below",
+     "min_ratio": 0.766,
+     "model_tier": "tight"
+    }
+   ],
+   "config": {
+    "file": "configs/05-strict.json",
+    "sha256": "328d6f45224172db3628e741f071e4a3620b3633293daf8aa0952293a8b90abd",
+    "groups": 11,
+    "summary": "conv_fft x1, conv_s2d x1, conv_winograd_gemm x3, gemm_splitk x3, pool x3"
+   }
+  },
+  {
+   "n": 6,
+   "name": "GoogleNetInceptionModule",
+   "track": "strict",
+   "decision": "win",
+   "reason": null,
+   "min_ratio": 1.3226,
+   "ratios": {
+    "1907": {
+     "graphs": 1.3302,
+     "events": 1.3226,
+     "host": 1.3362
+    },
+    "1234": {
+     "graphs": 1.3264,
+     "events": 1.3244,
+     "host": 1.328
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "graphs": {
+      "kdsl": 25.85088,
+      "eager_fp32": 34.387457,
+      "compile_fp32": 50.401281
+     },
+     "events": {
+      "kdsl": 26.181632,
+      "eager_fp32": 34.62656,
+      "compile_fp32": 50.865665
+     },
+     "host": {
+      "kdsl": 26.120869,
+      "eager_fp32": 34.901599,
+      "compile_fp32": 51.217269
+     }
+    },
+    "1234": {
+     "graphs": {
+      "kdsl": 26.146304,
+      "eager_fp32": 34.681345,
+      "compile_fp32": 50.759169
+     },
+     "events": {
+      "kdsl": 26.166272,
+      "eager_fp32": 34.655743,
+      "compile_fp32": 51.103231
+     },
+     "host": {
+      "kdsl": 26.306278,
+      "eager_fp32": 34.935963,
+      "compile_fp32": 51.199538
+     }
+    }
+   },
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "window": "strict-opt",
+   "date": "2026-11-19",
+   "issue": null,
+   "pr": null,
+   "source": "outputs:strict-opt/06/beam.json",
+   "compiler": {
+    "label": "main-89913df0",
+    "sha256": null
+   },
+   "timing": {
+    "receipt": "outputs:strict-opt/06/beam.json",
+    "end_utc": "2026-11-19T10:29:17Z"
+   },
+   "env": {},
+   "flags": {},
+   "note": null,
+   "errors": [
+    {
+     "seed": 1907,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.002259,
+      "compile_fp32": 0.007487
+     },
+     "fp64": 0.011712,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.011712,
+     "eager_tf32_vs_fp64": 6.091168,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0
+    },
+    {
+     "seed": 1234,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.002504,
+      "compile_fp32": 0.00816
+     },
+     "fp64": 0.012274,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.012274,
+     "eager_tf32_vs_fp64": 6.023369,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0
+    }
+   ],
+   "superseded": [
+    {
+     "window": "beam-v5-g2",
+     "date": "2026-11-16",
+     "source": "outputs:beam-v5-g2/06/beam.json",
+     "decision": "win",
+     "min_ratio": 1.1707,
+     "model_tier": "tight"
+    }
+   ],
+   "config": {
+    "file": "configs/06-strict.json",
+    "sha256": "6ef2a9ba46204030ab5ac18fc3bf676f11fd1717434955bf5e5b844ecbdacc61",
+    "groups": 8,
+    "summary": "cat x1, conv_direct x1, conv_grouped_gemm x4, conv_winograd x1, pool x1"
+   }
+  },
+  {
+   "n": 7,
+   "name": "GoogleNetInceptionV1",
+   "track": "strict",
+   "decision": "win",
+   "reason": null,
+   "min_ratio": 1.3448,
+   "ratios": {
+    "1907": {
+     "graphs": 1.3458,
+     "events": 1.4719,
+     "host": 1.459
+    },
+    "1234": {
+     "graphs": 1.3448,
+     "events": 1.4734,
+     "host": 1.4599
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "graphs": {
+      "kdsl": 3.44832,
+      "eager_fp32": 5.11488,
+      "compile_fp32": 4.640768
+     },
+     "events": {
+      "kdsl": 3.70176,
+      "eager_fp32": 5.448704,
+      "compile_fp32": 5.495808
+     },
+     "host": {
+      "kdsl": 3.716815,
+      "eager_fp32": 5.425993,
+      "compile_fp32": 5.422972
+     }
+    },
+    "1234": {
+     "graphs": {
+      "kdsl": 3.446272,
+      "eager_fp32": 5.121024,
+      "compile_fp32": 4.634624
+     },
+     "events": {
+      "kdsl": 3.700736,
+      "eager_fp32": 5.4528,
+      "compile_fp32": 5.523968
+     },
+     "host": {
+      "kdsl": 3.713862,
+      "eager_fp32": 5.421778,
+      "compile_fp32": 5.457015
+     }
+    }
+   },
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "window": "strict-opt",
+   "date": "2026-11-19",
+   "issue": null,
+   "pr": null,
+   "source": "outputs:strict-opt/07/beam.json",
+   "compiler": {
+    "label": "main-89913df0",
+    "sha256": null
+   },
+   "timing": {
+    "receipt": "outputs:strict-opt/07/beam.json",
+    "end_utc": "2026-11-19T10:21:25Z"
+   },
+   "env": {},
+   "flags": {},
+   "note": null,
+   "errors": [
+    {
+     "seed": 1907,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.000706,
+      "compile_fp32": 0.000742
+     },
+     "fp64": 0.000705,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.000101,
+     "eager_tf32_vs_fp64": 0.142694,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0
+    },
+    {
+     "seed": 1234,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.0007,
+      "compile_fp32": 0.0007
+     },
+     "fp64": 0.000649,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.000118,
+     "eager_tf32_vs_fp64": 0.130224,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0
+    }
+   ],
+   "superseded": [
+    {
+     "window": "beam-v5-g2",
+     "date": "2026-11-16",
+     "source": "outputs:beam-v5-g2/07/beam.json",
+     "decision": "win",
+     "min_ratio": 1.1236,
+     "model_tier": "tight"
+    }
+   ],
+   "config": {
+    "file": "configs/07-strict.json",
+    "sha256": "c90008ea1cb8797d2e9c06b828ddb022f435ee68c1643aca603ed2718ba21979",
+    "groups": 81,
+    "summary": "cat x9, conv_direct x16, conv_gemm x19, conv_grouped_gemm x12, conv_winograd_gemm x10, gemm_tiles x1, pool x14"
+   }
+  },
+  {
+   "n": 8,
+   "name": "ResNetBasicBlock",
+   "track": "strict",
+   "decision": "parity",
+   "reason": null,
+   "min_ratio": 0.9912,
+   "ratios": {
+    "1907": {
+     "graphs": 0.9928,
+     "events": 1.0508,
+     "host": 1.0424
+    },
+    "1234": {
+     "graphs": 0.9912,
+     "events": 1.0498,
+     "host": 1.051
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "graphs": {
+      "kdsl": 2.61376,
+      "eager_fp32": 3.575808,
+      "compile_fp32": 2.594816
+     },
+     "events": {
+      "kdsl": 2.6624,
+      "eager_fp32": 3.652608,
+      "compile_fp32": 2.797568
+     },
+     "host": {
+      "kdsl": 2.668299,
+      "eager_fp32": 3.652816,
+      "compile_fp32": 2.781544
+     }
+    },
+    "1234": {
+     "graphs": {
+      "kdsl": 2.61376,
+      "eager_fp32": 3.578368,
+      "compile_fp32": 2.59072
+     },
+     "events": {
+      "kdsl": 2.661376,
+      "eager_fp32": 3.65312,
+      "compile_fp32": 2.793984
+     },
+     "host": {
+      "kdsl": 2.657671,
+      "eager_fp32": 3.638645,
+      "compile_fp32": 2.793338
+     }
+    }
+   },
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "window": "beam-v5-g2",
+   "date": "2026-11-16",
+   "issue": null,
+   "pr": null,
+   "source": "outputs:beam-v5-g2/08/beam.json",
+   "compiler": {
+    "label": "g2-main-a53eb7e7",
+    "sha256": null
+   },
+   "timing": {
+    "receipt": "outputs:beam-v5-g2/08/beam.json",
+    "end_utc": "2026-11-16T02:42:44Z"
+   },
+   "env": {
+    "KDSL_L3_COUNTERS": "0"
+   },
+   "flags": {},
+   "note": "the configuration predates the counter batch (generic-fusion M0); on today's tuner it replays with KDSL_L3_COUNTERS=0 (#1459)",
+   "errors": [
+    {
+     "seed": 1907,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.267508,
+      "compile_fp32": 0.268905
+     },
+     "fp64": 0.267131,
+     "state_class": {
+      "fp32": 0.000733
+     },
+     "fp32_vs_fp64": 0.022728,
+     "eager_tf32_vs_fp64": 17.515356,
+     "state_fp64": 0.000773,
+     "state_fp32_vs_fp64": 0.000279,
+     "state_eager_tf32_vs_fp64": 0.1475
+    },
+    {
+     "seed": 1234,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.141592,
+      "compile_fp32": 0.143805
+     },
+     "fp64": 0.1406,
+     "state_class": {
+      "fp32": 0.001047
+     },
+     "fp32_vs_fp64": 0.022402,
+     "eager_tf32_vs_fp64": 16.662556,
+     "state_fp64": 0.001056,
+     "state_fp32_vs_fp64": 0.000279,
+     "state_eager_tf32_vs_fp64": 0.147344
+    }
+   ],
+   "attempts": [
+    {
+     "window": "strict-opt",
+     "date": "2026-11-19",
+     "issue": null,
+     "pr": null,
+     "source": "outputs:strict-opt/08/beam.json",
+     "compiler": {
+      "label": "main-89913df0",
+      "sha256": null
+     },
+     "reason": "not replaced: the beam-v5-g2 row stood (DESIGN.md, footnote 6)",
+     "decision": "below",
+     "min_ratio": 0.9253
+    }
+   ],
+   "config": {
+    "file": "configs/08-strict.json",
+    "sha256": "d328dc8355554ff34e6306d28d441447f6920d577eaa7a091f4979d9d2bb3fde",
+    "groups": 12,
+    "summary": "bn_apply x3, bn_stats x3, conv_direct x2, conv_winograd x1, elementwise x3"
+   }
+  },
+  {
+   "n": 9,
+   "name": "ResNet18",
+   "track": "strict",
+   "decision": "win",
+   "reason": null,
+   "min_ratio": 1.3474,
+   "ratios": {
+    "1907": {
+     "graphs": 1.3474,
+     "events": 1.963,
+     "host": 1.8676
+    },
+    "1234": {
+     "graphs": 1.3517,
+     "events": 1.963,
+     "host": 1.9093
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "graphs": {
+      "kdsl": 1.114112,
+      "eager_fp32": 1.501184,
+      "compile_fp32": 1.667072
+     },
+     "events": {
+      "kdsl": 1.32864,
+      "eager_fp32": 2.608128,
+      "compile_fp32": 2.720768
+     },
+     "host": {
+      "kdsl": 1.346284,
+      "eager_fp32": 2.514297,
+      "compile_fp32": 2.631304
+     }
+    },
+    "1234": {
+     "graphs": {
+      "kdsl": 1.112064,
+      "eager_fp32": 1.503232,
+      "compile_fp32": 1.659904
+     },
+     "events": {
+      "kdsl": 1.327104,
+      "eager_fp32": 2.605056,
+      "compile_fp32": 2.765312
+     },
+     "host": {
+      "kdsl": 1.346189,
+      "eager_fp32": 2.570214,
+      "compile_fp32": 2.737485
+     }
+    }
+   },
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "window": "strict-opt",
+   "date": "2026-11-19",
+   "issue": null,
+   "pr": null,
+   "source": "outputs:strict-opt/09/beam.json",
+   "compiler": {
+    "label": "main-89913df0",
+    "sha256": null
+   },
+   "timing": {
+    "receipt": "outputs:strict-opt/09/beam.json",
+    "end_utc": "2026-11-19T09:08:42Z"
+   },
+   "env": {},
+   "flags": {},
+   "note": null,
+   "errors": [
+    {
+     "seed": 1907,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.022077,
+      "compile_fp32": 0.024056
+     },
+     "fp64": 0.028802,
+     "state_class": {
+      "fp32": 0.002201
+     },
+     "fp32_vs_fp64": 0.011663,
+     "eager_tf32_vs_fp64": 13.214882,
+     "state_fp64": 0.002241,
+     "state_fp32_vs_fp64": 0.000634,
+     "state_eager_tf32_vs_fp64": 0.79142
+    },
+    {
+     "seed": 1234,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.01823,
+      "compile_fp32": 0.019224
+     },
+     "fp64": 0.02218,
+     "state_class": {
+      "fp32": 0.001522
+     },
+     "fp32_vs_fp64": 0.01182,
+     "eager_tf32_vs_fp64": 11.199852,
+     "state_fp64": 0.001575,
+     "state_fp32_vs_fp64": 0.0007,
+     "state_eager_tf32_vs_fp64": 0.662847
+    }
+   ],
+   "superseded": [
+    {
+     "window": "beam-v5-g2",
+     "date": "2026-11-16",
+     "source": "outputs:beam-v5-g2/09/beam.json",
+     "decision": "win",
+     "min_ratio": 1.0376,
+     "model_tier": "tight"
+    }
+   ],
+   "config": {
+    "file": "configs/09-strict.json",
+    "sha256": "eee80170c2aa3b440231191e4335d874cc70b065db15678937dac6b05c16a70c",
+    "groups": 70,
+    "summary": "bn_apply x20, bn_stats x20, conv_gemm x7, conv_winograd_gemm x13, elementwise x7, gemm_padded x1, pool x2"
+   }
+  },
+  {
+   "n": 10,
+   "name": "ResNet101",
+   "track": "strict",
+   "decision": "win",
+   "reason": null,
+   "min_ratio": 1.1436,
+   "ratios": {
+    "1907": {
+     "graphs": 1.1622,
+     "events": 1.1457,
+     "host": 1.1436
+    },
+    "1234": {
+     "graphs": 1.1633,
+     "events": 1.1474,
+     "host": 1.1452
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "graphs": {
+      "kdsl": 13.932544,
+      "eager_fp32": 16.192,
+      "compile_fp32": 22.842367
+     },
+     "events": {
+      "kdsl": 14.821376,
+      "eager_fp32": 16.980991,
+      "compile_fp32": 24.666112
+     },
+     "host": {
+      "kdsl": 14.840656,
+      "eager_fp32": 16.972001,
+      "compile_fp32": 24.580007
+     }
+    },
+    "1234": {
+     "graphs": {
+      "kdsl": 13.887488,
+      "eager_fp32": 16.155136,
+      "compile_fp32": 22.763008
+     },
+     "events": {
+      "kdsl": 14.78144,
+      "eager_fp32": 16.96,
+      "compile_fp32": 25.083904
+     },
+     "host": {
+      "kdsl": 14.856696,
+      "eager_fp32": 17.013264,
+      "compile_fp32": 25.328181
+     }
+    }
+   },
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "model_tier": "loose",
+   "model_tier_rule": "class",
+   "window": "strict-opt",
+   "date": "2026-11-19",
+   "issue": null,
+   "pr": null,
+   "source": "outputs:strict-opt/10/beam.json",
+   "compiler": {
+    "label": "main-89913df0",
+    "sha256": null
+   },
+   "timing": {
+    "receipt": "outputs:strict-opt/10/beam.json",
+    "end_utc": "2026-11-18T22:15:43Z"
+   },
+   "env": {},
+   "flags": {},
+   "note": null,
+   "errors": [
+    {
+     "seed": 1907,
+     "guards_intact": true,
+     "class": {
+      "fp32": 4.638584,
+      "compile_fp32": 5.641443
+     },
+     "fp64": 4.401465,
+     "state_class": {
+      "fp32": 0.230024
+     },
+     "fp32_vs_fp64": 2.09455,
+     "eager_tf32_vs_fp64": 1635.587407,
+     "state_fp64": 0.238998,
+     "state_fp32_vs_fp64": 0.114368,
+     "state_eager_tf32_vs_fp64": 89.056015
+    },
+    {
+     "seed": 1234,
+     "guards_intact": true,
+     "class": {
+      "fp32": 4.158107,
+      "compile_fp32": 5.198193
+     },
+     "fp64": 4.600906,
+     "state_class": {
+      "fp32": 0.218252
+     },
+     "fp32_vs_fp64": 2.336722,
+     "eager_tf32_vs_fp64": 1467.959328,
+     "state_fp64": 0.241102,
+     "state_fp32_vs_fp64": 0.11443,
+     "state_eager_tf32_vs_fp64": 89.252242
+    }
+   ],
+   "superseded": [
+    {
+     "window": "beam-v5-g2",
+     "date": "2026-11-16",
+     "source": "outputs:beam-v5-g2/10/beam.json",
+     "decision": "below",
+     "min_ratio": 0.9045,
+     "model_tier": "loose"
+    }
+   ],
+   "config": {
+    "file": "configs/10-strict.json",
+    "sha256": "00db22412a0023551141f6832b5ccffd4421989466ae3a434620350209ab3e38",
+    "groups": 349,
+    "summary": "bn_apply x104, bn_stats x104, conv_direct x45, conv_gemm x14, conv_grouped_gemm x17, conv_winograd x3, conv_winograd_gemm x25, elementwise x34, gemm_tiles x1, pool x2"
+   }
+  },
+  {
+   "n": 11,
+   "name": "VGG16",
+   "track": "strict",
+   "decision": "win",
+   "reason": null,
+   "min_ratio": 1.0695,
+   "ratios": {
+    "1907": {
+     "graphs": 1.0695,
+     "events": 1.1111,
+     "host": 1.1073
+    },
+    "1234": {
+     "graphs": 1.0711,
+     "events": 1.1161,
+     "host": 1.1098
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "graphs": {
+      "kdsl": 12.645888,
+      "eager_fp32": 20.602368,
+      "compile_fp32": 13.52448
+     },
+     "events": {
+      "kdsl": 12.692992,
+      "eager_fp32": 20.95104,
+      "compile_fp32": 14.103552
+     },
+     "host": {
+      "kdsl": 12.687644,
+      "eager_fp32": 20.863708,
+      "compile_fp32": 14.048677
+     }
+    },
+    "1234": {
+     "graphs": {
+      "kdsl": 12.640768,
+      "eager_fp32": 20.69248,
+      "compile_fp32": 13.539328
+     },
+     "events": {
+      "kdsl": 12.711424,
+      "eager_fp32": 20.959231,
+      "compile_fp32": 14.187008
+     },
+     "host": {
+      "kdsl": 12.70109,
+      "eager_fp32": 20.884684,
+      "compile_fp32": 14.095324
+     }
+    }
+   },
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "window": "strict-opt",
+   "date": "2026-11-19",
+   "issue": null,
+   "pr": null,
+   "source": "outputs:strict-opt/11/beam.json",
+   "compiler": {
+    "label": "main-89913df0",
+    "sha256": null
+   },
+   "timing": {
+    "receipt": "outputs:strict-opt/11/beam.json",
+    "end_utc": "2026-11-18T17:51:54Z"
+   },
+   "env": {},
+   "flags": {},
+   "note": null,
+   "errors": [
+    {
+     "seed": 1907,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.000237,
+      "compile_fp32": 0.000238
+     },
+     "fp64": 0.000235,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 3.2e-05,
+     "eager_tf32_vs_fp64": 0.04132,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0
+    },
+    {
+     "seed": 1234,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.000312,
+      "compile_fp32": 0.00033
+     },
+     "fp64": 0.0003,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 3.7e-05,
+     "eager_tf32_vs_fp64": 0.039603,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0
+    }
+   ],
+   "superseded": [
+    {
+     "window": "beam-v5-g2",
+     "date": "2026-11-16",
+     "source": "outputs:beam-v5-g2/11/beam.json",
+     "decision": "below",
+     "min_ratio": 0.7028,
+     "model_tier": "tight"
+    }
+   ],
+   "config": {
+    "file": "configs/11-strict.json",
+    "sha256": "f5abd2b0112d6924736131fd0a0035c81e855e66e64cacc3278bc5237a80966c",
+    "groups": 21,
+    "summary": "conv_direct x1, conv_winograd x3, conv_winograd_gemm x9, gemm_splitk_t x2, gemm_tiles x1, pool x5"
+   }
+  },
+  {
+   "n": 12,
+   "name": "VGG19",
+   "track": "strict",
+   "decision": "win",
+   "reason": null,
+   "min_ratio": 1.0951,
+   "ratios": {
+    "1907": {
+     "graphs": 1.0951,
+     "events": 1.1263,
+     "host": 1.1215
+    },
+    "1234": {
+     "graphs": 1.0956,
+     "events": 1.128,
+     "host": 1.1254
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "graphs": {
+      "kdsl": 15.479296,
+      "eager_fp32": 26.920448,
+      "compile_fp32": 16.951808
+     },
+     "events": {
+      "kdsl": 15.573504,
+      "eager_fp32": 27.326977,
+      "compile_fp32": 17.540095
+     },
+     "host": {
+      "kdsl": 15.666293,
+      "eager_fp32": 27.379886,
+      "compile_fp32": 17.569196
+     }
+    },
+    "1234": {
+     "graphs": {
+      "kdsl": 15.641088,
+      "eager_fp32": 27.140608,
+      "compile_fp32": 17.13664
+     },
+     "events": {
+      "kdsl": 15.726592,
+      "eager_fp32": 27.63008,
+      "compile_fp32": 17.739264
+     },
+     "host": {
+      "kdsl": 15.758694,
+      "eager_fp32": 27.532954,
+      "compile_fp32": 17.735325
+     }
+    }
+   },
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "window": "strict-opt",
+   "date": "2026-11-19",
+   "issue": null,
+   "pr": null,
+   "source": "outputs:strict-opt/12/beam.json",
+   "compiler": {
+    "label": "main-89913df0",
+    "sha256": null
+   },
+   "timing": {
+    "receipt": "outputs:strict-opt/12/beam.json",
+    "end_utc": "2026-11-18T21:15:06Z"
+   },
+   "env": {},
+   "flags": {},
+   "note": null,
+   "errors": [
+    {
+     "seed": 1907,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.000257,
+      "compile_fp32": 0.000248
+     },
+     "fp64": 0.000234,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 3.6e-05,
+     "eager_tf32_vs_fp64": 0.050541,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0
+    },
+    {
+     "seed": 1234,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.000242,
+      "compile_fp32": 0.000256
+     },
+     "fp64": 0.000239,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 3.9e-05,
+     "eager_tf32_vs_fp64": 0.052738,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0
+    }
+   ],
+   "superseded": [
+    {
+     "window": "beam-v5-g2",
+     "date": "2026-11-16",
+     "source": "outputs:beam-v5-g2/12/beam.json",
+     "decision": "below",
+     "min_ratio": 0.6804,
+     "model_tier": "tight"
+    }
+   ],
+   "config": {
+    "file": "configs/12-strict.json",
+    "sha256": "ba2e090eb3cd800518f58b20146e30fafd6f855831cc879456da33d3dabb947a",
+    "groups": 24,
+    "summary": "conv_direct x1, conv_winograd x3, conv_winograd_gemm x12, gemm_splitk_t x2, gemm_tiles x1, pool x5"
+   }
+  },
+  {
+   "n": 13,
+   "name": "DenseNet121TransitionLayer",
+   "track": "strict",
+   "decision": "win",
+   "reason": null,
+   "min_ratio": 1.3214,
+   "ratios": {
+    "1907": {
+     "graphs": 1.3214,
+     "events": 1.3586,
+     "host": 1.3481
+    },
+    "1234": {
+     "graphs": 1.3252,
+     "events": 1.3544,
+     "host": 1.3518
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "graphs": {
+      "kdsl": 7.853056,
+      "eager_fp32": 16.122881,
+      "compile_fp32": 10.377216
+     },
+     "events": {
+      "kdsl": 7.8848,
+      "eager_fp32": 16.297984,
+      "compile_fp32": 10.712576
+     },
+     "host": {
+      "kdsl": 7.900194,
+      "eager_fp32": 16.285388,
+      "compile_fp32": 10.650337
+     }
+    },
+    "1234": {
+     "graphs": {
+      "kdsl": 7.852032,
+      "eager_fp32": 16.137729,
+      "compile_fp32": 10.405376
+     },
+     "events": {
+      "kdsl": 7.91296,
+      "eager_fp32": 16.338943,
+      "compile_fp32": 10.717184
+     },
+     "host": {
+      "kdsl": 7.920827,
+      "eager_fp32": 16.305952,
+      "compile_fp32": 10.707434
+     }
+    }
+   },
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "window": "sweep-integ-next",
+   "date": "2026-11-16",
+   "issue": null,
+   "pr": null,
+   "source": "outputs:sweep-integ-next/13/beam.json",
+   "compiler": {
+    "label": "g2-main-a53eb7e7",
+    "sha256": null
+   },
+   "timing": {
+    "receipt": "outputs:sweep-integ-next/13/beam.json",
+    "end_utc": "2026-11-16T11:12:46Z"
+   },
+   "env": {},
+   "flags": {},
+   "note": null,
+   "errors": [
+    {
+     "seed": 1907,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.026996,
+      "compile_fp32": 0.027216
+     },
+     "fp64": 0.027133,
+     "state_class": {
+      "fp32": 0.000625
+     },
+     "fp32_vs_fp64": 0.003956,
+     "eager_tf32_vs_fp64": 4.981923,
+     "state_fp64": 0.000607,
+     "state_fp32_vs_fp64": 0.00032,
+     "state_eager_tf32_vs_fp64": 0.00032
+    },
+    {
+     "seed": 1234,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.02068,
+      "compile_fp32": 0.020606
+     },
+     "fp64": 0.020715,
+     "state_class": {
+      "fp32": 0.000674
+     },
+     "fp32_vs_fp64": 0.004078,
+     "eager_tf32_vs_fp64": 4.979012,
+     "state_fp64": 0.000624,
+     "state_fp32_vs_fp64": 0.000305,
+     "state_eager_tf32_vs_fp64": 0.000305
+    }
+   ],
+   "config": {
+    "file": "configs/13-strict.json",
+    "sha256": "4adaf990a3048affc399dd2ae7a085003e02504686b7a8dad56f64c45dd045c9",
+    "groups": 5,
+    "summary": "bn_apply x1, bn_stats x1, conv_direct x1, elementwise x1, pool x1"
+   }
+  },
+  {
+   "n": 14,
+   "name": "DenseNet121DenseBlock",
+   "track": "strict",
+   "decision": "parity",
+   "reason": null,
+   "min_ratio": 0.9926,
+   "ratios": {
+    "1907": {
+     "graphs": 0.9973,
+     "events": 1.0379,
+     "host": 1.0264
+    },
+    "1234": {
+     "graphs": 0.9926,
+     "events": 1.0304,
+     "host": 1.0207
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "graphs": {
+      "kdsl": 12.30848,
+      "eager_fp32": 13.740032,
+      "compile_fp32": 12.275712
+     },
+     "events": {
+      "kdsl": 12.423168,
+      "eager_fp32": 14.042112,
+      "compile_fp32": 12.894208
+     },
+     "host": {
+      "kdsl": 12.536241,
+      "eager_fp32": 14.123097,
+      "compile_fp32": 12.867609
+     }
+    },
+    "1234": {
+     "graphs": {
+      "kdsl": 12.383232,
+      "eager_fp32": 13.777408,
+      "compile_fp32": 12.291584
+     },
+     "events": {
+      "kdsl": 12.505088,
+      "eager_fp32": 14.111232,
+      "compile_fp32": 12.884992
+     },
+     "host": {
+      "kdsl": 12.491435,
+      "eager_fp32": 14.025126,
+      "compile_fp32": 12.750613
+     }
+    }
+   },
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "window": "strict-opt",
+   "date": "2026-11-19",
+   "issue": null,
+   "pr": null,
+   "source": "outputs:strict-opt/14/beam.json",
+   "compiler": {
+    "label": "main-89913df0",
+    "sha256": null
+   },
+   "timing": {
+    "receipt": "outputs:strict-opt/14/beam.json",
+    "end_utc": "2026-11-19T00:44:41Z"
+   },
+   "env": {},
+   "flags": {},
+   "note": null,
+   "errors": [
+    {
+     "seed": 1907,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.027745,
+      "compile_fp32": 0.028129
+     },
+     "fp64": 0.026798,
+     "state_class": {
+      "fp32": 0.001014
+     },
+     "fp32_vs_fp64": 0.013225,
+     "eager_tf32_vs_fp64": 11.32017,
+     "state_fp64": 0.001021,
+     "state_fp32_vs_fp64": 0.000279,
+     "state_eager_tf32_vs_fp64": 0.145636
+    },
+    {
+     "seed": 1234,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.027023,
+      "compile_fp32": 0.025793
+     },
+     "fp64": 0.026593,
+     "state_class": {
+      "fp32": 0.00069
+     },
+     "fp32_vs_fp64": 0.013847,
+     "eager_tf32_vs_fp64": 10.757665,
+     "state_fp64": 0.000684,
+     "state_fp32_vs_fp64": 0.000277,
+     "state_eager_tf32_vs_fp64": 0.145686
+    }
+   ],
+   "superseded": [
+    {
+     "window": "sweep-integ-next",
+     "date": "2026-11-16",
+     "source": "outputs:sweep-integ-next/14/beam.json",
+     "decision": "parity",
+     "min_ratio": 0.9889,
+     "model_tier": "tight"
+    }
+   ],
+   "config": {
+    "file": "configs/14-strict.json",
+    "sha256": "8bff47e8c34239b1708050d1e2eed0e932bd175c7dcf3d8e555e87a15657f3e9",
+    "groups": 25,
+    "summary": "bn_apply x6, bn_stats x6, cat x6, conv_winograd x6, elementwise x1"
+   }
+  },
+  {
+   "n": 15,
+   "name": "DenseNet121",
+   "track": "strict",
+   "decision": "win",
+   "reason": null,
+   "min_ratio": 1.413,
+   "ratios": {
+    "1907": {
+     "graphs": 1.4276,
+     "events": 1.4156,
+     "host": 1.413
+    },
+    "1234": {
+     "graphs": 1.4288,
+     "events": 1.415,
+     "host": 1.4137
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "graphs": {
+      "kdsl": 7.73888,
+      "eager_fp32": 11.047936,
+      "compile_fp32": 14.282752
+     },
+     "events": {
+      "kdsl": 8.424448,
+      "eager_fp32": 11.926016,
+      "compile_fp32": 16.595456
+     },
+     "host": {
+      "kdsl": 8.439218,
+      "eager_fp32": 11.924548,
+      "compile_fp32": 16.407485
+     }
+    },
+    "1234": {
+     "graphs": {
+      "kdsl": 7.733248,
+      "eager_fp32": 11.04896,
+      "compile_fp32": 14.273536
+     },
+     "events": {
+      "kdsl": 8.41984,
+      "eager_fp32": 11.913728,
+      "compile_fp32": 16.670208
+     },
+     "host": {
+      "kdsl": 8.432155,
+      "eager_fp32": 11.920708,
+      "compile_fp32": 16.617976
+     }
+    }
+   },
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "window": "strict-opt",
+   "date": "2026-11-19",
+   "issue": null,
+   "pr": null,
+   "source": "outputs:strict-opt/15/beam.json",
+   "compiler": {
+    "label": "main-89913df0",
+    "sha256": null
+   },
+   "timing": {
+    "receipt": "outputs:strict-opt/15/beam.json",
+    "end_utc": "2026-11-19T03:39:03Z"
+   },
+   "env": {},
+   "flags": {
+    "needs_reconfirmation": "the pinned-loss follow-up's confirmation with stage 315 on `gemm_folds` (7.23 ms, 1.513x) has no receipt on this host; the record is the strict-opt confirmation (same label)"
+   },
+   "note": null,
+   "errors": [
+    {
+     "seed": 1907,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.011186,
+      "compile_fp32": 0.011483
+     },
+     "fp64": 0.008608,
+     "state_class": {
+      "fp32": 0.00664
+     },
+     "fp32_vs_fp64": 0.007064,
+     "eager_tf32_vs_fp64": 3.525158,
+     "state_fp64": 0.006489,
+     "state_fp32_vs_fp64": 0.000382,
+     "state_eager_tf32_vs_fp64": 0.157831
+    },
+    {
+     "seed": 1234,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.012025,
+      "compile_fp32": 0.012883
+     },
+     "fp64": 0.00961,
+     "state_class": {
+      "fp32": 0.008253
+     },
+     "fp32_vs_fp64": 0.009461,
+     "eager_tf32_vs_fp64": 4.557989,
+     "state_fp64": 0.008286,
+     "state_fp32_vs_fp64": 0.000492,
+     "state_eager_tf32_vs_fp64": 0.144473
+    }
+   ],
+   "superseded": [
+    {
+     "window": "sweep-integ-next",
+     "date": "2026-11-16",
+     "source": "outputs:sweep-integ-next/15/beam.json",
+     "decision": "parity",
+     "min_ratio": 0.9504,
+     "model_tier": "tight"
+    }
+   ],
+   "config": {
+    "file": "configs/15-strict.json",
+    "sha256": "09c4698255eb4bdff2e1e8e5e4ac98d7338b6d62638301792c03485da79e751f",
+    "groups": 253,
+    "summary": "bn_apply x63, bn_stats x63, cat x58, conv_grouped_gemm x3, conv_s2d x1, conv_winograd x6, conv_winograd_gemm x52, elementwise x1, gemm_folds x1, pool x5"
+   }
+  },
+  {
+   "n": 16,
+   "name": "DenseNet201",
+   "track": "strict",
+   "decision": "win",
+   "reason": null,
+   "min_ratio": 1.63,
+   "ratios": {
+    "1907": {
+     "graphs": 1.6548,
+     "events": 1.6357,
+     "host": 1.6314
+    },
+    "1234": {
+     "graphs": 1.6548,
+     "events": 1.635,
+     "host": 1.63
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "graphs": {
+      "kdsl": 16.359937,
+      "eager_fp32": 27.072,
+      "compile_fp32": 38.050304
+     },
+     "events": {
+      "kdsl": 17.501697,
+      "eager_fp32": 28.627456,
+      "compile_fp32": 43.42272
+     },
+     "host": {
+      "kdsl": 17.532407,
+      "eager_fp32": 28.602411,
+      "compile_fp32": 43.326843
+     }
+    },
+    "1234": {
+     "graphs": {
+      "kdsl": 16.356352,
+      "eager_fp32": 27.066368,
+      "compile_fp32": 38.053888
+     },
+     "events": {
+      "kdsl": 17.506816,
+      "eager_fp32": 28.62336,
+      "compile_fp32": 43.828224
+     },
+     "host": {
+      "kdsl": 17.523008,
+      "eager_fp32": 28.561641,
+      "compile_fp32": 43.764003
+     }
+    }
+   },
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "window": "strict-opt",
+   "date": "2026-11-19",
+   "issue": null,
+   "pr": null,
+   "source": "outputs:strict-opt/16/beam.json",
+   "compiler": {
+    "label": "main-89913df0",
+    "sha256": null
+   },
+   "timing": {
+    "receipt": "outputs:strict-opt/16/beam.json",
+    "end_utc": "2026-11-19T07:27:41Z"
+   },
+   "env": {},
+   "flags": {},
+   "note": null,
+   "errors": [
+    {
+     "seed": 1907,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.010548,
+      "compile_fp32": 0.00997
+     },
+     "fp64": 0.007723,
+     "state_class": {
+      "fp32": 0.003763
+     },
+     "fp32_vs_fp64": 0.007571,
+     "eager_tf32_vs_fp64": 5.158934,
+     "state_fp64": 0.004048,
+     "state_fp32_vs_fp64": 0.000382,
+     "state_eager_tf32_vs_fp64": 0.179776
+    },
+    {
+     "seed": 1234,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.008054,
+      "compile_fp32": 0.012323
+     },
+     "fp64": 0.008392,
+     "state_class": {
+      "fp32": 0.005895
+     },
+     "fp32_vs_fp64": 0.008703,
+     "eager_tf32_vs_fp64": 3.489034,
+     "state_fp64": 0.005862,
+     "state_fp32_vs_fp64": 0.000492,
+     "state_eager_tf32_vs_fp64": 0.187876
+    }
+   ],
+   "superseded": [
+    {
+     "window": "sweep-integ-next",
+     "date": "2026-11-16",
+     "source": "outputs:sweep-integ-next/16/beam.json",
+     "decision": "parity",
+     "min_ratio": 0.984,
+     "model_tier": "tight"
+    }
+   ],
+   "config": {
+    "file": "configs/16-strict.json",
+    "sha256": "524e40d453a0993683c8ce4c7f445a8ffb91b0c59abf14e4d50c2b51170cf1a3",
+    "groups": 413,
+    "summary": "bn_apply x103, bn_stats x103, cat x98, conv_direct x1, conv_gemm x1, conv_grouped_gemm x2, conv_winograd x6, conv_winograd_gemm x92, elementwise x1, gemm_folds x1, pool x5"
+   }
+  },
+  {
+   "n": 17,
+   "name": "SqueezeNetFireModule",
+   "track": "strict",
+   "decision": "win",
+   "reason": null,
+   "min_ratio": 1.2106,
+   "ratios": {
+    "1907": {
+     "graphs": 1.27,
+     "events": 1.223,
+     "host": 1.2187
+    },
+    "1234": {
+     "graphs": 1.2586,
+     "events": 1.2129,
+     "host": 1.2106
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "graphs": {
+      "kdsl": 14.087168,
+      "eager_fp32": 24.105984,
+      "compile_fp32": 18.005504,
+      "kdsl_paired": {
+       "eager_fp32": 13.989888,
+       "compile_fp32": 14.177792
+      }
+     },
+     "events": {
+      "kdsl": 14.99904,
+      "eager_fp32": 24.339968,
+      "compile_fp32": 18.49088,
+      "kdsl_paired": {
+       "eager_fp32": 14.855168,
+       "compile_fp32": 15.119872
+      }
+     },
+     "host": {
+      "kdsl": 15.085154,
+      "eager_fp32": 24.392885,
+      "compile_fp32": 18.430007,
+      "kdsl_paired": {
+       "eager_fp32": 14.975245,
+       "compile_fp32": 15.123206
+      }
+     }
+    },
+    "1234": {
+     "graphs": {
+      "kdsl": 14.237184,
+      "eager_fp32": 24.170496,
+      "compile_fp32": 18.041345,
+      "kdsl_paired": {
+       "eager_fp32": 14.114816,
+       "compile_fp32": 14.333952
+      }
+     },
+     "events": {
+      "kdsl": 15.192064,
+      "eager_fp32": 24.443392,
+      "compile_fp32": 18.538496,
+      "kdsl_paired": {
+       "eager_fp32": 15.064576,
+       "compile_fp32": 15.284224
+      }
+     },
+     "host": {
+      "kdsl": 15.171271,
+      "eager_fp32": 24.344323,
+      "compile_fp32": 18.489075,
+      "kdsl_paired": {
+       "eager_fp32": 15.112681,
+       "compile_fp32": 15.273057
+      }
+     }
+    }
+   },
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "window": "i1366",
+   "date": "2026-11-28",
+   "issue": 1366,
+   "pr": 1403,
+   "source": "kdv:issue-1366/after/17/beam.json",
+   "compiler": {
+    "label": "main-8d0155a0",
+    "sha256": "2238c0740795feac7b573a92ee562a36e7cc8e010a6e0e58abcb34cb8c37761e"
+   },
+   "timing": {
+    "receipt": "kdv:issue-1366/after/17/beam.json",
+    "end_utc": "2026-11-28T23:28:22Z"
+   },
+   "env": {},
+   "flags": {},
+   "note": null,
+   "errors": [
+    {
+     "seed": 1907,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.002389,
+      "compile_fp32": 0.002389
+     },
+     "fp64": 0.002066,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.00133,
+     "eager_tf32_vs_fp64": 0.001327,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0
+    },
+    {
+     "seed": 1234,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.002342,
+      "compile_fp32": 0.002342
+     },
+     "fp64": 0.002123,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.001302,
+     "eager_tf32_vs_fp64": 0.001357,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0
+    }
+   ],
+   "adoption": {
+    "control": "kdv:issue-1366/before/17/beam.json",
+    "candidate_over_control": {
+     "1907": {
+      "graphs": 1.4394,
+      "events": 1.3542,
+      "host": 1.3527
+     },
+     "1234": {
+      "graphs": 1.4322,
+      "events": 1.3467,
+      "host": 1.351
+     }
+    },
+    "min": 1.3467,
+    "passed": true
+   },
+   "attempts": [
+    {
+     "window": "i1366",
+     "date": "2026-11-28",
+     "issue": 1366,
+     "pr": 1403,
+     "source": "kdv:issue-1366/after/17-default/beam.json",
+     "compiler": {
+      "label": "main-8d0155a0",
+      "sha256": "2238c0740795feac7b573a92ee562a36e7cc8e010a6e0e58abcb34cb8c37761e"
+     },
+     "reason": "seeds [1907]: not a two-seed confirmation"
+    }
+   ],
+   "config": {
+    "file": "configs/17-strict.json",
+    "sha256": "2b3b2d02a3688b0a1e74a8fb34ba1f409bcbd68cfd8f8ba1af3ff3a99d81c3aa",
+    "groups": 2,
+    "summary": "cat_slots x1, conv_folds x1"
+   }
+  },
+  {
+   "n": 18,
+   "name": "SqueezeNet",
+   "track": "strict",
+   "decision": "win",
+   "reason": null,
+   "min_ratio": 1.0523,
+   "ratios": {
+    "1907": {
+     "graphs": 1.054,
+     "events": 1.0595,
+     "host": 1.0568
+    },
+    "1234": {
+     "graphs": 1.0523,
+     "events": 1.0591,
+     "host": 1.0557
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "graphs": {
+      "kdsl": 58.356735,
+      "eager_fp32": 61.510656,
+      "compile_fp32": 64.032768
+     },
+     "events": {
+      "kdsl": 58.492928,
+      "eager_fp32": 61.971968,
+      "compile_fp32": 64.873474
+     },
+     "host": {
+      "kdsl": 59.19666,
+      "eager_fp32": 62.561332,
+      "compile_fp32": 65.524536
+     }
+    },
+    "1234": {
+     "graphs": {
+      "kdsl": 58.820095,
+      "eager_fp32": 61.896704,
+      "compile_fp32": 64.742397
+     },
+     "events": {
+      "kdsl": 58.988544,
+      "eager_fp32": 62.476288,
+      "compile_fp32": 65.835007
+     },
+     "host": {
+      "kdsl": 59.284071,
+      "eager_fp32": 62.583772,
+      "compile_fp32": 65.822222
+     }
+    }
+   },
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "window": "sweep-integ-next",
+   "date": "2026-11-16",
+   "issue": null,
+   "pr": null,
+   "source": "outputs:sweep-integ-next/18/beam.json",
+   "compiler": {
+    "label": "g2-main-a53eb7e7",
+    "sha256": null
+   },
+   "timing": {
+    "receipt": "outputs:sweep-integ-next/18/beam.json",
+    "end_utc": "2026-11-16T10:59:25Z"
+   },
+   "env": {},
+   "flags": {},
+   "note": null,
+   "errors": [
+    {
+     "seed": 1907,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.005493,
+      "compile_fp32": 0.005493
+     },
+     "fp64": 0.005529,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.000157,
+     "eager_tf32_vs_fp64": 0.204218,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0
+    },
+    {
+     "seed": 1234,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.00554,
+      "compile_fp32": 0.005493
+     },
+     "fp64": 0.005535,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.000151,
+     "eager_tf32_vs_fp64": 0.204395,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0
+    }
+   ],
+   "config": {
+    "file": "configs/18-strict.json",
+    "sha256": "00d0cb3c4127549c65a597dca1bcbaef74dc4ac23a2c25032535967514a8db7d",
+    "groups": 38,
+    "summary": "cat x8, conv_direct x16, conv_gemm x2, conv_winograd x8, pool x4"
+   }
+  },
+  {
+   "n": 19,
+   "name": "MobileNetV1",
+   "track": "strict",
+   "decision": "win",
+   "reason": null,
+   "min_ratio": 1.1087,
+   "ratios": {
+    "1907": {
+     "graphs": 1.1155,
+     "events": 1.268,
+     "host": 1.2366
+    },
+    "1234": {
+     "graphs": 1.1087,
+     "events": 1.2163,
+     "host": 1.1463
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "graphs": {
+      "kdsl": 2.265088,
+      "eager_fp32": 2.52672,
+      "compile_fp32": 2.843648
+     },
+     "events": {
+      "kdsl": 2.4832,
+      "eager_fp32": 3.1488,
+      "compile_fp32": 3.721216
+     },
+     "host": {
+      "kdsl": 2.504641,
+      "eager_fp32": 3.09723,
+      "compile_fp32": 3.675184
+     }
+    },
+    "1234": {
+     "graphs": {
+      "kdsl": 2.264576,
+      "eager_fp32": 2.510848,
+      "compile_fp32": 2.836992
+     },
+     "events": {
+      "kdsl": 2.481152,
+      "eager_fp32": 3.017728,
+      "compile_fp32": 3.729408
+     },
+     "host": {
+      "kdsl": 2.499669,
+      "eager_fp32": 2.865332,
+      "compile_fp32": 3.625315
+     }
+    }
+   },
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "window": "sweep-integ-next",
+   "date": "2026-11-16",
+   "issue": null,
+   "pr": null,
+   "source": "outputs:sweep-integ-next/19/beam.json",
+   "compiler": {
+    "label": "g2-main-a53eb7e7",
+    "sha256": null
+   },
+   "timing": {
+    "receipt": "outputs:sweep-integ-next/19/beam.json",
+    "end_utc": "2026-11-16T10:42:09Z"
+   },
+   "env": {},
+   "flags": {
+    "needs_reconfirmation": "the published generic-fusion M0 row (m0-beam-tf32: 2.22 ms, 1.13-1.17x) has no receipt on this host; the record is the sweep confirmation (same label)"
+   },
+   "note": null,
+   "errors": [
+    {
+     "seed": 1907,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.163816,
+      "compile_fp32": 0.165175
+     },
+     "fp64": 0.162581,
+     "state_class": {
+      "fp32": 0.003593
+     },
+     "fp32_vs_fp64": 0.066832,
+     "eager_tf32_vs_fp64": 70.148309,
+     "state_fp64": 0.003773,
+     "state_fp32_vs_fp64": 0.001136,
+     "state_eager_tf32_vs_fp64": 1.063957
+    },
+    {
+     "seed": 1234,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.140288,
+      "compile_fp32": 0.158182
+     },
+     "fp64": 0.144184,
+     "state_class": {
+      "fp32": 0.004748
+     },
+     "fp32_vs_fp64": 0.069905,
+     "eager_tf32_vs_fp64": 85.298745,
+     "state_fp64": 0.004952,
+     "state_fp32_vs_fp64": 0.001068,
+     "state_eager_tf32_vs_fp64": 1.156624
+    }
+   ],
+   "config": {
+    "file": "configs/19-strict.json",
+    "sha256": "5c6471c26b8be5b113c5c741e0a2d2000d84c17753419b20ec4fc2fdffe7a052",
+    "groups": 110,
+    "summary": "bn_apply x27, bn_stats x27, conv_direct x11, conv_folds x13, conv_gemm x3, elementwise x27, gemm_tiles x1, pool x1"
+   }
+  },
+  {
+   "n": 20,
+   "name": "MobileNetV2",
+   "track": "strict",
+   "decision": "win",
+   "reason": null,
+   "min_ratio": 1.0063,
+   "ratios": {
+    "1907": {
+     "graphs": 1.0072,
+     "events": 1.8282,
+     "host": 1.7614
+    },
+    "1234": {
+     "graphs": 1.0063,
+     "events": 1.8984,
+     "host": 1.8061
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "graphs": {
+      "kdsl": 2.620928,
+      "eager_fp32": 2.861568,
+      "compile_fp32": 2.639872
+     },
+     "events": {
+      "kdsl": 2.965504,
+      "eager_fp32": 5.740544,
+      "compile_fp32": 5.421568
+     },
+     "host": {
+      "kdsl": 2.989946,
+      "eager_fp32": 5.585511,
+      "compile_fp32": 5.266426
+     }
+    },
+    "1234": {
+     "graphs": {
+      "kdsl": 2.616832,
+      "eager_fp32": 2.86208,
+      "compile_fp32": 2.633216
+     },
+     "events": {
+      "kdsl": 2.972672,
+      "eager_fp32": 5.929984,
+      "compile_fp32": 5.643264
+     },
+     "host": {
+      "kdsl": 2.994377,
+      "eager_fp32": 5.712517,
+      "compile_fp32": 5.408111
+     }
+    }
+   },
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "window": "strict-opt",
+   "date": "2026-11-19",
+   "issue": null,
+   "pr": null,
+   "source": "outputs:strict-opt/20/beam.json",
+   "compiler": {
+    "label": "main-89913df0",
+    "sha256": null
+   },
+   "timing": {
+    "receipt": "outputs:strict-opt/20/beam.json",
+    "end_utc": "2026-11-19T08:38:23Z"
+   },
+   "env": {},
+   "flags": {},
+   "note": null,
+   "errors": [
+    {
+     "seed": 1907,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.402344,
+      "compile_fp32": 0.383909
+     },
+     "fp64": 0.351035,
+     "state_class": {
+      "fp32": 0.115316
+     },
+     "fp32_vs_fp64": 0.152197,
+     "eager_tf32_vs_fp64": 197.489321,
+     "state_fp64": 0.110983,
+     "state_fp32_vs_fp64": 0.04817,
+     "state_eager_tf32_vs_fp64": 46.441077
+    },
+    {
+     "seed": 1234,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.377108,
+      "compile_fp32": 0.411025
+     },
+     "fp64": 0.356256,
+     "state_class": {
+      "fp32": 0.113185
+     },
+     "fp32_vs_fp64": 0.179086,
+     "eager_tf32_vs_fp64": 189.747842,
+     "state_fp64": 0.10668,
+     "state_fp32_vs_fp64": 0.052005,
+     "state_eager_tf32_vs_fp64": 46.655303
+    }
+   ],
+   "superseded": [
+    {
+     "window": "sweep-integ-next",
+     "date": "2026-11-16",
+     "source": "outputs:sweep-integ-next/20/beam.json",
+     "decision": "below",
+     "min_ratio": 0.8725,
+     "model_tier": "tight"
+    }
+   ],
+   "config": {
+    "file": "configs/20-strict.json",
+    "sha256": "173f2f04fc6ee843363cbde493edbb822268f2d6472432d0f70d72f2ecb4e2db",
+    "groups": 159,
+    "summary": "bn_apply x52, bn_stats x52, conv_direct x20, conv_folds x17, conv_gemm x6, conv_grouped_gemm x9, elementwise x1, gemm_tiles x1, pool x1"
+   }
+  },
+  {
+   "n": 21,
+   "name": "EfficientNetMBConv",
+   "track": "strict",
+   "decision": "win",
+   "reason": null,
+   "min_ratio": 1.3332,
+   "ratios": {
+    "1907": {
+     "graphs": 1.3365,
+     "events": 1.3393,
+     "host": 1.3433
+    },
+    "1234": {
+     "graphs": 1.3332,
+     "events": 1.3491,
+     "host": 1.3426
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "graphs": {
+      "kdsl": 11.94496,
+      "eager_fp32": 15.96416,
+      "compile_fp32": 24.761856
+     },
+     "events": {
+      "kdsl": 12.056576,
+      "eager_fp32": 16.146944,
+      "compile_fp32": 25.212416
+     },
+     "host": {
+      "kdsl": 12.067344,
+      "eager_fp32": 16.209641,
+      "compile_fp32": 25.359567
+     }
+    },
+    "1234": {
+     "graphs": {
+      "kdsl": 12.050944,
+      "eager_fp32": 16.06656,
+      "compile_fp32": 24.986112
+     },
+     "events": {
+      "kdsl": 12.054016,
+      "eager_fp32": 16.262656,
+      "compile_fp32": 25.325056
+     },
+     "host": {
+      "kdsl": 12.139776,
+      "eager_fp32": 16.299407,
+      "compile_fp32": 25.504615
+     }
+    }
+   },
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "window": "i1365",
+   "date": "2026-11-28",
+   "issue": 1365,
+   "pr": 1417,
+   "source": "kdv:issue-1365/model/21-search/beam.json",
+   "compiler": {
+    "label": "main-8d0155a0",
+    "sha256": "2238c0740795feac7b573a92ee562a36e7cc8e010a6e0e58abcb34cb8c37761e"
+   },
+   "timing": {
+    "receipt": "kdv:issue-1365/model/21-search/beam.json",
+    "end_utc": "2026-11-28T20:23:34Z"
+   },
+   "env": {},
+   "flags": {},
+   "note": null,
+   "errors": [
+    {
+     "seed": 1907,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.038975,
+      "compile_fp32": 0.03738
+     },
+     "fp64": 0.047851,
+     "state_class": {
+      "fp32": 0.001048
+     },
+     "fp32_vs_fp64": 0.046151,
+     "eager_tf32_vs_fp64": 35.257642,
+     "state_fp64": 0.000996,
+     "state_fp32_vs_fp64": 0.000307,
+     "state_eager_tf32_vs_fp64": 0.192125
+    },
+    {
+     "seed": 1234,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.037105,
+      "compile_fp32": 0.037254
+     },
+     "fp64": 0.043653,
+     "state_class": {
+      "fp32": 0.00072
+     },
+     "fp32_vs_fp64": 0.038749,
+     "eager_tf32_vs_fp64": 36.256357,
+     "state_fp64": 0.000727,
+     "state_fp32_vs_fp64": 0.000295,
+     "state_eager_tf32_vs_fp64": 0.192094
+    }
+   ],
+   "adoption": {
+    "control": "kdv:issue-1365/model/21-control/beam.json",
+    "candidate_over_control": {
+     "1907": {
+      "graphs": 1.0972,
+      "events": 1.0968,
+      "host": 1.0935
+     },
+     "1234": {
+      "graphs": 1.1023,
+      "events": 1.1044,
+      "host": 1.1037
+     }
+    },
+    "min": 1.0935,
+    "passed": true
+   },
+   "superseded": [
+    {
+     "window": "sweep-integ-next",
+     "date": "2026-11-16",
+     "source": "outputs:sweep-integ-next/21/beam.json",
+     "decision": "below",
+     "min_ratio": 0.9028,
+     "model_tier": "tight"
+    }
+   ],
+   "config": {
+    "file": "configs/21-strict.json",
+    "sha256": "ea91e791a144e53ffb5b0e8c8361aa75e5486b9ecaf06acf0f0cd12e34985fe3",
+    "groups": 10,
+    "summary": "bn_apply x3, bn_stats x3, conv_direct x1, conv_folds x1, conv_grouped_gemm x1, elementwise x1"
+   }
+  },
+  {
+   "n": 22,
+   "name": "EfficientNetB0",
+   "track": "strict",
+   "decision": "win",
+   "reason": null,
+   "min_ratio": 1.0767,
+   "ratios": {
+    "1907": {
+     "graphs": 1.0767,
+     "events": 1.9483,
+     "host": 1.8667
+    },
+    "1234": {
+     "graphs": 1.0783,
+     "events": 2.1922,
+     "host": 1.9593
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "graphs": {
+      "kdsl": 2.295296,
+      "eager_fp32": 2.699776,
+      "compile_fp32": 2.471424
+     },
+     "events": {
+      "kdsl": 2.576384,
+      "eager_fp32": 5.269504,
+      "compile_fp32": 5.019648
+     },
+     "host": {
+      "kdsl": 2.599462,
+      "eager_fp32": 5.031601,
+      "compile_fp32": 4.852447
+     }
+    },
+    "1234": {
+     "graphs": {
+      "kdsl": 2.29632,
+      "eager_fp32": 2.70336,
+      "compile_fp32": 2.476032
+     },
+     "events": {
+      "kdsl": 2.588672,
+      "eager_fp32": 5.675008,
+      "compile_fp32": 6.0032
+     },
+     "host": {
+      "kdsl": 2.60198,
+      "eager_fp32": 5.132362,
+      "compile_fp32": 5.098056
+     }
+    }
+   },
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "window": "i1365",
+   "date": "2026-11-28",
+   "issue": 1365,
+   "pr": 1417,
+   "source": "kdv:issue-1365/model/22-search/beam.json",
+   "compiler": {
+    "label": "main-8d0155a0",
+    "sha256": "2238c0740795feac7b573a92ee562a36e7cc8e010a6e0e58abcb34cb8c37761e"
+   },
+   "timing": {
+    "receipt": "kdv:issue-1365/model/22-search/beam.json",
+    "end_utc": "2026-11-29T00:44:42Z"
+   },
+   "env": {},
+   "flags": {},
+   "note": null,
+   "errors": [
+    {
+     "seed": 1907,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.066259,
+      "compile_fp32": 0.076084
+     },
+     "fp64": 0.070341,
+     "state_class": {
+      "fp32": 0.00433
+     },
+     "fp32_vs_fp64": 0.028067,
+     "eager_tf32_vs_fp64": 33.312083,
+     "state_fp64": 0.004629,
+     "state_fp32_vs_fp64": 0.001593,
+     "state_eager_tf32_vs_fp64": 1.649737
+    },
+    {
+     "seed": 1234,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.050463,
+      "compile_fp32": 0.048359
+     },
+     "fp64": 0.05208,
+     "state_class": {
+      "fp32": 0.003031
+     },
+     "fp32_vs_fp64": 0.025651,
+     "eager_tf32_vs_fp64": 35.707311,
+     "state_fp64": 0.002981,
+     "state_fp32_vs_fp64": 0.001442,
+     "state_eager_tf32_vs_fp64": 1.537798
+    }
+   ],
+   "adoption": {
+    "control": "kdv:issue-1365/model/22-control/beam.json",
+    "candidate_over_control": {
+     "1907": {
+      "graphs": 1.176,
+      "events": 1.1486,
+      "host": 1.1595
+     },
+     "1234": {
+      "graphs": 1.1764,
+      "events": 1.1466,
+      "host": 1.1476
+     }
+    },
+    "min": 1.1466,
+    "passed": true
+   },
+   "superseded": [
+    {
+     "window": "sweep-integ-next",
+     "date": "2026-11-16",
+     "source": "outputs:sweep-integ-next/22/beam.json",
+     "decision": "below",
+     "min_ratio": 0.8223,
+     "model_tier": "tight"
+    }
+   ],
+   "config": {
+    "file": "configs/22-strict.json",
+    "sha256": "9fcbecff2a9bf42bb8b50e7adaded99a184ab471e8e93450d829d4cd8614e9ed",
+    "groups": 129,
+    "summary": "bn_apply x40, bn_stats x40, conv_direct x4, conv_folds x13, conv_gemm x9, conv_grouped_gemm x14, elementwise x7, gemm_tiles x1, pool x1"
+   }
+  },
+  {
+   "n": 23,
+   "name": "EfficientNetB1",
+   "track": "strict",
+   "decision": "win",
+   "reason": null,
+   "min_ratio": 1.0225,
+   "ratios": {
+    "1907": {
+     "graphs": 1.0237,
+     "events": 1.9829,
+     "host": 1.7183
+    },
+    "1234": {
+     "graphs": 1.0225,
+     "events": 1.7559,
+     "host": 1.6292
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "graphs": {
+      "kdsl": 1.621504,
+      "eager_fp32": 1.942016,
+      "compile_fp32": 1.659904
+     },
+     "events": {
+      "kdsl": 1.791488,
+      "eager_fp32": 3.552256,
+      "compile_fp32": 4.074496
+     },
+     "host": {
+      "kdsl": 1.810662,
+      "eager_fp32": 3.11134,
+      "compile_fp32": 3.371799
+     }
+    },
+    "1234": {
+     "graphs": {
+      "kdsl": 1.618432,
+      "eager_fp32": 1.940992,
+      "compile_fp32": 1.654784
+     },
+     "events": {
+      "kdsl": 1.787392,
+      "eager_fp32": 3.13856,
+      "compile_fp32": 3.47648
+     },
+     "host": {
+      "kdsl": 1.80725,
+      "eager_fp32": 2.944291,
+      "compile_fp32": 3.359459
+     }
+    }
+   },
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "window": "i1365",
+   "date": "2026-11-28",
+   "issue": 1365,
+   "pr": 1417,
+   "source": "kdv:issue-1365/model/23-search/beam.json",
+   "compiler": {
+    "label": "main-8d0155a0",
+    "sha256": "2238c0740795feac7b573a92ee562a36e7cc8e010a6e0e58abcb34cb8c37761e"
+   },
+   "timing": {
+    "receipt": "kdv:issue-1365/model/23-search/beam.json",
+    "end_utc": "2026-11-29T01:53:16Z"
+   },
+   "env": {},
+   "flags": {},
+   "note": null,
+   "errors": [
+    {
+     "seed": 1907,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.031612,
+      "compile_fp32": 0.034279
+     },
+     "fp64": 0.032555,
+     "state_class": {
+      "fp32": 0.00277
+     },
+     "fp32_vs_fp64": 0.008481,
+     "eager_tf32_vs_fp64": 11.114687,
+     "state_fp64": 0.002945,
+     "state_fp32_vs_fp64": 0.000402,
+     "state_eager_tf32_vs_fp64": 0.282967
+    },
+    {
+     "seed": 1234,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.035446,
+      "compile_fp32": 0.035012
+     },
+     "fp64": 0.033521,
+     "state_class": {
+      "fp32": 0.001852
+     },
+     "fp32_vs_fp64": 0.008586,
+     "eager_tf32_vs_fp64": 11.024215,
+     "state_fp64": 0.001723,
+     "state_fp32_vs_fp64": 0.000391,
+     "state_eager_tf32_vs_fp64": 0.298737
+    }
+   ],
+   "adoption": {
+    "control": "kdv:issue-1365/model/23-control/beam.json",
+    "candidate_over_control": {
+     "1907": {
+      "graphs": 1.0887,
+      "events": 1.0777,
+      "host": 1.08
+     },
+     "1234": {
+      "graphs": 1.0936,
+      "events": 1.0897,
+      "host": 1.0934
+     }
+    },
+    "min": 1.0777,
+    "passed": true
+   },
+   "superseded": [
+    {
+     "window": "sweep-integ-next",
+     "date": "2026-11-16",
+     "source": "outputs:sweep-integ-next/23/beam.json",
+     "decision": "below",
+     "min_ratio": 0.8166,
+     "model_tier": "tight"
+    }
+   ],
+   "config": {
+    "file": "configs/23-strict.json",
+    "sha256": "ac3e237b1e11732d2b1de908726971d2753757b757259d4c9c4b7b96670e7c71",
+    "groups": 72,
+    "summary": "bn_apply x23, bn_stats x23, conv_direct x4, conv_folds x7, conv_gemm x3, conv_grouped_gemm x9, elementwise x1, gemm_tiles x1, pool x1"
+   }
+  },
+  {
+   "n": 24,
+   "name": "EfficientNetB2",
+   "track": "strict",
+   "decision": "win",
+   "reason": "valid by FP64 dominance (#1470): 1.029e+04x the 1e-4 tolerance from the same-class reference, but no further from FP64 than torch FP32 on both seeds (seed 1907: outputs 7645 <= 9960, state 1612 <= 2743; seed 1234: outputs 7787 <= 1.141e+04, state 1972 <= 2400; over the 1e-4 tolerance)",
+   "min_ratio": 2.6286,
+   "ratios": {
+    "1907": {
+     "graphs": 2.6297,
+     "events": 3.0141,
+     "host": 2.8577
+    },
+    "1234": {
+     "graphs": 2.6286,
+     "events": 3.1867,
+     "host": 2.9912
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "graphs": {
+      "kdsl": 0.46592,
+      "eager_fp32": 1.3824,
+      "compile_fp32": 1.225216
+     },
+     "events": {
+      "kdsl": 0.76288,
+      "eager_fp32": 2.67776,
+      "compile_fp32": 2.299392
+     },
+     "host": {
+      "kdsl": 0.73489,
+      "eager_fp32": 2.439871,
+      "compile_fp32": 2.10012
+     }
+    },
+    "1234": {
+     "graphs": {
+      "kdsl": 0.46592,
+      "eager_fp32": 1.386496,
+      "compile_fp32": 1.224704
+     },
+     "events": {
+      "kdsl": 0.7296,
+      "eager_fp32": 2.54208,
+      "compile_fp32": 2.324992
+     },
+     "host": {
+      "kdsl": 0.733,
+      "eager_fp32": 2.452313,
+      "compile_fp32": 2.19256
+     }
+    }
+   },
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "model_tier": "fp64",
+   "model_tier_rule": "fp64",
+   "window": "i1472",
+   "date": "2026-11-30",
+   "issue": 1472,
+   "pr": 1499,
+   "source": "kdv:issue-1472/beam/s24-24/beam.json",
+   "compiler": {
+    "label": "main-664346b09",
+    "sha256": "102914a74803c22463ae19e3a2d752be0a63cd2125e2e6bd597a58f4ec0b0813"
+   },
+   "timing": {
+    "receipt": "kdv:issue-1472/beam/s24-24/beam.json",
+    "end_utc": "2026-11-30T03:40:10Z"
+   },
+   "env": {
+    "KDSL_L3_COUNTERS": "0"
+   },
+   "flags": {},
+   "note": "2 rounds from the i1471 record: 12 squeeze-excitation convolutions on conv_gemv_warp and the classifier on gemm_warp, in both tracks; the configuration predates the counter batch, so it replays with KDSL_L3_COUNTERS=0",
+   "errors": [
+    {
+     "seed": 1907,
+     "guards_intact": true,
+     "class": {
+      "fp32": 7556.45482,
+      "compile_fp32": 9551.781529
+     },
+     "fp64": 7645.498719,
+     "state_class": {
+      "fp32": 2422.096355
+     },
+     "fp32_vs_fp64": 9960.498022,
+     "eager_tf32_vs_fp64": 10729.980234,
+     "state_fp64": 1612.370561,
+     "state_fp32_vs_fp64": 2742.968118,
+     "state_eager_tf32_vs_fp64": 4582.202192,
+     "premise_check": {
+      "premise": "none: no premised stage",
+      "stage_inputs_checked": 0,
+      "words_checked": 0,
+      "violations": 0,
+      "flagged_views": 0,
+      "flags_set": 0,
+      "max_abs": 0.0
+     }
+    },
+    {
+     "seed": 1234,
+     "guards_intact": true,
+     "class": {
+      "fp32": 10294.908382,
+      "compile_fp32": 8654.459824
+     },
+     "fp64": 7786.730234,
+     "state_class": {
+      "fp32": 2764.875556
+     },
+     "fp32_vs_fp64": 11413.947568,
+     "eager_tf32_vs_fp64": 10936.552441,
+     "state_fp64": 1972.106031,
+     "state_fp32_vs_fp64": 2400.309737,
+     "state_eager_tf32_vs_fp64": 3390.91201,
+     "premise_check": {
+      "premise": "none: no premised stage",
+      "stage_inputs_checked": 0,
+      "words_checked": 0,
+      "violations": 0,
+      "flagged_views": 0,
+      "flags_set": 0,
+      "max_abs": 0.0
+     }
+    }
+   ],
+   "adoption": {
+    "control": "kdv:issue-1472/beam/c24-24/beam.json",
+    "candidate_over_control": {
+     "1907": {
+      "graphs": 2.3132,
+      "events": 1.6503,
+      "host": 1.755
+     },
+     "1234": {
+      "graphs": 2.311,
+      "events": 1.7235,
+      "host": 1.7409
+     }
+    },
+    "min": 1.6503,
+    "passed": true
+   },
+   "superseded": [
+    {
+     "window": "sweep-integ-next",
+     "date": "2026-11-16",
+     "source": "outputs:sweep-integ-next/24/beam.json",
+     "decision": "below",
+     "min_ratio": 0.6198,
+     "model_tier": "fp64"
+    },
+    {
+     "window": "i1471",
+     "date": "2026-11-29",
+     "source": "kdv:issue-1471/beam/s24-24/beam.json",
+     "decision": "win",
+     "min_ratio": 1.1321,
+     "model_tier": "fp64"
+    }
+   ],
+   "config": {
+    "file": "configs/24-strict.json",
+    "sha256": "a9a7531b83673dd78a78d1cc032759074894eeba41e2660941eaaad4291a1197",
+    "groups": 90,
+    "summary": "bn_apply x17, bn_stats x17, conv_folds x13, conv_gemm x1, conv_gemv_warp x12, conv_grouped_gemm x1, elementwise x22, gemm_warp x1, pool x6"
+   }
+  },
+  {
+   "n": 25,
+   "name": "ShuffleNetUnit",
+   "track": "strict",
+   "decision": "win",
+   "reason": null,
+   "min_ratio": 1.3083,
+   "ratios": {
+    "1907": {
+     "graphs": 1.4203,
+     "events": 1.3083,
+     "host": 1.4039
+    },
+    "1234": {
+     "graphs": 1.4544,
+     "events": 1.3597,
+     "host": 1.3808
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "graphs": {
+      "kdsl": 17.243136,
+      "eager_fp32": 24.491008,
+      "compile_fp32": 34.704384
+     },
+     "events": {
+      "kdsl": 18.277376,
+      "eager_fp32": 23.91296,
+      "compile_fp32": 34.945538
+     },
+     "host": {
+      "kdsl": 17.69518,
+      "eager_fp32": 24.841697,
+      "compile_fp32": 43.103596
+     }
+    },
+    "1234": {
+     "graphs": {
+      "kdsl": 20.595713,
+      "eager_fp32": 29.95456,
+      "compile_fp32": 41.998848
+     },
+     "events": {
+      "kdsl": 21.270528,
+      "eager_fp32": 28.921856,
+      "compile_fp32": 42.90304
+     },
+     "host": {
+      "kdsl": 17.467137,
+      "eager_fp32": 24.117858,
+      "compile_fp32": 35.606485
+     }
+    }
+   },
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "window": "strict-opt",
+   "date": "2026-11-19",
+   "issue": null,
+   "pr": null,
+   "source": "outputs:strict-opt/25/beam.json",
+   "compiler": {
+    "label": "main-89913df0",
+    "sha256": null
+   },
+   "timing": {
+    "receipt": "outputs:strict-opt/25/beam.json",
+    "end_utc": "2026-11-19T09:28:06Z"
+   },
+   "env": {},
+   "flags": {},
+   "note": "its two seeds ran beside other agents' GPU work; every ratio is against torch on the same card in the same run",
+   "errors": [
+    {
+     "seed": 1907,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.139643,
+      "compile_fp32": 0.138942
+     },
+     "fp64": 0.140472,
+     "state_class": {
+      "fp32": 0.001405
+     },
+     "fp32_vs_fp64": 0.070431,
+     "eager_tf32_vs_fp64": 21.136371,
+     "state_fp64": 0.001469,
+     "state_fp32_vs_fp64": 0.000294,
+     "state_eager_tf32_vs_fp64": 0.22145
+    },
+    {
+     "seed": 1234,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.105088,
+      "compile_fp32": 0.105088
+     },
+     "fp64": 0.10398,
+     "state_class": {
+      "fp32": 0.000926
+     },
+     "fp32_vs_fp64": 0.069463,
+     "eager_tf32_vs_fp64": 21.765868,
+     "state_fp64": 0.000834,
+     "state_fp32_vs_fp64": 0.000304,
+     "state_eager_tf32_vs_fp64": 0.221476
+    }
+   ],
+   "superseded": [
+    {
+     "window": "sweep-integ-next",
+     "date": "2026-11-16",
+     "source": "outputs:sweep-integ-next/25/beam.json",
+     "decision": "win",
+     "min_ratio": 1.0871,
+     "model_tier": "tight"
+    }
+   ],
+   "config": {
+    "file": "configs/25-strict.json",
+    "sha256": "26769bd6396c00ff1f1a3b97afc21d4bc6dbd79cd7050846ebc8825cf3a10d67",
+    "groups": 14,
+    "summary": "bn_apply x4, bn_stats x4, conv_folds x1, conv_grouped_gemm x3, elementwise x2"
+   }
+  },
+  {
+   "n": 26,
+   "name": "ShuffleNet",
+   "track": "strict",
+   "decision": "win",
+   "reason": null,
+   "min_ratio": 1.0867,
+   "ratios": {
+    "1907": {
+     "graphs": 1.0915,
+     "events": 1.1061,
+     "host": 1.1112
+    },
+    "1234": {
+     "graphs": 1.0867,
+     "events": 1.109,
+     "host": 1.1101
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "graphs": {
+      "kdsl": 16.55552,
+      "eager_fp32": 18.07104,
+      "compile_fp32": 34.332672
+     },
+     "events": {
+      "kdsl": 17.012224,
+      "eager_fp32": 18.816512,
+      "compile_fp32": 35.278336
+     },
+     "host": {
+      "kdsl": 16.915537,
+      "eager_fp32": 18.795722,
+      "compile_fp32": 35.495201
+     }
+    },
+    "1234": {
+     "graphs": {
+      "kdsl": 16.745472,
+      "eager_fp32": 18.197504,
+      "compile_fp32": 34.749441
+     },
+     "events": {
+      "kdsl": 17.0624,
+      "eager_fp32": 18.921984,
+      "compile_fp32": 35.746817
+     },
+     "host": {
+      "kdsl": 17.009642,
+      "eager_fp32": 18.881687,
+      "compile_fp32": 35.605693
+     }
+    }
+   },
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "window": "strict-opt",
+   "date": "2026-11-19",
+   "issue": null,
+   "pr": null,
+   "source": "outputs:strict-opt/26/beam.json",
+   "compiler": {
+    "label": "main-89913df0",
+    "sha256": null
+   },
+   "timing": {
+    "receipt": "outputs:strict-opt/26/beam.json",
+    "end_utc": "2026-11-18T20:31:23Z"
+   },
+   "env": {},
+   "flags": {},
+   "note": null,
+   "errors": [
+    {
+     "seed": 1907,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.007879,
+      "compile_fp32": 0.007642
+     },
+     "fp64": 0.007551,
+     "state_class": {
+      "fp32": 0.01118
+     },
+     "fp32_vs_fp64": 0.001927,
+     "eager_tf32_vs_fp64": 2.560605,
+     "state_fp64": 0.011168,
+     "state_fp32_vs_fp64": 0.000501,
+     "state_eager_tf32_vs_fp64": 0.51903
+    },
+    {
+     "seed": 1234,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.008397,
+      "compile_fp32": 0.007955
+     },
+     "fp64": 0.008262,
+     "state_class": {
+      "fp32": 0.005963
+     },
+     "fp32_vs_fp64": 0.001699,
+     "eager_tf32_vs_fp64": 1.949635,
+     "state_fp64": 0.006135,
+     "state_fp32_vs_fp64": 0.000471,
+     "state_eager_tf32_vs_fp64": 0.520544
+    }
+   ],
+   "superseded": [
+    {
+     "window": "sweep-integ-next",
+     "date": "2026-11-16",
+     "source": "outputs:sweep-integ-next/26/beam.json",
+     "decision": "below",
+     "min_ratio": 0.8346,
+     "model_tier": "tight"
+    }
+   ],
+   "config": {
+    "file": "configs/26-strict.json",
+    "sha256": "d74a8cf68bcae63c431cae02bc9914da4b3aacf0325b2acf50e565feee1867b0",
+    "groups": 159,
+    "summary": "bn_apply x44, bn_stats x44, conv_folds x16, conv_gemm x1, conv_grouped_gemm x27, elementwise x24, gemm_tiles x1, pool x2"
+   }
+  },
+  {
+   "n": 27,
+   "name": "RegNet",
+   "track": "strict",
+   "decision": "below",
+   "reason": null,
+   "min_ratio": 0.9037,
+   "ratios": {
+    "1907": {
+     "graphs": 0.9037,
+     "events": 0.9612,
+     "host": 0.9353
+    },
+    "1234": {
+     "graphs": 0.9044,
+     "events": 0.9579,
+     "host": 0.9409
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "graphs": {
+      "kdsl": 6.036992,
+      "eager_fp32": 11.045888,
+      "compile_fp32": 5.455872
+     },
+     "events": {
+      "kdsl": 6.14144,
+      "eager_fp32": 11.219968,
+      "compile_fp32": 5.902848
+     },
+     "host": {
+      "kdsl": 6.136837,
+      "eager_fp32": 11.186476,
+      "compile_fp32": 5.74005
+     }
+    },
+    "1234": {
+     "graphs": {
+      "kdsl": 6.043648,
+      "eager_fp32": 11.060736,
+      "compile_fp32": 5.466112
+     },
+     "events": {
+      "kdsl": 6.14912,
+      "eager_fp32": 11.246592,
+      "compile_fp32": 5.890048
+     },
+     "host": {
+      "kdsl": 6.154591,
+      "eager_fp32": 11.236807,
+      "compile_fp32": 5.79055
+     }
+    }
+   },
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "window": "strict-opt",
+   "date": "2026-11-19",
+   "issue": null,
+   "pr": null,
+   "source": "outputs:strict-opt/27/beam.json",
+   "compiler": {
+    "label": "main-89913df0",
+    "sha256": null
+   },
+   "timing": {
+    "receipt": "outputs:strict-opt/27/beam.json",
+    "end_utc": "2026-11-18T18:55:53Z"
+   },
+   "env": {},
+   "flags": {},
+   "note": null,
+   "errors": [
+    {
+     "seed": 1907,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.009533,
+      "compile_fp32": 0.008218
+     },
+     "fp64": 0.00846,
+     "state_class": {
+      "fp32": 0.001649
+     },
+     "fp32_vs_fp64": 0.002168,
+     "eager_tf32_vs_fp64": 0.627733,
+     "state_fp64": 0.001661,
+     "state_fp32_vs_fp64": 0.000334,
+     "state_eager_tf32_vs_fp64": 0.383826
+    },
+    {
+     "seed": 1234,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.007532,
+      "compile_fp32": 0.008376
+     },
+     "fp64": 0.007862,
+     "state_class": {
+      "fp32": 0.002161
+     },
+     "fp32_vs_fp64": 0.00457,
+     "eager_tf32_vs_fp64": 0.51538,
+     "state_fp64": 0.002177,
+     "state_fp32_vs_fp64": 0.000299,
+     "state_eager_tf32_vs_fp64": 0.38431
+    }
+   ],
+   "superseded": [
+    {
+     "window": "sweep-integ-next",
+     "date": "2026-11-16",
+     "source": "outputs:sweep-integ-next/27/beam.json",
+     "decision": "below",
+     "min_ratio": 0.7615,
+     "model_tier": "tight"
+    }
+   ],
+   "config": {
+    "file": "configs/27-strict.json",
+    "sha256": "34e96ce366ea3f93dd84882d0b91dadbb204fd72828e7e74522661f66100336a",
+    "groups": 24,
+    "summary": "bn_apply x6, bn_stats x6, conv_direct x1, conv_winograd x3, conv_winograd_gemm x2, elementwise x1, gemm_folds x1, pool x4"
+   }
+  },
+  {
+   "n": 28,
+   "name": "VisionTransformer",
+   "track": "strict",
+   "decision": "win",
+   "reason": null,
+   "min_ratio": 1.0823,
+   "ratios": {
+    "1907": {
+     "graphs": 1.0823,
+     "events": 1.3248,
+     "host": 1.2714
+    },
+    "1234": {
+     "graphs": 1.0868,
+     "events": 1.3576,
+     "host": 1.2613
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "graphs": {
+      "kdsl": 2.021888,
+      "eager_fp32": 2.188288,
+      "compile_fp32": 2.356736
+     },
+     "events": {
+      "kdsl": 2.167808,
+      "eager_fp32": 2.871808,
+      "compile_fp32": 2.96192
+     },
+     "host": {
+      "kdsl": 2.188491,
+      "eager_fp32": 2.782526,
+      "compile_fp32": 2.904142
+     }
+    },
+    "1234": {
+     "graphs": {
+      "kdsl": 2.018304,
+      "eager_fp32": 2.193408,
+      "compile_fp32": 2.354688
+     },
+     "events": {
+      "kdsl": 2.168832,
+      "eager_fp32": 2.944512,
+      "compile_fp32": 3.022848
+     },
+     "host": {
+      "kdsl": 2.185119,
+      "eager_fp32": 2.756121,
+      "compile_fp32": 2.927371
+     }
+    }
+   },
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "window": "i1472",
+   "date": "2026-11-30",
+   "issue": 1472,
+   "pr": 1499,
+   "source": "kdv:issue-1472/beam/s28-28/beam.json",
+   "compiler": {
+    "label": "main-664346b09",
+    "sha256": "102914a74803c22463ae19e3a2d752be0a63cd2125e2e6bd597a58f4ec0b0813"
+   },
+   "timing": {
+    "receipt": "kdv:issue-1472/beam/s28-28/beam.json",
+    "end_utc": "2026-11-30T04:02:19Z"
+   },
+   "env": {
+    "KDSL_L3_INLINE": "1"
+   },
+   "flags": {},
+   "note": "2 rounds from the i1445b record (KDSL_L3_INLINE=1): the classifier (gemm_folds) and the 2048-wide head (gemm_padded) on gemm_warp, in both tracks",
+   "errors": [
+    {
+     "seed": 1907,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.003005,
+      "compile_fp32": 0.003125
+     },
+     "fp64": 0.001579,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.001842,
+     "eager_tf32_vs_fp64": 1.774205,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0,
+     "premise_check": {
+      "premise": "none: no premised stage",
+      "stage_inputs_checked": 0,
+      "words_checked": 0,
+      "violations": 0,
+      "flagged_views": 0,
+      "flags_set": 0,
+      "max_abs": 0.0
+     }
+    },
+    {
+     "seed": 1234,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.003005,
+      "compile_fp32": 0.003125
+     },
+     "fp64": 0.001579,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.001842,
+     "eager_tf32_vs_fp64": 1.774205,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0,
+     "premise_check": {
+      "premise": "none: no premised stage",
+      "stage_inputs_checked": 0,
+      "words_checked": 0,
+      "violations": 0,
+      "flagged_views": 0,
+      "flags_set": 0,
+      "max_abs": 0.0
+     }
+    }
+   ],
+   "adoption": {
+    "control": "kdv:issue-1472/beam/c28-28/beam.json",
+    "candidate_over_control": {
+     "1907": {
+      "graphs": 1.0656,
+      "events": 1.0576,
+      "host": 1.0569
+     },
+     "1234": {
+      "graphs": 1.068,
+      "events": 1.0578,
+      "host": 1.0599
+     }
+    },
+    "min": 1.0569,
+    "passed": true
+   },
+   "superseded": [
+    {
+     "window": "missing",
+     "date": "2026-11-18",
+     "source": "outputs:missing/28/beam.json",
+     "decision": "below",
+     "min_ratio": 0.5775,
+     "model_tier": "tight"
+    },
+    {
+     "window": "netvlad",
+     "date": "2026-11-19",
+     "source": "outputs:netvlad/28/beam.json",
+     "decision": "below",
+     "min_ratio": 0.7073,
+     "model_tier": "tight"
+    },
+    {
+     "window": "i1376",
+     "date": "2026-11-29",
+     "source": "kdv:issue-1376/confirm/28-strict/confirm.json",
+     "decision": "below",
+     "min_ratio": 0.9022,
+     "model_tier": "tight"
+    },
+    {
+     "window": "i1445",
+     "date": "2026-11-29",
+     "source": "kdv:issue-1445/beam/r-f3-28/beam.json",
+     "decision": "parity",
+     "min_ratio": 0.993,
+     "model_tier": "tight"
+    },
+    {
+     "window": "i1445b",
+     "date": "2026-11-29",
+     "source": "kdv:issue-1445b/beam/r-28/beam.json",
+     "decision": "win",
+     "min_ratio": 1.0033,
+     "model_tier": "tight"
+    }
+   ],
+   "config": {
+    "file": "configs/28-strict.json",
+    "sha256": "1bb0dadc708d06c908c0808d9169c1b997a017c057cccf7a5e231a48bc2cf68f",
+    "groups": 73,
+    "summary": "bmm_folds x6, cat x1, elementwise x15, gemm_splitk x1, gemm_tiles x24, gemm_warp x2, inline x18, softmax_row x6"
+   }
+  },
+  {
+   "n": 29,
+   "name": "SwinMLP",
+   "track": "strict",
+   "decision": "below",
+   "reason": null,
+   "min_ratio": 0.8116,
+   "ratios": {
+    "1907": {
+     "graphs": 0.8116,
+     "events": 0.9549,
+     "host": 0.9418
+    },
+    "1234": {
+     "graphs": 0.8116,
+     "events": 0.9537,
+     "host": 0.9344
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "graphs": {
+      "kdsl": 6.575104,
+      "eager_fp32": 6.963712,
+      "compile_fp32": 5.336576
+     },
+     "events": {
+      "kdsl": 6.772736,
+      "eager_fp32": 8.018944,
+      "compile_fp32": 6.467584
+     },
+     "host": {
+      "kdsl": 6.761855,
+      "eager_fp32": 7.90422,
+      "compile_fp32": 6.368572
+     }
+    },
+    "1234": {
+     "graphs": {
+      "kdsl": 6.583808,
+      "eager_fp32": 6.839296,
+      "compile_fp32": 5.343232
+     },
+     "events": {
+      "kdsl": 6.80704,
+      "eager_fp32": 7.838208,
+      "compile_fp32": 6.49216
+     },
+     "host": {
+      "kdsl": 6.780007,
+      "eager_fp32": 7.693731,
+      "compile_fp32": 6.334919
+     }
+    }
+   },
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "window": "i1445",
+   "date": "2026-11-29",
+   "issue": 1445,
+   "pr": 1460,
+   "source": "kdv:issue-1445/beam/r-f3-29/beam.json",
+   "compiler": {
+    "label": "main-52d94cc3b",
+    "sha256": "c4d8158d5e7a72df9a857922ba6c83e0f30af7dab677cb6ee0f230f4b16533da"
+   },
+   "timing": {
+    "receipt": "kdv:issue-1445/beam/r-f3-29/beam.json",
+    "end_utc": "2026-11-29T15:55:40Z"
+   },
+   "env": {
+    "KDSL_L3_INLINE": "1"
+   },
+   "flags": {},
+   "note": null,
+   "errors": [
+    {
+     "seed": 1907,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.004844,
+      "compile_fp32": 0.00408
+     },
+     "fp64": 0.005068,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.002748,
+     "eager_tf32_vs_fp64": 2.651309,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0,
+     "premise_check": {
+      "premise": "none: no premised stage",
+      "stage_inputs_checked": 0,
+      "words_checked": 0,
+      "violations": 0,
+      "flagged_views": 0,
+      "flags_set": 0,
+      "max_abs": 0.0
+     }
+    },
+    {
+     "seed": 1234,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.004663,
+      "compile_fp32": 0.00523
+     },
+     "fp64": 0.004096,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.002552,
+     "eager_tf32_vs_fp64": 2.715322,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0,
+     "premise_check": {
+      "premise": "none: no premised stage",
+      "stage_inputs_checked": 0,
+      "words_checked": 0,
+      "violations": 0,
+      "flagged_views": 0,
+      "flags_set": 0,
+      "max_abs": 0.0
+     }
+    }
+   ],
+   "adoption": {
+    "control": "kdv:issue-1445/beam/c-29/beam.json",
+    "candidate_over_control": {
+     "1907": {
+      "graphs": 1.0213,
+      "events": 1.0231,
+      "host": 1.0259
+     },
+     "1234": {
+      "graphs": 1.0247,
+      "events": 1.022,
+      "host": 1.0235
+     }
+    },
+    "min": 1.0213,
+    "passed": true
+   },
+   "superseded": [
+    {
+     "window": "missing",
+     "date": "2026-11-18",
+     "source": "outputs:missing/29/beam.json",
+     "decision": "below",
+     "min_ratio": 0.7952,
+     "model_tier": "tight"
+    }
+   ],
+   "config": {
+    "file": "configs/29-strict.json",
+    "sha256": "f6363c82dcad2b7c4e736ab2a089a2053c85858879514fd68778bf2f5f41489f",
+    "groups": 138,
+    "summary": "bmm_tiles x3, cat x3, conv_folds x12, conv_gemm x1, elementwise x43, gemm_tiles x25, inline x15, layernorm_apply x1, layernorm_row x28, layernorm_stats x1, misc x5, reduce x1"
+   }
+  },
+  {
+   "n": 30,
+   "name": "SwinTransformerV2",
+   "track": "strict",
+   "decision": "below",
+   "reason": null,
+   "min_ratio": 0.5633,
+   "ratios": {
+    "1907": {
+     "graphs": 0.5633,
+     "events": 0.6151,
+     "host": 0.6094
+    },
+    "1234": {
+     "graphs": 0.5675,
+     "events": 0.6191,
+     "host": 0.6118
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "graphs": {
+      "kdsl": 14.62272,
+      "eager_fp32": 11.073536,
+      "compile_fp32": 8.236544
+     },
+     "events": {
+      "kdsl": 15.19872,
+      "eager_fp32": 12.586496,
+      "compile_fp32": 9.348608
+     },
+     "host": {
+      "kdsl": 15.157776,
+      "eager_fp32": 12.261934,
+      "compile_fp32": 9.237258
+     }
+    },
+    "1234": {
+     "graphs": {
+      "kdsl": 14.64832,
+      "eager_fp32": 11.160064,
+      "compile_fp32": 8.31232
+     },
+     "events": {
+      "kdsl": 15.264768,
+      "eager_fp32": 12.694528,
+      "compile_fp32": 9.450496
+     },
+     "host": {
+      "kdsl": 15.193065,
+      "eager_fp32": 12.221229,
+      "compile_fp32": 9.295677
+     }
+    }
+   },
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "window": "missing",
+   "date": "2026-11-18",
+   "issue": null,
+   "pr": null,
+   "source": "outputs:missing/30/beam.json",
+   "compiler": {
+    "label": "main-3d9d5cb9",
+    "sha256": null
+   },
+   "timing": {
+    "receipt": "outputs:missing/30/beam.json",
+    "end_utc": "2026-11-19T00:58:03Z"
+   },
+   "env": {},
+   "flags": {},
+   "note": "eager references timed with --pin-host-scalars (user decision 2026-11-19)",
+   "errors": [
+    {
+     "seed": 1907,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.013018,
+      "compile_fp32": 0.014229
+     },
+     "fp64": 0.013692,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.005415,
+     "eager_tf32_vs_fp64": 17.857924,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0
+    },
+    {
+     "seed": 1234,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.011249,
+      "compile_fp32": 0.010685
+     },
+     "fp64": 0.010739,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.004835,
+     "eager_tf32_vs_fp64": 16.55511,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0
+    }
+   ],
+   "config": {
+    "file": "configs/30-strict.json",
+    "sha256": "3ee65cf4eba3198acf9d8be1e20bdea89ceb31a46d3efec11a41ceb67a8015fa",
+    "groups": 468,
+    "summary": "bmm_folds x36, bmm_tiles x3, cat x15, conv_gemm x1, elementwise x241, gemm_tiles x61, layernorm_apply x1, layernorm_row x28, layernorm_stats x1, misc x34, reduce x25, softmax_apply x10, softmax_online x2, softmax_row x2, softmax_stats x8"
+   }
+  },
+  {
+   "n": 31,
+   "name": "VisionAttention",
+   "track": "strict",
+   "decision": "win",
+   "reason": null,
+   "min_ratio": 1.3383,
+   "ratios": {
+    "1907": {
+     "graphs": 1.3889,
+     "events": 1.39,
+     "host": 1.4049
+    },
+    "1234": {
+     "graphs": 1.4068,
+     "events": 1.3383,
+     "host": 1.4067
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "graphs": {
+      "kdsl": 41.253376,
+      "eager_fp32": 66.793983,
+      "compile_fp32": 57.317888,
+      "kdsl_paired": {
+       "eager_fp32": 41.209856,
+       "compile_fp32": 41.268223
+      }
+     },
+     "events": {
+      "kdsl": 41.590271,
+      "eager_fp32": 66.961918,
+      "compile_fp32": 57.728001,
+      "kdsl_paired": {
+       "eager_fp32": 41.61536,
+       "compile_fp32": 41.531902
+      }
+     },
+     "host": {
+      "kdsl": 41.447071,
+      "eager_fp32": 67.423271,
+      "compile_fp32": 58.154556,
+      "kdsl_paired": {
+       "eager_fp32": 41.51934,
+       "compile_fp32": 41.39437
+      }
+     }
+    },
+    "1234": {
+     "graphs": {
+      "kdsl": 41.584641,
+      "eager_fp32": 67.545601,
+      "compile_fp32": 58.084864,
+      "kdsl_paired": {
+       "eager_fp32": 41.690624,
+       "compile_fp32": 41.288193
+      }
+     },
+     "events": {
+      "kdsl": 42.537472,
+      "eager_fp32": 66.67725,
+      "compile_fp32": 56.866304,
+      "kdsl_paired": {
+       "eager_fp32": 42.811905,
+       "compile_fp32": 42.492416
+      }
+     },
+     "host": {
+      "kdsl": 41.498994,
+      "eager_fp32": 67.697899,
+      "compile_fp32": 58.251299,
+      "kdsl_paired": {
+       "eager_fp32": 41.61636,
+       "compile_fp32": 41.410317
+      }
+     }
+    }
+   },
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "window": "i1523",
+   "date": "2026-11-30",
+   "issue": 1523,
+   "pr": 1543,
+   "source": "kdv:a100-slot/beam/s31-31/beam.json",
+   "compiler": {
+    "label": "main-04697f77c",
+    "sha256": "b6c2422caba2cc4bc91ec7d80d2c131d0b6af93bad67f5ecfdd1bdf337f38468"
+   },
+   "timing": {
+    "receipt": "kdv:a100-slot/beam/s31-31/beam.json",
+    "end_utc": "2026-11-30T23:02:18Z"
+   },
+   "env": {},
+   "flags": {},
+   "note": "stage 8 only: tf32 bmm_tn_single 6.63 ms and strict bmm_tiles 13.85 ms in place of bmm_folds 143.8; tf32 below -> win, 1.055-1.070 against eager TF32 (control 0.190), candidate over control 5.41-5.50; strict below -> win, 1.338-1.407 against compile FP32 (control 0.308), 4.02-4.16; the control after the candidate (c31b) 0.190 / 0.310, 5.41-5.49 / 4.02-4.16",
+   "errors": [
+    {
+     "seed": 1907,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.014416,
+      "compile_fp32": 0.011271
+     },
+     "fp64": 0.053901,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.055528,
+     "eager_tf32_vs_fp64": 10.631871,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0,
+     "premise_check": {
+      "premise": "none: no premised stage",
+      "stage_inputs_checked": 0,
+      "words_checked": 0,
+      "violations": 0,
+      "flagged_views": 0,
+      "flags_set": 0,
+      "max_abs": 0.0
+     }
+    },
+    {
+     "seed": 1234,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.01169,
+      "compile_fp32": 0.011797
+     },
+     "fp64": 0.053944,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.055357,
+     "eager_tf32_vs_fp64": 10.094676,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0,
+     "premise_check": {
+      "premise": "none: no premised stage",
+      "stage_inputs_checked": 0,
+      "words_checked": 0,
+      "violations": 0,
+      "flagged_views": 0,
+      "flags_set": 0,
+      "max_abs": 0.0
+     }
+    }
+   ],
+   "adoption": {
+    "control": "kdv:a100-slot/beam/c31-31/beam.json",
+    "candidate_over_control": {
+     "1907": {
+      "graphs": 4.1545,
+      "events": 4.1164,
+      "host": 4.1434
+     },
+     "1234": {
+      "graphs": 4.1286,
+      "events": 4.0234,
+      "host": 4.1404
+     }
+    },
+    "min": 4.0234,
+    "passed": true
+   },
+   "superseded": [
+    {
+     "window": "missing",
+     "date": "2026-11-18",
+     "source": "outputs:missing/31/beam.json",
+     "decision": "below",
+     "min_ratio": 0.3,
+     "model_tier": "tight"
+    },
+    {
+     "window": "i1377",
+     "date": "2026-11-28",
+     "source": "kdv:issue-1377/confirm/candidate/beam.json",
+     "decision": "below",
+     "min_ratio": 0.3069,
+     "model_tier": "tight"
+    }
+   ],
+   "config": {
+    "file": "configs/31-strict.json",
+    "sha256": "890742c17879ad9d78e4e14705dd7ea189336c0b57aa0667121f67d03fd60815",
+    "groups": 13,
+    "summary": "bmm_tiles x3, elementwise x6, gemm_tiles x1, layernorm_row x1, softmax_apply x1, softmax_online x1"
+   }
+  },
+  {
+   "n": 32,
+   "name": "ConvolutionalVisionTransformer",
+   "track": "strict",
+   "decision": "below",
+   "reason": null,
+   "min_ratio": 0.7708,
+   "ratios": {
+    "1907": {
+     "graphs": 0.7729,
+     "events": 2.2762,
+     "host": 2.1719
+    },
+    "1234": {
+     "graphs": 0.7708,
+     "events": 2.3667,
+     "host": 2.2278
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "graphs": {
+      "kdsl": 0.49152,
+      "eager_fp32": 0.425472,
+      "compile_fp32": 0.379904
+     },
+     "events": {
+      "kdsl": 0.771072,
+      "eager_fp32": 3.03616,
+      "compile_fp32": 1.755136
+     },
+     "host": {
+      "kdsl": 0.786359,
+      "eager_fp32": 3.015767,
+      "compile_fp32": 1.707855
+     }
+    },
+    "1234": {
+     "graphs": {
+      "kdsl": 0.49152,
+      "eager_fp32": 0.426496,
+      "compile_fp32": 0.37888
+     },
+     "events": {
+      "kdsl": 0.797184,
+      "eager_fp32": 3.089408,
+      "compile_fp32": 1.88672
+     },
+     "host": {
+      "kdsl": 0.772291,
+      "eager_fp32": 3.003501,
+      "compile_fp32": 1.720536
+     }
+    }
+   },
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "window": "i1445",
+   "date": "2026-11-29",
+   "issue": 1445,
+   "pr": 1460,
+   "source": "kdv:issue-1445/beam/f3r1-32/beam.json",
+   "compiler": {
+    "label": "main-52d94cc3b",
+    "sha256": "c4d8158d5e7a72df9a857922ba6c83e0f30af7dab677cb6ee0f230f4b16533da"
+   },
+   "timing": {
+    "receipt": "kdv:issue-1445/beam/f3r1-32/beam.json",
+    "end_utc": "2026-11-29T16:05:00Z"
+   },
+   "env": {
+    "KDSL_L3_INLINE": "1"
+   },
+   "flags": {},
+   "note": null,
+   "errors": [
+    {
+     "seed": 1907,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.011828,
+      "compile_fp32": 0.012379
+     },
+     "fp64": 0.010384,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.00862,
+     "eager_tf32_vs_fp64": 13.173082,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0,
+     "premise_check": {
+      "premise": "none: no premised stage",
+      "stage_inputs_checked": 0,
+      "words_checked": 0,
+      "violations": 0,
+      "flagged_views": 0,
+      "flags_set": 0,
+      "max_abs": 0.0
+     }
+    },
+    {
+     "seed": 1234,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.012266,
+      "compile_fp32": 0.01222
+     },
+     "fp64": 0.01066,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.007708,
+     "eager_tf32_vs_fp64": 12.124709,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0,
+     "premise_check": {
+      "premise": "none: no premised stage",
+      "stage_inputs_checked": 0,
+      "words_checked": 0,
+      "violations": 0,
+      "flagged_views": 0,
+      "flags_set": 0,
+      "max_abs": 0.0
+     }
+    }
+   ],
+   "adoption": {
+    "control": "kdv:issue-1445/beam/c-32/beam.json",
+    "candidate_over_control": {
+     "1907": {
+      "graphs": 1.199,
+      "events": 1.1799,
+      "host": 1.0542
+     },
+     "1234": {
+      "graphs": 1.1885,
+      "events": 1.0539,
+      "host": 1.0762
+     }
+    },
+    "min": 1.0539,
+    "passed": true
+   },
+   "superseded": [
+    {
+     "window": "missing",
+     "date": "2026-11-18",
+     "source": "outputs:missing/32/beam.json",
+     "decision": "below",
+     "min_ratio": 0.3627,
+     "model_tier": "tight"
+    },
+    {
+     "window": "netvlad",
+     "date": "2026-11-19",
+     "source": "outputs:netvlad/32/beam.json",
+     "decision": "below",
+     "min_ratio": 0.3743,
+     "model_tier": "tight"
+    },
+    {
+     "window": "i1376",
+     "date": "2026-11-29",
+     "source": "kdv:issue-1376/confirm/32-strict/confirm.json",
+     "decision": "below",
+     "min_ratio": 0.6429,
+     "model_tier": "tight"
+    }
+   ],
+   "config": {
+    "file": "configs/32-strict.json",
+    "sha256": "dade7735068a08f97b7d0a45bc95826629e0c10fa16c1d88b4e8bb721be2ed53",
+    "groups": 88,
+    "summary": "bmm_folds x6, bmm_lanes x6, cat x1, conv_gemm x1, elementwise x24, gemm_splitk_t x19, gemm_tiles x1, inline x12, layernorm_row x12, softmax_row x6"
+   }
+  },
+  {
+   "n": 33,
+   "name": "VanillaRNN",
+   "track": "strict",
+   "decision": "win",
+   "reason": null,
+   "min_ratio": 1.0877,
+   "ratios": {
+    "1907": {
+     "graphs": 1.0961,
+     "events": 1.0975,
+     "host": 1.0919
+    },
+    "1234": {
+     "graphs": 1.0982,
+     "events": 1.1048,
+     "host": 1.0877
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "graphs": {
+      "kdsl": 20.304384,
+      "eager_fp32": 22.255616,
+      "compile_fp32": 23.760896
+     },
+     "events": {
+      "kdsl": 20.338688,
+      "eager_fp32": 22.321152,
+      "compile_fp32": 24.085504
+     },
+     "host": {
+      "kdsl": 20.365202,
+      "eager_fp32": 22.236654,
+      "compile_fp32": 24.289821
+     }
+    },
+    "1234": {
+     "graphs": {
+      "kdsl": 20.465152,
+      "eager_fp32": 22.475264,
+      "compile_fp32": 23.969279
+     },
+     "events": {
+      "kdsl": 20.391424,
+      "eager_fp32": 22.528512,
+      "compile_fp32": 24.267264
+     },
+     "host": {
+      "kdsl": 20.568221,
+      "eager_fp32": 22.372008,
+      "compile_fp32": 24.341626
+     }
+    }
+   },
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "window": "sweep-integ-next",
+   "date": "2026-11-16",
+   "issue": null,
+   "pr": null,
+   "source": "outputs:sweep-integ-next/33/beam.json",
+   "compiler": {
+    "label": "g2-main-a53eb7e7",
+    "sha256": null
+   },
+   "timing": {
+    "receipt": "outputs:sweep-integ-next/33/beam.json",
+    "end_utc": "2026-11-16T12:03:05Z"
+   },
+   "env": {},
+   "flags": {},
+   "note": null,
+   "errors": [
+    {
+     "seed": 1907,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.037618,
+      "compile_fp32": 0.037277
+     },
+     "fp64": 0.015877,
+     "state_class": {
+      "fp32": 0.066642
+     },
+     "fp32_vs_fp64": 0.037604,
+     "eager_tf32_vs_fp64": 3.487041,
+     "state_fp64": 0.024049,
+     "state_fp32_vs_fp64": 0.063963,
+     "state_eager_tf32_vs_fp64": 4.2477
+    },
+    {
+     "seed": 1234,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.046948,
+      "compile_fp32": 0.039086
+     },
+     "fp64": 0.017617,
+     "state_class": {
+      "fp32": 0.088887
+     },
+     "fp32_vs_fp64": 0.049141,
+     "eager_tf32_vs_fp64": 3.217819,
+     "state_fp64": 0.023486,
+     "state_fp32_vs_fp64": 0.085884,
+     "state_eager_tf32_vs_fp64": 4.95186
+    }
+   ],
+   "config": {
+    "file": "configs/33-strict.json",
+    "sha256": "44d212fa259ea313e40bd6d91ede167cab12c524cc4311ae9f78f356de553ba0",
+    "groups": 5,
+    "summary": "cat x1, elementwise x2, gemm_splitk x2"
+   }
+  },
+  {
+   "n": 34,
+   "name": "VanillaRNNHidden",
+   "track": "strict",
+   "decision": "win",
+   "reason": null,
+   "min_ratio": 4.4388,
+   "ratios": {
+    "1907": {
+     "graphs": 4.4413,
+     "events": 11.1193,
+     "host": 11.5376
+    },
+    "1234": {
+     "graphs": 4.4388,
+     "events": 11.2781,
+     "host": 11.121
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "graphs": {
+      "kdsl": 0.959488,
+      "eager_fp32": 4.35712,
+      "compile_fp32": 4.261376
+     },
+     "events": {
+      "kdsl": 1.321984,
+      "eager_fp32": 19.139585,
+      "compile_fp32": 14.69952
+     },
+     "host": {
+      "kdsl": 1.345222,
+      "eager_fp32": 19.721037,
+      "compile_fp32": 15.520575
+     }
+    },
+    "1234": {
+     "graphs": {
+      "kdsl": 0.957952,
+      "eager_fp32": 4.341248,
+      "compile_fp32": 4.25216
+     },
+     "events": {
+      "kdsl": 1.32352,
+      "eager_fp32": 19.264,
+      "compile_fp32": 14.926848
+     },
+     "host": {
+      "kdsl": 1.341567,
+      "eager_fp32": 19.133986,
+      "compile_fp32": 14.919536
+     }
+    }
+   },
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "window": "i1368",
+   "date": "2026-11-29",
+   "issue": 1368,
+   "pr": 1399,
+   "source": "kdv:issue-1368/confirm-main/new/beam.json",
+   "compiler": {
+    "label": "main-8d0155a0",
+    "sha256": "2238c0740795feac7b573a92ee562a36e7cc8e010a6e0e58abcb34cb8c37761e"
+   },
+   "timing": {
+    "receipt": "kdv:issue-1368/confirm-main/new/beam.json",
+    "end_utc": "2026-11-29T00:06:59Z"
+   },
+   "env": {},
+   "flags": {},
+   "note": null,
+   "errors": [
+    {
+     "seed": 1907,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.003656,
+      "compile_fp32": 0.003544
+     },
+     "fp64": 0.003429,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.001407,
+     "eager_tf32_vs_fp64": 2.649673,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0
+    },
+    {
+     "seed": 1234,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.003604,
+      "compile_fp32": 0.003411
+     },
+     "fp64": 0.003234,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.001249,
+     "eager_tf32_vs_fp64": 3.375669,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0
+    }
+   ],
+   "adoption": {
+    "control": "kdv:issue-1368/confirm-main/control/beam.json",
+    "candidate_over_control": {
+     "1907": {
+      "graphs": 5.1281,
+      "events": 4.8857,
+      "host": 4.8109
+     },
+     "1234": {
+      "graphs": 5.1363,
+      "events": 4.8716,
+      "host": 4.8216
+     }
+    },
+    "min": 4.8109,
+    "passed": true
+   },
+   "superseded": [
+    {
+     "window": "rnn-34b",
+     "date": "2026-11-16",
+     "source": "outputs:rnn/34b/beam.json",
+     "decision": "below",
+     "min_ratio": 0.863,
+     "model_tier": "tight"
+    }
+   ],
+   "config": {
+    "file": "configs/34-strict.json",
+    "sha256": "343c43ba4166f4e40bc60cc35cebc5b7a6b0e74fa7559abad1660d94823bd508",
+    "groups": 259,
+    "summary": "elementwise x1, gemm_splitk x1, gemm_tiles x1, rnn_step_warp x256"
+   }
+  },
+  {
+   "n": 35,
+   "name": "LSTM",
+   "track": "strict",
+   "decision": "win",
+   "reason": null,
+   "min_ratio": 1.0949,
+   "ratios": {
+    "1907": {
+     "graphs": 1.0955,
+     "events": 2.2206,
+     "host": 2.2026
+    },
+    "1234": {
+     "graphs": 1.0949,
+     "events": 2.2177,
+     "host": 2.1967
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "graphs": {
+      "kdsl": 11.08736,
+      "eager_fp32": 12.146176
+     },
+     "events": {
+      "kdsl": 11.120128,
+      "eager_fp32": 24.693248
+     },
+     "host": {
+      "kdsl": 11.14563,
+      "eager_fp32": 24.549118
+     }
+    },
+    "1234": {
+     "graphs": {
+      "kdsl": 11.08736,
+      "eager_fp32": 12.139008
+     },
+     "events": {
+      "kdsl": 11.126272,
+      "eager_fp32": 24.674304
+     },
+     "host": {
+      "kdsl": 11.175466,
+      "eager_fp32": 24.549377
+     }
+    }
+   },
+   "torch_reference": [
+    "eager_fp32"
+   ],
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "window": "a100-rnn-reconfirm",
+   "date": "2026-11-29",
+   "issue": null,
+   "pr": 1467,
+   "source": "kdv:a100-tf32-quick/beam/q-g5s2-35/beam.json",
+   "compiler": {
+    "label": "main-52d94cc3b",
+    "sha256": "c4d8158d5e7a72df9a857922ba6c83e0f30af7dab677cb6ee0f230f4b16533da"
+   },
+   "timing": {
+    "receipt": "kdv:a100-tf32-quick/beam/q-g5s2-35/beam.json",
+    "end_utc": "2026-11-29T17:47:08Z"
+   },
+   "env": {
+    "KDSL_L3_PERSISTENT_START": "1",
+    "KDSL_L3_RNN_PLAN": "{\"units\": 4, \"groups\": 5, \"threads\": 256, \"slices\": 2}"
+   },
+   "flags": {},
+   "note": null,
+   "errors": [
+    {
+     "seed": 1907,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.000247
+     },
+     "fp64": 0.000261,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.000171,
+     "eager_tf32_vs_fp64": 0.04109,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0,
+     "premise_check": {
+      "premise": "none: no premised stage",
+      "stage_inputs_checked": 0,
+      "words_checked": 0,
+      "violations": 0,
+      "flagged_views": 0,
+      "flags_set": 0,
+      "max_abs": 0.0
+     }
+    },
+    {
+     "seed": 1234,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.00022
+     },
+     "fp64": 0.000188,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.000207,
+     "eager_tf32_vs_fp64": 0.041637,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0,
+     "premise_check": {
+      "premise": "none: no premised stage",
+      "stage_inputs_checked": 0,
+      "words_checked": 0,
+      "violations": 0,
+      "flagged_views": 0,
+      "flags_set": 0,
+      "max_abs": 0.0
+     }
+    }
+   ],
+   "adoption": {
+    "control": "kdv:a100-tf32-quick/beam/q-s8-35/beam.json",
+    "candidate_over_control": {
+     "1907": {
+      "graphs": 1.0997,
+      "events": 1.0995,
+      "host": 1.0988
+     },
+     "1234": {
+      "graphs": 1.0996,
+      "events": 1.0992,
+      "host": 1.0961
+     }
+    },
+    "min": 1.0961,
+    "passed": true
+   },
+   "superseded": [
+    {
+     "window": "rnn-cell",
+     "date": "2026-11-17",
+     "source": "outputs:rnn-lstm-cell/35/beam.json",
+     "decision": "below",
+     "min_ratio": 0.4201,
+     "model_tier": "tight"
+    },
+    {
+     "window": "i1423",
+     "date": "2026-11-29",
+     "source": "kdv:issue-1423/w3/a100/fused/35/beam.json",
+     "decision": "parity",
+     "min_ratio": 0.9913,
+     "model_tier": "tight"
+    }
+   ],
+   "attempts": [
+    {
+     "window": "a100-rnn-reconfirm",
+     "date": "2026-11-29",
+     "issue": null,
+     "pr": 1467,
+     "source": "kdv:a100-tf32-quick/beam/q-s4-35/beam.json",
+     "compiler": {
+      "label": "main-52d94cc3b",
+      "sha256": "c4d8158d5e7a72df9a857922ba6c83e0f30af7dab677cb6ee0f230f4b16533da"
+     },
+     "reason": "slices 4 at groups 2 (informational; groups 5 slices 2 is faster)",
+     "decision": "win",
+     "min_ratio": 1.0265,
+     "candidate_over_control_min": 1.0329
+    }
+   ],
+   "config": {
+    "file": "configs/35-strict.json",
+    "sha256": "d0f22d2fbb1c3e8509b76a4f6624ec1296452f0bed09d47dd9166550be86f2f0",
+    "groups": 9,
+    "summary": "elementwise x2, gemm_folds x1, persistent_rnn x6"
+   }
+  },
+  {
+   "n": 36,
+   "name": "LSTMHn",
+   "track": "strict",
+   "decision": "win",
+   "reason": null,
+   "min_ratio": 1.0901,
+   "ratios": {
+    "1907": {
+     "graphs": 1.0916,
+     "events": 2.2366,
+     "host": 2.2177
+    },
+    "1234": {
+     "graphs": 1.0901,
+     "events": 2.2242,
+     "host": 2.2191
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "graphs": {
+      "kdsl": 11.088384,
+      "eager_fp32": 12.10368
+     },
+     "events": {
+      "kdsl": 11.11808,
+      "eager_fp32": 24.866303
+     },
+     "host": {
+      "kdsl": 11.136395,
+      "eager_fp32": 24.69767
+     }
+    },
+    "1234": {
+     "graphs": {
+      "kdsl": 11.101184,
+      "eager_fp32": 12.10112
+     },
+     "events": {
+      "kdsl": 11.131392,
+      "eager_fp32": 24.758783
+     },
+     "host": {
+      "kdsl": 11.13987,
+      "eager_fp32": 24.720902
+     }
+    }
+   },
+   "torch_reference": [
+    "eager_fp32"
+   ],
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "window": "a100-rnn-reconfirm",
+   "date": "2026-11-29",
+   "issue": null,
+   "pr": 1467,
+   "source": "kdv:a100-tf32-quick/beam/q-g5s2-36/beam.json",
+   "compiler": {
+    "label": "main-52d94cc3b",
+    "sha256": "c4d8158d5e7a72df9a857922ba6c83e0f30af7dab677cb6ee0f230f4b16533da"
+   },
+   "timing": {
+    "receipt": "kdv:a100-tf32-quick/beam/q-g5s2-36/beam.json",
+    "end_utc": "2026-11-29T17:54:06Z"
+   },
+   "env": {
+    "KDSL_L3_PERSISTENT_START": "1",
+    "KDSL_L3_RNN_PLAN": "{\"units\": 4, \"groups\": 5, \"threads\": 256, \"slices\": 2}"
+   },
+   "flags": {},
+   "note": null,
+   "errors": [
+    {
+     "seed": 1907,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.000951
+     },
+     "fp64": 0.000841,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.000809,
+     "eager_tf32_vs_fp64": 0.867556,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0,
+     "premise_check": {
+      "premise": "none: no premised stage",
+      "stage_inputs_checked": 0,
+      "words_checked": 0,
+      "violations": 0,
+      "flagged_views": 0,
+      "flags_set": 0,
+      "max_abs": 0.0
+     }
+    },
+    {
+     "seed": 1234,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.000954
+     },
+     "fp64": 0.000841,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.000714,
+     "eager_tf32_vs_fp64": 0.780234,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0,
+     "premise_check": {
+      "premise": "none: no premised stage",
+      "stage_inputs_checked": 0,
+      "words_checked": 0,
+      "violations": 0,
+      "flagged_views": 0,
+      "flags_set": 0,
+      "max_abs": 0.0
+     }
+    }
+   ],
+   "adoption": {
+    "control": "kdv:a100-tf32-quick/beam/q-s8-36/beam.json",
+    "candidate_over_control": {
+     "1907": {
+      "graphs": 1.0856,
+      "events": 1.0856,
+      "host": 1.0857
+     },
+     "1234": {
+      "graphs": 1.0845,
+      "events": 1.0842,
+      "host": 1.0852
+     }
+    },
+    "min": 1.0842,
+    "passed": true
+   },
+   "superseded": [
+    {
+     "window": "rnn-cell",
+     "date": "2026-11-17",
+     "source": "outputs:rnn-lstm-cell/rerun/36/beam.json",
+     "decision": "below",
+     "min_ratio": 0.4105,
+     "model_tier": "tight"
+    },
+    {
+     "window": "i1423",
+     "date": "2026-11-29",
+     "source": "kdv:issue-1423/w3/a100/fused/36/beam.json",
+     "decision": "win",
+     "min_ratio": 1.0025,
+     "model_tier": "tight"
+    }
+   ],
+   "attempts": [
+    {
+     "window": "a100-rnn-reconfirm",
+     "date": "2026-11-29",
+     "issue": null,
+     "pr": 1467,
+     "source": "kdv:a100-tf32-quick/beam/q-s4-36/beam.json",
+     "compiler": {
+      "label": "main-52d94cc3b",
+      "sha256": "c4d8158d5e7a72df9a857922ba6c83e0f30af7dab677cb6ee0f230f4b16533da"
+     },
+     "reason": "slices 4 at groups 2 (informational; groups 5 slices 2 is faster)",
+     "decision": "win",
+     "min_ratio": 1.0355,
+     "candidate_over_control_min": 1.033
+    }
+   ],
+   "config": {
+    "file": "configs/36-strict.json",
+    "sha256": "c760460a7d2dc88b17ed387faa07c0addde16ea48225a72ef7dc80af4e646696",
+    "groups": 7,
+    "summary": "cat x1, persistent_rnn x6"
+   }
+  },
+  {
+   "n": 37,
+   "name": "LSTMCn",
+   "track": "strict",
+   "decision": "win",
+   "reason": null,
+   "min_ratio": 1.0916,
+   "ratios": {
+    "1907": {
+     "graphs": 1.0923,
+     "events": 3.7727,
+     "host": 3.1809
+    },
+    "1234": {
+     "graphs": 1.0916,
+     "events": 4.4389,
+     "host": 3.7214
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "graphs": {
+      "kdsl": 11.131392,
+      "eager_fp32": 12.158464
+     },
+     "events": {
+      "kdsl": 11.193344,
+      "eager_fp32": 42.229248
+     },
+     "host": {
+      "kdsl": 11.259032,
+      "eager_fp32": 35.814052
+     }
+    },
+    "1234": {
+     "graphs": {
+      "kdsl": 11.127808,
+      "eager_fp32": 12.146688
+     },
+     "events": {
+      "kdsl": 11.185664,
+      "eager_fp32": 49.651712
+     },
+     "host": {
+      "kdsl": 11.248463,
+      "eager_fp32": 41.85947
+     }
+    }
+   },
+   "torch_reference": [
+    "eager_fp32"
+   ],
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "window": "a100-rnn-reconfirm",
+   "date": "2026-11-29",
+   "issue": null,
+   "pr": 1467,
+   "source": "kdv:a100-tf32-quick/beam/q-g5s2-37/beam.json",
+   "compiler": {
+    "label": "main-52d94cc3b",
+    "sha256": "c4d8158d5e7a72df9a857922ba6c83e0f30af7dab677cb6ee0f230f4b16533da"
+   },
+   "timing": {
+    "receipt": "kdv:a100-tf32-quick/beam/q-g5s2-37/beam.json",
+    "end_utc": "2026-11-29T18:01:59Z"
+   },
+   "env": {
+    "KDSL_L3_PERSISTENT_START": "1",
+    "KDSL_L3_RNN_PLAN": "{\"units\": 4, \"groups\": 5, \"threads\": 256, \"slices\": 2}"
+   },
+   "flags": {},
+   "note": null,
+   "errors": [
+    {
+     "seed": 1907,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.001013
+     },
+     "fp64": 0.001601,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.001212,
+     "eager_tf32_vs_fp64": 1.671844,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0,
+     "premise_check": {
+      "premise": "none: no premised stage",
+      "stage_inputs_checked": 0,
+      "words_checked": 0,
+      "violations": 0,
+      "flagged_views": 0,
+      "flags_set": 0,
+      "max_abs": 0.0
+     }
+    },
+    {
+     "seed": 1234,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.001027
+     },
+     "fp64": 0.001269,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.001135,
+     "eager_tf32_vs_fp64": 1.525726,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0,
+     "premise_check": {
+      "premise": "none: no premised stage",
+      "stage_inputs_checked": 0,
+      "words_checked": 0,
+      "violations": 0,
+      "flagged_views": 0,
+      "flags_set": 0,
+      "max_abs": 0.0
+     }
+    }
+   ],
+   "adoption": {
+    "control": "kdv:a100-tf32-quick/beam/q-s8-37/beam.json",
+    "candidate_over_control": {
+     "1907": {
+      "graphs": 1.0847,
+      "events": 1.0843,
+      "host": 1.0761
+     },
+     "1234": {
+      "graphs": 1.085,
+      "events": 1.085,
+      "host": 1.0833
+     }
+    },
+    "min": 1.0761,
+    "passed": true
+   },
+   "superseded": [
+    {
+     "window": "rnn-cell",
+     "date": "2026-11-17",
+     "source": "outputs:rnn-lstm-cell/37/beam.json",
+     "decision": "below",
+     "min_ratio": 0.4194,
+     "model_tier": "tight"
+    },
+    {
+     "window": "i1423",
+     "date": "2026-11-29",
+     "source": "kdv:issue-1423/w3/a100/fused/37/beam.json",
+     "decision": "win",
+     "min_ratio": 1.0009,
+     "model_tier": "tight"
+    }
+   ],
+   "attempts": [
+    {
+     "window": "a100-rnn-reconfirm",
+     "date": "2026-11-29",
+     "issue": null,
+     "pr": 1467,
+     "source": "kdv:a100-tf32-quick/beam/q-s4-37/beam.json",
+     "compiler": {
+      "label": "main-52d94cc3b",
+      "sha256": "c4d8158d5e7a72df9a857922ba6c83e0f30af7dab677cb6ee0f230f4b16533da"
+     },
+     "reason": "slices 4 at groups 2 (informational; groups 5 slices 2 is faster)",
+     "decision": "win",
+     "min_ratio": 1.0374,
+     "candidate_over_control_min": 1.0233
+    }
+   ],
+   "config": {
+    "file": "configs/37-strict.json",
+    "sha256": "740dcea5c8302cdecb8e4f785a260904814b1b93ed216b27d30c8edf4cfe34e7",
+    "groups": 7,
+    "summary": "cat x1, persistent_rnn x6"
+   }
+  },
+  {
+   "n": 38,
+   "name": "LSTMBidirectional",
+   "track": "strict",
+   "decision": "win",
+   "reason": null,
+   "min_ratio": 2.3965,
+   "ratios": {
+    "1907": {
+     "graphs": 2.3974,
+     "events": 3.2036,
+     "host": 3.203
+    },
+    "1234": {
+     "graphs": 2.3965,
+     "events": 3.1955,
+     "host": 3.191
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "graphs": {
+      "kdsl": 19.521024,
+      "eager_fp32": 46.79936
+     },
+     "events": {
+      "kdsl": 19.590144,
+      "eager_fp32": 62.759937
+     },
+     "host": {
+      "kdsl": 19.590929,
+      "eager_fp32": 62.749389
+     }
+    },
+    "1234": {
+     "graphs": {
+      "kdsl": 19.519487,
+      "eager_fp32": 46.779392
+     },
+     "events": {
+      "kdsl": 19.592192,
+      "eager_fp32": 62.60685
+     },
+     "host": {
+      "kdsl": 19.624347,
+      "eager_fp32": 62.621835
+     }
+    }
+   },
+   "torch_reference": [
+    "eager_fp32"
+   ],
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "window": "a100-rnn-reconfirm",
+   "date": "2026-11-29",
+   "issue": null,
+   "pr": 1467,
+   "source": "kdv:a100-tf32-quick/beam/p-s8-38/beam.json",
+   "compiler": {
+    "label": "main-52d94cc3b",
+    "sha256": "c4d8158d5e7a72df9a857922ba6c83e0f30af7dab677cb6ee0f230f4b16533da"
+   },
+   "timing": {
+    "receipt": "kdv:a100-tf32-quick/beam/p-s8-38/beam.json",
+    "end_utc": "2026-11-29T17:08:56Z"
+   },
+   "env": {
+    "KDSL_L3_PERSISTENT_START": "1"
+   },
+   "flags": {},
+   "note": null,
+   "errors": [
+    {
+     "seed": 1907,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.000445
+     },
+     "fp64": 0.000519,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.000519,
+     "eager_tf32_vs_fp64": 0.691527,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0,
+     "premise_check": {
+      "premise": "none: no premised stage",
+      "stage_inputs_checked": 0,
+      "words_checked": 0,
+      "violations": 0,
+      "flagged_views": 0,
+      "flags_set": 0,
+      "max_abs": 0.0
+     }
+    },
+    {
+     "seed": 1234,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.000845
+     },
+     "fp64": 0.000582,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.000385,
+     "eager_tf32_vs_fp64": 0.782349,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0,
+     "premise_check": {
+      "premise": "none: no premised stage",
+      "stage_inputs_checked": 0,
+      "words_checked": 0,
+      "violations": 0,
+      "flagged_views": 0,
+      "flags_set": 0,
+      "max_abs": 0.0
+     }
+    }
+   ],
+   "superseded": [
+    {
+     "window": "rnn-cell",
+     "date": "2026-11-17",
+     "source": "outputs:rnn-lstm-cell/38/beam.json",
+     "decision": "below",
+     "min_ratio": 0.6684,
+     "model_tier": "tight"
+    },
+    {
+     "window": "i1423",
+     "date": "2026-11-29",
+     "source": "kdv:issue-1423/w3/a100/fused/38/beam.json",
+     "decision": "win",
+     "min_ratio": 2.4078,
+     "model_tier": "tight"
+    }
+   ],
+   "config": {
+    "file": "configs/38-strict.json",
+    "sha256": "33556142e44e12fc82d20f4a5850d8784a53cbbfb34b1a93c06cfa08dd34a891",
+    "groups": 7,
+    "summary": "gemm_folds x1, persistent_rnn x6"
+   }
+  },
+  {
+   "n": 39,
+   "name": "GRU",
+   "track": "strict",
+   "decision": "win",
+   "reason": null,
+   "min_ratio": 1.0499,
+   "ratios": {
+    "1907": {
+     "graphs": 1.0499,
+     "events": 2.3931,
+     "host": 2.3598
+    },
+    "1234": {
+     "graphs": 1.0513,
+     "events": 2.4035,
+     "host": 2.3375
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "graphs": {
+      "kdsl": 10.360832,
+      "eager_fp32": 10.87744
+     },
+     "events": {
+      "kdsl": 10.3936,
+      "eager_fp32": 24.87296
+     },
+     "host": {
+      "kdsl": 10.417547,
+      "eager_fp32": 24.583619
+     }
+    },
+    "1234": {
+     "graphs": {
+      "kdsl": 10.35008,
+      "eager_fp32": 10.881536
+     },
+     "events": {
+      "kdsl": 10.387456,
+      "eager_fp32": 24.966656
+     },
+     "host": {
+      "kdsl": 10.414463,
+      "eager_fp32": 24.344302
+     }
+    }
+   },
+   "torch_reference": [
+    "eager_fp32"
+   ],
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "window": "a100-rnn-reconfirm",
+   "date": "2026-11-29",
+   "issue": null,
+   "pr": 1467,
+   "source": "kdv:a100-tf32-quick/beam/p-s4-39/beam.json",
+   "compiler": {
+    "label": "main-52d94cc3b",
+    "sha256": "c4d8158d5e7a72df9a857922ba6c83e0f30af7dab677cb6ee0f230f4b16533da"
+   },
+   "timing": {
+    "receipt": "kdv:a100-tf32-quick/beam/p-s4-39/beam.json",
+    "end_utc": "2026-11-29T16:47:54Z"
+   },
+   "env": {
+    "KDSL_L3_PERSISTENT_START": "1",
+    "KDSL_L3_RNN_PLAN": "{\"slices\": 4}"
+   },
+   "flags": {},
+   "note": null,
+   "errors": [
+    {
+     "seed": 1907,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.001683
+     },
+     "fp64": 0.001552,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.001113,
+     "eager_tf32_vs_fp64": 1.438957,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0,
+     "premise_check": {
+      "premise": "none: no premised stage",
+      "stage_inputs_checked": 0,
+      "words_checked": 0,
+      "violations": 0,
+      "flagged_views": 0,
+      "flags_set": 0,
+      "max_abs": 0.0
+     }
+    },
+    {
+     "seed": 1234,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.001731
+     },
+     "fp64": 0.001331,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.001111,
+     "eager_tf32_vs_fp64": 1.551191,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0,
+     "premise_check": {
+      "premise": "none: no premised stage",
+      "stage_inputs_checked": 0,
+      "words_checked": 0,
+      "violations": 0,
+      "flagged_views": 0,
+      "flags_set": 0,
+      "max_abs": 0.0
+     }
+    }
+   ],
+   "adoption": {
+    "control": "kdv:a100-tf32-quick/beam/p-s8-39/beam.json",
+    "candidate_over_control": {
+     "1907": {
+      "graphs": 1.0249,
+      "events": 1.0248,
+      "host": 1.0236
+     },
+     "1234": {
+      "graphs": 1.0282,
+      "events": 1.028,
+      "host": 1.0258
+     }
+    },
+    "min": 1.0236,
+    "passed": true
+   },
+   "superseded": [
+    {
+     "window": "rnn-cell",
+     "date": "2026-11-17",
+     "source": "outputs:rnn-gru-cell/39/beam.json",
+     "decision": "below",
+     "min_ratio": 0.3624,
+     "model_tier": "tight"
+    },
+    {
+     "window": "i1423",
+     "date": "2026-11-29",
+     "source": "kdv:issue-1423/w3/a100/fused/39/beam.json",
+     "decision": "win",
+     "min_ratio": 1.0255,
+     "model_tier": "tight"
+    }
+   ],
+   "config": {
+    "file": "configs/39-strict.json",
+    "sha256": "484ef42dacbc33d331cde99a6671fbd1675962f79d78f9cd3a1205af7d87f566",
+    "groups": 6,
+    "summary": "persistent_rnn x6"
+   }
+  },
+  {
+   "n": 40,
+   "name": "GRUHidden",
+   "track": "strict",
+   "decision": "win",
+   "reason": null,
+   "min_ratio": 1.0632,
+   "ratios": {
+    "1907": {
+     "graphs": 1.065,
+     "events": 2.6987,
+     "host": 3.7929
+    },
+    "1234": {
+     "graphs": 1.0632,
+     "events": 2.8436,
+     "host": 3.6861
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "graphs": {
+      "kdsl": 10.227712,
+      "eager_fp32": 10.8928
+     },
+     "events": {
+      "kdsl": 10.262528,
+      "eager_fp32": 27.695104
+     },
+     "host": {
+      "kdsl": 10.368357,
+      "eager_fp32": 39.325729
+     }
+    },
+    "1234": {
+     "graphs": {
+      "kdsl": 10.230784,
+      "eager_fp32": 10.876928
+     },
+     "events": {
+      "kdsl": 10.262528,
+      "eager_fp32": 29.182464
+     },
+     "host": {
+      "kdsl": 10.362725,
+      "eager_fp32": 38.198525
+     }
+    }
+   },
+   "torch_reference": [
+    "eager_fp32"
+   ],
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "window": "a100-rnn-reconfirm",
+   "date": "2026-11-29",
+   "issue": null,
+   "pr": 1467,
+   "source": "kdv:a100-tf32-quick/beam/p-s4-40/beam.json",
+   "compiler": {
+    "label": "main-52d94cc3b",
+    "sha256": "c4d8158d5e7a72df9a857922ba6c83e0f30af7dab677cb6ee0f230f4b16533da"
+   },
+   "timing": {
+    "receipt": "kdv:a100-tf32-quick/beam/p-s4-40/beam.json",
+    "end_utc": "2026-11-29T17:00:20Z"
+   },
+   "env": {
+    "KDSL_L3_PERSISTENT_START": "1",
+    "KDSL_L3_RNN_PLAN": "{\"slices\": 4}"
+   },
+   "flags": {},
+   "note": null,
+   "errors": [
+    {
+     "seed": 1907,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.001431
+     },
+     "fp64": 0.001061,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.000694,
+     "eager_tf32_vs_fp64": 1.522723,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0,
+     "premise_check": {
+      "premise": "none: no premised stage",
+      "stage_inputs_checked": 0,
+      "words_checked": 0,
+      "violations": 0,
+      "flagged_views": 0,
+      "flags_set": 0,
+      "max_abs": 0.0
+     }
+    },
+    {
+     "seed": 1234,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.001672
+     },
+     "fp64": 0.001383,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.000802,
+     "eager_tf32_vs_fp64": 1.485471,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0,
+     "premise_check": {
+      "premise": "none: no premised stage",
+      "stage_inputs_checked": 0,
+      "words_checked": 0,
+      "violations": 0,
+      "flagged_views": 0,
+      "flags_set": 0,
+      "max_abs": 0.0
+     }
+    }
+   ],
+   "adoption": {
+    "control": "kdv:a100-tf32-quick/beam/p-s8-40/beam.json",
+    "candidate_over_control": {
+     "1907": {
+      "graphs": 1.0531,
+      "events": 1.0527,
+      "host": 1.0435
+     },
+     "1234": {
+      "graphs": 1.053,
+      "events": 1.0525,
+      "host": 1.0442
+     }
+    },
+    "min": 1.0435,
+    "passed": true
+   },
+   "superseded": [
+    {
+     "window": "rnn-cell",
+     "date": "2026-11-17",
+     "source": "outputs:rnn-gru-cell/40/beam.json",
+     "decision": "below",
+     "min_ratio": 0.3964,
+     "model_tier": "tight"
+    },
+    {
+     "window": "i1423",
+     "date": "2026-11-29",
+     "source": "kdv:issue-1423/w3/a100/fused/40/beam.json",
+     "decision": "win",
+     "min_ratio": 1.0244,
+     "model_tier": "tight"
+    }
+   ],
+   "attempts": [
+    {
+     "window": "i1423",
+     "date": "2026-11-29",
+     "issue": 1423,
+     "pr": 1454,
+     "source": "kdv:issue-1423/w3/a100/40-search2/beam.json",
+     "compiler": {
+      "label": "main-8d0155a0",
+      "sha256": "2238c0740795feac7b573a92ee562a36e7cc8e010a6e0e58abcb34cb8c37761e"
+     },
+     "reason": "a two-round search from the persistent start (slices 4, 64 x 64 projection tiles), before the fused-projection form",
+     "decision": "win",
+     "min_ratio": 1.0884
+    }
+   ],
+   "config": {
+    "file": "configs/40-strict.json",
+    "sha256": "d36f5bed4106d383b153c2373498787f440689f9864f63bb3c5ecb62f41636a1",
+    "groups": 7,
+    "summary": "cat x1, persistent_rnn x6"
+   }
+  },
+  {
+   "n": 41,
+   "name": "GRUBidirectional",
+   "track": "strict",
+   "decision": "win",
+   "reason": null,
+   "min_ratio": 1.7102,
+   "ratios": {
+    "1907": {
+     "graphs": 1.7102,
+     "events": 2.6638,
+     "host": 2.7718
+    },
+    "1234": {
+     "graphs": 1.7188,
+     "events": 2.6871,
+     "host": 2.7306
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "graphs": {
+      "kdsl": 16.973824,
+      "eager_fp32": 29.029376
+     },
+     "events": {
+      "kdsl": 17.051136,
+      "eager_fp32": 45.421568
+     },
+     "host": {
+      "kdsl": 17.068713,
+      "eager_fp32": 47.311821
+     }
+    },
+    "1234": {
+     "graphs": {
+      "kdsl": 16.970753,
+      "eager_fp32": 29.170176
+     },
+     "events": {
+      "kdsl": 17.042433,
+      "eager_fp32": 45.794817
+     },
+     "host": {
+      "kdsl": 17.065934,
+      "eager_fp32": 46.59973
+     }
+    }
+   },
+   "torch_reference": [
+    "eager_fp32"
+   ],
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "window": "a100-rnn-reconfirm",
+   "date": "2026-11-29",
+   "issue": null,
+   "pr": 1467,
+   "source": "kdv:a100-tf32-quick/beam/p-s8-41/beam.json",
+   "compiler": {
+    "label": "main-52d94cc3b",
+    "sha256": "c4d8158d5e7a72df9a857922ba6c83e0f30af7dab677cb6ee0f230f4b16533da"
+   },
+   "timing": {
+    "receipt": "kdv:a100-tf32-quick/beam/p-s8-41/beam.json",
+    "end_utc": "2026-11-29T17:13:36Z"
+   },
+   "env": {
+    "KDSL_L3_PERSISTENT_START": "1"
+   },
+   "flags": {},
+   "note": null,
+   "errors": [
+    {
+     "seed": 1907,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.002323
+     },
+     "fp64": 0.003337,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.002809,
+     "eager_tf32_vs_fp64": 1.954807,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0,
+     "premise_check": {
+      "premise": "none: no premised stage",
+      "stage_inputs_checked": 0,
+      "words_checked": 0,
+      "violations": 0,
+      "flagged_views": 0,
+      "flags_set": 0,
+      "max_abs": 0.0
+     }
+    },
+    {
+     "seed": 1234,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.002316
+     },
+     "fp64": 0.00275,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.002746,
+     "eager_tf32_vs_fp64": 1.89435,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0,
+     "premise_check": {
+      "premise": "none: no premised stage",
+      "stage_inputs_checked": 0,
+      "words_checked": 0,
+      "violations": 0,
+      "flagged_views": 0,
+      "flags_set": 0,
+      "max_abs": 0.0
+     }
+    }
+   ],
+   "superseded": [
+    {
+     "window": "rnn-cell",
+     "date": "2026-11-17",
+     "source": "outputs:rnn-gru-cell/41/beam.json",
+     "decision": "below",
+     "min_ratio": 0.4888,
+     "model_tier": "tight"
+    },
+    {
+     "window": "i1423",
+     "date": "2026-11-29",
+     "source": "kdv:issue-1423/w3/a100/fused/41/beam.json",
+     "decision": "win",
+     "min_ratio": 1.6786,
+     "model_tier": "tight"
+    }
+   ],
+   "config": {
+    "file": "configs/41-strict.json",
+    "sha256": "4dd23edbaec17894cb7403fea4288b927fcfb2f9d6422d31412dec62d67f0c99",
+    "groups": 6,
+    "summary": "persistent_rnn x6"
+   }
+  },
+  {
+   "n": 42,
+   "name": "GRUBidirectionalHidden",
+   "track": "strict",
+   "decision": "win",
+   "reason": null,
+   "min_ratio": 1.6741,
+   "ratios": {
+    "1907": {
+     "graphs": 1.6902,
+     "events": 2.644,
+     "host": 2.6781
+    },
+    "1234": {
+     "graphs": 1.6741,
+     "events": 2.6503,
+     "host": 2.6921
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "graphs": {
+      "kdsl": 16.989696,
+      "eager_fp32": 28.716032
+     },
+     "events": {
+      "kdsl": 17.078784,
+      "eager_fp32": 45.156351
+     },
+     "host": {
+      "kdsl": 17.07903,
+      "eager_fp32": 45.738737
+     }
+    },
+    "1234": {
+     "graphs": {
+      "kdsl": 16.983552,
+      "eager_fp32": 28.431872
+     },
+     "events": {
+      "kdsl": 17.076223,
+      "eager_fp32": 45.257217
+     },
+     "host": {
+      "kdsl": 17.093241,
+      "eager_fp32": 46.017519
+     }
+    }
+   },
+   "torch_reference": [
+    "eager_fp32"
+   ],
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "window": "a100-rnn-reconfirm",
+   "date": "2026-11-29",
+   "issue": null,
+   "pr": 1467,
+   "source": "kdv:a100-tf32-quick/beam/p-s8-42/beam.json",
+   "compiler": {
+    "label": "main-52d94cc3b",
+    "sha256": "c4d8158d5e7a72df9a857922ba6c83e0f30af7dab677cb6ee0f230f4b16533da"
+   },
+   "timing": {
+    "receipt": "kdv:a100-tf32-quick/beam/p-s8-42/beam.json",
+    "end_utc": "2026-11-29T17:18:24Z"
+   },
+   "env": {
+    "KDSL_L3_PERSISTENT_START": "1"
+   },
+   "flags": {},
+   "note": null,
+   "errors": [
+    {
+     "seed": 1907,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.002064
+     },
+     "fp64": 0.003308,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.002966,
+     "eager_tf32_vs_fp64": 2.119407,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0,
+     "premise_check": {
+      "premise": "none: no premised stage",
+      "stage_inputs_checked": 0,
+      "words_checked": 0,
+      "violations": 0,
+      "flagged_views": 0,
+      "flags_set": 0,
+      "max_abs": 0.0
+     }
+    },
+    {
+     "seed": 1234,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.001837
+     },
+     "fp64": 0.003382,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.003511,
+     "eager_tf32_vs_fp64": 2.115218,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0,
+     "premise_check": {
+      "premise": "none: no premised stage",
+      "stage_inputs_checked": 0,
+      "words_checked": 0,
+      "violations": 0,
+      "flagged_views": 0,
+      "flags_set": 0,
+      "max_abs": 0.0
+     }
+    }
+   ],
+   "superseded": [
+    {
+     "window": "rnn-cell",
+     "date": "2026-11-17",
+     "source": "outputs:rnn-lstm-cell/rerun/42/beam.json",
+     "decision": "below",
+     "min_ratio": 0.483,
+     "model_tier": "tight"
+    },
+    {
+     "window": "i1423",
+     "date": "2026-11-29",
+     "source": "kdv:issue-1423/w3/a100/fused/42/beam.json",
+     "decision": "win",
+     "min_ratio": 1.6717,
+     "model_tier": "tight"
+    }
+   ],
+   "config": {
+    "file": "configs/42-strict.json",
+    "sha256": "d51b8553dd564f6b0a3ad88ce9b41f71e30bc00436ea492c71cca50deae3a82f",
+    "groups": 7,
+    "summary": "cat x1, persistent_rnn x6"
+   }
+  },
+  {
+   "n": 43,
+   "name": "MinGPTCausalAttention",
+   "track": "strict",
+   "decision": "below",
+   "reason": null,
+   "min_ratio": 0.949,
+   "ratios": {
+    "1907": {
+     "graphs": 0.9508,
+     "events": 0.9629,
+     "host": 0.9614
+    },
+    "1234": {
+     "graphs": 0.949,
+     "events": 0.9625,
+     "host": 0.9628
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "graphs": {
+      "kdsl": 28.199936,
+      "eager_fp32": 31.415809,
+      "compile_fp32": 26.811392
+     },
+     "events": {
+      "kdsl": 28.234241,
+      "eager_fp32": 31.494144,
+      "compile_fp32": 27.185664
+     },
+     "host": {
+      "kdsl": 28.280506,
+      "eager_fp32": 31.565626,
+      "compile_fp32": 27.187809
+     }
+    },
+    "1234": {
+     "graphs": {
+      "kdsl": 28.467199,
+      "eager_fp32": 31.698432,
+      "compile_fp32": 27.01568
+     },
+     "events": {
+      "kdsl": 28.468224,
+      "eager_fp32": 31.75168,
+      "compile_fp32": 27.401216
+     },
+     "host": {
+      "kdsl": 28.542834,
+      "eager_fp32": 31.787617,
+      "compile_fp32": 27.481673
+     }
+    }
+   },
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "window": "i1445b",
+   "date": "2026-11-29",
+   "issue": 1445,
+   "pr": 1476,
+   "source": "kdv:issue-1445b/beam/cand-43/beam.json",
+   "compiler": {
+    "label": "main-4ff33d101",
+    "sha256": "0265c49c936d4bb71bc4c876e2f0c27de193e66344b75b0576a7ca552a04eb1b"
+   },
+   "timing": {
+    "receipt": "kdv:issue-1445b/beam/cand-43/beam.json",
+    "end_utc": "2026-11-29T19:27:22Z"
+   },
+   "env": {
+    "KDSL_L3_INLINE": "1"
+   },
+   "flags": {},
+   "note": null,
+   "errors": [
+    {
+     "seed": 1907,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.00297,
+      "compile_fp32": 0.00309
+     },
+     "fp64": 0.008179,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.008179,
+     "eager_tf32_vs_fp64": 4.204122,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0,
+     "premise_check": {
+      "premise": "none: no premised stage",
+      "stage_inputs_checked": 0,
+      "words_checked": 0,
+      "violations": 0,
+      "flagged_views": 0,
+      "flags_set": 0,
+      "max_abs": 0.0
+     }
+    },
+    {
+     "seed": 1234,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.002711,
+      "compile_fp32": 0.003022
+     },
+     "fp64": 0.009374,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.009374,
+     "eager_tf32_vs_fp64": 4.193256,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0,
+     "premise_check": {
+      "premise": "none: no premised stage",
+      "stage_inputs_checked": 0,
+      "words_checked": 0,
+      "violations": 0,
+      "flagged_views": 0,
+      "flags_set": 0,
+      "max_abs": 0.0
+     }
+    }
+   ],
+   "adoption": {
+    "control": "kdv:issue-1445b/beam/ctl-43/beam.json",
+    "candidate_over_control": {
+     "1907": {
+      "graphs": 1.0265,
+      "events": 1.027,
+      "host": 1.0269
+     },
+     "1234": {
+      "graphs": 1.0259,
+      "events": 1.0268,
+      "host": 1.0268
+     }
+    },
+    "min": 1.0259,
+    "passed": true
+   },
+   "superseded": [
+    {
+     "window": "sweep-integ-next",
+     "date": "2026-11-16",
+     "source": "outputs:sweep-integ-next/43/beam.json",
+     "decision": "below",
+     "min_ratio": 0.6026,
+     "model_tier": "tight"
+    },
+    {
+     "window": "softmax-row-v2",
+     "date": "2026-11-17",
+     "source": "outputs:softmax-row-v2/43/beam.json",
+     "decision": "below",
+     "min_ratio": 0.8749,
+     "model_tier": "tight"
+    },
+    {
+     "window": "strict-opt",
+     "date": "2026-11-19",
+     "source": "outputs:strict-opt/43/beam.json",
+     "decision": "below",
+     "min_ratio": 0.9229,
+     "model_tier": "tight"
+    }
+   ],
+   "config": {
+    "file": "configs/43-strict.json",
+    "sha256": "f8e6ca1d1bc3932ace7b79db9192e7827270dc20b5412fd4a81e8e0bd9c014a2",
+    "groups": 11,
+    "summary": "bmm_tiles x2, elementwise x6, gemm_tiles x2, softmax_row x1"
+   }
+  },
+  {
+   "n": 44,
+   "name": "MiniGPTBlock",
+   "track": "strict",
+   "decision": "parity",
+   "reason": null,
+   "min_ratio": 0.9612,
+   "ratios": {
+    "1907": {
+     "graphs": 0.9612,
+     "events": 0.9671,
+     "host": 0.9636
+    },
+    "1234": {
+     "graphs": 0.9626,
+     "events": 0.9665,
+     "host": 0.9637
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "graphs": {
+      "kdsl": 66.619389,
+      "eager_fp32": 76.451328,
+      "compile_fp32": 64.034302
+     },
+     "events": {
+      "kdsl": 66.661377,
+      "eager_fp32": 76.41856,
+      "compile_fp32": 64.467968
+     },
+     "host": {
+      "kdsl": 67.21254,
+      "eager_fp32": 76.966815,
+      "compile_fp32": 64.763674
+     }
+    },
+    "1234": {
+     "graphs": {
+      "kdsl": 67.1744,
+      "eager_fp32": 77.046272,
+      "compile_fp32": 64.658943
+     },
+     "events": {
+      "kdsl": 67.340797,
+      "eager_fp32": 77.060097,
+      "compile_fp32": 65.082878
+     },
+     "host": {
+      "kdsl": 67.415847,
+      "eager_fp32": 77.218859,
+      "compile_fp32": 64.971823
+     }
+    }
+   },
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "window": "i1445b",
+   "date": "2026-11-29",
+   "issue": 1445,
+   "pr": 1476,
+   "source": "kdv:issue-1445b/beam/cand-44/beam.json",
+   "compiler": {
+    "label": "main-4ff33d101",
+    "sha256": "0265c49c936d4bb71bc4c876e2f0c27de193e66344b75b0576a7ca552a04eb1b"
+   },
+   "timing": {
+    "receipt": "kdv:issue-1445b/beam/cand-44/beam.json",
+    "end_utc": "2026-11-29T18:58:35Z"
+   },
+   "env": {
+    "KDSL_L3_INLINE": "1"
+   },
+   "flags": {},
+   "note": null,
+   "errors": [
+    {
+     "seed": 1907,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.016655,
+      "compile_fp32": 0.014376
+     },
+     "fp64": 0.028591,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.026521,
+     "eager_tf32_vs_fp64": 6.96996,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0,
+     "premise_check": {
+      "premise": "none: no premised stage",
+      "stage_inputs_checked": 0,
+      "words_checked": 0,
+      "violations": 0,
+      "flagged_views": 0,
+      "flags_set": 0,
+      "max_abs": 0.0
+     }
+    },
+    {
+     "seed": 1234,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.013109,
+      "compile_fp32": 0.014653
+     },
+     "fp64": 0.025955,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.026318,
+     "eager_tf32_vs_fp64": 7.221682,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0,
+     "premise_check": {
+      "premise": "none: no premised stage",
+      "stage_inputs_checked": 0,
+      "words_checked": 0,
+      "violations": 0,
+      "flagged_views": 0,
+      "flags_set": 0,
+      "max_abs": 0.0
+     }
+    }
+   ],
+   "adoption": {
+    "control": "kdv:issue-1445b/beam/ctl-44/beam.json",
+    "candidate_over_control": {
+     "1907": {
+      "graphs": 1.0287,
+      "events": 1.0289,
+      "host": 1.0306
+     },
+     "1234": {
+      "graphs": 1.035,
+      "events": 1.0324,
+      "host": 1.036
+     }
+    },
+    "min": 1.0287,
+    "passed": true
+   },
+   "superseded": [
+    {
+     "window": "missing",
+     "date": "2026-11-18",
+     "source": "outputs:missing/44/beam.json",
+     "decision": "below",
+     "min_ratio": 0.8264,
+     "model_tier": "tight"
+    },
+    {
+     "window": "i1445",
+     "date": "2026-11-29",
+     "source": "kdv:issue-1445/beam/f3r1-44/beam.json",
+     "decision": "below",
+     "min_ratio": 0.9265,
+     "model_tier": "tight"
+    }
+   ],
+   "config": {
+    "file": "configs/44-strict.json",
+    "sha256": "a2e3e150d4fad15ebb2e6d1ef6bb5664aa1a2572ad12be9eacd58e744f63420b",
+    "groups": 17,
+    "summary": "bmm_tiles x2, elementwise x6, gemm_tiles x4, inline x2, layernorm_row x2, softmax_row x1"
+   }
+  },
+  {
+   "n": 45,
+   "name": "UNetSoftmax",
+   "track": "strict",
+   "decision": "win",
+   "reason": null,
+   "min_ratio": 1.0196,
+   "ratios": {
+    "1907": {
+     "graphs": 1.0229,
+     "events": 1.0212,
+     "host": 1.0196
+    },
+    "1234": {
+     "graphs": 1.0229,
+     "events": 1.0208,
+     "host": 1.0217
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "graphs": {
+      "kdsl": 17.427456,
+      "eager_fp32": 17.826817,
+      "compile_fp32": 18.35008
+     },
+     "events": {
+      "kdsl": 17.754112,
+      "eager_fp32": 18.129919,
+      "compile_fp32": 19.041281
+     },
+     "host": {
+      "kdsl": 17.76921,
+      "eager_fp32": 18.117113,
+      "compile_fp32": 18.965515
+     }
+    },
+    "1234": {
+     "graphs": {
+      "kdsl": 17.544191,
+      "eager_fp32": 17.946625,
+      "compile_fp32": 18.469888
+     },
+     "events": {
+      "kdsl": 17.874433,
+      "eager_fp32": 18.246144,
+      "compile_fp32": 19.142656
+     },
+     "host": {
+      "kdsl": 17.840737,
+      "eager_fp32": 18.228095,
+      "compile_fp32": 19.063404
+     }
+    }
+   },
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "model_tier": "loose",
+   "model_tier_rule": "class",
+   "window": "missing",
+   "date": "2026-11-18",
+   "issue": null,
+   "pr": null,
+   "source": "outputs:missing/45-perf/beam.json",
+   "compiler": {
+    "label": "main-3d9d5cb9",
+    "sha256": null
+   },
+   "timing": {
+    "receipt": "outputs:missing/45-perf/beam.json",
+    "end_utc": "2026-11-18T19:56:11Z"
+   },
+   "env": {},
+   "flags": {},
+   "note": null,
+   "errors": [
+    {
+     "seed": 1907,
+     "guards_intact": true,
+     "class": {
+      "fp32": 2.731904,
+      "compile_fp32": 2.348066
+     },
+     "fp64": 2.200803,
+     "state_class": {
+      "fp32": 0.000318
+     },
+     "fp32_vs_fp64": 1.253648,
+     "eager_tf32_vs_fp64": 1105.078919,
+     "state_fp64": 0.000332,
+     "state_fp32_vs_fp64": 0.000283,
+     "state_eager_tf32_vs_fp64": 0.01385
+    },
+    {
+     "seed": 1234,
+     "guards_intact": true,
+     "class": {
+      "fp32": 58.403612,
+      "compile_fp32": 56.300536
+     },
+     "fp64": 56.578461,
+     "state_class": {
+      "fp32": 0.000349
+     },
+     "fp32_vs_fp64": 2.58425,
+     "eager_tf32_vs_fp64": 1747.01237,
+     "state_fp64": 0.000336,
+     "state_fp32_vs_fp64": 0.000282,
+     "state_eager_tf32_vs_fp64": 0.017899
+    }
+   ],
+   "config": {
+    "file": "configs/45-strict.json",
+    "sha256": "a1c06e4b40ace1fb307f8dcc3bf9485f50f5c75c7cff1e3ef105e2ea6c70a7c7",
+    "groups": 86,
+    "summary": "bn_apply x18, bn_stats x18, cat x4, conv_gemm x1, conv_winograd x7, conv_winograd_gemm x11, elementwise x1, pool x4, softmax_row x18, tconv_tiles x4"
+   }
+  },
+  {
+   "n": 46,
+   "name": "NetVladWithGhostClusters",
+   "track": "strict",
+   "decision": "win",
+   "reason": null,
+   "min_ratio": 1.6668,
+   "ratios": {
+    "1907": {
+     "graphs": 1.6668,
+     "events": 1.7702,
+     "host": 1.7331
+    },
+    "1234": {
+     "graphs": 1.6671,
+     "events": 1.7639,
+     "host": 1.7238
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "graphs": {
+      "kdsl": 2.018816,
+      "eager_fp32": 3.892224,
+      "compile_fp32": 3.364864
+     },
+     "events": {
+      "kdsl": 2.065408,
+      "eager_fp32": 3.998208,
+      "compile_fp32": 3.656192
+     },
+     "host": {
+      "kdsl": 2.078758,
+      "eager_fp32": 3.969331,
+      "compile_fp32": 3.602747
+     }
+    },
+    "1234": {
+     "graphs": {
+      "kdsl": 2.017792,
+      "eager_fp32": 3.897344,
+      "compile_fp32": 3.36384
+     },
+     "events": {
+      "kdsl": 2.068992,
+      "eager_fp32": 4.008448,
+      "compile_fp32": 3.649536
+     },
+     "host": {
+      "kdsl": 2.081915,
+      "eager_fp32": 3.974322,
+      "compile_fp32": 3.588832
+     }
+    }
+   },
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "window": "i1419",
+   "date": "2026-11-29",
+   "issue": 1419,
+   "pr": 1435,
+   "source": "outputs:netvlad/46/beam.json",
+   "compiler": {
+    "label": "main-52d94cc3b",
+    "sha256": "c4d8158d5e7a72df9a857922ba6c83e0f30af7dab677cb6ee0f230f4b16533da"
+   },
+   "timing": {
+    "receipt": "kdv:issue-1419/beam/final-46/beam.json",
+    "end_utc": "2026-11-29T06:20:00Z"
+   },
+   "env": {
+    "KDSL_L3_INLINE": "1"
+   },
+   "flags": {},
+   "note": null,
+   "errors": [
+    {
+     "seed": 1907,
+     "guards_intact": true,
+     "class": {
+      "fp32": 7.4e-05,
+      "compile_fp32": 7.4e-05
+     },
+     "fp64": 0.0001,
+     "state_class": {
+      "fp32": 0.000312
+     },
+     "fp32_vs_fp64": 9.8e-05,
+     "eager_tf32_vs_fp64": 0.026597,
+     "state_fp64": 0.000276,
+     "state_fp32_vs_fp64": 0.000276,
+     "state_eager_tf32_vs_fp64": 0.323472,
+     "premise_check": {
+      "premise": "none: no premised stage",
+      "stage_inputs_checked": 0,
+      "words_checked": 0,
+      "violations": 0,
+      "flagged_views": 0,
+      "flags_set": 0,
+      "max_abs": 0.0
+     }
+    },
+    {
+     "seed": 1234,
+     "guards_intact": true,
+     "class": {
+      "fp32": 9.2e-05,
+      "compile_fp32": 8.3e-05
+     },
+     "fp64": 9e-05,
+     "state_class": {
+      "fp32": 0.000342
+     },
+     "fp32_vs_fp64": 9.9e-05,
+     "eager_tf32_vs_fp64": 0.023338,
+     "state_fp64": 0.000293,
+     "state_fp32_vs_fp64": 0.00027,
+     "state_eager_tf32_vs_fp64": 0.323377,
+     "premise_check": {
+      "premise": "none: no premised stage",
+      "stage_inputs_checked": 0,
+      "words_checked": 0,
+      "violations": 0,
+      "flagged_views": 0,
+      "flags_set": 0,
+      "max_abs": 0.0
+     }
+    }
+   ],
+   "superseded": [
+    {
+     "window": "missing",
+     "date": "2026-11-18",
+     "source": "outputs:missing/46/beam.json",
+     "decision": "below",
+     "min_ratio": 0.3415,
+     "model_tier": "tight"
+    },
+    {
+     "window": "netvlad",
+     "date": "2026-11-19",
+     "source": "outputs:netvlad/46/beam.pre-1419.json",
+     "decision": "win",
+     "min_ratio": 1.0644,
+     "model_tier": "tight"
+    },
+    {
+     "window": "i1367",
+     "date": "2026-11-28",
+     "source": "kdv:issue-1367/rebeam/split-46/beam.json",
+     "decision": "win",
+     "min_ratio": 1.2917,
+     "model_tier": "tight"
+    }
+   ],
+   "config": {
+    "file": "configs/46-strict.json",
+    "sha256": "e2fa80224669ae255bc9aa98bc2966b8bb8877184a06a87e28acbeffdaaad41b",
+    "groups": 9,
+    "summary": "bmm_tiles x1, bn_apply x1, bn_stats x1, elementwise x1, inline x2, reduce x2, softmax_row x1"
+   }
+  },
+  {
+   "n": 47,
+   "name": "NetVladNoGhostClusters",
+   "track": "strict",
+   "decision": "win",
+   "reason": null,
+   "min_ratio": 1.5869,
+   "ratios": {
+    "1907": {
+     "graphs": 1.587,
+     "events": 1.7206,
+     "host": 1.6665
+    },
+    "1234": {
+     "graphs": 1.5869,
+     "events": 1.7001,
+     "host": 1.6809
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "graphs": {
+      "kdsl": 1.833472,
+      "eager_fp32": 3.453952,
+      "compile_fp32": 2.909696
+     },
+     "events": {
+      "kdsl": 1.883648,
+      "eager_fp32": 3.578368,
+      "compile_fp32": 3.24096
+     },
+     "host": {
+      "kdsl": 1.901414,
+      "eager_fp32": 3.553558,
+      "compile_fp32": 3.168657
+     }
+    },
+    "1234": {
+     "graphs": {
+      "kdsl": 1.8304,
+      "eager_fp32": 3.462656,
+      "compile_fp32": 2.904576
+     },
+     "events": {
+      "kdsl": 1.883136,
+      "eager_fp32": 3.583488,
+      "compile_fp32": 3.201536
+     },
+     "host": {
+      "kdsl": 1.90449,
+      "eager_fp32": 3.567397,
+      "compile_fp32": 3.201201
+     }
+    }
+   },
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "window": "i1419",
+   "date": "2026-11-29",
+   "issue": 1419,
+   "pr": 1435,
+   "source": "outputs:netvlad/47/beam.json",
+   "compiler": {
+    "label": "main-52d94cc3b",
+    "sha256": "c4d8158d5e7a72df9a857922ba6c83e0f30af7dab677cb6ee0f230f4b16533da"
+   },
+   "timing": {
+    "receipt": "kdv:issue-1419/beam/final-47/beam.json",
+    "end_utc": "2026-11-29T06:18:50Z"
+   },
+   "env": {
+    "KDSL_L3_INLINE": "1"
+   },
+   "flags": {},
+   "note": null,
+   "errors": [
+    {
+     "seed": 1907,
+     "guards_intact": true,
+     "class": {
+      "fp32": 8.3e-05,
+      "compile_fp32": 8.3e-05
+     },
+     "fp64": 0.0001,
+     "state_class": {
+      "fp32": 0.000333
+     },
+     "fp32_vs_fp64": 8.6e-05,
+     "eager_tf32_vs_fp64": 0.022332,
+     "state_fp64": 0.000318,
+     "state_fp32_vs_fp64": 0.000262,
+     "state_eager_tf32_vs_fp64": 0.208057,
+     "premise_check": {
+      "premise": "none: no premised stage",
+      "stage_inputs_checked": 0,
+      "words_checked": 0,
+      "violations": 0,
+      "flagged_views": 0,
+      "flags_set": 0,
+      "max_abs": 0.0
+     }
+    },
+    {
+     "seed": 1234,
+     "guards_intact": true,
+     "class": {
+      "fp32": 8.3e-05,
+      "compile_fp32": 7.4e-05
+     },
+     "fp64": 9.2e-05,
+     "state_class": {
+      "fp32": 0.000352
+     },
+     "fp32_vs_fp64": 8.6e-05,
+     "eager_tf32_vs_fp64": 0.023201,
+     "state_fp64": 0.000271,
+     "state_fp32_vs_fp64": 0.000273,
+     "state_eager_tf32_vs_fp64": 0.208131,
+     "premise_check": {
+      "premise": "none: no premised stage",
+      "stage_inputs_checked": 0,
+      "words_checked": 0,
+      "violations": 0,
+      "flagged_views": 0,
+      "flags_set": 0,
+      "max_abs": 0.0
+     }
+    }
+   ],
+   "superseded": [
+    {
+     "window": "missing",
+     "date": "2026-11-18",
+     "source": "outputs:missing/47/beam.json",
+     "decision": "below",
+     "min_ratio": 0.3539,
+     "model_tier": "tight"
+    },
+    {
+     "window": "netvlad",
+     "date": "2026-11-19",
+     "source": "outputs:netvlad/47/beam.pre-1419.json",
+     "decision": "parity",
+     "min_ratio": 0.9684,
+     "model_tier": "tight"
+    },
+    {
+     "window": "i1367",
+     "date": "2026-11-28",
+     "source": "kdv:issue-1367/rebeam/split-47/beam.json",
+     "decision": "win",
+     "min_ratio": 1.2259,
+     "model_tier": "tight"
+    }
+   ],
+   "config": {
+    "file": "configs/47-strict.json",
+    "sha256": "702a3da92cc06c6e6cb43473dd04c2328df2c948ad6c7be1644bc407279598c4",
+    "groups": 9,
+    "summary": "bmm_tiles x1, bn_apply x1, bn_stats x1, elementwise x1, inline x2, reduce x2, softmax_row x1"
+   }
+  },
+  {
+   "n": 48,
+   "name": "Mamba2ReturnY",
+   "track": "strict",
+   "decision": "ill_conditioned",
+   "reason": "FP32 ill-conditioned (exponentials of cumulative sums of the randn parameter A (Mamba2)): torch is 5.815e+04x the 1e-4 tolerance from FP64 (581x at 1e-2) and ours 1.173e+04x from the same-class reference, so no result can be validated; the ratios are recorded but not scored",
+   "min_ratio": 0.4194,
+   "ratios": {
+    "1907": {
+     "graphs": 0.4194,
+     "events": 0.4401,
+     "host": 0.4385
+    },
+    "1234": {
+     "graphs": 0.421,
+     "events": 0.4368,
+     "host": 0.4379
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "graphs": {
+      "kdsl": 21.581823,
+      "eager_fp32": 14.789632,
+      "compile_fp32": 9.051648
+     },
+     "events": {
+      "kdsl": 21.572608,
+      "eager_fp32": 15.111168,
+      "compile_fp32": 9.494528
+     },
+     "host": {
+      "kdsl": 21.721497,
+      "eager_fp32": 15.144589,
+      "compile_fp32": 9.525727
+     }
+    },
+    "1234": {
+     "graphs": {
+      "kdsl": 21.665792,
+      "eager_fp32": 14.86592,
+      "compile_fp32": 9.120256
+     },
+     "events": {
+      "kdsl": 21.725696,
+      "eager_fp32": 15.17568,
+      "compile_fp32": 9.490432
+     },
+     "host": {
+      "kdsl": 21.697523,
+      "eager_fp32": 15.121825,
+      "compile_fp32": 9.501651
+     }
+    }
+   },
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "model_tier": null,
+   "model_tier_rule": null,
+   "window": "missing",
+   "date": "2026-11-18",
+   "issue": null,
+   "pr": null,
+   "source": "outputs:missing/48/beam.json",
+   "compiler": {
+    "label": "unrecorded",
+    "sha256": null
+   },
+   "timing": {
+    "receipt": "outputs:missing/48/beam.json",
+    "end_utc": "2026-11-19T01:38:36Z"
+   },
+   "env": {},
+   "flags": {},
+   "note": "DESIGN.md names no compiler for these confirmations (missing window, 2026-11-19)",
+   "errors": [
+    {
+     "seed": 1907,
+     "guards_intact": true,
+     "class": {
+      "fp32": 7611.099054,
+      "compile_fp32": 11727.335804
+     },
+     "fp64": 25070.888591,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 11275.574096,
+     "eager_tf32_vs_fp64": 20358873.58777,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0
+    },
+    {
+     "seed": 1234,
+     "guards_intact": true,
+     "class": {
+      "fp32": 10639.495748,
+      "compile_fp32": 10639.494686
+     },
+     "fp64": 94125.24689,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 58145.17573,
+     "eager_tf32_vs_fp64": 58883733.929197,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0
+    }
+   ],
+   "config": {
+    "file": "configs/48-strict.json",
+    "sha256": "6a30541876003616069a5007e464d1d68e5825911703f9179ee5c637c9731616",
+    "groups": 40,
+    "summary": "bmm_folds x2, bmm_tiles x3, cat x1, elementwise x23, misc x9, scan x2"
+   }
+  },
+  {
+   "n": 49,
+   "name": "Mamba2ReturnFinalState",
+   "track": "strict",
+   "decision": "ill_conditioned",
+   "reason": "FP32 ill-conditioned (exponentials of cumulative sums of the randn parameter A (Mamba2)): torch is 1.84e+04x the 1e-4 tolerance from FP64 (184x at 1e-2) and ours 1.582e+04x from the same-class reference, so no result can be validated; the ratios are recorded but not scored",
+   "min_ratio": 0.1831,
+   "ratios": {
+    "1907": {
+     "graphs": 0.1831,
+     "events": 0.2029,
+     "host": 0.2023
+    },
+    "1234": {
+     "graphs": 0.1841,
+     "events": 0.2021,
+     "host": 0.2008
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "graphs": {
+      "kdsl": 18.051072,
+      "eager_fp32": 11.235328,
+      "compile_fp32": 3.305472
+     },
+     "events": {
+      "kdsl": 18.11712,
+      "eager_fp32": 11.524608,
+      "compile_fp32": 3.675136
+     },
+     "host": {
+      "kdsl": 18.111347,
+      "eager_fp32": 11.479044,
+      "compile_fp32": 3.664458
+     }
+    },
+    "1234": {
+     "graphs": {
+      "kdsl": 18.070016,
+      "eager_fp32": 11.255808,
+      "compile_fp32": 3.327488
+     },
+     "events": {
+      "kdsl": 18.205184,
+      "eager_fp32": 11.547136,
+      "compile_fp32": 3.679744
+     },
+     "host": {
+      "kdsl": 18.242407,
+      "eager_fp32": 11.496211,
+      "compile_fp32": 3.662333
+     }
+    }
+   },
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "model_tier": null,
+   "model_tier_rule": null,
+   "window": "missing",
+   "date": "2026-11-18",
+   "issue": null,
+   "pr": null,
+   "source": "outputs:missing/49/beam.json",
+   "compiler": {
+    "label": "unrecorded",
+    "sha256": null
+   },
+   "timing": {
+    "receipt": "outputs:missing/49/beam.json",
+    "end_utc": "2026-11-19T01:07:39Z"
+   },
+   "env": {},
+   "flags": {},
+   "note": "DESIGN.md names no compiler for these confirmations (missing window, 2026-11-19)",
+   "errors": [
+    {
+     "seed": 1907,
+     "guards_intact": true,
+     "class": {
+      "fp32": 15784.193906,
+      "compile_fp32": 15819.764932
+     },
+     "fp64": 23174.39797,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 12776.549652,
+     "eager_tf32_vs_fp64": 21695056.187868,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0
+    },
+    {
+     "seed": 1234,
+     "guards_intact": true,
+     "class": {
+      "fp32": 4984.520124,
+      "compile_fp32": 4250.0
+     },
+     "fp64": 18510.620989,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 18398.086665,
+     "eager_tf32_vs_fp64": 3862391.159871,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0
+    }
+   ],
+   "config": {
+    "file": "configs/49-strict.json",
+    "sha256": "591e45445916db809bfd5e31a38c971a52932058ffc1d844c6f66e5160ab8c34",
+    "groups": 33,
+    "summary": "bmm_folds x2, bmm_tiles x2, cat x1, elementwise x17, misc x9, scan x2"
+   }
+  },
+  {
+   "n": 50,
+   "name": "ReLUSelfAttention",
+   "track": "strict",
+   "decision": "win",
+   "reason": null,
+   "min_ratio": 1.1337,
+   "ratios": {
+    "1907": {
+     "graphs": 1.134,
+     "events": 1.1713,
+     "host": 1.1647
+    },
+    "1234": {
+     "graphs": 1.1337,
+     "events": 1.1798,
+     "host": 1.1678
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "graphs": {
+      "kdsl": 7.998464,
+      "eager_fp32": 12.224,
+      "compile_fp32": 9.070592
+     },
+     "events": {
+      "kdsl": 8.032256,
+      "eager_fp32": 12.381184,
+      "compile_fp32": 9.408512
+     },
+     "host": {
+      "kdsl": 8.047432,
+      "eager_fp32": 12.352297,
+      "compile_fp32": 9.372617
+     }
+    },
+    "1234": {
+     "graphs": {
+      "kdsl": 8.007168,
+      "eager_fp32": 12.237824,
+      "compile_fp32": 9.07776
+     },
+     "events": {
+      "kdsl": 8.034816,
+      "eager_fp32": 12.413952,
+      "compile_fp32": 9.47968
+     },
+     "host": {
+      "kdsl": 8.055239,
+      "eager_fp32": 12.375836,
+      "compile_fp32": 9.407196
+     }
+    }
+   },
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "window": "i1445b",
+   "date": "2026-11-29",
+   "issue": 1445,
+   "pr": 1476,
+   "source": "kdv:issue-1445b/beam/cand-50/beam.json",
+   "compiler": {
+    "label": "main-4ff33d101",
+    "sha256": "0265c49c936d4bb71bc4c876e2f0c27de193e66344b75b0576a7ca552a04eb1b"
+   },
+   "timing": {
+    "receipt": "kdv:issue-1445b/beam/cand-50/beam.json",
+    "end_utc": "2026-11-29T19:32:38Z"
+   },
+   "env": {
+    "KDSL_L3_INLINE": "1"
+   },
+   "flags": {},
+   "note": null,
+   "errors": [
+    {
+     "seed": 1907,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.0,
+      "compile_fp32": 0.0
+     },
+     "fp64": 0.067847,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.067847,
+     "eager_tf32_vs_fp64": 208.252541,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0,
+     "premise_check": {
+      "premise": "none: no premised stage",
+      "stage_inputs_checked": 0,
+      "words_checked": 0,
+      "violations": 0,
+      "flagged_views": 0,
+      "flags_set": 0,
+      "max_abs": 0.0
+     }
+    },
+    {
+     "seed": 1234,
+     "guards_intact": true,
+     "class": {
+      "fp32": 0.0,
+      "compile_fp32": 0.0
+     },
+     "fp64": 0.05662,
+     "state_class": {
+      "fp32": 0.0
+     },
+     "fp32_vs_fp64": 0.05662,
+     "eager_tf32_vs_fp64": 225.768408,
+     "state_fp64": 0.0,
+     "state_fp32_vs_fp64": 0.0,
+     "state_eager_tf32_vs_fp64": 0.0,
+     "premise_check": {
+      "premise": "none: no premised stage",
+      "stage_inputs_checked": 0,
+      "words_checked": 0,
+      "violations": 0,
+      "flagged_views": 0,
+      "flags_set": 0,
+      "max_abs": 0.0
+     }
+    }
+   ],
+   "adoption": {
+    "control": "kdv:issue-1445b/beam/ctl-50/beam.json",
+    "candidate_over_control": {
+     "1907": {
+      "graphs": 1.0051,
+      "events": 1.0053,
+      "host": 1.012
+     },
+     "1234": {
+      "graphs": 1.0073,
+      "events": 1.0113,
+      "host": 1.0115
+     }
+    },
+    "min": 1.0051,
+    "passed": true
+   },
+   "superseded": [
+    {
+     "window": "sweep-integ-next",
+     "date": "2026-11-16",
+     "source": "outputs:sweep-integ-next/50/beam.json",
+     "decision": "below",
+     "min_ratio": 0.8903,
+     "model_tier": "tight"
+    },
+    {
+     "window": "strict-opt",
+     "date": "2026-11-19",
+     "source": "outputs:strict-opt/50/beam.json",
+     "decision": "win",
+     "min_ratio": 1.1166,
+     "model_tier": "tight"
+    }
+   ],
+   "config": {
+    "file": "configs/50-strict.json",
+    "sha256": "cf005aec3c8f134667f5af6066925e277ea1f05df984254d33bd2c36889a57f1",
+    "groups": 9,
+    "summary": "bmm_tiles x2, elementwise x6, gemm_tiles x1"
+   }
+  }
+ ]
+}

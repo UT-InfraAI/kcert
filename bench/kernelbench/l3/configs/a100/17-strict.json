@@ -1,0 +1,126 @@
+{
+ "n": 17,
+ "name": "SqueezeNetFireModule",
+ "track": "strict",
+ "window": "i1366",
+ "source": "kdv:issue-1366/after/17/beam.json",
+ "compiler": {
+  "label": "main-8d0155a0",
+  "sha256": "2238c0740795feac7b573a92ee562a36e7cc8e010a6e0e58abcb34cb8c37761e"
+ },
+ "env": {},
+ "decision": "win",
+ "model_tier": "tight",
+ "ratios": {
+  "1907": {
+   "graphs": 1.27,
+   "events": 1.223,
+   "host": 1.2187
+  },
+  "1234": {
+   "graphs": 1.2586,
+   "events": 1.2129,
+   "host": 1.2106
+  }
+ },
+ "medians_ms": {
+  "1907": {
+   "graphs": {
+    "kdsl": 14.087168,
+    "eager_fp32": 24.105984,
+    "compile_fp32": 18.005504,
+    "kdsl_paired": {
+     "eager_fp32": 13.989888,
+     "compile_fp32": 14.177792
+    }
+   },
+   "events": {
+    "kdsl": 14.99904,
+    "eager_fp32": 24.339968,
+    "compile_fp32": 18.49088,
+    "kdsl_paired": {
+     "eager_fp32": 14.855168,
+     "compile_fp32": 15.119872
+    }
+   },
+   "host": {
+    "kdsl": 15.085154,
+    "eager_fp32": 24.392885,
+    "compile_fp32": 18.430007,
+    "kdsl_paired": {
+     "eager_fp32": 14.975245,
+     "compile_fp32": 15.123206
+    }
+   }
+  },
+  "1234": {
+   "graphs": {
+    "kdsl": 14.237184,
+    "eager_fp32": 24.170496,
+    "compile_fp32": 18.041345,
+    "kdsl_paired": {
+     "eager_fp32": 14.114816,
+     "compile_fp32": 14.333952
+    }
+   },
+   "events": {
+    "kdsl": 15.192064,
+    "eager_fp32": 24.443392,
+    "compile_fp32": 18.538496,
+    "kdsl_paired": {
+     "eager_fp32": 15.064576,
+     "compile_fp32": 15.284224
+    }
+   },
+   "host": {
+    "kdsl": 15.171271,
+    "eager_fp32": 24.344323,
+    "compile_fp32": 18.489075,
+    "kdsl_paired": {
+     "eager_fp32": 15.112681,
+     "compile_fp32": 15.273057
+    }
+   }
+  }
+ },
+ "errors": [
+  {
+   "seed": 1907,
+   "guards_intact": true,
+   "class": {
+    "fp32": 0.002389,
+    "compile_fp32": 0.002389
+   },
+   "fp64": 0.002066,
+   "state_class": {
+    "fp32": 0.0
+   },
+   "fp32_vs_fp64": 0.00133,
+   "eager_tf32_vs_fp64": 0.001327,
+   "state_fp64": 0.0,
+   "state_fp32_vs_fp64": 0.0,
+   "state_eager_tf32_vs_fp64": 0.0
+  },
+  {
+   "seed": 1234,
+   "guards_intact": true,
+   "class": {
+    "fp32": 0.002342,
+    "compile_fp32": 0.002342
+   },
+   "fp64": 0.002123,
+   "state_class": {
+    "fp32": 0.0
+   },
+   "fp32_vs_fp64": 0.001302,
+   "eager_tf32_vs_fp64": 0.001357,
+   "state_fp64": 0.0,
+   "state_fp32_vs_fp64": 0.0,
+   "state_eager_tf32_vs_fp64": 0.0
+  }
+ ],
+ "groups": [
+ {"count":2,"first":0,"plan":{"block":128,"grid":65535,"kind":"conv_folds"}},
+ {"count":5,"first":2,"plan":{"branches":[{"block":256,"kind":"conv_direct","tile":[32,32,16,32,32,4,1]},{"block":512,"kind":"conv_direct","tile":[16,64,8,16,64,2,1]}],"kind":"cat_slots"}}
+ ]
+}

@@ -1,0 +1,38 @@
+{
+  "device": "NVIDIA GH200 120GB",
+  "host": "gh200-node",
+  "job": 1172588,
+  "cuda_compiler": "12.5, V12.5.82, build 34385749_0",
+  "compile_flags": ["-O3", "-arch=sm_90a", "-ftz=false"],
+  "tanh": {
+    "operation": "tanh.approx.f32",
+    "sass_instruction": "MUFU.TANH",
+    "source_sha256": "8bd787627bbbd45140f13b5c6817368deb3d1a6673b964d2ab261f06d11fc5a1",
+    "executable_sha256": "4534c2fa403960f256fe7f921667a52e0b2f64bbcc06a09ed05fd30d2b6fe920",
+    "sass_sha256": "63b1683e6adbe6c83e351648b6b40fa564f3e24ca31ac0fa820f913b5dc863b3",
+    "signed_zero_and_subnormal_cases": 16777216,
+    "normal_cases": 4161536,
+    "infinity_cases": 2,
+    "nan_cases": 12,
+    "finite_saturation_cases": 2031616,
+    "finite_saturation_failures": 0,
+    "input_word": "0xbf170400",
+    "output_word": "0xbf07a268",
+    "observed_max_relative_error": 9.9123504200544603e-06,
+    "allowance": 0.00048828125,
+    "violations": 0
+  },
+  "rsqrt": {
+    "operation": "rsqrt.approx.f32",
+    "sass_instruction": "MUFU.RSQ",
+    "source_sha256": "70324e5387886793ea2514c20784eadbc29c8e431318594c9dfc0545f2866239",
+    "executable_sha256": "f5c64ae6aaade8835bf36ef46ff4f96e02ae92d4b604001741be68fa123e3925",
+    "sass_sha256": "d71a3e1aea4e5409a45db499aabacb5853c46f6ca0945549fee31decdba351a3",
+    "words_checked": 2130706432,
+    "input_word": 151126016,
+    "output_word": 1521721112,
+    "observed_max_relative_error": 1.2466850734845406e-07,
+    "allowance": 1.2776536095771007e-07,
+    "violations": 0
+  }
+}

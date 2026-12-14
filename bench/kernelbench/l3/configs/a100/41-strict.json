@@ -1,0 +1,118 @@
+{
+ "n": 41,
+ "name": "GRUBidirectional",
+ "track": "strict",
+ "window": "a100-rnn-reconfirm",
+ "source": "kdv:a100-tf32-quick/beam/p-s8-41/beam.json",
+ "compiler": {
+  "label": "main-52d94cc3b",
+  "sha256": "c4d8158d5e7a72df9a857922ba6c83e0f30af7dab677cb6ee0f230f4b16533da"
+ },
+ "env": {
+  "KDSL_L3_PERSISTENT_START": "1"
+ },
+ "decision": "win",
+ "model_tier": "tight",
+ "ratios": {
+  "1907": {
+   "graphs": 1.7102,
+   "events": 2.6638,
+   "host": 2.7718
+  },
+  "1234": {
+   "graphs": 1.7188,
+   "events": 2.6871,
+   "host": 2.7306
+  }
+ },
+ "medians_ms": {
+  "1907": {
+   "graphs": {
+    "kdsl": 16.973824,
+    "eager_fp32": 29.029376
+   },
+   "events": {
+    "kdsl": 17.051136,
+    "eager_fp32": 45.421568
+   },
+   "host": {
+    "kdsl": 17.068713,
+    "eager_fp32": 47.311821
+   }
+  },
+  "1234": {
+   "graphs": {
+    "kdsl": 16.970753,
+    "eager_fp32": 29.170176
+   },
+   "events": {
+    "kdsl": 17.042433,
+    "eager_fp32": 45.794817
+   },
+   "host": {
+    "kdsl": 17.065934,
+    "eager_fp32": 46.59973
+   }
+  }
+ },
+ "errors": [
+  {
+   "seed": 1907,
+   "guards_intact": true,
+   "class": {
+    "fp32": 0.002323
+   },
+   "fp64": 0.003337,
+   "state_class": {
+    "fp32": 0.0
+   },
+   "fp32_vs_fp64": 0.002809,
+   "eager_tf32_vs_fp64": 1.954807,
+   "state_fp64": 0.0,
+   "state_fp32_vs_fp64": 0.0,
+   "state_eager_tf32_vs_fp64": 0.0,
+   "premise_check": {
+    "premise": "none: no premised stage",
+    "stage_inputs_checked": 0,
+    "words_checked": 0,
+    "violations": 0,
+    "flagged_views": 0,
+    "flags_set": 0,
+    "max_abs": 0.0
+   }
+  },
+  {
+   "seed": 1234,
+   "guards_intact": true,
+   "class": {
+    "fp32": 0.002316
+   },
+   "fp64": 0.00275,
+   "state_class": {
+    "fp32": 0.0
+   },
+   "fp32_vs_fp64": 0.002746,
+   "eager_tf32_vs_fp64": 1.89435,
+   "state_fp64": 0.0,
+   "state_fp32_vs_fp64": 0.0,
+   "state_eager_tf32_vs_fp64": 0.0,
+   "premise_check": {
+    "premise": "none: no premised stage",
+    "stage_inputs_checked": 0,
+    "words_checked": 0,
+    "violations": 0,
+    "flagged_views": 0,
+    "flags_set": 0,
+    "max_abs": 0.0
+   }
+  }
+ ],
+ "groups": [
+ {"count":8197,"first":0,"plan":{"groups":2,"kind":"persistent_rnn","projection":{"kind":"gemm_tiles","tile":[128,128,16,32,64,4,2]},"slices":8,"threads":256,"units":4}},
+ {"count":8197,"first":8197,"plan":{"groups":2,"kind":"persistent_rnn","projection":{"kind":"gemm_tiles","tile":[128,128,16,32,64,4,2]},"slices":8,"threads":256,"units":4}},
+ {"count":8197,"first":16394,"plan":{"groups":2,"kind":"persistent_rnn","projection":{"kind":"gemm_tiles","tile":[128,128,16,32,64,4,2]},"slices":8,"threads":256,"units":4}},
+ {"count":8197,"first":24591,"plan":{"groups":2,"kind":"persistent_rnn","projection":{"kind":"gemm_tiles","tile":[128,128,16,32,64,4,2]},"slices":8,"threads":256,"units":4}},
+ {"count":8197,"first":32788,"plan":{"groups":2,"kind":"persistent_rnn","projection":{"kind":"gemm_tiles","tile":[128,128,16,32,64,4,2]},"slices":8,"threads":256,"units":4}},
+ {"count":8197,"first":40985,"plan":{"groups":2,"kind":"persistent_rnn","projection":{"kind":"gemm_tiles","tile":[128,128,16,32,64,4,2]},"slices":8,"threads":256,"units":4}}
+ ]
+}

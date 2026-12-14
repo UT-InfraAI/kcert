@@ -1,0 +1,1 @@
+{"profile": "h100@v0", "sm_target": "sm_90a", "tools": {"ptxas": "12.3.107"}, "flags": {"fp_contract": "off", "flush_to_zero": false, "fast_math": false}, "paths": {"ptxas": "<repo>/toolchain-12.3/bin/ptxas"}}

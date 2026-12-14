@@ -1,0 +1,74 @@
+{
+  "schema": "kcert.awq-gemv-format/v1",
+  "status": "source-admission-pending",
+  "shape": {
+    "K": 256,
+    "N": 16,
+    "vectors_capacity": 1,
+    "group_size": 128
+  },
+  "qweight": {
+    "shape": [
+      256,
+      2
+    ],
+    "storage": "i32"
+  },
+  "qzeros": {
+    "shape": [
+      2,
+      2
+    ],
+    "storage": "i32",
+    "encoding": "direct unsigned zero point, without offset"
+  },
+  "scales": {
+    "shape": [
+      2,
+      16
+    ],
+    "storage": "f16"
+  },
+  "activations": {
+    "shape": [
+      1,
+      256
+    ],
+    "storage": "f16"
+  },
+  "output": {
+    "shape": [
+      1,
+      16
+    ],
+    "storage": "f16"
+  },
+  "accumulator": "f32",
+  "logical_lane_to_nibble": [
+    0,
+    4,
+    1,
+    5,
+    2,
+    6,
+    3,
+    7
+  ],
+  "numerical_stages": [
+    "convert the signed INT4 difference to FP16 exactly",
+    "multiply by the FP16 scale with nearest-even rounding",
+    "extend activation and dequantized weight from FP16 to FP32",
+    "multiply in FP32 with nearest-even rounding",
+    "add to the FP32 accumulator in increasing row order with nearest-even rounding",
+    "truncate the FP32 accumulator to FP16 with nearest-even rounding"
+  ],
+  "fast_math": [],
+  "fused_multiply_add": false,
+  "reference_scope": "packing layout only; no optimized GEMV numerical equivalence claim",
+  "reference": {
+    "repository": "https://github.com/vllm-project/vllm",
+    "revision": "93d2cab35e8ae66bbaa1dea1c077986d5a79eb80",
+    "path": "vllm/model_executor/layers/quantization/awq_triton.py",
+    "sha256": "7d11fdad7e630d2a90b5d99cad7c31b4fb501222b14d474f900266b6f5bfce78"
+  }
+}

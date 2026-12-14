@@ -1,0 +1,110 @@
+{
+ "n": 4,
+ "name": "LeNet5",
+ "track": "strict",
+ "class": "strict",
+ "window": "l3-gh200",
+ "source": "l3-gh200/4/beam.json",
+ "compiler": null,
+ "code": null,
+ "decision": "win",
+ "model_tier": "tight",
+ "ratios": {
+  "1907": {
+   "events": 1.7554,
+   "graphs": 1.5644,
+   "host": 1.7147
+  },
+  "1234": {
+   "events": 1.7569,
+   "graphs": 1.565,
+   "host": 1.7207
+  }
+ },
+ "medians_ms": {
+  "1907": {
+   "events": {
+    "kdsl": 0.476208,
+    "eager_fp32": 0.847376,
+    "compile_fp32": 0.83592
+   },
+   "graphs": {
+    "kdsl": 0.46048,
+    "eager_fp32": 0.79104,
+    "compile_fp32": 0.720352
+   },
+   "host": {
+    "kdsl": 0.489019,
+    "eager_fp32": 0.849879,
+    "compile_fp32": 0.838519
+   }
+  },
+  "1234": {
+   "events": {
+    "kdsl": 0.476304,
+    "eager_fp32": 0.84768,
+    "compile_fp32": 0.8368
+   },
+   "graphs": {
+    "kdsl": 0.458592,
+    "eager_fp32": 0.792016,
+    "compile_fp32": 0.717696
+   },
+   "host": {
+    "kdsl": 0.489115,
+    "eager_fp32": 0.850295,
+    "compile_fp32": 0.841623
+   }
+  }
+ },
+ "errors": [
+  {
+   "seed": 1907,
+   "guards_intact": true,
+   "class": {
+    "fp32": 0.0,
+    "compile_fp32": 0.000646
+   },
+   "state_class": {
+    "fp32": 0.0
+   },
+   "fp64": 0.000513,
+   "state_fp64": 0.0,
+   "fp32_vs_fp64": 0.000513,
+   "state_fp32_vs_fp64": 0.0,
+   "eager_tf32_vs_fp64": 0.644816,
+   "state_eager_tf32_vs_fp64": 0.0
+  },
+  {
+   "seed": 1234,
+   "guards_intact": true,
+   "class": {
+    "fp32": 0.0,
+    "compile_fp32": 0.000592
+   },
+   "state_class": {
+    "fp32": 0.0
+   },
+   "fp64": 0.000566,
+   "state_fp64": 0.0,
+   "fp32_vs_fp64": 0.000566,
+   "state_fp32_vs_fp64": 0.0,
+   "eager_tf32_vs_fp64": 0.659549,
+   "state_eager_tf32_vs_fp64": 0.0
+  }
+ ],
+ "run": {
+  "env": {},
+  "beam_py": "beam.py --tracks strict"
+ },
+ "rewrites": null,
+ "groups": [
+ {"count":2,"first":0,"plan":{"block":256,"grid":3456,"kind":"conv_folds"}},
+ {"count":1,"first":2,"plan":{"block":256,"groups":1728,"kind":"pool","launch":"static_launch","layout":"flat","map":"tiled","narrow":true,"omax":true,"out_unroll":0,"tiles":5,"unroll":4}},
+ {"count":2,"first":3,"plan":{"block":256,"kind":"conv_direct","tile":[16,64,8,16,64,2,1]}},
+ {"count":1,"first":5,"plan":{"block":256,"groups":864,"kind":"pool","launch":"static_launch","layout":"flat","map":"tiled","narrow":true,"omax":true,"out_unroll":0,"tiles":2,"unroll":0}},
+ {"count":2,"first":6,"plan":{"kind":"gemm_tiles","tile":[64,64,32,32,32,4,1]}},
+ {"count":2,"first":8,"plan":{"kind":"gemm_tiles","tile":[64,64,16,32,32,4,2]}},
+ {"count":1,"first":10,"plan":{"block":128,"kind":"gemm_folds"}}
+ ]
+}

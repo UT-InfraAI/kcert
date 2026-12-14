@@ -1,0 +1,27 @@
+{
+  "schema": "kcert.kernelbench-problem/v1",
+  "problem_id": "kernelbench/level1/12_Matmul_with_diagonal_matrices_",
+  "upstream": {
+    "repository": "https://github.com/ScalingIntelligence/KernelBench",
+    "commit": "423217d9fda91e0c2d67e4a43bf62f96f6d104f1",
+    "source_path": "KernelBench/level1/12_Matmul_with_diagonal_matrices_.py",
+    "source_sha256": "868bc16b165dd00232690d06ff7f50578ee64769b16b9c53b7069b2df1b36cf3",
+    "license": "MIT",
+    "license_sha256": "fb5917dd8e4476fa75e89ef6f03dccf07d4859636bc23c7db50e6c0413887b9e"
+  },
+  "benchmark": {
+    "dtype": "float32",
+    "rows": 4096,
+    "columns": 4096,
+    "elements": 16777216,
+    "operation": "C[i,j] = A[i] * B[i,j]"
+  },
+  "formal_scope": {
+    "source": "source.mlir",
+    "passes": [
+      "loop.map_rectangular/v1"
+    ],
+    "kernel_specific_production_proofs": false,
+    "native": "Finite comparisons retain external correspondence and numerical execution coupling premises"
+  }
+}

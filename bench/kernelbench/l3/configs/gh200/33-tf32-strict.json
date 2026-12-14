@@ -1,0 +1,119 @@
+{
+ "n": 33,
+ "name": "VanillaRNN",
+ "track": "strict",
+ "class": "tf32",
+ "window": "w69",
+ "source": "beam-l3s-r4/kdsl/runs/p33/splittf32/beam.json",
+ "compiler": {
+  "source_core": "public-native/source_core",
+  "source_core_sha256": "5a70f89662b25f4e7d954194d47eb4b287ef16eb82f9b9327e8b5a220e0b744c"
+ },
+ "code": "c80186c90-l3s",
+ "decision": "below",
+ "model_tier": "tight",
+ "ratios": {
+  "1907": {
+   "events": 0.1709,
+   "graphs": 0.1587,
+   "host": 0.1725
+  },
+  "1234": {
+   "events": 0.169,
+   "graphs": 0.1565,
+   "host": 0.1693
+  }
+ },
+ "medians_ms": {
+  "1907": {
+   "events": {
+    "kdsl": 6.195904,
+    "eager": 6.850608,
+    "eager_tf32": 1.058976,
+    "compile": 6.87616
+   },
+   "graphs": {
+    "kdsl": 6.176976,
+    "eager": 6.842816,
+    "eager_tf32": 0.980224,
+    "compile": 6.829456
+   },
+   "host": {
+    "kdsl": 6.209001,
+    "eager": 6.864899,
+    "eager_tf32": 1.070967,
+    "compile": 6.881635
+   }
+  },
+  "1234": {
+   "events": {
+    "kdsl": 6.192416,
+    "eager": 6.85928,
+    "eager_tf32": 1.046784,
+    "compile": 6.928304
+   },
+   "graphs": {
+    "kdsl": 6.171792,
+    "eager": 6.84048,
+    "eager_tf32": 0.965744,
+    "compile": 6.828288
+   },
+   "host": {
+    "kdsl": 6.205897,
+    "eager": 6.859363,
+    "eager_tf32": 1.050551,
+    "compile": 6.930531
+   }
+  }
+ },
+ "errors": [
+  {
+   "seed": 1907,
+   "guards_intact": true,
+   "class": {
+    "eager_tf32": 3.442623
+   },
+   "state_class": {
+    "eager_tf32": 4.388154
+   },
+   "fp64": 0.008478,
+   "state_fp64": 0.007994,
+   "fp32_vs_fp64": 0.037604,
+   "state_fp32_vs_fp64": 0.063963,
+   "eager_tf32_vs_fp64": 3.441664,
+   "state_eager_tf32_vs_fp64": 4.389372
+  },
+  {
+   "seed": 1234,
+   "guards_intact": true,
+   "class": {
+    "eager_tf32": 3.205805
+   },
+   "state_class": {
+    "eager_tf32": 5.1662
+   },
+   "fp64": 0.008612,
+   "state_fp64": 0.008273,
+   "fp32_vs_fp64": 0.049141,
+   "state_fp32_vs_fp64": 0.085884,
+   "eager_tf32_vs_fp64": 3.204174,
+   "state_eager_tf32_vs_fp64": 5.16591
+  }
+ ],
+ "arithmetic": [
+  "split-tf32"
+ ],
+ "run": {
+  "env": {
+   "KDSL_L3_SMS": "132"
+  },
+  "command": "env -u KDV_DEVICE_LOCK -u KDV_DEVICE_LOCK_OWNER KDSL_GPU_ADMISSION=1 KDSL_BENCH_LOCK_TIMEOUT=0 KDSL_L3_SMS=132 python3 -B study/compiler_requests/l3-autotune/beam.py --problem 33 --tracks strict --output $OUT"
+ },
+ "rewrites": null,
+ "groups": [
+ {"count":1,"first":0,"plan":{"block":256,"grid":2112,"kind":"elementwise"}},
+ {"count":1,"first":1,"plan":{"block":512,"grid":528,"kind":"cat","mode":"gather"}},
+ {"count":2,"first":2,"plan":{"body":"presplit","kind":"gemm_splitk","partials":[132],"reduce":[4,1024],"slices":8}},
+ {"count":1,"first":4,"plan":{"body":"presplit","kind":"gemm_splitk","partials":[132],"reduce":[1,1024],"slices":8}}
+ ]
+}

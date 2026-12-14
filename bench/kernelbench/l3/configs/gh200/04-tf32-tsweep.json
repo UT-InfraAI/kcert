@@ -1,0 +1,125 @@
+{
+ "n": 4,
+ "name": "LeNet5",
+ "track": "tf32",
+ "class": "tf32",
+ "window": "tsweep/l3",
+ "source": "tsweep/l3/4/beam.json",
+ "compiler": {
+  "executable_sha256": "03f5cfdd372f8acf37723445e864f374df7fbbab01dcf55196d04ee24b60bee9",
+  "profile": "h100@v0"
+ },
+ "code": "11b710e3b-main",
+ "decision": "win",
+ "model_tier": "tight",
+ "ratios": {
+  "1907": {
+   "events": 1.7395,
+   "graphs": 1.5663,
+   "host": 1.694
+  },
+  "1234": {
+   "events": 1.7445,
+   "graphs": 1.5637,
+   "host": 1.71
+  }
+ },
+ "medians_ms": {
+  "1907": {
+   "events": {
+    "kdsl": 0.474784,
+    "eager": 0.837824,
+    "eager_tf32": 0.829264,
+    "compile": 0.825872
+   },
+   "graphs": {
+    "kdsl": 0.45776,
+    "eager": 0.790544,
+    "eager_tf32": 0.77432,
+    "compile": 0.716992
+   },
+   "host": {
+    "kdsl": 0.487421,
+    "eager": 0.839066,
+    "eager_tf32": 0.831546,
+    "compile": 0.82569
+   }
+  },
+  "1234": {
+   "events": {
+    "kdsl": 0.474656,
+    "eager": 0.839328,
+    "eager_tf32": 0.83144,
+    "compile": 0.828048
+   },
+   "graphs": {
+    "kdsl": 0.458432,
+    "eager": 0.789952,
+    "eager_tf32": 0.772624,
+    "compile": 0.716848
+   },
+   "host": {
+    "kdsl": 0.487677,
+    "eager": 0.846169,
+    "eager_tf32": 0.837722,
+    "compile": 0.833946
+   }
+  }
+ },
+ "errors": [
+  {
+   "seed": 1907,
+   "guards_intact": true,
+   "class": {
+    "eager_tf32": 0.644942
+   },
+   "state_class": {
+    "eager_tf32": 0.0
+   },
+   "fp64": 0.000513,
+   "state_fp64": 0.0,
+   "fp32_vs_fp64": 0.000513,
+   "state_fp32_vs_fp64": 0.0,
+   "eager_tf32_vs_fp64": 0.644816,
+   "state_eager_tf32_vs_fp64": 0.0
+  },
+  {
+   "seed": 1234,
+   "guards_intact": true,
+   "class": {
+    "eager_tf32": 0.659581
+   },
+   "state_class": {
+    "eager_tf32": 0.0
+   },
+   "fp64": 0.000566,
+   "state_fp64": 0.0,
+   "fp32_vs_fp64": 0.000566,
+   "state_fp32_vs_fp64": 0.0,
+   "eager_tf32_vs_fp64": 0.659549,
+   "state_eager_tf32_vs_fp64": 0.0
+  }
+ ],
+ "arithmetic": [
+  "fp32"
+ ],
+ "run": {
+  "env": {},
+  "beam_py": "beam.py --problem 4 --tracks tf32 --strict-from <path> --class-references --rounds 0"
+ },
+ "rewrites": {
+  "hoisted": 0,
+  "counters": 0,
+  "concat_recurrences": 0,
+  "dead": 0
+ },
+ "groups": [
+ {"count":2,"first":0,"plan":{"block":256,"grid":3456,"kind":"conv_folds"}},
+ {"count":1,"first":2,"plan":{"block":256,"groups":1728,"kind":"pool","launch":"static_launch","layout":"flat","map":"tiled","narrow":true,"omax":true,"out_unroll":0,"tiles":5,"unroll":4}},
+ {"count":2,"first":3,"plan":{"block":256,"kind":"conv_direct","tile":[16,64,8,16,64,2,1]}},
+ {"count":1,"first":5,"plan":{"block":256,"groups":864,"kind":"pool","launch":"static_launch","layout":"flat","map":"tiled","narrow":true,"omax":true,"out_unroll":0,"tiles":2,"unroll":0}},
+ {"count":2,"first":6,"plan":{"kind":"gemm_tiles","tile":[64,64,32,32,32,4,1]}},
+ {"count":2,"first":8,"plan":{"kind":"gemm_tiles","tile":[64,64,16,32,32,4,2]}},
+ {"count":1,"first":10,"plan":{"block":128,"kind":"gemm_folds"}}
+ ]
+}

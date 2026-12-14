@@ -1,0 +1,108 @@
+{
+ "n": 13,
+ "name": "DenseNet121TransitionLayer",
+ "track": "strict",
+ "class": "strict",
+ "window": "l3-gh200",
+ "source": "l3-gh200/13/beam.json",
+ "compiler": null,
+ "code": null,
+ "decision": "win",
+ "model_tier": "tight",
+ "ratios": {
+  "1907": {
+   "events": 1.7473,
+   "graphs": 1.7234,
+   "host": 1.7403
+  },
+  "1234": {
+   "events": 1.7455,
+   "graphs": 1.7222,
+   "host": 1.7399
+  }
+ },
+ "medians_ms": {
+  "1907": {
+   "events": {
+    "kdsl": 3.211072,
+    "eager_fp32": 8.851856,
+    "compile_fp32": 5.610688
+   },
+   "graphs": {
+    "kdsl": 3.1936,
+    "eager_fp32": 8.749968,
+    "compile_fp32": 5.503728
+   },
+   "host": {
+    "kdsl": 3.224382,
+    "eager_fp32": 8.855905,
+    "compile_fp32": 5.611459
+   }
+  },
+  "1234": {
+   "events": {
+    "kdsl": 3.212848,
+    "eager_fp32": 8.835536,
+    "compile_fp32": 5.607952
+   },
+   "graphs": {
+    "kdsl": 3.194304,
+    "eager_fp32": 8.735488,
+    "compile_fp32": 5.501104
+   },
+   "host": {
+    "kdsl": 3.223997,
+    "eager_fp32": 8.838177,
+    "compile_fp32": 5.609348
+   }
+  }
+ },
+ "errors": [
+  {
+   "seed": 1907,
+   "guards_intact": true,
+   "class": {
+    "fp32": 0.025985,
+    "compile_fp32": 0.025312
+   },
+   "state_class": {
+    "fp32": 0.000625
+   },
+   "fp64": 0.025523,
+   "state_fp64": 0.000566,
+   "fp32_vs_fp64": 0.003956,
+   "state_fp32_vs_fp64": 0.00032,
+   "eager_tf32_vs_fp64": 4.981923,
+   "state_eager_tf32_vs_fp64": 0.00032
+  },
+  {
+   "seed": 1234,
+   "guards_intact": true,
+   "class": {
+    "fp32": 0.025505,
+    "compile_fp32": 0.025727
+   },
+   "state_class": {
+    "fp32": 0.00071
+   },
+   "fp64": 0.025765,
+   "state_fp64": 0.000721,
+   "fp32_vs_fp64": 0.004078,
+   "state_fp32_vs_fp64": 0.000305,
+   "eager_tf32_vs_fp64": 4.979012,
+   "state_eager_tf32_vs_fp64": 0.000305
+  }
+ ],
+ "run": {
+  "env": {},
+  "beam_py": "beam.py --tracks strict"
+ },
+ "rewrites": null,
+ "groups": [
+ {"count":1,"first":0,"plan":{"block":512,"grid":432,"kind":"elementwise"}},
+ {"count":1,"first":1,"plan":{"base":[256,"two_pass","contiguous"],"block":32,"chunking":"strided","kind":"bn_stats","map":"tiled","moments":"shifted","reduce_unroll":0,"split":4096,"unroll":8}},
+ {"count":2,"first":2,"plan":{"block":512,"grid":65535,"kind":"bn_apply","vector":true}},
+ {"count":1,"first":4,"plan":{"batch":"all","block":256,"kind":"conv_grouped_gemm","tile":[64,64,16,32,32,4,1]}},
+ {"count":1,"first":5,"plan":{"block":1024,"groups":4095,"kind":"pool","launch":"static_launch","layout":"plane","map":"tiled","narrow":true,"omax":false,"out_unroll":0,"tiles":16,"unroll":4}}
+ ]
+}

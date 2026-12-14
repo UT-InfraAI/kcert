@@ -1,0 +1,165 @@
+{
+ "n": 31,
+ "name": "VisionAttention",
+ "track": "tf32",
+ "window": "i1523",
+ "source": "kdv:a100-slot/beam/s31-31/beam.json",
+ "compiler": {
+  "label": "main-04697f77c",
+  "sha256": "b6c2422caba2cc4bc91ec7d80d2c131d0b6af93bad67f5ecfdd1bdf337f38468"
+ },
+ "env": {},
+ "decision": "win",
+ "model_tier": "loose",
+ "ratios": {
+  "1907": {
+   "graphs": 1.0549,
+   "events": 1.0618,
+   "host": 1.0581
+  },
+  "1234": {
+   "graphs": 1.055,
+   "events": 1.0698,
+   "host": 1.0618
+  }
+ },
+ "medians_ms": {
+  "1907": {
+   "graphs": {
+    "kdsl": 30.841856,
+    "eager": 66.937859,
+    "eager_tf32": 33.55904,
+    "compile": 56.558081,
+    "kdsl_paired": {
+     "eager": 30.590976,
+     "eager_tf32": 31.812096,
+     "compile": 30.645248
+    }
+   },
+   "events": {
+    "kdsl": 31.192576,
+    "eager": 66.903042,
+    "eager_tf32": 33.824768,
+    "compile": 56.903168,
+    "kdsl_paired": {
+     "eager": 30.89408,
+     "eager_tf32": 31.856128,
+     "compile": 30.883328
+    }
+   },
+   "host": {
+    "kdsl": 30.896244,
+    "eager": 66.824055,
+    "eager_tf32": 33.750957,
+    "compile": 57.088439,
+    "kdsl_paired": {
+     "eager": 30.751731,
+     "eager_tf32": 31.897732,
+     "compile": 30.802355
+    }
+   }
+  },
+  "1234": {
+   "graphs": {
+    "kdsl": 30.927872,
+    "eager": 66.524162,
+    "eager_tf32": 33.361919,
+    "compile": 56.26112,
+    "kdsl_paired": {
+     "eager": 30.581247,
+     "eager_tf32": 31.62368,
+     "compile": 30.644224
+    }
+   },
+   "events": {
+    "kdsl": 31.053312,
+    "eager": 65.853954,
+    "eager_tf32": 33.878527,
+    "compile": 56.041983,
+    "kdsl_paired": {
+     "eager": 30.942208,
+     "eager_tf32": 31.666688,
+     "compile": 30.815744
+    }
+   },
+   "host": {
+    "kdsl": 30.785775,
+    "eager": 66.568377,
+    "eager_tf32": 33.692869,
+    "compile": 56.685583,
+    "kdsl_paired": {
+     "eager": 30.694285,
+     "eager_tf32": 31.73273,
+     "compile": 30.726799
+    }
+   }
+  }
+ },
+ "errors": [
+  {
+   "seed": 1907,
+   "guards_intact": true,
+   "class": {
+    "eager_tf32": 2.424035
+   },
+   "fp64": 10.631907,
+   "state_class": {
+    "eager_tf32": 0.0
+   },
+   "fp32_vs_fp64": 0.055528,
+   "eager_tf32_vs_fp64": 10.631871,
+   "state_fp64": 0.0,
+   "state_fp32_vs_fp64": 0.0,
+   "state_eager_tf32_vs_fp64": 0.0,
+   "premise_check": {
+    "premise": "(|x| < 2^54, no-subnormal), declared per stage",
+    "stage_inputs_checked": 37,
+    "words_checked": 2172715136,
+    "violations": 0,
+    "flagged_views": 0,
+    "flags_set": 0,
+    "max_abs": 1.87497878074646
+   }
+  },
+  {
+   "seed": 1234,
+   "guards_intact": true,
+   "class": {
+    "eager_tf32": 2.293437
+   },
+   "fp64": 10.094676,
+   "state_class": {
+    "eager_tf32": 0.0
+   },
+   "fp32_vs_fp64": 0.055357,
+   "eager_tf32_vs_fp64": 10.094676,
+   "state_fp64": 0.0,
+   "state_fp32_vs_fp64": 0.0,
+   "state_eager_tf32_vs_fp64": 0.0,
+   "premise_check": {
+    "premise": "(|x| < 2^54, no-subnormal), declared per stage",
+    "stage_inputs_checked": 37,
+    "words_checked": 2172715136,
+    "violations": 0,
+    "flagged_views": 0,
+    "flags_set": 0,
+    "max_abs": 1.9642484188079834
+   }
+  }
+ ],
+ "groups": [
+ {"count":1,"first":0,"plan":{"block":512,"grid":432,"kind":"elementwise"}},
+ {"count":1,"first":1,"plan":{"grid":432,"kind":"bmm_single"}},
+ {"count":1,"first":2,"plan":{"block":512,"grid":24576,"kind":"elementwise"}},
+ {"count":1,"first":3,"plan":{"block":256,"grid":49152,"kind":"elementwise"}},
+ {"count":1,"first":4,"plan":{"block":512,"grid":8192,"kind":"elementwise"}},
+ {"count":1,"first":5,"plan":{"grid":216,"kind":"bmm_single"}},
+ {"count":1,"first":6,"plan":{"kind":"softmax_online","lanes":16,"steps":8,"threads":128,"unroll":8}},
+ {"count":1,"first":7,"plan":{"block":1024,"grid":65535,"kind":"softmax_apply","reciprocal":true,"vector":true}},
+ {"count":1,"first":8,"plan":{"grid":256,"kind":"bmm_tn_single","rows":64,"schedule":"small-64x64w2","slices":1}},
+ {"count":1,"first":9,"plan":{"block":512,"grid":1728,"kind":"elementwise"}},
+ {"count":1,"first":10,"plan":{"body":"single","kind":"gemm_splitk","partials":[256],"reduce":[1,256],"slices":1}},
+ {"count":1,"first":11,"plan":{"block":512,"grid":864,"kind":"elementwise"}},
+ {"count":2,"first":12,"plan":{"kind":"layernorm_row","lanes":32,"mean_order":"shifted","steps":4,"warps":4}}
+ ]
+}

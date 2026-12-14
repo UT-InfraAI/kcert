@@ -1,0 +1,95 @@
+{
+  "schema": "kcert.target-profiles/v1",
+  "default": "a100@v0",
+  "toolchain": {
+    "mlir_opt": {
+      "22.1.8": [
+        "3f3b8330280da65cf585ba388175bf08e6052508afb66f267b6bb4984358eb34"
+      ]
+    }
+  },
+  "profiles": {
+    "a100@v0": {
+      "device_family": "A100",
+      "selection_profiles": ["a100-core-int/v1", "a100-core-scalar-fp/v1"],
+      "sm_target": "sm_80",
+      "ptx_feature": "+ptx80",
+      "ptx_version": "8.0",
+      "cubin_sm": "80",
+      "device": {
+        "compute_capability": [8, 0],
+        "name_contains": "A100"
+      },
+      "toolkit": {
+        "cuda": "12.3",
+        "ptxas_version": "12.3.107",
+        "ptxas_sha256": [
+          "90ef5911210def91b755acdd0ee0a9cfc1bdbda78ae0dba99b7660962d460bd8"
+        ],
+        "cuobjdump_sha256": [
+          "aa79af619673575e066c96371ce4fb4bbb8ce86eb64fb4aa954e0cc6a95ae009"
+        ],
+        "libdevice_sha256": "8c593e48547f85458b6bfbed93a2e6b05484644ccc6b429bb0d8424e06a68b6c"
+      },
+      "limits": {
+        "registers_per_thread": 255,
+        "registers_per_block": 65536,
+        "static_workgroup_bytes": 49152,
+        "optin_workgroup_bytes_per_block": 166912,
+        "workgroup_bytes_per_sm": 167936,
+        "block_threads": 1024,
+        "block_dim": [1024, 1024, 64],
+        "grid_dim": [2147483647, 65535, 65535],
+        "stack_bytes_per_thread": 65536,
+        "local_bytes_per_thread": 524288,
+        "resident_warps_per_sm": 64,
+        "resident_blocks_per_sm": 32,
+        "register_allocation_unit": 256,
+        "register_sub_partitions": 4,
+        "workgroup_allocation_unit": 128,
+        "workgroup_reserved_bytes_per_block": 1024
+      }
+    },
+    "h100@v0": {
+      "device_family": "H100",
+      "selection_profiles": ["h100-core-int/v1", "h100-core-scalar-fp/v1"],
+      "sm_target": "sm_90a",
+      "ptx_feature": "+ptx80",
+      "ptx_version": "8.0",
+      "cubin_sm": "90a",
+      "device": {
+        "compute_capability": [9, 0],
+        "name_contains": ["H100", "H200"]
+      },
+      "toolkit": {
+        "cuda": "12.3",
+        "ptxas_version": "12.3.107",
+        "ptxas_sha256": [
+          "90ef5911210def91b755acdd0ee0a9cfc1bdbda78ae0dba99b7660962d460bd8"
+        ],
+        "cuobjdump_sha256": [
+          "aa79af619673575e066c96371ce4fb4bbb8ce86eb64fb4aa954e0cc6a95ae009"
+        ],
+        "libdevice_sha256": "8c593e48547f85458b6bfbed93a2e6b05484644ccc6b429bb0d8424e06a68b6c"
+      },
+      "limits": {
+        "registers_per_thread": 255,
+        "registers_per_block": 65536,
+        "static_workgroup_bytes": 49152,
+        "optin_workgroup_bytes_per_block": 232448,
+        "workgroup_bytes_per_sm": 233472,
+        "block_threads": 1024,
+        "block_dim": [1024, 1024, 64],
+        "grid_dim": [2147483647, 65535, 65535],
+        "stack_bytes_per_thread": 65536,
+        "local_bytes_per_thread": 524288,
+        "resident_warps_per_sm": 64,
+        "resident_blocks_per_sm": 32,
+        "register_allocation_unit": 256,
+        "register_sub_partitions": 4,
+        "workgroup_allocation_unit": 128,
+        "workgroup_reserved_bytes_per_block": 1024
+      }
+    }
+  }
+}

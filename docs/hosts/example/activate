@@ -1,0 +1,10 @@
+# Example host activation script for a pinned KCert toolchain.
+# Copy to a host-local path and adjust TOOLCHAIN_ROOT and CUDA_ROOT for your machine.
+TOOLCHAIN_ROOT="${KCERT_TOOLCHAIN_ROOT:-/opt/kcert-toolchain}"
+CUDA_ROOT="${CUDA_ROOT:-/usr/local/cuda}"
+
+if [ -f "${TOOLCHAIN_ROOT}/activate" ]; then
+  . "${TOOLCHAIN_ROOT}/activate"
+fi
+export PATH="${CUDA_ROOT}/bin:${PATH}"
+export KCERT_TOOLCHAIN_PINS="${KCERT_TOOLCHAIN_PINS:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/toolchain_pins.json}"

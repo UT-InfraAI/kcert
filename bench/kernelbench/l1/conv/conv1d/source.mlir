@@ -1,0 +1,40 @@
+module attributes {gpu.container_module} {
+  gpu.module @device {
+    gpu.func @conv1d(%input: memref<24xf32>, %weight: memref<12xf32>, %output: memref<16xf32>, %rows: index) kernel {
+      %zero = arith.constant 0 : index
+      %one = arith.constant 1 : index
+      %out_channels = arith.constant 2 : index
+      %length = arith.constant 6 : index
+      %batch_stride = arith.constant 12 : index
+      %out_length = arith.constant 4 : index
+      %terms = arith.constant 6 : index
+      %kernel_width = arith.constant 3 : index
+      %zero_float = arith.constant 0.0 : f32
+      scf.for %r = %zero to %rows step %one {
+        %batch = arith.divui %r, %out_channels : index
+        %channel = arith.remui %r, %out_channels : index
+        %base = arith.muli %batch, %batch_stride : index
+        %weight_base = arith.muli %channel, %terms : index
+        %out_base = arith.muli %r, %out_length : index
+        scf.for %position = %zero to %out_length step %one {
+          %sum = scf.for %t = %zero to %terms step %one iter_args(%acc = %zero_float) -> (f32) {
+            %ic = arith.divui %t, %kernel_width : index
+            %tap = arith.remui %t, %kernel_width : index
+            %row = arith.muli %ic, %length : index
+            %column = arith.addi %position, %tap : index
+            %local = arith.addi %row, %column : index
+            %address = arith.addi %base, %local : index
+            %x = memref.load %input[%address] : memref<24xf32>
+            %weight_index = arith.addi %weight_base, %t : index
+            %w = memref.load %weight[%weight_index] : memref<12xf32>
+            %next = math.fma %w, %x, %acc : f32
+            scf.yield %next : f32
+          }
+          %out_index = arith.addi %out_base, %position : index
+          memref.store %sum, %output[%out_index] : memref<16xf32>
+        }
+      }
+      gpu.return
+    }
+  }
+}

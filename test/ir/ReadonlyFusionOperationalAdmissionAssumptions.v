@@ -1,0 +1,45 @@
+
+From Kcert.Analyses Require Import execution.InferredReadEvents.
+Print Assumptions Kcert.Analyses.execution.InferredReadEvents.inferred_read_event_origin.
+Print Assumptions Kcert.Analyses.execution.InferredReadEvents.direct_global_load_event.
+Print Assumptions Kcert.Analyses.execution.InferredReadEvents.checked_traced_read_event_origin.
+Print Assumptions Kcert.Analyses.execution.InferredReadEvents.checked_nested_thread_read_event_origin.
+Print Assumptions Kcert.Analyses.execution.InferredReadEvents.inferred_read_event_avoids_checked_write.
+
+From Kcert.Analyses Require Import correspondence.CallerEventHeaders.
+Print Assumptions Kcert.Analyses.correspondence.CallerEventHeaders.initialized_caller_event_within_original.
+Print Assumptions Kcert.Analyses.correspondence.CallerEventHeaders.contract_argument_view_allocation_exists.
+Print Assumptions Kcert.Analyses.correspondence.CallerEventHeaders.inferred_read_event_within_original.
+Print Assumptions Kcert.Analyses.correspondence.CallerEventHeaders.inferred_write_event_within_original.
+Print Assumptions Kcert.Analyses.correspondence.CallerEventHeaders.checked_original_caller_read_write_nonconflicting.
+
+From Kcert.Analyses Require Import fusion.FusedParticipantAccess.
+Print Assumptions Kcert.Analyses.fusion.FusedParticipantAccess.fused_participant_access_class.
+
+From Kcert.Analyses Require Import fusion.FusedReadyAccess.
+Print Assumptions Kcert.Analyses.fusion.FusedReadyAccess.fused_relation_pending_origins.
+Print Assumptions Kcert.Analyses.fusion.FusedReadyAccess.fused_relation_ready_access.
+Print Assumptions Kcert.Analyses.fusion.FusedReadyAccess.fused_relation_ready_pending_independent.
+
+From Kcert.Analyses Require Import fusion.FusedLaunchFrontier.
+Print Assumptions Kcert.Analyses.fusion.FusedLaunchFrontier.fused_frontier_caller_read_safe.
+Print Assumptions Kcert.Analyses.fusion.FusedLaunchFrontier.fused_related_frontier_nonconflicting.
+
+From Kcert.Analyses Require Import fusion.FusedLaunchAdmission.
+Print Assumptions Kcert.Analyses.fusion.FusedLaunchAdmission.checked_fused_execution_frontier.
+Print Assumptions Kcert.Analyses.fusion.FusedLaunchAdmission.checked_fused_operational_admission.
+
+From Kcert.Analyses Require Import fusion.FusedExecutionInitialization.
+Print Assumptions Kcert.Analyses.fusion.FusedExecutionInitialization.checked_fused_execution_initialization.
+
+From Kcert.Test.ir Require Import FusedLaunchAdmissionRegression.
+Print Assumptions Kcert.Test.ir.FusedLaunchAdmissionRegression.shared_candidate_admission.
+Print Assumptions Kcert.Test.ir.FusedLaunchAdmissionRegression.every_reachable_frontier_is_derived_from_source_admission.
+Print Assumptions Kcert.Test.ir.FusedLaunchAdmissionRegression.candidate_completion_uses_the_constructed_admission.
+Print Assumptions Kcert.Test.ir.FusedLaunchAdmissionRegression.a_prefix_store_is_classified_as_a_pending_source_event.
+Print Assumptions Kcert.Test.ir.FusedLaunchAdmissionRegression.caller_read_event.
+Print Assumptions Kcert.Test.ir.FusedLaunchAdmissionRegression.actual_caller_read.
+Print Assumptions Kcert.Test.ir.FusedLaunchAdmissionRegression.actual_caller_read_origin.
+Print Assumptions Kcert.Test.ir.FusedLaunchAdmissionRegression.actual_caller_read_and_global_write_use_checked_allocation_ranges.
+Print Assumptions Kcert.Test.ir.FusedLaunchAdmissionRegression.writes_to_the_read_parameter_fail_the_finite_checker.
+Print Assumptions Kcert.Test.ir.FusedLaunchAdmissionRegression.completed_two_block_paths_construct_the_complete_initial_relation.

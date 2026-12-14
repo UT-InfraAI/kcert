@@ -1,0 +1,13 @@
+# Python packages of the KDSL runtime, benches and tests (the GPU sweeps run on an A100 with CUDA 12.8).
+# Pinned to the versions every recorded timing used: eager/compile baselines depend on cuDNN and cuBLAS.
+# Setup (torch and triton come from the PyTorch CUDA 12.8 index, the rest from PyPI):
+#   uv venv --python 3.10 $VENV           (set UV_CACHE_DIR if ~/.cache is short of space)
+#   uv pip install --python $VENV/bin/python \
+#       --index-url https://download.pytorch.org/whl/cu128 torch==2.11.0+cu128 triton==3.6.0
+#   uv pip install --python $VENV/bin/python -r requirements.txt
+torch==2.11.0+cu128
+triton==3.6.0
+numpy==1.26.4
+mpmath==1.3.0
+requests==2.32.3
+pytest==8.4.2

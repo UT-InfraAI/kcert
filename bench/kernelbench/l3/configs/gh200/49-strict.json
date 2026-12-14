@@ -1,0 +1,156 @@
+{
+ "n": 49,
+ "name": "Mamba2ReturnFinalState",
+ "track": "strict",
+ "class": "strict",
+ "window": "i1471/l3",
+ "source": "i1471/l3/49/beam.json",
+ "compiler": {
+  "executable_sha256": "825936fe43fe42866857a162ae11e9cffd4d4870331b97f7901696466b7bbf54",
+  "profile": "h100@v0"
+ },
+ "code": {
+  "main": "c9b0e36ff6813622f235dffd4115b11eb2ff2e21",
+  "branch": "main a193ed865 l3-autotune (#1471 merged as #1481: the split global mean and the BN = 16 bmm tile, as moves); the #1471 kit's tuner (main 3350534a2) is byte-identical for all 38 files",
+  "tuner_main": "a193ed86508096fe2887f1fb635db0cb8c3c4baa",
+  "layering": "the same tree as i1445m: the GH200 snapshot of main c9b0e36ff (every tracked file, and its sealed compilers) as one hard-linked tree, with the 10 l3-autotune files that differ on main a193ed865 replaced (rm + cp); runtime/ and bench/ are c9b0e36ff's",
+  "runs_changed_files": [
+   "study/compiler_requests/l3-autotune/*.py (main a193ed865)"
+  ],
+  "compiler_sha256": "825936fe43fe42866857a162ae11e9cffd4d4870331b97f7901696466b7bbf54",
+  "profile": "h100@v0",
+  "emission": "every kernel of the recorded rows and their controls lowers and emits identically with this compiler and with a current-main build (main a193ed865 + #1474); i1445b-emit/compare-*.json",
+  "settings": "the #1471 request kit: strict, seeds 1907 1234, --class-references, KDSL_L3_INLINE unset; per model the control c-N = the standing record --confirm-only, then the candidate s-N = a 2-round beam from it, back to back in the same window. Raw runs: out/.",
+  "runs": {
+   "24": {
+    "env": {},
+    "beam_py": "beam.py --tracks strict --class-references --start <the standing GH200 strict record> --rounds 2"
+   },
+   "48": {
+    "env": {},
+    "beam_py": "beam.py --tracks strict --class-references --start <the standing GH200 strict record> --rounds 2"
+   },
+   "49": {
+    "env": {},
+    "beam_py": "beam.py --tracks strict --class-references --start <the standing GH200 strict record> --rounds 2"
+   }
+  }
+ },
+ "decision": "ill_conditioned",
+ "model_tier": null,
+ "ratios": {
+  "1907": {
+   "events": 0.7027,
+   "graphs": 0.6518,
+   "host": 0.6982
+  },
+  "1234": {
+   "events": 0.7197,
+   "graphs": 0.6528,
+   "host": 0.7028
+  }
+ },
+ "medians_ms": {
+  "1907": {
+   "events": {
+    "kdsl": 1.944944,
+    "eager_fp32": 5.648464,
+    "compile_fp32": 1.366656
+   },
+   "graphs": {
+    "kdsl": 1.917328,
+    "eager_fp32": 5.491984,
+    "compile_fp32": 1.249792
+   },
+   "host": {
+    "kdsl": 1.956407,
+    "eager_fp32": 5.652359,
+    "compile_fp32": 1.36601
+   }
+  },
+  "1234": {
+   "events": {
+    "kdsl": 1.953792,
+    "eager_fp32": 5.67864,
+    "compile_fp32": 1.406208
+   },
+   "graphs": {
+    "kdsl": 1.921728,
+    "eager_fp32": 5.511424,
+    "compile_fp32": 1.254496
+   },
+   "host": {
+    "kdsl": 1.963383,
+    "eager_fp32": 5.66423,
+    "compile_fp32": 1.379833
+   }
+  }
+ },
+ "errors": [
+  {
+   "seed": 1907,
+   "guards_intact": true,
+   "class": {
+    "fp32": 21473.087819,
+    "compile_fp32": 8368.406381
+   },
+   "state_class": {
+    "fp32": 0.0
+   },
+   "fp64": 14011.866693,
+   "state_fp64": 0.0,
+   "fp32_vs_fp64": 7249.753439,
+   "state_fp32_vs_fp64": 0.0,
+   "eager_tf32_vs_fp64": 9721466.114156,
+   "state_eager_tf32_vs_fp64": 0.0
+  },
+  {
+   "seed": 1234,
+   "guards_intact": true,
+   "class": {
+    "fp32": 14046.559397,
+    "compile_fp32": 14215.918046
+   },
+   "state_class": {
+    "fp32": 0.0
+   },
+   "fp64": 47364.660062,
+   "state_fp64": 0.0,
+   "fp32_vs_fp64": 21174.929448,
+   "state_fp32_vs_fp64": 0.0,
+   "eager_tf32_vs_fp64": 2966030.457721,
+   "state_eager_tf32_vs_fp64": 0.0
+  }
+ ],
+ "run": {
+  "env": {},
+  "beam_py": "beam.py --tracks strict --class-references --start <the standing GH200 strict record> --rounds 2"
+ },
+ "rewrites": {
+  "hoisted": 0,
+  "counters": 0,
+  "concat_recurrences": 0,
+  "dead": 14
+ },
+ "groups": [
+ {"count":1,"first":0,"plan":{"chunks":2,"kind":"scan","map":"staged","rows":8}},
+ {"count":1,"first":1,"plan":{"block":512,"grid":432,"kind":"elementwise"}},
+ {"count":1,"first":2,"plan":{"block":1024,"grid":432,"kind":"elementwise"}},
+ {"count":1,"first":3,"plan":{"block":256,"grid":65535,"kind":"elementwise"}},
+ {"count":1,"first":4,"plan":{"block":256,"grid":65535,"kind":"elementwise"}},
+ {"count":1,"first":5,"plan":{"block":256,"grid":65535,"kind":"elementwise"}},
+ {"count":1,"first":6,"plan":{"kind":"bmm_tiles","tile":[64,16,16,32,16,8,2]}},
+ {"count":1,"first":7,"plan":{"block":512,"kind":"misc"}},
+ {"count":1,"first":8,"plan":{"block":256,"grid":6912,"kind":"cat","mode":"gather"}},
+ {"count":1,"first":9,"plan":{"block":256,"kind":"misc"}},
+ {"count":1,"first":10,"plan":{"block":256,"kind":"misc"}},
+ {"count":1,"first":11,"plan":{"block":256,"grid":576,"kind":"elementwise"}},
+ {"count":1,"first":12,"plan":{"block":256,"kind":"misc"}},
+ {"count":1,"first":13,"plan":{"block":256,"kind":"misc"}},
+ {"count":1,"first":14,"plan":{"block":256,"kind":"misc"}},
+ {"count":1,"first":15,"plan":{"block":256,"grid":576,"kind":"elementwise"}},
+ {"count":1,"first":16,"plan":{"block":256,"grid":576,"kind":"elementwise"}},
+ {"count":1,"first":17,"plan":{"block":256,"grid":65535,"kind":"elementwise"}},
+ {"count":1,"first":18,"plan":{"block":64,"kind":"bmm_folds"}}
+ ]
+}

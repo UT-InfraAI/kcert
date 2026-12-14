@@ -1,0 +1,171 @@
+(** Complete component audit of balanced plans, actual loads, and output dispatch. *)
+Require Import Kcert.Analyses.base.BalancedReductionPlan.
+Print Assumptions Kcert.Analyses.base.BalancedReductionPlan.reduction_plan.
+Print Assumptions Kcert.Analyses.base.BalancedReductionPlan.reduction_plan_leaves.
+Print Assumptions Kcert.Analyses.base.BalancedReductionPlan.reduction_plan_depth.
+Print Assumptions Kcert.Analyses.base.BalancedReductionPlan.reduction_plan_joins.
+Print Assumptions Kcert.Analyses.base.BalancedReductionPlan.reduction_plan_pairs.
+Print Assumptions Kcert.Analyses.base.BalancedReductionPlan.reduce_plan.
+Print Assumptions Kcert.Analyses.base.BalancedReductionPlan.balanced_reduction_plan.
+Print Assumptions Kcert.Analyses.base.BalancedReductionPlan.reduction_plan_pairs_leaves.
+Print Assumptions Kcert.Analyses.base.BalancedReductionPlan.reduce_plan_leaves.
+Print Assumptions Kcert.Analyses.base.BalancedReductionPlan.reduction_leaf_forest.
+Print Assumptions Kcert.Analyses.base.BalancedReductionPlan.balanced_reduction_plan_covers.
+Print Assumptions Kcert.Analyses.base.BalancedReductionPlan.reduction_plan_leaf_join_count.
+Print Assumptions Kcert.Analyses.base.BalancedReductionPlan.balanced_reduction_plan_join_count.
+Print Assumptions Kcert.Analyses.base.BalancedReductionPlan.balanced_reduction_plan_unique.
+Require Import Kcert.Analyses.halfdot.ReductionPlanExecution.
+Print Assumptions Kcert.Analyses.halfdot.ReductionPlanExecution.reduction_plan_terms.
+Print Assumptions Kcert.Analyses.halfdot.ReductionPlanExecution.eval_partial_reduction_plan.
+Print Assumptions Kcert.Analyses.halfdot.ReductionPlanExecution.reduction_plan_terms_leaves.
+Print Assumptions Kcert.Analyses.halfdot.ReductionPlanExecution.balanced_reduction_plan_terms.
+Print Assumptions Kcert.Analyses.halfdot.ReductionPlanExecution.partial_reduction_plan_zero.
+Require Import Kcert.Domains.halfdot.ReductionTreeProgram.
+Print Assumptions Kcert.Domains.halfdot.ReductionTreeProgram.reduction_code.
+Print Assumptions Kcert.Domains.halfdot.ReductionTreeProgram.compile_reduction_plan.
+Print Assumptions Kcert.Domains.halfdot.ReductionTreeProgram.reduction_code_fresh_monotone.
+Print Assumptions Kcert.Domains.halfdot.ReductionTreeProgram.instruction_prefix_append.
+Print Assumptions Kcert.Domains.halfdot.ReductionTreeProgram.instruction_prefix_append_result.
+Print Assumptions Kcert.Domains.halfdot.ReductionTreeProgram.lookup_bindings_at_index.
+Print Assumptions Kcert.Domains.halfdot.ReductionTreeProgram.floating_add_instruction_result.
+Print Assumptions Kcert.Domains.halfdot.ReductionTreeProgram.single_instruction_prefix_result.
+Print Assumptions Kcert.Domains.halfdot.ReductionTreeProgram.compiled_reduction_program_evaluates_plan.
+Require Import Kcert.Domains.halfdot.ReductionPartialLoads.
+Print Assumptions Kcert.Domains.halfdot.ReductionPartialLoads.partial_read_code.
+Print Assumptions Kcert.Domains.halfdot.ReductionPartialLoads.partial_index_constant.
+Print Assumptions Kcert.Domains.halfdot.ReductionPartialLoads.compile_partial_reads.
+Print Assumptions Kcert.Domains.halfdot.ReductionPartialLoads.scalar_instruction_known_result.
+Print Assumptions Kcert.Domains.halfdot.ReductionPartialLoads.load_instruction_known_result.
+Print Assumptions Kcert.Domains.halfdot.ReductionPartialLoads.compiled_partial_reads_actual_values.
+Require Import Kcert.Domains.halfdot.PublishedReductionTree.
+Print Assumptions Kcert.Domains.halfdot.PublishedReductionTree.published_tree_program.
+Print Assumptions Kcert.Domains.halfdot.PublishedReductionTree.compile_published_tree.
+Print Assumptions Kcert.Domains.halfdot.PublishedReductionTree.compiled_published_tree_actual_reads.
+Print Assumptions Kcert.Domains.halfdot.PublishedReductionTree.leader_slots_nth_exact.
+Print Assumptions Kcert.Domains.halfdot.PublishedReductionTree.leader_slots_partial_reads.
+Print Assumptions Kcert.Domains.halfdot.PublishedReductionTree.compiled_published_tree_uses_released_slots.
+Require Import Kcert.Domains.halfdot.PublishedReductionFastExecution.
+Print Assumptions Kcert.Domains.halfdot.PublishedReductionFastExecution.published_tree_fast_region.
+Print Assumptions Kcert.Domains.halfdot.PublishedReductionFastExecution.actual_published_tree_fast_output.
+Require Import Kcert.Domains.halfdot.TreeOutputSyntax.
+Print Assumptions Kcert.Domains.halfdot.TreeOutputSyntax.tree_output_choice.
+Print Assumptions Kcert.Domains.halfdot.TreeOutputSyntax.tree_output_leader.
+Print Assumptions Kcert.Domains.halfdot.TreeOutputSyntax.checked_tree_output_syntax.
+Print Assumptions Kcert.Domains.halfdot.TreeOutputSyntax.certify_tree_output_syntax.
+Require Import Kcert.Domains.halfdot.TreeLeaderOutputExecution.
+Print Assumptions Kcert.Domains.halfdot.TreeLeaderOutputExecution.tree_selected_output_region.
+Print Assumptions Kcert.Domains.halfdot.TreeLeaderOutputExecution.tree_selected_output_trace.
+Print Assumptions Kcert.Domains.halfdot.TreeLeaderOutputExecution.actual_tree_output_with_selected_parent.
+
+Require Import Kcert.Domains.halfdot.CheckedParallelWorker.
+Print Assumptions Kcert.Domains.halfdot.CheckedParallelWorker.checked_parallel_worker.
+Print Assumptions Kcert.Domains.halfdot.CheckedParallelWorker.certify_parallel_worker.
+Print Assumptions Kcert.Domains.halfdot.CheckedParallelWorker.original_parallel_worker.
+Require Import Kcert.Domains.halfdot.CheckedParallelWorkerEntry.
+Print Assumptions Kcert.Domains.halfdot.CheckedParallelWorkerEntry.checked_parallel_worker_entry.
+Print Assumptions Kcert.Domains.halfdot.CheckedParallelWorkerEntry.certify_parallel_worker_entry.
+Print Assumptions Kcert.Domains.halfdot.CheckedParallelWorkerEntry.worker_entry_exact_attribution_disjointness.
+Print Assumptions Kcert.Domains.halfdot.CheckedParallelWorkerEntry.original_parallel_worker_entry.
+Require Import Kcert.Domains.halfdot.ActualParallelWorkerEntry.
+Print Assumptions Kcert.Domains.halfdot.ActualParallelWorkerEntry.worker_parameters_are_immutable.
+Print Assumptions Kcert.Domains.halfdot.ActualParallelWorkerEntry.worker_initial_member_has_attached_origin.
+Print Assumptions Kcert.Domains.halfdot.ActualParallelWorkerEntry.worker_initial_member_has_checked_block_coordinates.
+Print Assumptions Kcert.Domains.halfdot.ActualParallelWorkerEntry.worker_reached_frame_has_original_parameters.
+Print Assumptions Kcert.Domains.halfdot.ActualParallelWorkerEntry.worker_setup_derives_source_entry_facts.
+Require Import Kcert.Domains.halfdot.ParallelWorkerResultArithmetic.
+Print Assumptions Kcert.Domains.halfdot.ParallelWorkerResultArithmetic.worker_result_derives_immutable_arithmetic.
+Print Assumptions Kcert.Domains.halfdot.ParallelWorkerResultArithmetic.worker_lane_order_derives_block_arithmetic.
+Require Import Kcert.Domains.halfdot.ParallelWorkerNumericalChecks.
+Print Assumptions Kcert.Domains.halfdot.ParallelWorkerNumericalChecks.checked_parallel_worker_numerical_entry.
+Print Assumptions Kcert.Domains.halfdot.ParallelWorkerNumericalChecks.certify_parallel_worker_numerical_entry.
+Print Assumptions Kcert.Domains.halfdot.ParallelWorkerNumericalChecks.original_parallel_worker_numerical_entry.
+Require Import Kcert.Domains.halfdot.ParallelWorkerResultBindings.
+Print Assumptions Kcert.Domains.halfdot.ParallelWorkerResultBindings.actual_scalar_binding_returns_lookup.
+Print Assumptions Kcert.Domains.halfdot.ParallelWorkerResultBindings.worker_result_derives_output_bindings.
+
+Require Import Kcert.Domains.halfdot.ActualOriginalOwnedEntry.
+Print Assumptions Kcert.Domains.halfdot.ActualOriginalOwnedEntry.actual_original_parallel_parameters_are_immutable.
+Print Assumptions Kcert.Domains.halfdot.ActualOriginalOwnedEntry.actual_owned_initial_member_has_original_attached_origin.
+Print Assumptions Kcert.Domains.halfdot.ActualOriginalOwnedEntry.actual_owned_initial_member_has_checked_block_coordinates.
+Print Assumptions Kcert.Domains.halfdot.ActualOriginalOwnedEntry.actual_same_reached_frame_has_original_parameters.
+Print Assumptions Kcert.Domains.halfdot.ActualOriginalOwnedEntry.actual_original_based_owned_setup_derives_source_entry_facts.
+
+Require Import Kcert.Domains.halfdot.OriginalParallelResultArithmetic.
+Print Assumptions Kcert.Domains.halfdot.OriginalParallelResultArithmetic.actual_original_parallel_result_derives_immutable_arithmetic.
+Print Assumptions Kcert.Domains.halfdot.OriginalParallelResultArithmetic.actual_original_parallel_lane_order_derives_block_arithmetic.
+
+Require Import Kcert.Domains.halfdot.OriginalParallelResultBindings.
+Print Assumptions Kcert.Domains.halfdot.OriginalParallelResultBindings.actual_original_parallel_result_derives_output_bindings.
+
+Require Import Kcert.Domains.halfdot.ParallelPhasePreparedEvents.
+Print Assumptions Kcert.Domains.halfdot.ParallelPhasePreparedEvents.parallel_phase_prepared_events.
+Require Import Kcert.Domains.halfdot.ParallelPhaseActualCall.
+Print Assumptions Kcert.Domains.halfdot.ParallelPhaseActualCall.parallel_phase_actual_call.
+Print Assumptions Kcert.Domains.halfdot.ParallelPhaseActualCall.prepared_parallel_phase_constructs_actual_call.
+Require Import Kcert.Domains.halfdot.ParallelPhaseReleasedWords.
+Print Assumptions Kcert.Domains.halfdot.ParallelPhaseReleasedWords.parallel_phase_derives_released_leader_memory.
+Require Import Kcert.Domains.halfdot.ParallelWorkerRootBindings.
+Print Assumptions Kcert.Domains.halfdot.ParallelWorkerRootBindings.worker_result_retains_source_root.
+Require Import Kcert.Domains.halfdot.TreeImmutableOutput.
+Print Assumptions Kcert.Domains.halfdot.TreeImmutableOutput.tree_output_ordered_syntax.
+Print Assumptions Kcert.Domains.halfdot.TreeImmutableOutput.checked_tree_immutable_output.
+Print Assumptions Kcert.Domains.halfdot.TreeImmutableOutput.certify_tree_immutable_output.
+Print Assumptions Kcert.Domains.halfdot.TreeImmutableOutput.tree_immutable_ordered_shadow.
+Print Assumptions Kcert.Domains.halfdot.TreeImmutableOutput.actual_checked_tree_immutable_output.
+
+Require Import Kcert.Domains.halfdot.OriginalParallelPreparedEventRoles.
+Print Assumptions Kcert.Domains.halfdot.OriginalParallelPreparedEventRoles.original_parallel_prepared_phase_and_event_roles.
+
+Require Import Kcert.Domains.halfdot.OriginalParallelActualCall.
+Print Assumptions Kcert.Domains.halfdot.OriginalParallelActualCall.prepared_original_parallel_constructs_actual_call.
+
+Require Import Kcert.Domains.halfdot.OriginalParallelReleasedWords.
+Print Assumptions Kcert.Domains.halfdot.OriginalParallelReleasedWords.actual_original_capacity_derives_released_leader_memory.
+
+Require Import Kcert.Domains.halfdot.OriginalParallelRootBindings.
+Print Assumptions Kcert.Domains.halfdot.OriginalParallelRootBindings.actual_original_parallel_result_retains_source_root.
+
+Require Import Kcert.Domains.halfdot.TreeImmutableOutputBoundary.
+Print Assumptions Kcert.Domains.halfdot.TreeImmutableOutputBoundary.actual_checked_tree_immutable_output_with_prefix.
+Print Assumptions Kcert.Domains.halfdot.TreeLeaderOutputExecution.actual_tree_output_with_selected_parent_and_prefix.
+
+(** Shared capacity, caller frames, and finite tree entry. *)
+Require Import Kcert.Domains.halfdot.ParallelWorkerActiveCapacity.
+Print Assumptions Kcert.Domains.halfdot.ParallelWorkerActiveCapacity.prepared_worker_source_column_active_capacity.
+Require Import Kcert.Domains.halfdot.ParallelPhaseReleasedMemory.
+Print Assumptions Kcert.Domains.halfdot.ParallelPhaseReleasedMemory.prepared_phase_unreleased_frames_source_column.
+Require Import Kcert.Domains.halfdot.TreeParallelEntry.
+Print Assumptions Kcert.Domains.halfdot.TreeParallelEntry.checked_tree_parallel_entry.
+Print Assumptions Kcert.Domains.halfdot.TreeParallelEntry.certify_tree_parallel_entry.
+
+Require Import Kcert.Domains.halfdot.OriginalParallelActiveCapacity.
+Print Assumptions Kcert.Domains.halfdot.OriginalParallelActiveCapacity.prepared_original_source_column_constructs_active_capacity.
+Require Import Kcert.Domains.halfdot.OriginalParallelReleasedMemory.
+Print Assumptions Kcert.Domains.halfdot.OriginalParallelReleasedMemory.prepared_original_unreleased_capacity_frames_source_column.
+
+(** Balanced candidate, coverage, and finite proposal. *)
+Require Import Kcert.Domains.halfdot.BalancedHalfDotRewrite.
+Print Assumptions Kcert.Domains.halfdot.BalancedHalfDotRewrite.tree_normalized_instruction.
+Print Assumptions Kcert.Domains.halfdot.BalancedHalfDotRewrite.tree_normalized_instructions.
+Print Assumptions Kcert.Domains.halfdot.BalancedHalfDotRewrite.tree_normalized_fast_region.
+Print Assumptions Kcert.Domains.halfdot.BalancedHalfDotRewrite.tree_replace_region.
+Print Assumptions Kcert.Domains.halfdot.BalancedHalfDotRewrite.tree_replace_body.
+Print Assumptions Kcert.Domains.halfdot.BalancedHalfDotRewrite.tree_replace_instruction.
+Print Assumptions Kcert.Domains.halfdot.BalancedHalfDotRewrite.tree_function_body.
+Print Assumptions Kcert.Domains.halfdot.BalancedHalfDotRewrite.tree_rewrite_parallel_source.
+Print Assumptions Kcert.Domains.halfdot.BalancedHalfDotRewrite.balanced_half_dot_source.
+Print Assumptions Kcert.Domains.halfdot.BalancedHalfDotRewrite.tree_function_signature_preserved.
+Require Import Kcert.Domains.halfdot.ParallelWorkerSetupCoordinates.
+Print Assumptions Kcert.Domains.halfdot.ParallelWorkerSetupCoordinates.worker_setup_retains_source_root.
+Print Assumptions Kcert.Domains.halfdot.ParallelWorkerSetupCoordinates.worker_setup_derives_selected_coordinates.
+Require Import Kcert.Domains.halfdot.ParallelWorkerSelectedPool.
+Print Assumptions Kcert.Domains.halfdot.ParallelWorkerSelectedPool.worker_reachable_selected_pool.
+Require Import Kcert.Domains.halfdot.ParallelWorkerActiveCoverage.
+Print Assumptions Kcert.Domains.halfdot.ParallelWorkerActiveCoverage.prepared_worker_active_event_coverage.
+Require Import Kcert.Core.TreeParallelProposal.
+Print Assumptions Kcert.Core.TreeParallelProposal.tree_parallel_entry_name.
+Print Assumptions Kcert.Core.TreeParallelProposal.tree_parallel_entry_version.
+Print Assumptions Kcert.Core.TreeParallelProposal.tree_parallel_entry_description.
+Print Assumptions Kcert.Core.TreeParallelProposal.tree_parallel_catalog_proposal.
+Print Assumptions Kcert.Core.TreeParallelProposal.tree_parallel_proposal_refuses_missing_exact_history.
+Print Assumptions Kcert.Core.TreeParallelProposal.tree_parallel_proposal_refuses_other_policy.

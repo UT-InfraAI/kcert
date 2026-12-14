@@ -1,0 +1,133 @@
+{
+ "n": 49,
+ "name": "Mamba2ReturnFinalState",
+ "track": "strict",
+ "window": "missing",
+ "source": "outputs:missing/49/beam.json",
+ "compiler": {
+  "label": "unrecorded",
+  "sha256": null
+ },
+ "env": {},
+ "decision": "ill_conditioned",
+ "model_tier": null,
+ "ratios": {
+  "1907": {
+   "graphs": 0.1831,
+   "events": 0.2029,
+   "host": 0.2023
+  },
+  "1234": {
+   "graphs": 0.1841,
+   "events": 0.2021,
+   "host": 0.2008
+  }
+ },
+ "medians_ms": {
+  "1907": {
+   "graphs": {
+    "kdsl": 18.051072,
+    "eager_fp32": 11.235328,
+    "compile_fp32": 3.305472
+   },
+   "events": {
+    "kdsl": 18.11712,
+    "eager_fp32": 11.524608,
+    "compile_fp32": 3.675136
+   },
+   "host": {
+    "kdsl": 18.111347,
+    "eager_fp32": 11.479044,
+    "compile_fp32": 3.664458
+   }
+  },
+  "1234": {
+   "graphs": {
+    "kdsl": 18.070016,
+    "eager_fp32": 11.255808,
+    "compile_fp32": 3.327488
+   },
+   "events": {
+    "kdsl": 18.205184,
+    "eager_fp32": 11.547136,
+    "compile_fp32": 3.679744
+   },
+   "host": {
+    "kdsl": 18.242407,
+    "eager_fp32": 11.496211,
+    "compile_fp32": 3.662333
+   }
+  }
+ },
+ "errors": [
+  {
+   "seed": 1907,
+   "guards_intact": true,
+   "class": {
+    "fp32": 15784.193906,
+    "compile_fp32": 15819.764932
+   },
+   "fp64": 23174.39797,
+   "state_class": {
+    "fp32": 0.0
+   },
+   "fp32_vs_fp64": 12776.549652,
+   "eager_tf32_vs_fp64": 21695056.187868,
+   "state_fp64": 0.0,
+   "state_fp32_vs_fp64": 0.0,
+   "state_eager_tf32_vs_fp64": 0.0
+  },
+  {
+   "seed": 1234,
+   "guards_intact": true,
+   "class": {
+    "fp32": 4984.520124,
+    "compile_fp32": 4250.0
+   },
+   "fp64": 18510.620989,
+   "state_class": {
+    "fp32": 0.0
+   },
+   "fp32_vs_fp64": 18398.086665,
+   "eager_tf32_vs_fp64": 3862391.159871,
+   "state_fp64": 0.0,
+   "state_fp32_vs_fp64": 0.0,
+   "state_eager_tf32_vs_fp64": 0.0
+  }
+ ],
+ "groups": [
+ {"count":1,"first":0,"plan":{"chunks":2,"kind":"scan","map":"staged","rows":8}},
+ {"count":1,"first":1,"plan":{"chunks":2,"kind":"scan","map":"staged","rows":8}},
+ {"count":1,"first":2,"plan":{"block":256,"grid":65535,"kind":"elementwise"}},
+ {"count":1,"first":3,"plan":{"block":128,"kind":"misc"}},
+ {"count":1,"first":4,"plan":{"block":256,"kind":"misc"}},
+ {"count":1,"first":5,"plan":{"block":256,"kind":"misc"}},
+ {"count":1,"first":6,"plan":{"block":256,"grid":65535,"kind":"elementwise"}},
+ {"count":1,"first":7,"plan":{"block":256,"grid":65535,"kind":"elementwise"}},
+ {"count":1,"first":8,"plan":{"block":256,"grid":65535,"kind":"elementwise"}},
+ {"count":1,"first":9,"plan":{"block":1024,"grid":864,"kind":"elementwise"}},
+ {"count":1,"first":10,"plan":{"kind":"bmm_tiles","tile":[64,64,16,32,32,4,2]}},
+ {"count":1,"first":11,"plan":{"block":256,"grid":65535,"kind":"elementwise"}},
+ {"count":1,"first":12,"plan":{"block":256,"grid":65535,"kind":"elementwise"}},
+ {"count":1,"first":13,"plan":{"block":256,"grid":65535,"kind":"elementwise"}},
+ {"count":1,"first":14,"plan":{"kind":"bmm_tiles","tile":[64,64,16,32,32,4,2]}},
+ {"count":1,"first":15,"plan":{"block":1024,"grid":864,"kind":"elementwise"}},
+ {"count":1,"first":16,"plan":{"block":256,"grid":864,"kind":"elementwise"}},
+ {"count":1,"first":17,"plan":{"block":256,"grid":65535,"kind":"elementwise"}},
+ {"count":1,"first":18,"plan":{"block":256,"grid":65535,"kind":"elementwise"}},
+ {"count":1,"first":19,"plan":{"block":256,"grid":65535,"kind":"elementwise"}},
+ {"count":1,"first":20,"plan":{"block":64,"kind":"bmm_folds"}},
+ {"count":1,"first":21,"plan":{"block":512,"kind":"misc"}},
+ {"count":1,"first":22,"plan":{"block":256,"grid":65535,"kind":"cat","mode":"gather"}},
+ {"count":1,"first":23,"plan":{"block":256,"kind":"misc"}},
+ {"count":1,"first":24,"plan":{"block":256,"kind":"misc"}},
+ {"count":1,"first":25,"plan":{"block":256,"grid":576,"kind":"elementwise"}},
+ {"count":1,"first":26,"plan":{"block":256,"kind":"misc"}},
+ {"count":1,"first":27,"plan":{"block":256,"kind":"misc"}},
+ {"count":1,"first":28,"plan":{"block":256,"kind":"misc"}},
+ {"count":1,"first":29,"plan":{"block":256,"grid":576,"kind":"elementwise"}},
+ {"count":1,"first":30,"plan":{"block":256,"grid":576,"kind":"elementwise"}},
+ {"count":1,"first":31,"plan":{"block":256,"grid":65535,"kind":"elementwise"}},
+ {"count":1,"first":32,"plan":{"block":128,"kind":"bmm_folds"}}
+ ]
+}

@@ -1,0 +1,113 @@
+{
+ "n": 21,
+ "name": "EfficientNetMBConv",
+ "track": "strict",
+ "class": "strict",
+ "window": "l3-gh200",
+ "source": "l3-gh200/21/beam.json",
+ "compiler": null,
+ "code": null,
+ "decision": "win",
+ "model_tier": "tight",
+ "ratios": {
+  "1907": {
+   "events": 1.2174,
+   "graphs": 1.2025,
+   "host": 1.2152
+  },
+  "1234": {
+   "events": 1.213,
+   "graphs": 1.2006,
+   "host": 1.211
+  }
+ },
+ "medians_ms": {
+  "1907": {
+   "events": {
+    "kdsl": 5.746176,
+    "eager_fp32": 7.411328,
+    "compile_fp32": 6.995616
+   },
+   "graphs": {
+    "kdsl": 5.707648,
+    "eager_fp32": 7.350912,
+    "compile_fp32": 6.863696
+   },
+   "host": {
+    "kdsl": 5.757669,
+    "eager_fp32": 7.416883,
+    "compile_fp32": 6.996536
+   }
+  },
+  "1234": {
+   "events": {
+    "kdsl": 5.796224,
+    "eager_fp32": 7.457344,
+    "compile_fp32": 7.031072
+   },
+   "graphs": {
+    "kdsl": 5.744848,
+    "eager_fp32": 7.396672,
+    "compile_fp32": 6.89728
+   },
+   "host": {
+    "kdsl": 5.807236,
+    "eager_fp32": 7.463891,
+    "compile_fp32": 7.032567
+   }
+  }
+ },
+ "errors": [
+  {
+   "seed": 1907,
+   "guards_intact": true,
+   "class": {
+    "fp32": 0.038975,
+    "compile_fp32": 0.035716
+   },
+   "state_class": {
+    "fp32": 0.001048
+   },
+   "fp64": 0.047851,
+   "state_fp64": 0.000996,
+   "fp32_vs_fp64": 0.046151,
+   "state_fp32_vs_fp64": 0.000307,
+   "eager_tf32_vs_fp64": 35.284519,
+   "state_eager_tf32_vs_fp64": 0.192125
+  },
+  {
+   "seed": 1234,
+   "guards_intact": true,
+   "class": {
+    "fp32": 0.037105,
+    "compile_fp32": 0.036584
+   },
+   "state_class": {
+    "fp32": 0.00072
+   },
+   "fp64": 0.043653,
+   "state_fp64": 0.000727,
+   "fp32_vs_fp64": 0.038749,
+   "state_fp32_vs_fp64": 0.000295,
+   "eager_tf32_vs_fp64": 35.922909,
+   "state_eager_tf32_vs_fp64": 0.192103
+  }
+ ],
+ "run": {
+  "env": {},
+  "beam_py": "beam.py --tracks strict"
+ },
+ "rewrites": null,
+ "groups": [
+ {"count":1,"first":0,"plan":{"batch":"groups","block":256,"kind":"conv_grouped_gemm","tile":[64,128,16,32,64,4,1]}},
+ {"count":1,"first":1,"plan":{"block":1024,"grid":432,"kind":"elementwise"}},
+ {"count":1,"first":2,"plan":{"base":[256,"two_pass","contiguous"],"block":64,"chunking":"strided","kind":"bn_stats","map":"tiled","moments":"shifted","reduce_unroll":0,"split":256,"unroll":8}},
+ {"count":2,"first":3,"plan":{"block":512,"grid":65535,"kind":"bn_apply","vector":true}},
+ {"count":1,"first":5,"plan":{"block":128,"grid":65535,"kind":"conv_folds"}},
+ {"count":1,"first":6,"plan":{"base":[256,"two_pass","contiguous"],"block":256,"chunking":"strided","kind":"bn_stats","map":"tiled","moments":"shifted","reduce_unroll":16,"split":256,"unroll":16}},
+ {"count":2,"first":7,"plan":{"block":256,"grid":65535,"kind":"bn_apply","vector":true}},
+ {"count":1,"first":9,"plan":{"batch":"all","block":256,"kind":"conv_grouped_gemm","tile":[64,128,16,32,64,4,1]}},
+ {"count":1,"first":10,"plan":{"base":[256,"two_pass","contiguous"],"block":128,"chunking":"strided","kind":"bn_stats","map":"tiled","moments":"shifted","reduce_unroll":8,"split":256,"unroll":0}},
+ {"count":1,"first":11,"plan":{"block":512,"grid":3456,"kind":"bn_apply","vector":true}}
+ ]
+}

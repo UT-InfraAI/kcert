@@ -1,0 +1,292 @@
+{
+  "buffers": [
+    {
+      "alignment": 4,
+      "argument": 0,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 1,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 2,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 3,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 4,
+      "role": "state"
+    },
+    {
+      "alignment": 4,
+      "argument": 5,
+      "role": "state"
+    },
+    {
+      "alignment": 4,
+      "argument": 6,
+      "role": "state"
+    },
+    {
+      "alignment": 4,
+      "argument": 7,
+      "role": "state"
+    },
+    {
+      "alignment": 4,
+      "argument": 8,
+      "role": "state"
+    },
+    {
+      "alignment": 4,
+      "argument": 9,
+      "role": "output"
+    }
+  ],
+  "scalars": [
+    {
+      "argument": 10,
+      "lower": 0,
+      "upper": 36773888
+    },
+    {
+      "argument": 11,
+      "lower": 0,
+      "upper": 32768
+    },
+    {
+      "argument": 12,
+      "lower": 0,
+      "upper": 16384
+    },
+    {
+      "argument": 13,
+      "lower": 0,
+      "upper": 128
+    }
+  ],
+  "schema": "kcert.program-contract/v1",
+  "separations": [
+    [
+      0,
+      4
+    ],
+    [
+      0,
+      5
+    ],
+    [
+      0,
+      6
+    ],
+    [
+      0,
+      7
+    ],
+    [
+      0,
+      8
+    ],
+    [
+      0,
+      9
+    ],
+    [
+      1,
+      4
+    ],
+    [
+      1,
+      5
+    ],
+    [
+      1,
+      6
+    ],
+    [
+      1,
+      7
+    ],
+    [
+      1,
+      8
+    ],
+    [
+      1,
+      9
+    ],
+    [
+      2,
+      4
+    ],
+    [
+      2,
+      5
+    ],
+    [
+      2,
+      6
+    ],
+    [
+      2,
+      7
+    ],
+    [
+      2,
+      8
+    ],
+    [
+      2,
+      9
+    ],
+    [
+      3,
+      4
+    ],
+    [
+      3,
+      5
+    ],
+    [
+      3,
+      6
+    ],
+    [
+      3,
+      7
+    ],
+    [
+      3,
+      8
+    ],
+    [
+      3,
+      9
+    ],
+    [
+      4,
+      5
+    ],
+    [
+      4,
+      6
+    ],
+    [
+      4,
+      7
+    ],
+    [
+      4,
+      8
+    ],
+    [
+      4,
+      9
+    ],
+    [
+      5,
+      6
+    ],
+    [
+      5,
+      7
+    ],
+    [
+      5,
+      8
+    ],
+    [
+      5,
+      9
+    ],
+    [
+      6,
+      7
+    ],
+    [
+      6,
+      8
+    ],
+    [
+      6,
+      9
+    ],
+    [
+      7,
+      8
+    ],
+    [
+      7,
+      9
+    ],
+    [
+      8,
+      9
+    ]
+  ],
+  "values": [
+    {
+      "argument": 4,
+      "format": "f32",
+      "kind": "finite-magnitude",
+      "magnitude_below_power": 56
+    },
+    {
+      "argument": 5,
+      "format": "f32",
+      "kind": "finite-magnitude",
+      "magnitude_below_power": 56
+    },
+    {
+      "argument": 4,
+      "format": "f32",
+      "kind": "no-subnormal"
+    },
+    {
+      "argument": 5,
+      "format": "f32",
+      "kind": "no-subnormal"
+    },
+    {
+      "argument": 6,
+      "format": "f32",
+      "kind": "finite-magnitude",
+      "magnitude_below_power": 56
+    },
+    {
+      "argument": 6,
+      "format": "f32",
+      "kind": "no-subnormal"
+    },
+    {
+      "argument": 7,
+      "format": "f32",
+      "kind": "finite-magnitude",
+      "magnitude_below_power": 56
+    },
+    {
+      "argument": 7,
+      "format": "f32",
+      "kind": "no-subnormal"
+    },
+    {
+      "argument": 8,
+      "format": "f32",
+      "kind": "finite-magnitude",
+      "magnitude_below_power": 56
+    },
+    {
+      "argument": 8,
+      "format": "f32",
+      "kind": "no-subnormal"
+    }
+  ]
+}

@@ -1,0 +1,91 @@
+{
+  "schema": "kcert.kernelbench-problem/v1",
+  "problem_id": "kernelbench/level1/86_conv_depthwise_separable_2D",
+  "upstream": {
+    "repository": "https://github.com/ScalingIntelligence/KernelBench",
+    "commit": "423217d9fda91e0c2d67e4a43bf62f96f6d104f1",
+    "source_path": "KernelBench/level1/86_conv_depthwise_separable_2D.py",
+    "source_sha256": "cee48ffdb13900385835c6390154a3886bd9ad8b84154ae1d37f0148cd8feabe",
+    "license": "MIT",
+    "license_sha256": "fb5917dd8e4476fa75e89ef6f03dccf07d4859636bc23c7db50e6c0413887b9e",
+    "evaluator_path": "src/kernelbench/eval.py",
+    "evaluator_sha256": "b42ce1268ec64ee7274db307ab98945c1e868792b54689554014b28c41787ee6"
+  },
+  "benchmark": {
+    "dtype": "float32",
+    "input_shape": [
+      16,
+      64,
+      512,
+      512
+    ],
+    "weight_shapes": {
+      "depthwise": [
+        64,
+        1,
+        3,
+        3
+      ],
+      "pointwise": [
+        128,
+        64,
+        1,
+        1
+      ]
+    },
+    "output_shape": [
+      16,
+      128,
+      512,
+      512
+    ],
+    "module": "nn.Conv2d(64, 64, 3, stride=1, padding=1, dilation=1, groups=64, bias=False) then nn.Conv2d(64, 128, kernel_size=1, bias=False)",
+    "input_distribution": "torch.rand (uniform [0,1))",
+    "weight_state": "default nn.Conv2d initialization on the CPU after torch.manual_seed(42) and torch.cuda.manual_seed(42), as eval.set_seed(seed_num=42); then moved to the device",
+    "input_bytes": 1073741824,
+    "intermediate_bytes": 1073741824,
+    "output_bytes": 2147483648,
+    "pinned_precision_modes": {
+      "evaluator_sets": "nothing: no allow_tf32, cudnn.benchmark, cudnn.deterministic or float32 matmul precision setting anywhere in KernelBench 423217d9",
+      "torch.backends.cudnn.allow_tf32": true,
+      "torch.backends.cuda.matmul.allow_tf32": false,
+      "torch.backends.cudnn.benchmark": false,
+      "torch.backends.cudnn.deterministic": false,
+      "depthwise_stage": "at::native conv_depthwise2d_forward_kernel<3> (PyTorch native FP32 FMA kernel, not cuDNN; unaffected by allow_tf32)",
+      "pointwise_stage": "cuDNN cutlass_80_tensorop_s1688gemm_256x64_16x4_nn_align4 (TF32 tensor cores)"
+    },
+    "secondary_precision_modes": {
+      "torch.backends.cudnn.allow_tf32": false,
+      "consequence": "pointwise stage on cuDNN _5x_cudnn_ampere_scudnn_128x64_relu_interior_nn_v1 (FP32 SIMT); depthwise stage unchanged"
+    }
+  },
+  "numerical_contract": {
+    "depthwise_source": "per output, a +0 FP32 accumulator and the 9 taps in (kh, kw) order; an in-plane tap applies acc = fma(w, x, acc), a padded tap leaves acc unchanged",
+    "pointwise_source": "per output, 64 single-rounding FP32 FMAs acc = fma(rna(w[oc,ic]), rna(d[b,ic,h,w]), acc) in increasing ic, rna = tf32-rna/v1, on the depthwise output d",
+    "policies": {
+      "depthwise": "exact",
+      "pointwise": "a100-tf32-mma/v1"
+    },
+    "upstream_criterion": {
+      "rtol": 0.0001,
+      "atol": 0.0001,
+      "equal_nan": false
+    },
+    "boundary": "The depthwise stage is compared bitwise with PyTorch; the pointwise stage carries the source_api_tf32_mma_refinement budget; no universal PyTorch equivalence is claimed."
+  },
+  "formal_scope": {
+    "small_source_capacity": {
+      "batches": 2,
+      "in_channels": 8,
+      "out_channels": 16,
+      "height": 5,
+      "width": 14
+    },
+    "full_fixture_generator": "workload.original_stages",
+    "sources": [
+      "depthwise.mlir",
+      "pointwise.mlir"
+    ],
+    "kernel_specific_production_proofs": false
+  }
+}

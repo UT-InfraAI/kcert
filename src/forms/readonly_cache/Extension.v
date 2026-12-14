@@ -1,0 +1,8 @@
+(** Cooperative staging requires a complete compiler-owned launch. *)
+From Stdlib Require Import Strings.String.
+From Kcert.Spec.problem Require Import PassInterface.
+From Kcert.Framework Require Import SourcePass.
+Open Scope string_scope.
+Definition readonly_cache_extension target selector schema:source_extension target selector schema:={|
+ source_extension_name:="memory.readonly_cache";source_extension_version:=1;
+ source_extension_stage:=NormalizedGpuStage;source_extension_apply:=fun _ _ _=>None|}.

@@ -1,0 +1,24 @@
+
+From Kcert.Analyses Require Import admission.BarrierCutAdmission.
+Print Assumptions Kcert.Analyses.admission.BarrierCutAdmission.admitted_before_barrier_cut.
+Print Assumptions Kcert.Analyses.admission.BarrierCutAdmission.before_barrier_entry.
+Print Assumptions Kcert.Analyses.admission.BarrierCutAdmission.admitted_barrier_cut_pair.
+Print Assumptions Kcert.Analyses.admission.BarrierCutAdmission.admitted_pool_barrier_cut_suffix.
+Print Assumptions Kcert.Analyses.admission.BarrierCutAdmission.admitted_complete_pool_barrier_cut.
+
+From Kcert.Test.ir Require Import BarrierCutAdmissionRegression.
+Print Assumptions Kcert.Test.ir.BarrierCutAdmissionRegression.cut_program.
+Print Assumptions Kcert.Test.ir.BarrierCutAdmissionRegression.cut_environment.
+Print Assumptions Kcert.Test.ir.BarrierCutAdmissionRegression.cut_memory.
+Print Assumptions Kcert.Test.ir.BarrierCutAdmissionRegression.cut_control.
+Print Assumptions Kcert.Test.ir.BarrierCutAdmissionRegression.cut_initial.
+Print Assumptions Kcert.Test.ir.BarrierCutAdmissionRegression.nested_phase_has_one_unconditional_next_barrier.
+Print Assumptions Kcert.Test.ir.BarrierCutAdmissionRegression.source_admission_supplies_the_complete_two_block_cut.
+Print Assumptions Kcert.Test.ir.BarrierCutAdmissionRegression.actual_cut_schedule.
+Print Assumptions Kcert.Test.ir.BarrierCutAdmissionRegression.actual_cut_run.
+Print Assumptions Kcert.Test.ir.BarrierCutAdmissionRegression.actual_cut_final.
+Print Assumptions Kcert.Test.ir.BarrierCutAdmissionRegression.actual_cut_events.
+Print Assumptions Kcert.Test.ir.BarrierCutAdmissionRegression.at_publication_cutb.
+Print Assumptions Kcert.Test.ir.BarrierCutAdmissionRegression.actual_nested_two_block_execution_reaches_both_cuts.
+Print Assumptions Kcert.Test.ir.BarrierCutAdmissionRegression.actual_cut_retains_both_pairs_of_publication_values.
+Print Assumptions Kcert.Test.ir.BarrierCutAdmissionRegression.a_nested_collective_barrier_is_outside_the_prefix_rule.

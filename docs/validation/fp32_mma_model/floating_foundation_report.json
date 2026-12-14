@@ -1,0 +1,1671 @@
+{
+  "audit_sha256": "46fb3a91d8dad86dc9bbc72800b5b7042b4204751df262eefbb64dc3d0c7a936",
+  "closed_count": 156,
+  "compiler_version": "The Rocq Prover, version 9.1.1\ncompiled with OCaml 4.14.2",
+  "library": {
+    "package": "coq-flocq",
+    "version": "4.2.2",
+    "version_number": 40202
+  },
+  "passed": true,
+  "policy_sha256": "bb6adf222e9970163e9b49e04f453613be7ea2ff6acf47559cafc89488fb6fb7",
+  "result_count": 410,
+  "results": {
+    "Flocq.IEEE754.Binary.Bfma_correct": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Flocq.IEEE754.Binary.Bmult_correct": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Flocq.IEEE754.Binary.Bplus_correct": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Flocq.IEEE754.Bits.binary_float_of_bits_of_binary_float": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Flocq.IEEE754.Bits.bits_of_binary_float_of_bits": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Flocq.IEEE754.Bits.bits_of_binary_float_range": {},
+    "Kdsl.Spec.numerics.ActualCanonicalOutputBudget.actual_canonical_output_from_original_collector_meets_fp16_recipe": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.ActualCanonicalOutputBudget.actual_canonical_output_meets_original_fp16_recipe": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.ActualCanonicalOutputBudget.actual_empty_collective_leader_is_positive_zero": {},
+    "Kdsl.Spec.numerics.ActualHalfProductPartitionNumerics.actual_true_all_lane_original_partition": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.ActualHalfProductPartitionNumerics.actual_true_all_lane_original_product_caps": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.ActualHalfProductPartitionNumerics.actual_true_all_lane_source_terms_defined": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.ActualHalfProductPartitionNumerics.actual_true_all_lane_terms_match_executions": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.ActualHalfProductPartitionNumerics.actual_true_fold_original_terms": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.ActualHalfProductPartitionNumerics.actual_true_fold_source_product_lookup": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.ActualHalfProductPartitionNumerics.actual_true_lane_original_terms_bounds": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.ActualLeaderCoupling.actual_collective_local_witnesses": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.ActualLeaderCoupling.actual_complete_collective_leader_tree": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.ActualLeaderCoupling.actual_local_published_trace": {},
+    "Kdsl.Spec.numerics.ActualLeaderCoupling.actual_source_term_chunks": {},
+    "Kdsl.Spec.numerics.ActualLeaderCoupling.collective_true_local_traces_are_guarded": {},
+    "Kdsl.Spec.numerics.ActualLeaderCoupling.leader_true_collective_guards": {},
+    "Kdsl.Spec.numerics.ActualLeaderCoupling.original_partition_chunk_bounds": {},
+    "Kdsl.Spec.numerics.ActualPublishedOutput.actual_complete_published_leader_output": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.ActualPublishedOutput.actual_false_leader_original_fallback": {},
+    "Kdsl.Spec.numerics.CanonicalCompleteNumericalOutput.actual_checked_canonical_output_defines_every_complete_numerical_half": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.CanonicalGuardedDotStoreNumerics.actual_canonical_guarded_dot_store": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.CanonicalOutputBudgetBoundary.actual_checked_canonical_output_budget_and_thread_prefix": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.CanonicalOutputBudgetFactory.actual_checked_canonical_output_budget_and_postfix": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.CanonicalPostCompleteNumericalOutput.actual_checked_active_post_defines_every_complete_numerical_half": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.CanonicalPostCompleteNumericalOutput.retained_scalar_lookup": {},
+    "Kdsl.Spec.numerics.DefaultTrackedNestedGateway.default_nested_tracked_execution_catalog": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.DefaultTrackedNestedGateway.initialized_tracked_execution_core_is_existing": {},
+    "Kdsl.Spec.numerics.DefaultTrackedNestedGateway.initialized_tracked_execution_handle": {},
+    "Kdsl.Spec.numerics.DefaultTrackedNestedGateway.initialized_tracked_execution_metadata_is_exact": {},
+    "Kdsl.Spec.numerics.DefaultTrackedNestedGateway.tracked_cached_nested_execution_output_budgets": {},
+    "Kdsl.Spec.numerics.DefaultTrackedNestedGateway.tracked_nested_apply_projects_to_existing": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.DefaultTrackedNestedGateway.tracked_nested_budget_query_is_existing_data": {},
+    "Kdsl.Spec.numerics.DefaultTrackedNestedGateway.tracked_nested_descriptions_are_existing": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.DefaultTrackedNestedGateway.tracked_nested_exact_apply_retains_metadata": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.DefaultTrackedNestedGateway.tracked_nested_exact_replay_retains_metadata": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.DefaultTrackedNestedGateway.tracked_nested_execution_apply": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.DefaultTrackedNestedGateway.tracked_nested_execution_descriptions": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.DefaultTrackedNestedGateway.tracked_nested_execution_receipt": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.DefaultTrackedNestedGateway.tracked_nested_execution_replay": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.DefaultTrackedNestedGateway.tracked_nested_receipt_is_existing_data": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.DefaultTrackedNestedGateway.tracked_nested_replay_projects_to_existing": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.EmptyPublishedOutput.actual_all_zero_leader_fold": {},
+    "Kdsl.Spec.numerics.EmptyPublishedOutput.actual_empty_published_output_is_original": {},
+    "Kdsl.Spec.numerics.EmptyPublishedOutput.actual_leader_add_positive_zero": {},
+    "Kdsl.Spec.numerics.EmptyPublishedOutput.actual_zero_count_all_lanes_have_no_samples": {},
+    "Kdsl.Spec.numerics.EmptyPublishedOutput.actual_zero_count_lane_has_no_samples": {},
+    "Kdsl.Spec.numerics.EmptyPublishedOutput.actual_zero_count_published_values": {},
+    "Kdsl.Spec.numerics.FP32LocalArithmetic.local_fp32_fold_enclosing_seeded_transport": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FP32LocalArithmetic.local_fp32_nonempty_enclosing_tree": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FP32LocalArithmetic.local_fp32_reduction_witness": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FP32LocalArithmetic.local_fp32_true_step_leaf": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FP32LocalArithmetic.local_fp32_zero_enclosing_reduction": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FP32LocalGuards.local_fp32_fold_true_products": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FP32LocalGuards.local_fp32_step_true_product": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingArithmetic.floating_binary": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingArithmetic.floating_binary_decoded": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingArithmetic.floating_binary_operation": {},
+    "Kdsl.Spec.numerics.FloatingArithmetic.floating_binary_spec": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingArithmetic.floating_binary_total": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingArithmetic.floating_binary_valid": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingArithmetic.floating_fma": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingArithmetic.floating_fma_decoded": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingArithmetic.floating_fma_spec": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingArithmetic.floating_fma_total": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingArithmetic.floating_fma_valid": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingArithmetic.floating_rounding": {},
+    "Kdsl.Spec.numerics.FloatingArithmetic.reference_add_finite": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingArithmetic.reference_add_overflow": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingArithmetic.reference_below_overflow": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingArithmetic.reference_binary": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingArithmetic.reference_finite": {},
+    "Kdsl.Spec.numerics.FloatingArithmetic.reference_fma": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingArithmetic.reference_fma_finite": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingArithmetic.reference_fma_overflow": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingArithmetic.reference_mode": {},
+    "Kdsl.Spec.numerics.FloatingArithmetic.reference_multiply_finite": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingArithmetic.reference_multiply_overflow": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingArithmetic.reference_real": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingArithmetic.reference_round": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingComputeBridge.compute_add_reference": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingComputeBridge.compute_decode_reference": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingComputeBridge.compute_encode_reference_bsn": {},
+    "Kdsl.Spec.numerics.FloatingComputeBridge.compute_encode_reference_bsn_unchecked": {},
+    "Kdsl.Spec.numerics.FloatingComputeBridge.compute_fused_reference": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingComputeBridge.compute_multiply_reference": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingComputeBridge.compute_normalize_reference": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingComputeBridge.compute_reference_binary": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingComputeBridge.compute_reference_fma": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingComputeBridge.floating_compute_binary_reference": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingComputeBridge.floating_compute_fma_reference": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingConversionBridge.compute_compare_finite": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingConversionBridge.compute_compare_reference": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingConversionBridge.compute_format_reference": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingConversionBridge.compute_format_single_reference": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingConversionBridge.compute_from_integer_reference": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingConversionBridge.compute_to_integer_reference": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingConversionBridge.compute_truncate_real": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingConversionBridge.compute_truncate_reference": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingConversionBridge.reference_format": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingConversionBridge.reference_format_single": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingConversionBridge.reference_from_integer": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingGrid.compute_add_product_grid": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingGrid.float_add_accumulation_step": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingGrid.integer_round_lattice": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingGrid.product_units_complete": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingGrid.reference_nearest_grid": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingOutput.compute_format_finite": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingOutput.compute_half_output_product_error": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingOutput.finite_dot_stored_outputs": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingOutput.half_dot_stored_budget": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingOutput.half_output_final_rounding": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingOutput.reference_format_finite": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingReductionHeadroom.actual_fp32_one_zero_add_units": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingReductionHeadroom.actual_fp32_tree_enclosing_join_headroom": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingReductionHeadroom.actual_fp32_tree_enclosing_output_headroom": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingReductionHeadroom.actual_fp32_tree_guarded_join": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingReductionHeadroom.actual_fp32_zero_add_units": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingReductionHeadroom.actual_seeded_fp32_reordered_tree_stored_error": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingReductionHeadroom.actual_seeded_fp32_tree_enclosing_join_headroom": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingReductionHeadroom.actual_seeded_fp32_tree_enclosing_output_headroom": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingReductionHeadroom.actual_seeded_fp32_tree_guarded_join": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingReductionHeadroom.actual_seeded_fp32_tree_numerical_trace": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingReductionHeadroom.actual_seeded_fp32_tree_stored_output_relation": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingReductionHeadroom.finite_reference_round_identity": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingReductionHeadroom.seeded_fp32_reduction_trace": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingReductionHeadroom.tree_children_magnitude": {},
+    "Kdsl.Spec.numerics.FloatingReductionTree.actual_fp32_reordered_tree_error": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingReductionTree.actual_fp32_reordered_tree_stored_error": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingReductionTree.actual_fp32_tree_numerical_trace": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingReductionTree.actual_fp32_tree_stored_output_relation": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingReductionTree.fp32_dot_reduction_trace": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingReductionTree.reduction_terms_original_norm": {},
+    "Kdsl.Spec.numerics.FloatingReductionTree.reduction_terms_original_sum": {},
+    "Kdsl.Spec.numerics.FloatingRounding.compute_add_nearest_error": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingRounding.compute_add_product_error": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingRounding.compute_add_units_error": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingRounding.compute_fma_nearest_error": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingRounding.compute_half_fma_product_error": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingRounding.compute_multiply_nearest_error": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingRounding.half_fma_accumulation_step": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingRounding.nearest_denominator_positive": {},
+    "Kdsl.Spec.numerics.FloatingRounding.nearest_denominator_real": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingRounding.nearest_integer_denominator": {},
+    "Kdsl.Spec.numerics.FloatingRounding.nearest_precision_factor": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingRounding.nearest_underflow_factor": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingRounding.reference_nearest_error": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingRounding.reference_nearest_integer_relative": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingRounding.reference_nearest_integer_underflow": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingRounding.reference_nearest_lattice_error": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingRounding.reference_nearest_scaled_lattice_error": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingRounding.rounding_error_integer": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingUnits.compute_decode_fields": {},
+    "Kdsl.Spec.numerics.FloatingUnits.compute_decode_finite": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingUnits.compute_decode_real": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingUnits.finite_units_complete": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingUnits.finite_units_reference": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingUnits.finite_units_valid": {},
+    "Kdsl.Spec.numerics.FloatingUnits.floating_product_units": {},
+    "Kdsl.Spec.numerics.FloatingUnits.floating_unit_exponent": {},
+    "Kdsl.Spec.numerics.FloatingUnits.half_units_product_scale": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingUnits.integer_lattice_rescale": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingUnits.product_units_reference": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingUnits.specfloat_finite": {},
+    "Kdsl.Spec.numerics.FloatingUnits.specfloat_real": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FloatingUnits.unit_exponent_values": {},
+    "Kdsl.Spec.numerics.FlocqBridge.reference_bits_roundtrip": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FlocqBridge.reference_bits_valid": {},
+    "Kdsl.Spec.numerics.FlocqBridge.reference_capacity": {},
+    "Kdsl.Spec.numerics.FlocqBridge.reference_emax": {},
+    "Kdsl.Spec.numerics.FlocqBridge.reference_exponent": {},
+    "Kdsl.Spec.numerics.FlocqBridge.reference_exponent_positive": {},
+    "Kdsl.Spec.numerics.FlocqBridge.reference_fraction": {},
+    "Kdsl.Spec.numerics.FlocqBridge.reference_fraction_positive": {},
+    "Kdsl.Spec.numerics.FlocqBridge.reference_from_bits": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.FlocqBridge.reference_library_version": {},
+    "Kdsl.Spec.numerics.FlocqBridge.reference_nan": {},
+    "Kdsl.Spec.numerics.FlocqBridge.reference_nan_bits": {},
+    "Kdsl.Spec.numerics.FlocqBridge.reference_precision": {},
+    "Kdsl.Spec.numerics.FlocqBridge.reference_precision_bounded": {},
+    "Kdsl.Spec.numerics.FlocqBridge.reference_precision_positive": {},
+    "Kdsl.Spec.numerics.FlocqBridge.reference_storage_roundtrip": {},
+    "Kdsl.Spec.numerics.FlocqBridge.reference_to_bits": {},
+    "Kdsl.Spec.numerics.FlocqBridge.reference_value": {},
+    "Kdsl.Spec.numerics.FlocqBridge.reference_value_roundtrip": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.GuardedHalfDotFold.checked_guarded_result_original": {},
+    "Kdsl.Spec.numerics.GuardedHalfDotFold.guarded_dot_and_evaluates": {},
+    "Kdsl.Spec.numerics.GuardedHalfDotFold.guarded_dot_and_invert": {},
+    "Kdsl.Spec.numerics.GuardedHalfDotFold.guarded_dot_and_operation": {},
+    "Kdsl.Spec.numerics.GuardedHalfDotFold.guarded_dot_flag_binding": {},
+    "Kdsl.Spec.numerics.GuardedHalfDotFold.guarded_dot_flag_value": {},
+    "Kdsl.Spec.numerics.GuardedHalfDotFold.guarded_dot_half_zero": {},
+    "Kdsl.Spec.numerics.GuardedHalfDotFold.guarded_half_dot_failed_fold_typed": {},
+    "Kdsl.Spec.numerics.GuardedHalfDotFold.guarded_half_dot_fold_false_persistent": {},
+    "Kdsl.Spec.numerics.GuardedHalfDotFold.guarded_half_dot_fold_numerical_prefix": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.GuardedHalfDotFold.guarded_half_dot_fold_numerical_trace": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.GuardedHalfDotFold.guarded_half_dot_fold_result_typed": {},
+    "Kdsl.Spec.numerics.GuardedHalfDotFold.guarded_half_dot_fold_trace": {},
+    "Kdsl.Spec.numerics.GuardedHalfDotFold.guarded_half_dot_fold_true_terms": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.GuardedHalfDotFold.guarded_half_dot_step_false_persistent": {},
+    "Kdsl.Spec.numerics.GuardedHalfDotFold.guarded_half_dot_step_final_true": {},
+    "Kdsl.Spec.numerics.GuardedHalfDotFold.guarded_half_dot_step_fma": {},
+    "Kdsl.Spec.numerics.GuardedHalfDotFold.guarded_half_dot_step_numerical": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.GuardedHalfDotFold.guarded_half_dot_step_product": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.GuardedHalfDotFold.guarded_half_dot_step_result_typed": {},
+    "Kdsl.Spec.numerics.GuardedHalfDotFold.guarded_half_dot_step_trace": {},
+    "Kdsl.Spec.numerics.GuardedHalfDotFold.run_runtime_for_guarded_half_dot_trace": {},
+    "Kdsl.Spec.numerics.GuardedHalfDotLoopNumerics.actual_paired_half_dot_stored_output": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.GuardedHalfDotMemory.actual_guarded_half_dot_store_extend": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.GuardedHalfDotMemoryNumerics.actual_observed_half_dot_memory_stored_output": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.GuardedHalfDotMemoryNumerics.actual_paired_half_dot_memory_stored_output": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.GuardedHalfDotOutputCorrectness.checked_half_dot_carry_product_distinct": {},
+    "Kdsl.Spec.numerics.GuardedHalfDotOutputCorrectness.checked_single_half_output_original": {},
+    "Kdsl.Spec.numerics.GuardedHalfDotOutputCorrectness.consecutive_fresh_results_distinct": {},
+    "Kdsl.Spec.numerics.GuardedHalfDotOutputCorrectness.guarded_half_dot_actual_stored_output": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.GuardedHalfDotOutputCorrectness.guarded_half_dot_complete_stored_output": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.GuardedHalfDotOutputCorrectness.guarded_half_dot_empty_output": {},
+    "Kdsl.Spec.numerics.GuardedHalfDotOutputCorrectness.guarded_half_dot_lazy_fallback_exact": {},
+    "Kdsl.Spec.numerics.GuardedHalfDotOutputCorrectness.guarded_half_dot_lazy_fallback_zero_budget": {},
+    "Kdsl.Spec.numerics.GuardedHalfDotOutputCorrectness.half_dot_binding_pair_deterministic": {},
+    "Kdsl.Spec.numerics.GuardedHalfDotOutputCorrectness.half_dot_complete_original_output": {},
+    "Kdsl.Spec.numerics.GuardedHalfDotOutputCorrectness.half_dot_complete_original_output_returned": {},
+    "Kdsl.Spec.numerics.GuardedHalfDotOutputCorrectness.half_dot_fold_trace_deterministic": {},
+    "Kdsl.Spec.numerics.GuardedHalfDotOutputCorrectness.half_dot_scalar_trace_deterministic": {},
+    "Kdsl.Spec.numerics.GuardedHalfDotOutputCorrectness.half_dot_sequence_extension_ids_distinct": {},
+    "Kdsl.Spec.numerics.GuardedHalfDotOutputNumerics.actual_complete_guarded_dot_output": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfDotGuards.accumulation_budget_count_monotone": {},
+    "Kdsl.Spec.numerics.HalfDotGuards.add_product_guard_headroom": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfDotGuards.dot_accumulation_budget_count_monotone": {},
+    "Kdsl.Spec.numerics.HalfDotGuards.dot_trace_guard_accumulation_output": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfDotGuards.dot_trace_guard_output": {},
+    "Kdsl.Spec.numerics.HalfDotGuards.dot_trace_guard_step": {},
+    "Kdsl.Spec.numerics.HalfDotGuards.dot_trace_guardb": {},
+    "Kdsl.Spec.numerics.HalfDotGuards.half_fma_guard_headroom": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfDotGuards.half_output_guard_headroom": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfDotGuards.product_grid_guard_headroom": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfDotGuards.product_grid_guardb": {},
+    "Kdsl.Spec.numerics.HalfDotGuards.product_grid_maximum": {},
+    "Kdsl.Spec.numerics.HalfDotGuards.product_grid_maximum_below_overflow": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfDotGuards.product_grid_maximum_format": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfDotGuards.product_grid_maximum_positive": {},
+    "Kdsl.Spec.numerics.HalfDotGuards.product_grid_maximum_scale": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfDotRuntimeGuards.binary32_product_guard_finite": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfDotRuntimeGuards.binary32_product_guard_integer_bound": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfDotRuntimeGuards.compute_widened_half_product_guard": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfDotRuntimeGuards.computed_format_requires_valid": {},
+    "Kdsl.Spec.numerics.HalfDotRuntimeGuards.eval_binary32_compare_true_right_input": {},
+    "Kdsl.Spec.numerics.HalfDotRuntimeGuards.eval_float_compare_true_bits": {},
+    "Kdsl.Spec.numerics.HalfDotRuntimeGuards.eval_float_fma_bits": {},
+    "Kdsl.Spec.numerics.HalfDotRuntimeGuards.eval_guarded_half_fma_product_error": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfDotRuntimeGuards.eval_half_fma_product_error": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfDotRuntimeGuards.eval_half_product_guard_runtime": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfDotRuntimeGuards.eval_widened_half_product_guard": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfDotRuntimeGuards.half_product_guard_negative_bits": {},
+    "Kdsl.Spec.numerics.HalfDotRuntimeGuards.half_product_guard_positive_bits": {},
+    "Kdsl.Spec.numerics.HalfDotRuntimeGuards.half_product_guard_units": {},
+    "Kdsl.Spec.numerics.HalfDotRuntimeGuards.negative_guard_constant_units": {},
+    "Kdsl.Spec.numerics.HalfDotRuntimeGuards.ordered_real_compare_le": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfDotRuntimeGuards.positive_guard_constant_units": {},
+    "Kdsl.Spec.numerics.HalfDotRuntimeGuards.reference_format_finite_backward": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfDotRuntimeGuards.reference_product_finite_operands": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfDotScalar.binding_pair": {},
+    "Kdsl.Spec.numerics.HalfDotScalar.eval_float32_zero_seed": {},
+    "Kdsl.Spec.numerics.HalfDotScalar.eval_float_add_product_units": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfDotScalar.eval_float_binary_bits": {},
+    "Kdsl.Spec.numerics.HalfDotScalar.eval_float_extend_bits": {},
+    "Kdsl.Spec.numerics.HalfDotScalar.eval_float_truncate_bits": {},
+    "Kdsl.Spec.numerics.HalfDotScalar.eval_float_truncate_final_rounding": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfDotScalar.eval_float_truncate_product_error": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfDotScalar.eval_floating_payload_returned": {},
+    "Kdsl.Spec.numerics.HalfDotScalar.eval_half_extend_units": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfDotScalar.eval_half_product_units": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfDotScalar.float_binding_negative_zero": {},
+    "Kdsl.Spec.numerics.HalfDotScalar.float_binding_product_units": {},
+    "Kdsl.Spec.numerics.HalfDotScalar.float_binding_product_units_invert": {},
+    "Kdsl.Spec.numerics.HalfDotScalar.float_binding_product_units_poison": {},
+    "Kdsl.Spec.numerics.HalfDotScalar.half_binding_units": {},
+    "Kdsl.Spec.numerics.HalfDotScalar.half_binding_units_invert": {},
+    "Kdsl.Spec.numerics.HalfDotScalar.half_binding_units_poison": {},
+    "Kdsl.Spec.numerics.HalfDotScalar.numerical_binding_real": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfDotSourceTrace.binding_add_guard_headroom": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfDotSourceTrace.binding_output_guard_headroom": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfDotSourceTrace.half_dot_actual_fold_numerical_trace": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfDotSourceTrace.half_dot_actual_fold_stored_budget": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfDotSourceTrace.half_dot_actual_prefix_headroom": {},
+    "Kdsl.Spec.numerics.HalfDotSourceTrace.half_dot_actual_scalar_numerical_law": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfDotSourceTrace.half_dot_runtime_binding_pair": {},
+    "Kdsl.Spec.numerics.HalfDotSourceTrace.source_ordered_half_dot_finite_trace": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfProductFma.compute_add_commutative": {},
+    "Kdsl.Spec.numerics.HalfProductFma.compute_add_value_commutative": {},
+    "Kdsl.Spec.numerics.HalfProductFma.compute_half_extension_decoded": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfProductFma.compute_half_product_fma": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfProductFma.compute_half_product_fma_carry_first": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfProductFma.eval_add_commutative": {},
+    "Kdsl.Spec.numerics.HalfProductFma.eval_add_payload_commutative": {},
+    "Kdsl.Spec.numerics.HalfProductFma.eval_fma_poison_left": {},
+    "Kdsl.Spec.numerics.HalfProductFma.eval_fma_poison_right": {},
+    "Kdsl.Spec.numerics.HalfProductFma.eval_fma_poison_right_payload": {},
+    "Kdsl.Spec.numerics.HalfProductFma.eval_half_extension_input": {},
+    "Kdsl.Spec.numerics.HalfProductFma.eval_half_product_fma_any_carry_bits": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfProductFma.eval_half_product_fma_bits": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfProductFma.eval_half_product_fma_carry_first_bits": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfProductFma.eval_half_product_fma_runtime": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfProductFma.proved_half_dot_fma_operation_law": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfProductFma.reference_format_nonfinite": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfProductFma.reference_half_product_fma": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfProductFma.single_exact_product_fma": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfProductFma.single_exact_product_fma_finite_carry": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfProductFma.single_exceptional_product_fma": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfProductFma.single_real_sign": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfProductFma.single_same_sign_sum": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfProducts.compute_half_widen_finite": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfProducts.compute_half_widen_units": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfProducts.compute_widened_half_product_finite": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfProducts.compute_widened_half_product_units": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfProducts.half_product_fp32_format": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfProducts.half_product_fp32_round": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfProducts.half_product_headroom": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfProducts.half_real_fp32_format": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfProducts.half_real_fp32_round": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfProducts.half_widen_headroom": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.HalfProducts.reference_real_magnitude": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.LeaderPartialArithmetic.leader_actual_join_witness": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.LeaderPartialArithmetic.leader_actual_nonempty_join_count": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.LeaderPartialArithmetic.leader_actual_partial_fold_witness": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.LeaderPartialArithmetic.leader_actual_stored_output_relation": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.LeaderPartialArithmetic.leader_actual_zero_fold_witness": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.LeaderPartialArithmetic.leader_partial_fold": {},
+    "Kdsl.Spec.numerics.LeaderPartialArithmetic.leader_reduction_witness": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.LeaderPartialArithmetic.local_witness_to_leader_witness": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.NestedExecutionGateway.default_nested_execution_catalog": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.NestedExecutionGateway.default_nested_execution_descriptions": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.NestedExecutionGateway.default_nested_execution_gateway": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.NestedExecutionGateway.initialize_checked_nested_execution": {},
+    "Kdsl.Spec.numerics.NestedExecutionGateway.initialized_exact_execution_handle": {},
+    "Kdsl.Spec.numerics.NestedExecutionGateway.initialized_execution_retains_generation": {},
+    "Kdsl.Spec.numerics.NestedExecutionGateway.initialized_execution_retains_source": {},
+    "Kdsl.Spec.numerics.NestedExecutionGateway.initialized_execution_retains_zero_recipe": {},
+    "Kdsl.Spec.numerics.NestedExecutionGateway.nested_execution_apply": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.NestedExecutionGateway.nested_execution_catalog_identity": {},
+    "Kdsl.Spec.numerics.NestedExecutionGateway.nested_execution_receipt": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.NestedExecutionGateway.nested_execution_receipt_catalog": {},
+    "Kdsl.Spec.numerics.NestedExecutionGateway.nested_execution_receipt_recipe": {},
+    "Kdsl.Spec.numerics.NestedExecutionGateway.nested_execution_replay": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.NestedExecutionGateway.nested_execution_replay_empty": {},
+    "Kdsl.Spec.numerics.NumericalCatalog.numerical_source_catalog_api_apply": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.NumericalCatalog.numerical_source_catalog_api_descriptions": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.NumericalCatalog.numerical_source_catalog_api_exact": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.NumericalCatalog.numerical_source_catalog_api_replay": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.NumericalCatalog.numerical_source_catalog_foundations": {},
+    "Kdsl.Spec.numerics.NumericalCatalog.numerical_source_catalog_identity": {},
+    "Kdsl.Spec.numerics.NumericalCatalog.numerical_source_catalog_replay_exact": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.NumericalCatalog.numerical_source_extension_catalog": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.OriginalGuardedRecipe.actual_flag_contribution_within_original_recipe": {},
+    "Kdsl.Spec.numerics.OriginalGuardedRecipe.finite_cap_failure_reserves_budget_but_has_zero_contribution": {},
+    "Kdsl.Spec.numerics.OriginalGuardedRecipe.original_exceptional_recipe_zero": {},
+    "Kdsl.Spec.numerics.OriginalGuardedRecipe.original_fp16_recipe": {},
+    "Kdsl.Spec.numerics.OriginalGuardedRecipe.original_fp16_recipe_evaluation": {},
+    "Kdsl.Spec.numerics.OriginalGuardedRecipe.original_fp16_recipe_fits_selected_limit": {},
+    "Kdsl.Spec.numerics.OriginalGuardedRecipe.original_fp16_recipe_is_selected_limit": {},
+    "Kdsl.Spec.numerics.OriginalParallelActiveOutput.prepared_original_compiled_slot_defines_complete_numerical_value": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.OriginalParallelActiveOutput.prepared_original_source_column_defines_complete_numerical_half": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.OriginalParallelNumericalRefinement.checked_original_parallel_stage_numerically_refines": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.OriginalParallelNumericalRefinement.prepared_original_parallel_defines_complete_numerical_output": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.OriginalParallelRegisteredPass.original_parallel_fp16_extension": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.OriginalParallelRegisteredPass.original_parallel_registered_finite_refusal": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.OriginalParallelRegisteredPass.original_parallel_registered_refuses_missing_exact_history": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.OriginalParallelRegisteredPass.original_parallel_registered_step_drops_exact_history": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.OriginalParallelRegisteredPass.prepare_original_parallel_fp16_candidate": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.ParameterizedProductGuards.bounded_binary32_product_guard_finite": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.ParameterizedProductGuards.bounded_binary32_product_guard_integer_bound": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.ParameterizedProductGuards.bounded_compute_widened_half_product_guard": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.ParameterizedProductGuards.bounded_eval_half_product_guard_runtime": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.ParameterizedProductGuards.bounded_eval_widened_half_product_guard": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.ParameterizedProductGuards.bounded_negative_guard_constant_units": {},
+    "Kdsl.Spec.numerics.ParameterizedProductGuards.bounded_positive_guard_constant_units": {},
+    "Kdsl.Spec.numerics.ParameterizedProductGuards.bounded_product_negative_bits": {},
+    "Kdsl.Spec.numerics.ParameterizedProductGuards.bounded_product_positive_bits": {},
+    "Kdsl.Spec.numerics.ParameterizedProductGuards.bounded_product_units": {},
+    "Kdsl.Spec.numerics.ParameterizedProductGuards.bounded_product_units_positive": {},
+    "Kdsl.Spec.numerics.ParameterizedProductGuards.half_product_cap": {},
+    "Kdsl.Spec.numerics.PreciseFP32Headroom.actual_fp32_tree_enclosing_join_headroom_precise": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.PreciseFP32Headroom.actual_fp32_tree_enclosing_output_headroom_precise": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.PreciseFP32Headroom.actual_fp32_tree_guarded_join_precise": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.PreciseFP32Headroom.actual_seeded_fp32_tree_enclosing_join_headroom_precise": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.PreciseFP32Headroom.actual_seeded_fp32_tree_enclosing_output_headroom_precise": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.PreciseFP32Headroom.actual_seeded_fp32_tree_guarded_join_precise": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.PublishedParallelPolicy.actual_collective_true_derives_all_headroom": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.PublishedParallelPolicy.actual_collective_true_implies_original_finite": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.PublishedParallelPolicy.actual_false_flag_error_contribution": {},
+    "Kdsl.Spec.numerics.PublishedParallelPolicy.actual_flag_error_contribution": {},
+    "Kdsl.Spec.numerics.PublishedParallelPolicy.actual_full_original_fallback_zero_error": {},
+    "Kdsl.Spec.numerics.PublishedParallelPolicy.actual_published_output_fp16_from_derived_guards": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.PublishedParallelPolicy.original_and_reduction_norm_agree": {},
+    "Kdsl.Spec.numerics.PublishedParallelPolicy.original_guarded_fp16_budget": {},
+    "Kdsl.Spec.numerics.PublishedParallelPolicy.original_guarded_fp16_budget_nonnegative": {},
+    "Kdsl.Spec.numerics.PublishedParallelPolicy.source_half_terms_use_actual_units": {},
+    "Kdsl.Spec.numerics.ReachedGuardedHalfDotOutputNumerics.actual_complete_reached_guarded_dot_output": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.RegisteredNestedGateway.registered_nested_catalog_extends_existing_entries": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.RegisteredNestedGateway.registered_nested_catalog_identity": {},
+    "Kdsl.Spec.numerics.RegisteredNestedGateway.registered_nested_execution_apply": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.RegisteredNestedGateway.registered_nested_execution_catalog": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.RegisteredNestedGateway.registered_nested_execution_descriptions": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.RegisteredNestedGateway.registered_nested_execution_receipt": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    },
+    "Kdsl.Spec.numerics.RegisteredNestedGateway.registered_nested_execution_replay": {
+      "ClassicalDedekindReals.sig_forall_dec": "forall P : nat -> Prop, (forall n : nat, {P n} + {~ P n}) -> {n : nat | ~ P n} + {forall n : nat, P n}",
+      "ClassicalDedekindReals.sig_not_dec": "forall P : Prop, {~ ~ P} + {~ P}",
+      "Classical_Prop.classic": "forall P : Prop, P \\/ ~ P",
+      "FunctionalExtensionality.functional_extensionality_dep": "forall (A : Type) (B : A -> Type) (f g : forall x : A, B x), (forall x : A, f x = g x) -> f = g"
+    }
+  },
+  "schema": "kdsl.floating-foundation-report/v1",
+  "strict_audit_sha256": "9d08cc9c07d6b9149ff580aff1b09f3667867312d24321673bb608b596bacca4"
+}

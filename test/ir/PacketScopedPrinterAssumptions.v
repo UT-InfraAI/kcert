@@ -1,0 +1,8 @@
+From Kcert.Emit Require Import NormalizedPrinter.
+Print Assumptions normalized_readonly_packet_loads_only.
+Print Assumptions normalized_packet_scopes_check_sound.
+Print Assumptions normalized_macro_packet_scopes_unique.
+Print Assumptions normalized_macro_emission_admitted.
+Print Assumptions normalized_packet_emission_names_unique.
+Print Assumptions normalized_transport_emission_admitted.
+Print Assumptions context_sensitive_int4_emission_checked.

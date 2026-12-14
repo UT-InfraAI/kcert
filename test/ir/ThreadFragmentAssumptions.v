@@ -1,0 +1,72 @@
+Require Import Kcert.Analyses.scheduling.ThreadFragmentContext.
+Print Assumptions Kcert.Analyses.scheduling.ThreadFragmentContext.thread_fragment_context.
+Print Assumptions Kcert.Analyses.scheduling.ThreadFragmentContext.fragment_replace_end.
+Print Assumptions Kcert.Analyses.scheduling.ThreadFragmentContext.fragment_root_parent.
+Print Assumptions Kcert.Analyses.scheduling.ThreadFragmentContext.fragment_parent.
+Print Assumptions Kcert.Analyses.scheduling.ThreadFragmentContext.fragment_loop.
+Print Assumptions Kcert.Analyses.scheduling.ThreadFragmentContext.fragment_continuation.
+Print Assumptions Kcert.Analyses.scheduling.ThreadFragmentContext.fragment_control.
+Print Assumptions Kcert.Analyses.scheduling.ThreadFragmentContext.fragment_internalb.
+Print Assumptions Kcert.Analyses.scheduling.ThreadFragmentContext.fragment_void_rootb.
+Print Assumptions Kcert.Analyses.scheduling.ThreadFragmentContext.fragment_void_root_suffix.
+Print Assumptions Kcert.Analyses.scheduling.ThreadFragmentContext.fragment_void_root_prefix.
+Print Assumptions Kcert.Analyses.scheduling.ThreadFragmentContext.fragment_parent_environment.
+Print Assumptions Kcert.Analyses.scheduling.ThreadFragmentContext.fragment_parent_results.
+Print Assumptions Kcert.Analyses.scheduling.ThreadFragmentContext.fragment_resume_parent.
+Print Assumptions Kcert.Analyses.scheduling.ThreadFragmentContext.fragment_enter_loop.
+Print Assumptions Kcert.Analyses.scheduling.ThreadFragmentContext.fragment_resume_continuation.
+Print Assumptions Kcert.Analyses.scheduling.ThreadFragmentContext.fragment_begin_loop.
+Print Assumptions Kcert.Analyses.scheduling.ThreadFragmentContext.fragment_begin_branch.
+Print Assumptions Kcert.Analyses.scheduling.ThreadFragmentContext.fragment_replace_end_prefix.
+Print Assumptions Kcert.Analyses.scheduling.ThreadFragmentContext.fragment_end_control.
+Print Assumptions Kcert.Analyses.scheduling.ThreadFragmentContext.fragment_step.
+Print Assumptions Kcert.Analyses.scheduling.ThreadFragmentContext.fragment_access.
+
+Require Import Kcert.Analyses.execution.VoidScopeControl.
+Print Assumptions Kcert.Analyses.execution.VoidScopeControl.void_scope_parent.
+Print Assumptions Kcert.Analyses.execution.VoidScopeControl.void_scope_frame.
+Print Assumptions Kcert.Analyses.execution.VoidScopeControl.void_scope_entry.
+Print Assumptions Kcert.Analyses.execution.VoidScopeControl.void_scope_exit.
+Print Assumptions Kcert.Analyses.execution.VoidScopeControl.void_scope_exit_is_silent.
+Print Assumptions Kcert.Analyses.execution.VoidScopeControl.void_scope_wrap_body.
+
+Require Import Kcert.Analyses.scheduling.SilentThreadPath.
+Print Assumptions Kcert.Analyses.scheduling.SilentThreadPath.silent_thread_path.
+Print Assumptions Kcert.Analyses.scheduling.SilentThreadPath.silent_path_append.
+Print Assumptions Kcert.Analyses.scheduling.SilentThreadPath.silent_path_run.
+Print Assumptions Kcert.Analyses.scheduling.SilentThreadPath.silent_path_execution.
+Print Assumptions Kcert.Analyses.scheduling.SilentThreadPath.silent_path_step_inverse.
+Print Assumptions Kcert.Analyses.scheduling.SilentThreadPath.silent_path_enabled.
+Print Assumptions Kcert.Analyses.scheduling.SilentThreadPath.pure_prefix_silent_path.
+Print Assumptions Kcert.Analyses.scheduling.SilentThreadPath.void_scope_entry_path.
+Print Assumptions Kcert.Analyses.scheduling.SilentThreadPath.void_scope_exit_path.
+
+Require Import Kcert.Analyses.scheduling.WorkgroupFragmentSimulation.
+Print Assumptions Kcert.Analyses.scheduling.WorkgroupFragmentSimulation.fragment_step_complete.
+Print Assumptions Kcert.Analyses.scheduling.WorkgroupFragmentSimulation.fragment_step_inverse.
+Print Assumptions Kcert.Analyses.scheduling.WorkgroupFragmentSimulation.workgroup_fragment_ordinary.
+Print Assumptions Kcert.Analyses.scheduling.WorkgroupFragmentSimulation.workgroup_scoped_fragment_internal.
+Print Assumptions Kcert.Analyses.scheduling.WorkgroupFragmentSimulation.workgroup_fragment_step.
+Print Assumptions Kcert.Analyses.scheduling.WorkgroupFragmentSimulation.workgroup_fragment_access.
+
+Require Import Kcert.Analyses.admission.PureSetupAdmission.
+Print Assumptions Kcert.Analyses.admission.PureSetupAdmission.admitted_pure_setup_complete.
+
+Require Import Kcert.Analyses.coarsen.CoarsenedMemberBoundary.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedMemberBoundary.coarsened_member_body_frame.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedMemberBoundary.coarsened_member_enter_body.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedMemberBoundary.coarsened_member_close_scopes.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedMemberBoundary.coarsened_member_exit_steps_silent.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedMemberBoundary.coarsened_source_pre_frame.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedMemberBoundary.coarsened_source_pre_boundary.
+
+Require Import Kcert.Analyses.coarsen.CoarsenedMemberPath.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedMemberPath.coarsened_member_entry_steps.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedMemberPath.coarsened_member_entry_path.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedMemberPath.coarsened_member_close_path.
+
+Require Import Kcert.Forms.coarsen_participants.CoarsenedAdmittedEntry.
+Print Assumptions Kcert.Forms.coarsen_participants.CoarsenedAdmittedEntry.coarsened_admitted_member_entry.
+
+Require Import Kcert.Analyses.scheduling.WorkgroupAdmittedFragment.
+Print Assumptions Kcert.Analyses.scheduling.WorkgroupAdmittedFragment.admitted_workgroup_fragment_advance.

@@ -1,0 +1,10 @@
+-Q src/spec Kcert.Spec
+-Q src/analyses Kcert.Analyses
+-Q src/forms Kcert.Forms
+-Q src/framework Kcert.Framework
+-Q src/domains Kcert.Domains
+-Q src/core Kcert.Core
+-Q src/numerics Kcert.Numerics
+-Q src/emit Kcert.Emit
+-Q src/extract Kcert.Extract
+-Q src/policies Kcert.Policies

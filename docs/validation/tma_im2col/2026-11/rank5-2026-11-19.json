@@ -1,0 +1,236 @@
+{
+  "schema": "kdsl.h100-tma-im2col5-litmus/v1",
+  "premise": "h100_tma_im2col5_conformance",
+  "statement": "an im2col load (rank-5 NDHWC FP32, SWIZZLE_128B, 32 channels per pixel, <= 256 pixels, corners in [-16, 15], offsets in [0, 15], 1024-byte aligned destination) signals 128 * pixels bytes on its mbarrier and places element (i, c) at wg_xor_swizzle 3 (dst + 128 i + 4 c): the i-th bounding-box pixel after the base pixel (W, H, D, N order), shifted by the offsets, or +0 outside",
+  "created_utc": "2026-11-19T14:05:12.365322+00:00",
+  "scope": "finite observations; the premise stays an explicit hypothesis of the theorems that use it",
+  "source_sha256": {
+    "test/native/h100_tma_im2col5.cu": "e0183dc324e5ec47ab0a80dfec09ec062503c3e432f54b2f2aa5bcbf8062665a",
+    "test/native/check_h100_tma_im2col5.py": "0be074168eea0563ea49f5ccf3d59f8bec973e3bfac63cc61b3ae38ca8450f7a",
+    "spec/target/TmaIm2col5.v": "ccca5cc1db32e04d848dc36cc7da7d1c2bca6a757881b8eb88ee3d480d0777fb"
+  },
+  "library_sha256": "797db11ed15ca34a6404ae29b4e1a46850f051120c27e9547b0896ab6638a411",
+  "sass_sha256": "f07358f7507a97e257b89517a4f608c16976cfd0ffc3ee3094d8e05d9727bcfb",
+  "compile_command": [
+    "<work>/vista/kdv-vista/toolchains/cuda-12.3/bin/nvcc",
+    "-std=c++17",
+    "-O2",
+    "-arch=sm_90a",
+    "-shared",
+    "-Xcompiler",
+    "-fPIC",
+    "<work>/vista/kdv-vista/repo23/test/native/h100_tma_im2col5.cu",
+    "-lcuda",
+    "-o",
+    "outputs/v34f/litmus-im2col5/probe.so"
+  ],
+  "nvcc": "nvcc: NVIDIA (R) Cuda compiler driver\nCopyright (c) 2005-2023 NVIDIA Corporation\nBuilt on Wed_Nov_22_11:03:34_PST_2023\nCuda compilation tools, release 12.3, V12.3.107\nBuild cuda_12.3.r12.3/compiler.33567101_0\n",
+  "gpu": "NVIDIA GH200 120GB, GPU-REDACTED, 615.71.09",
+  "sm_count": 132,
+  "cuda_visible_devices": "0",
+  "host_self_check": {
+    "linear": 4593,
+    "per_volume": 2036,
+    "no_offsets": 6314,
+    "no_depth_offset": 4276,
+    "hd_swapped": 6049
+  },
+  "stopped_at": null,
+  "cases": 6,
+  "failures": 0,
+  "words_checked": 61341696,
+  "results": [
+    {
+      "case": "l2-77-k5p4",
+      "extents": [
+        64,
+        8,
+        7,
+        5,
+        2
+      ],
+      "corners": [
+        -4,
+        -4,
+        -4,
+        0,
+        0,
+        0
+      ],
+      "pixels": 256,
+      "loads": 3000,
+      "status": 0,
+      "misplaced": 0,
+      "fill": 0,
+      "unwritten": 0,
+      "words_checked": 24576000,
+      "controls_matching_loads": {
+        "linear": 1834,
+        "per_volume": 2664,
+        "no_offsets": 1092,
+        "no_depth_offset": 1572,
+        "hd_swapped": 1002
+      }
+    },
+    {
+      "case": "k3p0",
+      "extents": [
+        64,
+        10,
+        9,
+        6,
+        2
+      ],
+      "corners": [
+        0,
+        0,
+        0,
+        -2,
+        -2,
+        -2
+      ],
+      "pixels": 256,
+      "loads": 648,
+      "status": 0,
+      "misplaced": 0,
+      "fill": 0,
+      "unwritten": 0,
+      "words_checked": 5308416,
+      "controls_matching_loads": {
+        "linear": 54,
+        "per_volume": 0,
+        "no_offsets": 24,
+        "no_depth_offset": 216,
+        "hd_swapped": 54
+      }
+    },
+    {
+      "case": "k3p1-c32",
+      "extents": [
+        32,
+        9,
+        8,
+        7,
+        3
+      ],
+      "corners": [
+        -1,
+        -1,
+        -1,
+        -1,
+        -1,
+        -1
+      ],
+      "pixels": 256,
+      "loads": 324,
+      "status": 0,
+      "misplaced": 0,
+      "fill": 0,
+      "unwritten": 0,
+      "words_checked": 2654208,
+      "controls_matching_loads": {
+        "linear": 27,
+        "per_volume": 216,
+        "no_offsets": 12,
+        "no_depth_offset": 118,
+        "hd_swapped": 27
+      }
+    },
+    {
+      "case": "k3p2-c128",
+      "extents": [
+        128,
+        6,
+        5,
+        4,
+        2
+      ],
+      "corners": [
+        -2,
+        -2,
+        -2,
+        0,
+        0,
+        0
+      ],
+      "pixels": 256,
+      "loads": 1296,
+      "status": 0,
+      "misplaced": 0,
+      "fill": 0,
+      "unwritten": 0,
+      "words_checked": 10616832,
+      "controls_matching_loads": {
+        "linear": 144,
+        "per_volume": 876,
+        "no_offsets": 48,
+        "no_depth_offset": 496,
+        "hd_swapped": 120
+      }
+    },
+    {
+      "case": "kd3x2x5-dil2",
+      "extents": [
+        64,
+        9,
+        6,
+        9,
+        2
+      ],
+      "corners": [
+        -2,
+        -1,
+        0,
+        -2,
+        0,
+        -4
+      ],
+      "pixels": 256,
+      "loads": 720,
+      "status": 0,
+      "misplaced": 0,
+      "fill": 0,
+      "unwritten": 0,
+      "words_checked": 5898240,
+      "controls_matching_loads": {
+        "linear": 60,
+        "per_volume": 396,
+        "no_offsets": 24,
+        "no_depth_offset": 268,
+        "hd_swapped": 60
+      }
+    },
+    {
+      "case": "k5p4-p128",
+      "extents": [
+        64,
+        8,
+        7,
+        5,
+        2
+      ],
+      "corners": [
+        -4,
+        -4,
+        -4,
+        0,
+        0,
+        0
+      ],
+      "pixels": 128,
+      "loads": 3000,
+      "status": 0,
+      "misplaced": 0,
+      "fill": 0,
+      "unwritten": 0,
+      "words_checked": 12288000,
+      "controls_matching_loads": {
+        "linear": 2276,
+        "per_volume": 2800,
+        "no_offsets": 1474,
+        "no_depth_offset": 2042,
+        "hd_swapped": 1676
+      }
+    }
+  ]
+}

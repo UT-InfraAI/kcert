@@ -1,0 +1,154 @@
+{
+ "device": "NVIDIA GH200 120GB",
+ "cubin_sha256": "2f18380f6a9b1918b9842c79a9f6967fd02dee2c5406dedb70faaba494d19dc3",
+ "launches_per_form": 20,
+ "rounds_per_launch": 400,
+ "blocks": 264,
+ "tests": {
+  "LDM_CP_WAIT": {
+   "hazard": {
+    "wrong": 135168000,
+    "thread_rounds": 135168000
+   },
+   "control": {
+    "wrong": 0,
+    "thread_rounds": 135168000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "LDM_CP_WAIT_TRANS": {
+   "hazard": {
+    "wrong": 135168000,
+    "thread_rounds": 135168000
+   },
+   "control": {
+    "wrong": 0,
+    "thread_rounds": 135168000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "LDM_CP_BAR": {
+   "hazard": {
+    "wrong": 135168000,
+    "thread_rounds": 135168000
+   },
+   "control": {
+    "wrong": 0,
+    "thread_rounds": 135168000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "LDM_CP_BAR_TRANS": {
+   "hazard": {
+    "wrong": 135168000,
+    "thread_rounds": 135168000
+   },
+   "control": {
+    "wrong": 0,
+    "thread_rounds": 135168000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "LDM_ST_BAR": {
+   "hazard": {
+    "wrong": 135168000,
+    "thread_rounds": 135168000
+   },
+   "control": {
+    "wrong": 0,
+    "thread_rounds": 135168000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "LDM_ST_BAR_TRANS": {
+   "hazard": {
+    "wrong": 135168000,
+    "thread_rounds": 135168000
+   },
+   "control": {
+    "wrong": 0,
+    "thread_rounds": 135168000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "LDM_CP_WAR": {
+   "hazard": {
+    "wrong": 59430016,
+    "thread_rounds": 135168000
+   },
+   "control": {
+    "wrong": 0,
+    "thread_rounds": 135168000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "LDM_CP_WAR_TRANS": {
+   "hazard": {
+    "wrong": 58032048,
+    "thread_rounds": 135168000
+   },
+   "control": {
+    "wrong": 0,
+    "thread_rounds": 135168000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "LDM_ROLE_CP": {
+   "hazard": {
+    "wrong": 23104064,
+    "thread_rounds": 135168000
+   },
+   "control": {
+    "wrong": 0,
+    "thread_rounds": 135168000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "LDM_ROLE_CP_TRANS": {
+   "hazard": {
+    "wrong": 24049664,
+    "thread_rounds": 135168000
+   },
+   "control": {
+    "wrong": 0,
+    "thread_rounds": 135168000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "LDM_ROLE_ST": {
+   "hazard": {
+    "wrong": 45579744,
+    "thread_rounds": 135168000
+   },
+   "control": {
+    "wrong": 0,
+    "thread_rounds": 135168000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "LDM_ROLE_ST_TRANS": {
+   "hazard": {
+    "wrong": 48450376,
+    "thread_rounds": 135168000
+   },
+   "control": {
+    "wrong": 0,
+    "thread_rounds": 135168000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  }
+ },
+ "seconds": 0.9
+}

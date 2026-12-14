@@ -1,0 +1,416 @@
+coq_makefile -f _CoqProject analyses/ActualActiveCanonicalGuard.v analyses/ActualActiveCanonicalPost.v analyses/ActualCompletedMemoryFrames.v analyses/ActualFinalHalfSlotCoupling.v analyses/ActualFloatingStoreFrames.v analyses/ActualHalfProductPartition.v analyses/ActualInputAllocationFrames.v analyses/ActualLaneIndices.v analyses/ActualLoopSourceLookup.v analyses/ActualOrdinaryPublicationFrame.v analyses/ActualOriginalColumnStores.v analyses/ActualOriginalNumericalColumn.v analyses/ActualOriginalNumericalOutcome.v analyses/ActualOutputEventValues.v analyses/ActualReachableInputAllocations.v analyses/ActualRegionPrefixBoundary.v analyses/ActualReleasePrefix.v analyses/ActualSourcePrefixMemoryFrames.v analyses/ActualSourceSlotCoordinates.v analyses/ActualSourceTruncation.v analyses/AdmissionCertificate.v analyses/AdmissionQueries.v analyses/AdmissionRegistry.v analyses/AdmittedGuardedDotCoupling.v analyses/AffineAccessFootprints.v analyses/AffineDimensionFrame.v analyses/AffineIndexEquality.v analyses/AnalysisInterface.v analyses/ArgumentAdmission.v analyses/ArithmeticObservation.v analyses/ArithmeticOutputGroups.v analyses/BarrierViews.v analyses/BatchScheduling.v analyses/BinaryProgramAdmission.v analyses/BlockPhaseConflicts.v analyses/BlockPhaseExecution.v analyses/BlockPhaseOrdering.v analyses/BlockPoolConflicts.v analyses/BlockPoolOrdering.v analyses/BlockPublicationLedger.v analyses/BlockWordPublication.v analyses/BodyCorrespondence.v analyses/BooleanGuardProvenance.v analyses/BoundMemoryStep.v analyses/BoundedBindingDomain.v analyses/BoundedEnvironment.v analyses/BoundedExecution.v analyses/BoundedIndexArithmetic.v analyses/BoundedIndexControl.v analyses/BoundedIndexNarrowing.v analyses/BoundedStructured.v analyses/CallerProjectionTraceFrames.v analyses/CanonicalFallbackInitialBase.v analyses/CanonicalFinalHalfSlotCoupling.v analyses/CanonicalFinishedOutput.v analyses/CanonicalGroupedIteration.v analyses/CanonicalGuardedDotStore.v analyses/CanonicalImmutableFallback.v analyses/CanonicalImmutableOutput.v analyses/CanonicalImmutableOutputBoundary.v analyses/CanonicalIterationContinuation.v analyses/CanonicalIterationEquivalence.v analyses/CanonicalIterationExecutor.v analyses/CanonicalIterationParent.v analyses/CanonicalIterationSchedule.v analyses/CanonicalLeaderOutputBoundary.v analyses/CanonicalLeaderOutputExecution.v analyses/CanonicalOutputExecution.v analyses/CanonicalOutputSyntax.v analyses/CanonicalOutputTotality.v analyses/CanonicalParallelOutputAddress.v analyses/CanonicalParallelParentAgreement.v analyses/CanonicalParallelStoreProvenance.v analyses/CanonicalParametricEntry.v analyses/CanonicalParametricGroup.v analyses/CanonicalParametricIteration.v analyses/CanonicalPostControl.v analyses/CanonicalPostFactory.v analyses/CanonicalPostReadEvents.v analyses/CanonicalPostSyntax.v analyses/CanonicalReadonlyLoop.v analyses/CanonicalReadonlyLoopExecution.v analyses/CanonicalScalarParent.v analyses/CanonicalShiftedParent.v analyses/CapacityDotHeadroom.v analyses/CappedDotHeadroom.v analyses/CheckedLocalProtocolBindings.v analyses/CheckedVoidDispatch.v analyses/CoalescedAccessBounds.v analyses/CoalescedAccessIndex.v analyses/CoalescedActualMemory.v analyses/CoalescedAddressCollective.v analyses/CoalescedAddressCollectiveTrace.v analyses/CoalescedAddressFrontiers.v analyses/CoalescedAdvanceOwners.v analyses/CoalescedAdvanceSimulation.v analyses/CoalescedAdvanceTrace.v analyses/CoalescedAllocationLayout.v analyses/CoalescedAnnotatedControl.v analyses/CoalescedArithmeticTransport.v analyses/CoalescedAttributionLayout.v analyses/CoalescedBarrierBatch.v analyses/CoalescedBarrierBlocks.v analyses/CoalescedBarrierControl.v analyses/CoalescedBarrierPool.v analyses/CoalescedBarrierReadiness.v analyses/CoalescedBarrierSpine.v analyses/CoalescedBlockLayout.v analyses/CoalescedBoundaryObservations.v analyses/CoalescedByteTransport.v analyses/CoalescedCallerEventMapping.v analyses/CoalescedCallerEvents.v analyses/CoalescedCallerFrontiers.v analyses/CoalescedCallerMemory.v analyses/CoalescedCallerProjection.v analyses/CoalescedCallerProvenance.v analyses/CoalescedCallerSteps.v analyses/CoalescedCollectiveOrdinary.v analyses/CoalescedControlFrontiers.v analyses/CoalescedControlLayouts.v analyses/CoalescedControlNormalization.v analyses/CoalescedControlScope.v analyses/CoalescedControlTransport.v analyses/CoalescedDescriptorProperties.v analyses/CoalescedDimensionTransport.v analyses/CoalescedEntryBindings.v analyses/CoalescedEnvironmentRelation.v analyses/CoalescedEventOrigins.v analyses/CoalescedEventTransport.v analyses/CoalescedExpansionProgress.v analyses/CoalescedFreshness.v analyses/CoalescedGeneratedViews.v analyses/CoalescedIRRewrite.v analyses/CoalescedIdentityTransport.v analyses/CoalescedIndexArithmetic.v analyses/CoalescedInitialMemory.v analyses/CoalescedInitialWholePool.v analyses/CoalescedLaunch.v analyses/CoalescedMacroCoupling.v analyses/CoalescedMacroFrame.v analyses/CoalescedMacroProgress.v analyses/CoalescedMappedEvents.v analyses/CoalescedMemoryHeads.v analyses/CoalescedMemoryRelation.v analyses/CoalescedMemrefTransport.v analyses/CoalescedObservationBindings.v analyses/CoalescedObservationMapping.v analyses/CoalescedOrdinaryCollectiveTrace.v analyses/CoalescedOwnedAccess.v analyses/CoalescedOwnedKeys.v analyses/CoalescedOwnedPairs.v analyses/CoalescedOwnerBlocks.v analyses/CoalescedOwnerMapping.v analyses/CoalescedParticipants.v analyses/CoalescedPendingPrefix.v analyses/CoalescedPoolCorrespondence.v analyses/CoalescedPoolFrontiers.v analyses/CoalescedPoolInitialization.v analyses/CoalescedPoolLayouts.v analyses/CoalescedPoolProgress.v analyses/CoalescedPoolSafety.v analyses/CoalescedPoolStepFacts.v analyses/CoalescedPrimitiveEnvironment.v analyses/CoalescedPrimitiveProgress.v analyses/CoalescedPrimitiveSimulation.v analyses/CoalescedPrimitiveTrace.v analyses/CoalescedPublicationMapping.v analyses/CoalescedPureRelation.v analyses/CoalescedPureSteps.v analyses/CoalescedQueryRelation.v analyses/CoalescedReachability.v analyses/CoalescedReadyCollective.v analyses/CoalescedReadyCollectiveTrace.v analyses/CoalescedReadyFrontiers.v analyses/CoalescedReadyProgress.v analyses/CoalescedReadyShape.v analyses/CoalescedReadyTrace.v analyses/CoalescedReleaseSimulation.v analyses/CoalescedReleaseTrace.v analyses/CoalescedReleaseTraceBatch.v analyses/CoalescedRewriteInversion.v analyses/CoalescedRewriteProperties.v analyses/CoalescedRootViewSafety.v analyses/CoalescedRuntimeEvents.v analyses/CoalescedRuntimeMemory.v analyses/CoalescedScratchFrontiers.v analyses/CoalescedScratchMacros.v analyses/CoalescedScratchRelation.v analyses/CoalescedScratchSource.v analyses/CoalescedScratchSteps.v analyses/CoalescedSetup.v analyses/CoalescedSetupRelation.v analyses/CoalescedSetupTrace.v analyses/CoalescedThreadCoupling.v analyses/CoalescedThreadProgress.v analyses/CoalescedThreadTrace.v analyses/CoalescedTraceAlignment.v analyses/CoalescedTraceOrdering.v analyses/CoalescedTracedSimulation.v analyses/CoalescedWholePool.v analyses/CoalescedWordFrontierOperands.v analyses/CoalescedWordMemory.v analyses/CollectiveBarrierViews.v analyses/CollectiveControlInvariant.v analyses/CollectiveGroupExecution.v analyses/CollectiveInitializationFrame.v analyses/CollectiveOutputCoverage.v analyses/CollectivePoolExecution.v analyses/CollectivePostReplay.v analyses/CollectiveReadonlySetup.v analyses/CollectiveThreadExecution.v analyses/CompleteLaunchInitialization.v analyses/ConditionalAdmission.v analyses/ConstantPrefixBindings.v analyses/ContextualAdmission.v analyses/ContextualAdmissionTree.v analyses/ContextualCollectiveAdmission.v analyses/ContextualControlAdmission.v analyses/ContextualHalfFma.v analyses/ContextualPurePrefixFacts.v analyses/ContextualRewriteAdmission.v analyses/ContextualSourceAdmission.v analyses/ContextualValueAdmission.v analyses/ContextualValueAdmissionTree.v analyses/ContextualValueCollectiveAdmission.v analyses/ContextualValueControlAdmission.v analyses/ContextualValuePrefix.v analyses/ContextualValueSourceAdmission.v analyses/ContractArguments.v analyses/ContractInitialization.v analyses/ControlBudget.v analyses/DeferredEnvironmentFrame.v analyses/DeferredEnvironmentPool.v analyses/DeferredIndexWriterControl.v analyses/DeferredIndexWriterPool.v analyses/DirectParameterReadFraming.v analyses/DynamicValueRegionAdmission.v analyses/ElementwiseMappingRefinement.v analyses/ElementwiseMemoryHeaders.v analyses/EnvironmentAgreement.v analyses/ExecutionBudget.v analyses/FP32LocalExecution.v analyses/FP32LocalFor.v analyses/FP32LocalSyntax.v analyses/FP32LocalTrace.v analyses/FinishedOwnerOutputFrames.v analyses/FloatingDefinitionFacts.v analyses/FloatingFormatAdmission.v analyses/FoldAccessEvents.v analyses/FoldAccessIndependence.v analyses/FoldCollectiveIndependence.v analyses/FoldCollectiveOwnership.v analyses/FoldControlOwnership.v analyses/FoldIndexOwnership.v analyses/GlobalMemoryContext.v analyses/GridStride.v analyses/GroupedAccessEvents.v analyses/GroupedAccessPlan.v analyses/GroupedCollectiveIndependence.v analyses/GroupedCollectiveOwnership.v analyses/GroupedGridStride.v analyses/GroupedIndexOwnership.v analyses/GroupedIterationControl.v analyses/GuardedHalfDotBounds.v analyses/GuardedHalfDotConstructorCoupling.v analyses/GuardedHalfDotDistinctFuel.v analyses/GuardedHalfDotLoopCoupling.v analyses/GuardedHalfDotMemoryCoupling.v analyses/GuardedHalfDotOutput.v analyses/GuardedHalfDotOutputExecution.v analyses/GuardedHalfDotSyntax.v analyses/GuardedHalfDotTailExecution.v analyses/HalfDotAnalysis.v analyses/HalfDotExecution.v analyses/HalfDotFmaExecution.v analyses/HalfDotFmaPath.v analyses/HalfDotFoldExecution.v analyses/HalfDotForm.v analyses/HalfDotLoopCoverage.v analyses/HalfDotNumericalTrace.v analyses/HalfDotPrefixTransport.v analyses/HalfDotReferenceAdmission.v analyses/HalfDotSourceContextTrace.v analyses/ImmutablePartitionCorrespondence.v analyses/IndependentCollectiveAdmission.v analyses/IndexDivisionAdmission.v analyses/IndexProvenance.v analyses/IndexQuotientAdmission.v analyses/IndexRemainderAdmission.v analyses/IndexSequenceAdmission.v analyses/InitializationEvidence.v analyses/InputFacts.v analyses/InstructionAdmissionRules.v analyses/IntegerRangeAdmission.v analyses/IntegerToFloatAdmission.v analyses/IterationCollective.v analyses/IterationControl.v analyses/IterationFootprints.v analyses/IterationFrontier.v analyses/IterationIndependence.v analyses/LaunchAdmission.v analyses/LaunchDimensionConstants.v analyses/LaunchInitialization.v analyses/LeaderDecodedExecution.v analyses/LeaderDecodedFor.v analyses/LeaderDecodedLoop.v analyses/LeaderDecodedSyntax.v analyses/LeaderExactFallback.v analyses/LeaderFlags.v analyses/LeaderGuardedDispatch.v analyses/LeaderReadSequence.v analyses/LoadScheduling.v analyses/LoadSchedulingCheck.v analyses/LocalOperandLookupTrace.v analyses/LoopAdmission.v analyses/LoopComposition.v analyses/MappedCollectiveAdmission.v analyses/MappedControlAdmission.v analyses/MappedIterationSetup.v analyses/MappedLoopAdmission.v analyses/MappedLoopBoundary.v analyses/MappedLoopContinuationBoundary.v analyses/MappedProgramAdmission.v analyses/MappedSourceAdmission.v analyses/MemoryInstructionScheduling.v analyses/MemoryQueries.v analyses/ModeledExactReadset.v analyses/NativeArgumentSeparation.v analyses/NativeIndexBounds.v analyses/NestedAccessEvents.v analyses/NestedCapacity.v analyses/NestedCollectiveIndependence.v analyses/NestedCollectiveIndices.v analyses/NestedCollectiveOwnership.v analyses/NestedElementIndependence.v analyses/NestedGroupedCompletion.v analyses/NestedGroupedExecution.v analyses/NestedGroupedInitialization.v analyses/NestedHalfDotSiteCertification.v analyses/NestedIndexOwnership.v analyses/NestedLoopMappingRefinement.v analyses/NestedOriginalParentAdmission.v analyses/NestedOwnership.v analyses/NestedRowExecution.v analyses/NestedRowResumption.v analyses/NormalizedCoalescing.v analyses/NormalizedSourceRewrite.v analyses/NumericalOutputStore.v analyses/ObservedCanonicalSlotCoupling.v analyses/ObservedOriginalNumericalExecution.v analyses/OperationQueries.v analyses/OrderedFoldObservation.v analyses/OrderedFoldProvenance.v analyses/OrderedFoldScope.v analyses/OrderedMaxExecution.v analyses/OrderedMaxForm.v analyses/OrderedMaxPath.v analyses/OrderedMaxRuntime.v analyses/OrderedMaxValue.v analyses/OrdinaryBarrierArrival.v analyses/OrdinaryCollectiveReplay.v analyses/OriginalFallbackExecution.v analyses/OriginalFallbackInitialBase.v analyses/OriginalFallbackOperandIdentity.v analyses/OriginalInputOutputEvents.v analyses/OriginalOperandAllocationStep.v analyses/OriginalOperandBaseReplay.v analyses/OriginalOperandForCoupling.v analyses/OriginalOperandForFromAllocations.v analyses/OriginalOperandForFromBase.v analyses/OriginalOperandLocalFactory.v analyses/OriginalOperandLocalFromAllocations.v analyses/OriginalOperandLocalFromBase.v analyses/OriginalOperandLocalStep.v analyses/OriginalOperandLookup.v analyses/OriginalOperandReconstruction.v analyses/OriginalParallelPostfixChecks.v analyses/OriginalPrefixCallerProjection.v analyses/OriginalSerialFinalFrames.v analyses/OriginalSerialFinalValues.v analyses/OriginalSerialOutcomeBridge.v analyses/OriginalSourceControls.v analyses/OutputFoldAccess.v analyses/OutputWriterSetupBridge.v analyses/OwnedArgumentAdmission.v analyses/OwnedAttributionAdmission.v analyses/OwnedBlockLocalAdmission.v analyses/OwnedEntryBindings.v analyses/OwnedOriginalEntryAgreement.v analyses/OwnedPostDispatch.v analyses/OwnedProtocolReadStability.v analyses/OwnedPublicationValueFrames.v analyses/OwnedScratchConstruction.v analyses/PaddedWindow.v analyses/PairedOutputStoreLoop.v analyses/PairedPurePrefixAdmission.v analyses/PairedRectangularOutputLoop.v analyses/ParallelCoordinateExecution.v analyses/ParallelHalfDotRewrite.v analyses/ParameterFactFrame.v analyses/ParametricIterationContinuation.v analyses/PostBranchControl.v analyses/PrefixExecution.v analyses/PrimitivePrefixAdmissionControl.v analyses/PrimitivePrefixControl.v analyses/PrimitivePrefixIdentityFrame.v analyses/ProcessedOutputInitialization.v analyses/ProcessedOutputReadFraming.v analyses/ProgramAdmission.v analyses/PublicationBindingFrame.v analyses/PublishedAdmissionUpgrade.v analyses/PublishedLeaderFold.v analyses/PublishedLeaderReads.v analyses/PureIdentityPrefixExecution.v analyses/PureOperandSwap.v analyses/PurePrefix.v analyses/PurePrefixBindings.v analyses/PurePrefixControlHistory.v analyses/PurePrefixCorrespondence.v analyses/PurePrefixFacts.v analyses/PurePrefixFreshness.v analyses/PurePrefixHistory.v analyses/PurePrefixPositiveAgreement.v analyses/PureRewriteAdmission.v analyses/PureRewriteCollective.v analyses/PureRewriteInitialization.v analyses/PureRewriteSyntax.v analyses/PureRewriteThread.v analyses/RankOneAccess.v analyses/ReachedCanonicalHalfDotBody.v analyses/ReachedGuardedDotConstructorCoupling.v analyses/ReachedHalfDotLoopCoupling.v analyses/ReadonlyAllocationLocalTransport.v analyses/ReadonlyContinuationCut.v analyses/ReadonlyGlobalPrefixContext.v analyses/ReadonlyIndexNarrowPath.v analyses/ReadonlyIndexNarrowing.v analyses/ReadonlyInputAllocationTransport.v analyses/ReadonlyPrefixAdmissionFacts.v analyses/ReadonlyPrefixReadSetTransport.v analyses/ReadonlyRegion.v analyses/ReadonlyScheduling.v analyses/ReadonlySetup.v analyses/ReadonlySuffixEffects.v analyses/ReadonlySuffixSafety.v analyses/ReadonlyTerminalLoopSafety.v analyses/ReadonlyValueRegion.v analyses/ReadonlyValueSuffix.v analyses/RectangularAccessPlan.v analyses/RectangularBounds.v analyses/RectangularCallerIdentities.v analyses/RectangularIndependence.v analyses/RectangularLaneOwners.v analyses/RectangularLaunchFacts.v analyses/RectangularLaunchGroups.v analyses/RectangularMappingInitialization.v analyses/RectangularMappingRefinement.v analyses/RectangularOwnership.v analyses/RectangularPrefixBindings.v analyses/RegionComparison.v analyses/RewriteFactCollective.v analyses/RewriteFactFlow.v analyses/RootInvocationProvenance.v analyses/RootViewCollective.v analyses/RootViewInitialization.v analyses/RootViewProvenance.v analyses/RoundedReductionTree.v analyses/RuntimeLoopPartition.v analyses/RuntimeResultReadFrames.v analyses/ScalarEffects.v analyses/ScalarIterationDecomposition.v analyses/ScalarPrefixProvenance.v analyses/ScalarRematerialization.v analyses/ScalarReplayFacts.v analyses/ScalarReplayMemory.v analyses/ScalarReplayRewrite.v analyses/ScalarShiftAdmission.v analyses/ScheduledAccess.v analyses/ScheduledAdmission.v analyses/ScheduledAdvance.v analyses/ScheduledBarrier.v analyses/ScheduledControl.v analyses/ScheduledFrontier.v analyses/ScheduledInitialization.v analyses/ScheduledLocalTrace.v analyses/ScheduledPath.v analyses/ScheduledPool.v analyses/ScheduledRelease.v analyses/ScheduledSourceProgress.v analyses/ScheduledThread.v analyses/ScopedFoldFrame.v analyses/ScopedWordPublication.v analyses/SelectedCanonicalControl.v analyses/SelectedCanonicalGuard.v analyses/SequenceScheduling.v analyses/SequentialIterationCollective.v analyses/SequentialIterationCollectiveProgress.v analyses/SequentialIterationControl.v analyses/SequentialIterationProgress.v analyses/SerialElementwiseForm.v analyses/SerialIterationContinuation.v analyses/SerialIterationCorrespondence.v analyses/SerialLoopEvaluation.v analyses/SerialOutputFoldForm.v analyses/SerialOutputFoldSourceFocus.v analyses/SerialReadonlyLoopEvaluation.v analyses/SerialRectangularForm.v analyses/ShiftedIterationFrontier.v analyses/SingleBarrierCollective.v analyses/SingleBarrierControl.v analyses/SingleBarrierInitialization.v analyses/SingleBarrierWaitingControl.v analyses/SourceAdmission.v analyses/SourceEntryMemoryChain.v analyses/SourceIndexWriterControl.v analyses/SourcePrefixAffine.v analyses/StoreScheduling.v analyses/StoreSchedulingCheck.v analyses/StoreSchedulingFacts.v analyses/StridedReductionIteration.v analyses/StridedReductionPartition.v analyses/StructuredArithmeticProvenance.v analyses/StructuredBindingFrame.v analyses/StructuredBodyCorrespondence.v analyses/StructuredControlFrame.v analyses/StructuredEquality.v analyses/StructuredFoldObservation.v analyses/StructuredFootprints.v analyses/StructuredInputReadEvents.v analyses/StructuredMappingRefinement.v analyses/StructuredObservationSlots.v analyses/SuffixSourceScope.v analyses/TerminalValueLoopExecution.v analyses/TiledOutputFoldLaunch.v analyses/TiledOutputFoldLaunchPrefix.v analyses/TiledOutputFoldMapping.v analyses/TiledOutputFoldPrefix.v analyses/UnreleasedCallerFrames.v analyses/UnsignedIntegerRanges.v analyses/ValidityPublicationValue.v analyses/ValueRegionAdmission.v analyses/ValueSuffixControlAdmission.v analyses/VectorAccessCorrespondence.v analyses/VectorCandidateCollective.v analyses/VectorCandidateOrigins.v analyses/VectorCanonicalFinish.v analyses/VectorCanonicalSetup.v analyses/VectorExpandedForward.v analyses/VectorExpandedLanePlan.v analyses/VectorFullGroup.v analyses/VectorGroupCorrespondence.v analyses/VectorGroupForward.v analyses/VectorGroupHeader.v analyses/VectorGroupHeaderTotal.v analyses/VectorGroupIndependence.v analyses/VectorGroupIndices.v analyses/VectorGroupInitialization.v analyses/VectorGroupProgress.v analyses/VectorIndexAliases.v analyses/VectorLaneCommutation.v analyses/VectorLaneEmbedding.v analyses/VectorLaneInverse.v analyses/VectorLaneOrigins.v analyses/VectorLanePlan.v analyses/VectorLaneProjection.v analyses/VectorLaneReference.v analyses/VectorLaneSchedule.v analyses/VectorMacroProjection.v analyses/VectorMacroTotal.v analyses/VectorNormalizedCorrespondence.v analyses/VectorOperationPlan.v analyses/VectorReferenceInitialization.v analyses/VectorRuntimeGroup.v analyses/VectorScalarRenaming.v analyses/VectorScheduleCounts.v analyses/VectorSourceScope.v analyses/VectorTemplateCheck.v analyses/VectorTemplateForward.v analyses/VectorTwoLoopExecution.v analyses/VectorViewLayout.v analyses/WaitingPublishedWords.v analyses/ZeroIndexFacts.v analyses/ZeroIndexRewrite.v analyses/alias/Checker.v analyses/alias/Sound.v analyses/alignment/Checker.v analyses/alignment/Sound.v analyses/bounds/Checker.v analyses/bounds/Sound.v analyses/dependence/Checker.v analyses/dependence/Sound.v analyses/uniformity/Checker.v analyses/uniformity/Sound.v bench/problems/elementwise_int32/ByteBridge.v bench/problems/elementwise_int32/Certificate.v bench/problems/elementwise_int32/Initialization.v bench/problems/elementwise_int32/Normalized.v bench/problems/elementwise_int32/Parallel.v bench/problems/elementwise_int32/ParallelControl.v bench/problems/elementwise_int32/ParallelExecution.v bench/problems/elementwise_int32/ParallelFamily.v bench/problems/elementwise_int32/ParallelRefinement.v bench/problems/elementwise_int32/ParallelResult.v bench/problems/elementwise_int32/Problem.v bench/problems/elementwise_int32/ReturnBridge.v bench/problems/elementwise_int32/ScalarBridge.v bench/problems/elementwise_int32/SerialExecution.v bench/problems/elementwise_int32/SerialFamily.v bench/problems/fma_scalar/Acceptance.v bench/problems/fma_scalar/Coupling.v bench/problems/fma_scalar/Family.v bench/problems/fma_scalar/Model.v bench/problems/fma_scalar/Normalized.v bench/problems/kernelbench_relu/Acceptance.v bench/problems/kernelbench_relu/AccessShape.v bench/problems/kernelbench_relu/Collective.v bench/problems/kernelbench_relu/Control.v bench/problems/kernelbench_relu/Emission.v bench/problems/kernelbench_relu/Execution.v bench/problems/kernelbench_relu/Family.v bench/problems/kernelbench_relu/Initialization.v bench/problems/kernelbench_relu/Model.v bench/problems/kernelbench_relu/Normalized.v bench/problems/kernelbench_relu/Numerical.v bench/problems/kernelbench_relu/Observation.v bench/problems/kernelbench_relu/Plans.v bench/problems/kernelbench_relu/Program.v bench/problems/kernelbench_relu/Result.v bench/problems/kernelbench_relu/ScalarExecution.v bench/problems/kernelbench_relu/Specification.v core/ActualCompletedBooleanRelease.v core/ActualOrdinaryHalfCompletion.v core/ActualOriginalColumnInputFrames.v core/ActualOriginalOwnedEntry.v core/ActualOriginalParallelSetupAgreement.v core/ActualOriginalParentCount.v core/ActualOwnedSourcePublicationArithmetic.v core/ActualScalarWriterCompleteOutput.v core/ActualSetupPublicationBindings.v core/ActualSourceBlockCoordinateMatch.v core/AdmittedNestedHalfDotSource.v core/Api.v core/BooleanLanePublication.v core/BooleanLanePublicationControl.v core/BooleanPublicationPool.v core/CachedNestedOutputBudgetApi.v core/Candidate.v core/CanonicalBooleanArrivalClaims.v core/CanonicalBooleanCapacity.v core/CanonicalCapacityRelease.v core/CanonicalCapacityWords.v core/CheckedBooleanBlockControl.v core/CheckedBooleanBlockProtocol.v core/CheckedBooleanCanonicalRelease.v core/CheckedBooleanCollectiveAdmission.v core/CheckedBooleanCollectiveControl.v core/CheckedBooleanInterference.v core/CheckedBooleanOrdinaryPublication.v core/CheckedBooleanPoolTransfer.v core/CheckedBooleanPublicationPool.v core/CheckedCanonicalPoolTransfer.v core/CheckedParallelOutputBindings.v core/CheckedSelectedCanonicalPool.v core/CheckedSelectedCanonicalRelease.v core/CheckedSelectedCollectiveFrames.v core/CoalescedCandidateUniformity.v core/CoalescedEntryScope.v core/CoalescedExecutionStep.v core/CoalescedInvocationInitialization.v core/CoalescedOwnedPreparation.v core/CoalescedOwnedStage.v core/CoalescedPreparedAccess.v core/CoalescedPreparedCompletion.v core/CoalescedPreparedFrontiers.v core/CoalescedPreparedLayouts.v core/CoalescedPreparedOutput.v core/CoalescedPreparedPhase.v core/CoalescedPreparedPool.v core/CoalescedPreparedSimulation.v core/CoalescedPreparedStateAccess.v core/CoalescedPreparedTraces.v core/CoalescedRegisteredPass.v core/CoalescedSourceProvenance.v core/CollectiveSourceRefinement.v core/CompiledHalfDotSlotBudget.v core/CompleteRefinement.v core/ExactBooleanPublication.v core/ExactStageOutcomeTransport.v core/ExecutionEvidenceApi.v core/ExecutionNativeMetadata.v core/ForwardSerialRefinement.v core/GuardedFP16ExecutionAssembly.v core/HalfDotSourceNumericalContext.v core/Intake.v core/Integer.v core/IntegerModel.v core/IntegerShared.v core/LanePublicationControl.v core/LaunchRefinement.v core/MappedSourceInitialization.v core/Names.v core/NestedHalfDotCompiledContext.v core/NestedHalfDotContextInitialization.v core/NestedHalfDotContextObserver.v core/NestedHalfDotContextStores.v core/NestedHalfDotSourceFocus.v core/NestedHalfDotSourceSlots.v core/NoReleaseCapacityResults.v core/NumericalBudgetRecipe.v core/NumericalExecutionApi.v core/NumericalExecutionBinding.v core/NumericalExecutionCatalog.v core/NumericalExecutionHandle.v core/NumericalExecutionPass.v core/NumericalExecutionRecipe.v core/NumericalSourcePass.v core/ObservedCompleteSlotValues.v core/OrderedCapacityArithmetic.v core/OrderedCapacityLeaderSlots.v core/OrdinaryPublicationSourceAllocations.v core/OrdinaryPublicationSourceTrace.v core/OriginalColumnInitialBaseFrame.v core/OriginalFiniteOwnedEventRoles.v core/OriginalParallelActiveCapacity.v core/OriginalParallelActiveCoverage.v core/OriginalParallelActualCall.v core/OriginalParallelCallerBounds.v core/OriginalParallelCandidate.v core/OriginalParallelControlBindings.v core/OriginalParallelEntryFreshness.v core/OriginalParallelFreshProposal.v core/OriginalParallelLocalChecks.v core/OriginalParallelNumericalChecks.v core/OriginalParallelOutputOrigin.v core/OriginalParallelOwnedStage.v core/OriginalParallelPreparedEventRoles.v core/OriginalParallelProposalSchema.v core/OriginalParallelReleasedMemory.v core/OriginalParallelReleasedWords.v core/OriginalParallelResultArithmetic.v core/OriginalParallelResultBindings.v core/OriginalParallelRootBindings.v core/OriginalParallelSelectedPool.v core/OriginalParallelSetupCoordinates.v core/OriginalParallelSyntax.v core/OutputBudgetApi.v core/OwnedBlockWordPublication.v core/OwnedBooleanCapacityStep.v core/OwnedBooleanCollectiveInitialization.v core/OwnedBooleanDenseViews.v core/OwnedBooleanEntryFactory.v core/OwnedBooleanEventSourceFactory.v core/OwnedBooleanInitialContext.v core/OwnedBooleanInitialEnvironment.v core/OwnedBooleanOrdinaryMemory.v core/OwnedBooleanOrdinaryPrefix.v core/OwnedBooleanPhaseFactory.v core/OwnedBooleanPoolEventRoles.v core/OwnedCanonicalPostEventRoles.v core/OwnedContextualStep.v core/OwnedContextualTransport.v core/OwnedDecodedStep.v core/OwnedDecodedTransport.v core/OwnedDeferredWriterInitial.v core/OwnedHalfFmaRegisteredPass.v core/OwnedLanePublication.v core/OwnedOperandRegisteredPass.v core/OwnedParallelWriterSetup.v core/OwnedPublicationEventScope.v core/OwnedPublishedWordArray.v core/OwnedPureStep.v core/OwnedPureTransport.v core/OwnedScheduleRegisteredPass.v core/OwnedScheduledStep.v core/OwnedScheduledTransport.v core/OwnedSourcePreparation.v core/OwnedSourceStage.v core/OwnedStageApi.v core/OwnedStageProgram.v core/OwnedStageRepresentation.v core/OwnedUnrollRegisteredPass.v core/ParallelOutputRefinementAssembly.v core/RectangularSourceSlots.v core/ReluModel.v core/ReluShared.v core/Replay.v core/RetainedCanonicalCapacity.v core/SerialOutcomeUniqueness.v core/SerialOutputFoldSourceFocus.v core/SerialRefinement.v core/SerialSourceReintake.v core/SingleBarrierInitialization.v core/SourceAdmission.v core/SourceApi.v core/SourceCatalog.v core/SourceContractTransport.v core/SourceFamily.v core/SourceFloatingObservation.v core/SourceInputContract.v core/SourceLaunch.v core/SourceNumericalApi.v core/SourceNumericalCatalog.v core/SourceNumericalContext.v core/SourceNumericalHandle.v core/SourceNumericalPolicy.v core/SourceOwnedScratch.v core/SourcePass.v core/SourceRegistry.v core/SourceSignature.v core/SourceStageApi.v core/SourceStepCheck.v core/StrongOwnedCapacityParticipant.v core/StructuredMappedObservation.v core/StructuredMappedObservationApi.v core/StructuredObservationApi.v core/TrackedExactCatalogProjection.v core/TrackedExecutionCatalog.v core/TrackedExecutionFacade.v core/TrackedExecutionHistory.v core/TrackedOriginalCatalogAssembly.v core/TrackedOriginalPolicyStep.v core/TypedBooleanPublication.v emit/ContractBoundsPrinter.v emit/ContractPrinter.v emit/FloatingLiteral.v emit/Normalize.v emit/NormalizedPacketPrinter.v emit/NormalizedPrinter.v emit/Printer.v emit/ScalarCarries.v extract/Extraction.v forms/batch_schedule/Checked.v forms/batch_schedule/Extension.v forms/fp16_packet/Extension.v forms/fp16_packet/Rewrite.v forms/guarded_half_dot/Rewrite.v forms/half_dot_fma/ContextualRewrite.v forms/half_dot_fma/Extension.v forms/half_dot_fma/Rewrite.v forms/index_lanes/Extension.v forms/index_lanes/Rewrite.v forms/index_narrow/Extension.v forms/index_narrow/Rewrite.v forms/index_zero/Extension.v forms/index_zero/Rewrite.v forms/integer_operands/Add.v forms/integer_operands/Certification.v forms/integer_operands/Multiply.v forms/integer_operands/Rewrite.v forms/interchange/Check.v forms/interchange/Proof.v forms/load_schedule/Extension.v forms/load_schedule/Rewrite.v forms/loop_output_fold/Admission.v forms/loop_output_fold/Decoded.v forms/loop_output_fold/Extension.v forms/loop_output_fold/Initialization.v forms/loop_output_fold/Preparation.v forms/loop_output_fold/Refinement.v forms/loop_output_fold/Rewrite.v forms/loop_output_fold/SourceRefinement.v forms/loop_output_fold/Structure.v forms/loop_output_fold_tiled/Admission.v forms/loop_output_fold_tiled/Decoded.v forms/loop_output_fold_tiled/Extension.v forms/loop_output_fold_tiled/Initialization.v forms/loop_output_fold_tiled/Preparation.v forms/loop_output_fold_tiled/Refinement.v forms/loop_output_fold_tiled/Rewrite.v forms/loop_output_fold_tiled/SourceRefinement.v forms/loop_output_fold_tiled/Structure.v forms/loop_output_group/Admission.v forms/loop_output_group/Extension.v forms/loop_output_group/Preparation.v forms/loop_output_group/Refinement.v forms/loop_parallelize/Admission.v forms/loop_parallelize/Decoded.v forms/loop_parallelize/Extension.v forms/loop_parallelize/Generated.v forms/loop_parallelize/Preparation.v forms/loop_parallelize/Refinement.v forms/loop_parallelize/Rewrite.v forms/loop_rectangular/Admission.v forms/loop_rectangular/Decoded.v forms/loop_rectangular/Extension.v forms/loop_rectangular/Initialization.v forms/loop_rectangular/Preparation.v forms/loop_rectangular/Refinement.v forms/loop_rectangular/Rewrite.v forms/loop_rectangular/SourceRefinement.v forms/loop_rectangular/Structure.v forms/loop_unroll_hint/Extension.v forms/loop_unroll_hint/Rewrite.v forms/loop_vectorize/Access.v forms/loop_vectorize/Admission.v forms/loop_vectorize/Collective.v forms/loop_vectorize/Control.v forms/loop_vectorize/Decoded.v forms/loop_vectorize/Description.v forms/loop_vectorize/Execution.v forms/loop_vectorize/Executor.v forms/loop_vectorize/Extension.v forms/loop_vectorize/Facts.v forms/loop_vectorize/Generated.v forms/loop_vectorize/Headers.v forms/loop_vectorize/Invocation.v forms/loop_vectorize/OriginalExecution.v forms/loop_vectorize/Prefix.v forms/loop_vectorize/Preparation.v forms/loop_vectorize/Progress.v forms/loop_vectorize/Reference.v forms/loop_vectorize/ReferenceRuntime.v forms/loop_vectorize/Refinement.v forms/loop_vectorize/Rewrite.v forms/loop_vectorize/RuntimeFacts.v forms/ordered_max/Extension.v forms/ordered_max/Rewrite.v forms/register_tile/Check.v forms/register_tile/Proof.v forms/shared_stage/Check.v forms/shared_stage/Proof.v forms/store_schedule/Extension.v forms/store_schedule/Rewrite.v forms/strip_mine/Check.v forms/strip_mine/Proof.v forms/thread_map/Check.v forms/thread_map/Proof.v forms/tile/Check.v forms/tile/Proof.v forms/unroll/Check.v forms/unroll/Proof.v forms/vectorize/Check.v forms/vectorize/Proof.v spec/acceptance/Artifact.v spec/acceptance/Assumptions.v spec/acceptance/BaselineContracts.v spec/acceptance/CandidateContracts.v spec/acceptance/FloatingContracts.v spec/acceptance/Statement.v spec/ir/AccumulationBudget.v spec/ir/ExecutionOutcome.v spec/ir/FloatingArithmeticTotality.v spec/ir/FloatingBits.v spec/ir/FloatingCompute.v spec/ir/FloatingConversionTotality.v spec/ir/FloatingConversions.v spec/ir/FloatingMemoryTotality.v spec/ir/FloatingMode.v spec/ir/FloatingNumericalBudget.v spec/ir/FloatingOps.v spec/ir/FloatingResult.v spec/ir/FloatingTransportTotality.v spec/ir/FloatingValue.v spec/ir/Laws.v spec/ir/LoopTotality.v spec/ir/Manifest.v spec/ir/MixedOperands.v spec/ir/NormalizedDeclarations.v spec/ir/NormalizedFloating.v spec/ir/NormalizedPacket.v spec/ir/NormalizedPacketExpansion.v spec/ir/NormalizedPrimitive.v spec/ir/NormalizedStructured.v spec/ir/NormalizedTypes.v spec/ir/NormalizedVector.v spec/ir/OrderedLoopChunks.v spec/ir/PacketGuard.v spec/ir/RegionEquivalence.v spec/ir/RuntimeBinding.v spec/ir/RuntimeMemory.v spec/ir/RuntimeStructured.v spec/ir/RuntimeTypes.v spec/ir/Scalar.v spec/ir/ScalarCommutation.v spec/ir/ScalarCompatibility.v spec/ir/ScalarOps.v spec/ir/ScalarSemantics.v spec/ir/ScalarTotality.v spec/ir/Semantics.v spec/ir/SequenceAdmission.v spec/ir/StaticOperations.v spec/ir/StaticStructured.v spec/ir/StaticTypes.v spec/ir/Structured.v spec/ir/StructuredIR.v spec/ir/Syntax.v spec/ir/Thread.v spec/machine/AccessEvents.v spec/machine/AddressBinding.v spec/machine/AttributedInvocation.v spec/machine/Barrier.v spec/machine/BinaryPhaseSchedule.v spec/machine/BlockAdvance.v spec/machine/BlockCommutation.v spec/machine/ByteEncoding.v spec/machine/ByteMemory.v spec/machine/CollectiveRank.v spec/machine/CompactMemory.v spec/machine/CompactParticipants.v spec/machine/EventCommutation.v spec/machine/FiniteMemory.v spec/machine/FixedViews.v spec/machine/FloatingExecution.v spec/machine/FloatingSSA.v spec/machine/Interleaving.v spec/machine/Invocation.v spec/machine/KernelArguments.v spec/machine/LaneReordering.v spec/machine/LaunchContext.v spec/machine/LaunchCoverage.v spec/machine/MemoryEquivalence.v spec/machine/MemoryFraming.v spec/machine/MemoryTotality.v spec/machine/Memref.v spec/machine/NormalizedInvocation.v spec/machine/OperationalCommutation.v spec/machine/OperationalConfluence.v spec/machine/OperationalFork.v spec/machine/OperationalMemory.v spec/machine/OperationalReplay.v spec/machine/Ordering.v spec/machine/OwnershipFrontier.v spec/machine/PacketLoad.v spec/machine/PacketTransport.v spec/machine/PhaseAdmission.v spec/machine/PhaseSchedule.v spec/machine/Progress.v spec/machine/RankedLayout.v spec/machine/ReadFrom.v spec/machine/ReferenceVisibility.v spec/machine/RuntimeTypedEvents.v spec/machine/SerialInvocation.v spec/machine/SingleThread.v spec/machine/SourceInitialization.v spec/machine/StableReads.v spec/machine/StaticAttributions.v spec/machine/StaticScratch.v spec/machine/ThreadCorrespondence.v spec/machine/ThreadRank.v spec/machine/ThreadStep.v spec/machine/Trace.v spec/machine/TraceAdmission.v spec/machine/TraceFraming.v spec/machine/TraceValues.v spec/machine/TypedAccess.v spec/machine/TypedMemory.v spec/machine/TypedMemref.v spec/machine/TypedStorage.v spec/machine/VectorTransport.v spec/numerics/ActualCanonicalOutputBudget.v spec/numerics/ActualHalfProductPartitionNumerics.v spec/numerics/ActualLeaderCoupling.v spec/numerics/ActualPublishedOutput.v spec/numerics/CanonicalCompleteNumericalOutput.v spec/numerics/CanonicalGuardedDotStoreNumerics.v spec/numerics/CanonicalOutputBudgetBoundary.v spec/numerics/CanonicalOutputBudgetFactory.v spec/numerics/CanonicalPostCompleteNumericalOutput.v spec/numerics/DefaultTrackedNestedGateway.v spec/numerics/EmptyPublishedOutput.v spec/numerics/FP32LocalArithmetic.v spec/numerics/FP32LocalGuards.v spec/numerics/FloatingArithmetic.v spec/numerics/FloatingComputeBridge.v spec/numerics/FloatingConversionBridge.v spec/numerics/FloatingGrid.v spec/numerics/FloatingOutput.v spec/numerics/FloatingReductionHeadroom.v spec/numerics/FloatingReductionTree.v spec/numerics/FloatingRounding.v spec/numerics/FloatingUnits.v spec/numerics/FlocqBridge.v spec/numerics/GuardedHalfDotFold.v spec/numerics/GuardedHalfDotLoopNumerics.v spec/numerics/GuardedHalfDotMemory.v spec/numerics/GuardedHalfDotMemoryNumerics.v spec/numerics/GuardedHalfDotOutputCorrectness.v spec/numerics/GuardedHalfDotOutputNumerics.v spec/numerics/HalfDotGuards.v spec/numerics/HalfDotRuntimeGuards.v spec/numerics/HalfDotScalar.v spec/numerics/HalfDotSourceTrace.v spec/numerics/HalfProductFma.v spec/numerics/HalfProducts.v spec/numerics/LeaderPartialArithmetic.v spec/numerics/NestedExecutionGateway.v spec/numerics/NumericalCatalog.v spec/numerics/OriginalGuardedRecipe.v spec/numerics/OriginalParallelActiveOutput.v spec/numerics/OriginalParallelNumericalRefinement.v spec/numerics/OriginalParallelRegisteredPass.v spec/numerics/ParameterizedProductGuards.v spec/numerics/PreciseFP32Headroom.v spec/numerics/PublishedParallelPolicy.v spec/numerics/ReachedGuardedHalfDotOutputNumerics.v spec/numerics/RegisteredNestedGateway.v spec/premises/interchange.v spec/premises/register_tile.v spec/premises/shared_stage.v spec/premises/strip_mine.v spec/premises/thread_map.v spec/premises/tile.v spec/premises/unroll.v spec/premises/vectorize.v spec/problem/BaselinePass.v spec/problem/BaselineSource.v spec/problem/Contract.v spec/problem/FloatingObservation.v spec/problem/FloatingSource.v spec/problem/FloatingSourceRefinement.v spec/problem/Implements.v spec/problem/InputContract.v spec/problem/IntegerInput.v spec/problem/MmaNumericalProfiles.v spec/problem/NumericalObservation.v spec/problem/NumericalProfiles.v spec/problem/Numerics.v spec/problem/Observation.v spec/problem/PassInterface.v spec/problem/Plan.v spec/problem/Problem.v spec/problem/SourceRefinement.v spec/profiles/a100_v0/Axioms.v spec/profiles/a100_v0/Barrier.v spec/profiles/a100_v0/Baseline.v spec/profiles/a100_v0/Floating.v spec/profiles/a100_v0/Launch.v spec/profiles/a100_v0/Limits.v spec/profiles/a100_v0/MemoryLayout.v spec/profiles/a100_v0/Minimum.v spec/profiles/a100_v0/MmaNumerics.v spec/profiles/a100_v0/MmaSingleNumerics.v spec/profiles/a100_v0/Pins.v spec/profiles/a100_v0/Resources.v spec/profiles/a100_v0/Vector.v spec/profiles/a100_v0/Visibility.v spec/target/Barrier.v spec/target/Baseline.v spec/target/Floating.v spec/target/Launch.v spec/target/MemoryLayout.v spec/target/MmaNumerics.v spec/target/MmaSingleNumerics.v spec/target/Resources.v spec/target/Vector.v spec/target/Visibility.v theory/Concurrency.v -o Makefile.coq
+make -f Makefile.coq
+make[1]: Entering directory '<workspace>/kdsl-awq-proof-resume/production'
+make[1]: Warning: File 'Makefile.coq.conf' has modification time 15 s in the future
+ROCQ DEP VFILES
+make[1]: Warning: File '.Makefile.coq.d' has modification time 15 s in the future
+make[2]: Warning: File '.Makefile.coq.d' has modification time 15 s in the future
+make[2]: warning:  Clock skew detected.  Your build may be incomplete.
+make[2]: Warning: File '.Makefile.coq.d' has modification time 14 s in the future
+ROCQ compile spec/ir/AccumulationBudget.v
+ROCQ compile analyses/HalfDotNumericalTrace.v
+ROCQ compile spec/numerics/FloatingRounding.v
+ROCQ compile spec/problem/NumericalProfiles.v
+ROCQ compile analyses/RoundedReductionTree.v
+ROCQ compile spec/target/MmaNumerics.v
+ROCQ compile core/NumericalBudgetRecipe.v
+ROCQ compile core/SourceNumericalPolicy.v
+ROCQ compile analyses/StridedReductionPartition.v
+ROCQ compile analyses/HalfDotSourceContextTrace.v
+ROCQ compile spec/numerics/HalfDotGuards.v
+ROCQ compile spec/numerics/FloatingGrid.v
+ROCQ compile spec/numerics/FloatingOutput.v
+ROCQ compile analyses/StridedReductionIteration.v
+ROCQ compile spec/profiles/a100_v0/MmaNumerics.v
+ROCQ compile spec/target/MmaSingleNumerics.v
+ROCQ compile analyses/GuardedHalfDotBounds.v
+ROCQ compile spec/numerics/HalfProducts.v
+File "./analyses/StridedReductionIteration.v", line 110, characters 20-31:
+Warning: Notation Nat.mod_add is deprecated since 8.17.
+Use Div0.mod_add instead.
+[deprecated-syntactic-definition-since-8.17,deprecated-since-8.17,deprecated-syntactic-definition,deprecated,default]
+File "./analyses/StridedReductionIteration.v", line 110, characters 20-31:
+Warning: Notation Nat.mod_add is deprecated since 8.17.
+Use Div0.mod_add instead.
+[deprecated-syntactic-definition-since-8.17,deprecated-since-8.17,deprecated-syntactic-definition,deprecated,default]
+File "./analyses/StridedReductionIteration.v", line 110, characters 20-31:
+Warning: Notation Nat.mod_add is deprecated since 8.17.
+Use Div0.mod_add instead.
+[deprecated-syntactic-definition-since-8.17,deprecated-since-8.17,deprecated-syntactic-definition,deprecated,default]
+ROCQ compile analyses/OriginalOperandLookup.v
+ROCQ compile analyses/CappedDotHeadroom.v
+ROCQ compile spec/problem/MmaNumericalProfiles.v
+ROCQ compile spec/profiles/a100_v0/MmaSingleNumerics.v
+ROCQ compile spec/numerics/HalfDotScalar.v
+ROCQ compile spec/numerics/HalfDotSourceTrace.v
+ROCQ compile spec/numerics/HalfProductFma.v
+ROCQ compile spec/numerics/FloatingReductionTree.v
+ROCQ compile spec/numerics/HalfDotRuntimeGuards.v
+ROCQ compile spec/numerics/FloatingReductionHeadroom.v
+ROCQ compile spec/numerics/GuardedHalfDotFold.v
+ROCQ compile spec/numerics/ParameterizedProductGuards.v
+ROCQ compile spec/numerics/PreciseFP32Headroom.v
+ROCQ compile analyses/CapacityDotHeadroom.v
+ROCQ compile analyses/ParallelHalfDotRewrite.v
+ROCQ compile analyses/GuardedHalfDotOutput.v
+ROCQ compile analyses/GuardedHalfDotTailExecution.v
+ROCQ compile spec/numerics/GuardedHalfDotOutputCorrectness.v
+ROCQ compile analyses/FP32LocalTrace.v
+ROCQ compile analyses/LeaderFlags.v
+ROCQ compile forms/guarded_half_dot/Rewrite.v
+ROCQ compile analyses/LeaderDecodedSyntax.v
+ROCQ compile analyses/LeaderReadSequence.v
+ROCQ compile analyses/PublishedLeaderReads.v
+ROCQ compile spec/numerics/FP32LocalGuards.v
+ROCQ compile analyses/LeaderGuardedDispatch.v
+Axioms:
+ClassicalDedekindReals.sig_not_dec : forall P : Prop, {~ ~ P} + {~ P}
+ClassicalDedekindReals.sig_forall_dec :
+  forall P : nat -> Prop,
+  (forall n : nat, {P n} + {~ P n}) ->
+  {n : nat | ~ P n} + {forall n : nat, P n}
+FunctionalExtensionality.functional_extensionality_dep :
+  forall (A : Type) (B : A -> Type) (f g : forall x : A, B x),
+  (forall x : A, f x = g x) -> f = g
+Classical_Prop.classic : forall P : Prop, P \/ ~ P
+Closed under the global context
+Closed under the global context
+Closed under the global context
+Closed under the global context
+Closed under the global context
+Closed under the global context
+Closed under the global context
+Closed under the global context
+Closed under the global context
+Closed under the global context
+Closed under the global context
+ROCQ compile analyses/ActualLaneIndices.v
+Closed under the global context
+ROCQ compile analyses/CanonicalOutputSyntax.v
+ROCQ compile analyses/LeaderDecodedExecution.v
+ROCQ compile spec/numerics/FP32LocalArithmetic.v
+ROCQ compile analyses/ImmutablePartitionCorrespondence.v
+Axioms:
+ClassicalDedekindReals.sig_not_dec : forall P : Prop, {~ ~ P} + {~ P}
+ClassicalDedekindReals.sig_forall_dec :
+  forall P : nat -> Prop,
+  (forall n : nat, {P n} + {~ P n}) ->
+  {n : nat | ~ P n} + {forall n : nat, P n}
+FunctionalExtensionality.functional_extensionality_dep :
+  forall (A : Type) (B : A -> Type) (f g : forall x : A, B x),
+  (forall x : A, f x = g x) -> f = g
+Classical_Prop.classic : forall P : Prop, P \/ ~ P
+ROCQ compile analyses/ActualRegionPrefixBoundary.v
+ROCQ compile analyses/CanonicalOutputExecution.v
+ROCQ compile spec/numerics/GuardedHalfDotMemory.v
+ROCQ compile analyses/GuardedHalfDotLoopCoupling.v
+ROCQ compile analyses/ActualHalfProductPartition.v
+ROCQ compile analyses/OriginalFallbackExecution.v
+ROCQ compile core/ActualScalarWriterCompleteOutput.v
+ROCQ compile spec/numerics/ActualHalfProductPartitionNumerics.v
+ROCQ compile analyses/LocalOperandLookupTrace.v
+Axioms:
+ClassicalDedekindReals.sig_not_dec : forall P : Prop, {~ ~ P} + {~ P}
+ClassicalDedekindReals.sig_forall_dec :
+  forall P : nat -> Prop,
+  (forall n : nat, {P n} + {~ P n}) ->
+  {n : nat | ~ P n} + {forall n : nat, P n}
+FunctionalExtensionality.functional_extensionality_dep :
+  forall (A : Type) (B : A -> Type) (f g : forall x : A, B x),
+  (forall x : A, f x = g x) -> f = g
+Classical_Prop.classic : forall P : Prop, P \/ ~ P
+ROCQ compile analyses/OriginalOperandReconstruction.v
+ROCQ compile spec/numerics/GuardedHalfDotLoopNumerics.v
+ROCQ compile analyses/GuardedHalfDotMemoryCoupling.v
+ROCQ compile analyses/FP32LocalExecution.v
+ROCQ compile spec/numerics/LeaderPartialArithmetic.v
+ROCQ compile analyses/LeaderExactFallback.v
+ROCQ compile analyses/FP32LocalFor.v
+ROCQ compile analyses/PublishedLeaderFold.v
+ROCQ compile spec/numerics/ActualLeaderCoupling.v
+ROCQ compile analyses/GuardedHalfDotDistinctFuel.v
+ROCQ compile analyses/GuardedHalfDotConstructorCoupling.v
+ROCQ compile spec/numerics/GuardedHalfDotMemoryNumerics.v
+ROCQ compile analyses/LeaderDecodedLoop.v
+ROCQ compile analyses/ReachedHalfDotLoopCoupling.v
+ROCQ compile spec/numerics/EmptyPublishedOutput.v
+ROCQ compile spec/numerics/ActualPublishedOutput.v
+ROCQ compile analyses/ReadonlyPrefixAdmissionFacts.v
+ROCQ compile analyses/ActualLoopSourceLookup.v
+ROCQ compile analyses/ReachedGuardedDotConstructorCoupling.v
+ROCQ compile analyses/LeaderDecodedFor.v
+ROCQ compile analyses/ReachedCanonicalHalfDotBody.v
+ROCQ compile spec/numerics/PublishedParallelPolicy.v
+ROCQ compile analyses/ReadonlyIndexNarrowing.v
+ROCQ compile analyses/HalfDotReferenceAdmission.v
+ROCQ compile analyses/OriginalOperandLocalStep.v
+ROCQ compile analyses/CanonicalLeaderOutputExecution.v
+ROCQ compile spec/numerics/ActualCanonicalOutputBudget.v
+ROCQ compile analyses/OriginalOperandLocalFactory.v
+ROCQ compile analyses/ReadonlyIndexNarrowPath.v
+ROCQ compile analyses/CanonicalLeaderOutputBoundary.v
+ROCQ compile analyses/OriginalOperandBaseReplay.v
+ROCQ compile analyses/OriginalFallbackOperandIdentity.v
+ROCQ compile analyses/OriginalOperandForCoupling.v
+ROCQ compile forms/index_narrow/Extension.v
+ROCQ compile analyses/OriginalOperandLocalFromBase.v
+ROCQ compile analyses/CanonicalImmutableFallback.v
+ROCQ compile analyses/OriginalFallbackInitialBase.v
+ROCQ compile core/SourceRegistry.v
+ROCQ compile analyses/OriginalOperandForFromBase.v
+ROCQ compile analyses/CanonicalImmutableOutput.v
+ROCQ compile analyses/CanonicalFallbackInitialBase.v
+ROCQ compile core/SourceApi.v
+ROCQ compile spec/numerics/CanonicalOutputBudgetFactory.v
+ROCQ compile analyses/CanonicalImmutableOutputBoundary.v
+ROCQ compile spec/numerics/CanonicalOutputBudgetBoundary.v
+ROCQ compile core/SourceNumericalContext.v
+ROCQ compile core/SourceStageApi.v
+ROCQ compile core/SourceCatalog.v
+ROCQ compile core/StructuredMappedObservationApi.v
+ROCQ compile core/StructuredObservationApi.v
+ROCQ compile spec/numerics/NumericalCatalog.v
+ROCQ compile spec/numerics/CanonicalCompleteNumericalOutput.v
+ROCQ compile core/HalfDotSourceNumericalContext.v
+ROCQ compile core/SourceNumericalHandle.v
+ROCQ compile core/OwnedStageRepresentation.v
+ROCQ compile core/SerialOutcomeUniqueness.v
+ROCQ compile core/SourceNumericalCatalog.v
+ROCQ compile spec/numerics/CanonicalPostCompleteNumericalOutput.v
+ROCQ compile spec/numerics/OriginalGuardedRecipe.v
+ROCQ compile core/SerialOutputFoldSourceFocus.v
+ROCQ compile analyses/GuardedHalfDotOutputExecution.v
+ROCQ compile core/NumericalExecutionPass.v
+ROCQ compile core/OwnedStageApi.v
+ROCQ compile core/SourceNumericalApi.v
+ROCQ compile core/NumericalExecutionRecipe.v
+ROCQ compile core/ExactStageOutcomeTransport.v
+ROCQ compile core/OwnedPureTransport.v
+ROCQ compile core/OwnedDecodedTransport.v
+ROCQ compile spec/numerics/ReachedGuardedHalfDotOutputNumerics.v
+ROCQ compile core/NestedHalfDotSourceFocus.v
+ROCQ compile core/RectangularSourceSlots.v
+ROCQ compile spec/numerics/GuardedHalfDotOutputNumerics.v
+ROCQ compile analyses/NestedHalfDotSiteCertification.v
+ROCQ compile core/NumericalExecutionBinding.v
+ROCQ compile core/NumericalExecutionHandle.v
+ROCQ compile core/OriginalParallelOutputOrigin.v
+ROCQ compile core/OwnedContextualTransport.v
+ROCQ compile core/OwnedScheduledTransport.v
+ROCQ compile core/NestedHalfDotSourceSlots.v
+ROCQ compile analyses/ActualSourceTruncation.v
+ROCQ compile analyses/PairedOutputStoreLoop.v
+ROCQ compile core/NumericalExecutionCatalog.v
+ROCQ compile core/GuardedFP16ExecutionAssembly.v
+ROCQ compile core/OwnedContextualStep.v
+ROCQ compile core/OwnedDecodedStep.v
+ROCQ compile core/OwnedPureStep.v
+ROCQ compile core/OwnedScheduledStep.v
+ROCQ compile core/ParallelOutputRefinementAssembly.v
+ROCQ compile core/AdmittedNestedHalfDotSource.v
+ROCQ compile analyses/ProcessedOutputInitialization.v
+ROCQ compile analyses/ProcessedOutputReadFraming.v
+ROCQ compile analyses/CanonicalGuardedDotStore.v
+ROCQ compile analyses/PairedRectangularOutputLoop.v
+ROCQ compile core/NumericalExecutionApi.v
+ROCQ compile core/TrackedExecutionHistory.v
+ROCQ compile core/NestedHalfDotContextObserver.v
+ROCQ compile analyses/NestedOriginalParentAdmission.v
+ROCQ compile analyses/AdmittedGuardedDotCoupling.v
+ROCQ compile core/ActualOriginalParentCount.v
+ROCQ compile core/ExecutionEvidenceApi.v
+ROCQ compile core/TrackedExecutionCatalog.v
+ROCQ compile core/TrackedOriginalPolicyStep.v
+ROCQ compile spec/numerics/CanonicalGuardedDotStoreNumerics.v
+ROCQ compile core/NestedHalfDotContextStores.v
+ROCQ compile analyses/PairedPurePrefixAdmission.v
+ROCQ compile core/OutputBudgetApi.v
+ROCQ compile core/TrackedExecutionFacade.v
+ROCQ compile core/OwnedHalfFmaRegisteredPass.v
+ROCQ compile core/OwnedOperandRegisteredPass.v
+ROCQ compile core/OwnedScheduleRegisteredPass.v
+ROCQ compile core/OwnedUnrollRegisteredPass.v
+ROCQ compile core/TrackedExactCatalogProjection.v
+ROCQ compile core/TrackedOriginalCatalogAssembly.v
+ROCQ compile analyses/ActualOriginalColumnStores.v
+ROCQ compile analyses/OwnedOriginalEntryAgreement.v
+ROCQ compile core/NestedHalfDotCompiledContext.v
+ROCQ compile core/ExecutionNativeMetadata.v
+ROCQ compile analyses/OriginalSerialFinalFrames.v
+ROCQ compile analyses/ActualSourceSlotCoordinates.v
+ROCQ compile analyses/ParallelCoordinateExecution.v
+ROCQ compile analyses/OwnedAttributionAdmission.v
+ROCQ compile analyses/OriginalSerialOutcomeBridge.v
+ROCQ compile analyses/OriginalSerialFinalValues.v
+ROCQ compile analyses/OriginalInputOutputEvents.v
+ROCQ compile analyses/PrimitivePrefixIdentityFrame.v
+ROCQ compile analyses/CanonicalParallelParentAgreement.v
+ROCQ compile analyses/CoalescedMemrefTransport.v
+ROCQ compile core/CompiledHalfDotSlotBudget.v
+ROCQ compile analyses/PureIdentityPrefixExecution.v
+ROCQ compile core/ActualSourceBlockCoordinateMatch.v
+ROCQ compile core/NestedHalfDotContextInitialization.v
+ROCQ compile analyses/ActualCompletedMemoryFrames.v
+ROCQ compile analyses/ReadonlyInputAllocationTransport.v
+ROCQ compile analyses/StructuredInputReadEvents.v
+ROCQ compile analyses/ActualOriginalNumericalColumn.v
+ROCQ compile analyses/CanonicalParallelOutputAddress.v
+ROCQ compile analyses/CanonicalPostReadEvents.v
+ROCQ compile analyses/CoalescedRuntimeMemory.v
+ROCQ compile analyses/OriginalOperandAllocationStep.v
+ROCQ compile core/ActualOriginalParallelSetupAgreement.v
+ROCQ compile core/CachedNestedOutputBudgetApi.v
+ROCQ compile core/ObservedCompleteSlotValues.v
+ROCQ compile spec/numerics/NestedExecutionGateway.v
+ROCQ compile analyses/ActualFinalHalfSlotCoupling.v
+ROCQ compile analyses/ActualReachableInputAllocations.v
+ROCQ compile core/CheckedBooleanBlockProtocol.v
+ROCQ compile analyses/ActualSourcePrefixMemoryFrames.v
+ROCQ compile analyses/CanonicalParallelStoreProvenance.v
+ROCQ compile analyses/CoalescedScratchMacros.v
+ROCQ compile analyses/CoalescedScratchSource.v
+ROCQ compile analyses/CoalescedRuntimeEvents.v
+ROCQ compile analyses/ObservedCanonicalSlotCoupling.v
+ROCQ compile analyses/ObservedOriginalNumericalExecution.v
+ROCQ compile analyses/OriginalOperandLocalFromAllocations.v
+ROCQ compile analyses/OutputWriterSetupBridge.v
+ROCQ compile core/OriginalParallelSyntax.v
+ROCQ compile core/OwnedBooleanEntryFactory.v
+ROCQ compile core/OwnedCanonicalPostEventRoles.v
+ROCQ compile core/CheckedBooleanOrdinaryPublication.v
+ROCQ compile core/OriginalColumnInitialBaseFrame.v
+ROCQ compile core/OriginalParallelCallerBounds.v
+ROCQ compile core/OriginalParallelControlBindings.v
+ROCQ compile spec/numerics/DefaultTrackedNestedGateway.v
+ROCQ compile analyses/ActualInputAllocationFrames.v
+ROCQ compile core/CheckedBooleanBlockControl.v
+ROCQ compile analyses/CanonicalFinalHalfSlotCoupling.v
+ROCQ compile analyses/CheckedLocalProtocolBindings.v
+ROCQ compile analyses/CoalescedScratchRelation.v
+ROCQ compile analyses/CoalescedMappedEvents.v
+ROCQ compile analyses/CoalescedWordFrontierOperands.v
+ROCQ compile analyses/CoalescedCallerFrontiers.v
+ROCQ compile analyses/DeferredIndexWriterControl.v
+ROCQ compile core/CheckedBooleanCollectiveControl.v
+ROCQ compile analyses/OriginalOperandForFromAllocations.v
+ROCQ compile core/CheckedBooleanInterference.v
+ROCQ compile core/CheckedBooleanPublicationPool.v
+ROCQ compile core/ActualOriginalColumnInputFrames.v
+ROCQ compile core/OriginalParallelLocalChecks.v
+ROCQ compile core/OwnedBooleanEventSourceFactory.v
+ROCQ compile core/OwnedParallelWriterSetup.v
+ROCQ compile core/CheckedBooleanCanonicalRelease.v
+ROCQ compile core/OwnedBooleanDenseViews.v
+ROCQ compile core/OwnedBooleanInitialEnvironment.v
+ROCQ compile core/CheckedParallelOutputBindings.v
+ROCQ compile core/OrdinaryPublicationSourceTrace.v
+ROCQ compile analyses/ActualOrdinaryPublicationFrame.v
+ROCQ compile analyses/CoalescedExpansionProgress.v
+ROCQ compile analyses/ActualOriginalNumericalOutcome.v
+ROCQ compile analyses/CoalescedScratchSteps.v
+ROCQ compile analyses/CoalescedCallerEventMapping.v
+ROCQ compile analyses/CoalescedTraceAlignment.v
+ROCQ compile analyses/DeferredEnvironmentFrame.v
+ROCQ compile analyses/DeferredIndexWriterPool.v
+ROCQ compile core/CheckedBooleanPoolTransfer.v
+ROCQ compile core/ActualCompletedBooleanRelease.v
+ROCQ compile core/OriginalParallelCandidate.v
+ROCQ compile core/CheckedSelectedCanonicalRelease.v
+ROCQ compile analyses/CoalescedPrimitiveProgress.v
+ROCQ compile analyses/CoalescedObservationMapping.v
+ROCQ compile analyses/CoalescedReadyFrontiers.v
+ROCQ compile analyses/CoalescedTraceOrdering.v
+ROCQ compile analyses/DeferredEnvironmentPool.v
+ROCQ compile analyses/WaitingPublishedWords.v
+ROCQ compile core/CheckedCanonicalPoolTransfer.v
+ROCQ compile core/OwnedBooleanInitialContext.v
+ROCQ compile core/CheckedSelectedCanonicalPool.v
+ROCQ compile analyses/CoalescedPrimitiveSimulation.v
+ROCQ compile analyses/CoalescedScratchFrontiers.v
+ROCQ compile analyses/CoalescedOwnedAccess.v
+ROCQ compile core/CheckedBooleanCollectiveAdmission.v
+ROCQ compile core/OwnedDeferredWriterInitial.v
+ROCQ compile core/CanonicalBooleanArrivalClaims.v
+ROCQ compile core/OwnedBooleanOrdinaryMemory.v
+ROCQ compile core/ActualSetupPublicationBindings.v
+ROCQ compile core/CheckedSelectedCollectiveFrames.v
+ROCQ compile core/CoalescedPreparedAccess.v
+ROCQ compile core/OwnedBooleanOrdinaryPrefix.v
+ROCQ compile analyses/CoalescedReadyProgress.v
+ROCQ compile analyses/CoalescedAddressFrontiers.v
+ROCQ compile core/OwnedBooleanCollectiveInitialization.v
+ROCQ compile core/OwnedBooleanPoolEventRoles.v
+ROCQ compile core/OwnedBooleanCapacityStep.v
+ROCQ compile analyses/CoalescedAddressCollective.v
+ROCQ compile analyses/CoalescedControlFrontiers.v
+ROCQ compile analyses/CoalescedReadyCollective.v
+ROCQ compile core/OwnedBooleanPhaseFactory.v
+ROCQ compile analyses/CoalescedBoundaryObservations.v
+ROCQ compile core/CanonicalBooleanCapacity.v
+ROCQ compile core/StrongOwnedCapacityParticipant.v
+ROCQ compile analyses/CoalescedPrimitiveTrace.v
+ROCQ compile analyses/CoalescedThreadProgress.v
+ROCQ compile core/OriginalParallelOwnedStage.v
+ROCQ compile core/OrdinaryPublicationSourceAllocations.v
+ROCQ compile core/CanonicalCapacityRelease.v
+ROCQ compile core/CanonicalCapacityWords.v
+ROCQ compile core/NoReleaseCapacityResults.v
+ROCQ compile core/OriginalFiniteOwnedEventRoles.v
+ROCQ compile core/OriginalParallelProposalSchema.v
+ROCQ compile analyses/CoalescedAddressCollectiveTrace.v
+ROCQ compile analyses/CoalescedPoolProgress.v
+ROCQ compile analyses/CoalescedReadyTrace.v
+ROCQ compile core/OriginalParallelEntryFreshness.v
+ROCQ compile core/ActualOwnedSourcePublicationArithmetic.v
+ROCQ compile core/OrderedCapacityArithmetic.v
+ROCQ compile core/OriginalParallelPreparedEventRoles.v
+ROCQ compile core/RetainedCanonicalCapacity.v
+ROCQ compile core/OriginalParallelFreshProposal.v
+ROCQ compile analyses/CoalescedOrdinaryCollectiveTrace.v
+ROCQ compile analyses/CoalescedPoolFrontiers.v
+ROCQ compile analyses/CoalescedPoolLayouts.v
+ROCQ compile analyses/CoalescedPoolSafety.v
+ROCQ compile analyses/CoalescedReachability.v
+ROCQ compile core/ActualOriginalOwnedEntry.v
+ROCQ compile core/CoalescedPreparedStateAccess.v
+ROCQ compile core/OrderedCapacityLeaderSlots.v
+ROCQ compile core/OriginalParallelNumericalChecks.v
+ROCQ compile analyses/CoalescedReadyCollectiveTrace.v
+ROCQ compile core/CoalescedPreparedSimulation.v
+ROCQ compile core/OriginalParallelActualCall.v
+ROCQ compile core/OriginalParallelResultArithmetic.v
+ROCQ compile core/OriginalParallelSetupCoordinates.v
+ROCQ compile core/OriginalParallelReleasedWords.v
+ROCQ compile core/OriginalParallelResultBindings.v
+ROCQ compile core/OriginalParallelRootBindings.v
+ROCQ compile analyses/CoalescedThreadTrace.v
+ROCQ compile core/CoalescedPreparedOutput.v
+ROCQ compile core/CoalescedPreparedCompletion.v
+ROCQ compile core/CoalescedPreparedLayouts.v
+ROCQ compile core/OriginalParallelActiveCapacity.v
+ROCQ compile core/OriginalParallelSelectedPool.v
+ROCQ compile core/OriginalParallelReleasedMemory.v
+ROCQ compile analyses/CoalescedAdvanceTrace.v
+ROCQ compile core/CoalescedPreparedFrontiers.v
+ROCQ compile core/OriginalParallelActiveCoverage.v
+ROCQ compile spec/numerics/OriginalParallelActiveOutput.v
+ROCQ compile analyses/CoalescedAdvanceOwners.v
+ROCQ compile analyses/CoalescedTracedSimulation.v
+ROCQ compile spec/numerics/OriginalParallelNumericalRefinement.v
+ROCQ compile core/CoalescedPreparedTraces.v
+ROCQ compile spec/numerics/OriginalParallelRegisteredPass.v
+ROCQ compile core/CoalescedPreparedPhase.v
+ROCQ compile core/CoalescedOwnedStage.v
+ROCQ compile core/CoalescedExecutionStep.v
+ROCQ compile core/CoalescedRegisteredPass.v
+ROCQ compile spec/numerics/RegisteredNestedGateway.v
+ROCQ compile extract/Extraction.v
+File "./extract/Extraction.v", line 37, characters 0-3652:
+Warning: Setting extraction output directory by default to
+"<workspace>/kdsl-awq-proof-resume/production". Use
+"Set Extraction Output Directory" or command line option "-output-directory"
+to set a different directory for extracted files to appear in.
+[extraction-default-directory,extraction,default]
+make[2]: warning:  Clock skew detected.  Your build may be incomplete.
+make[1]: warning:  Clock skew detected.  Your build may be incomplete.
+make[1]: Leaving directory '<workspace>/kdsl-awq-proof-resume/production'

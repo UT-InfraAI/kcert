@@ -1,0 +1,7 @@
+a=0x02eccb90 b=0xc16cff65 y=0x80ffc801  |y-a/b| = 2.0975 ulp  > 2 ulp
+a=0xf9ebe0f0 b=0xc26cfe69 y=0x76fecba0  |y-a/b| = 2.1171 ulp  > 2 ulp
+a=0x7ef62a01 b=0x3ff74607 y=0x7e7ed9f2  |y-a/b| = 2.0134 ulp  > 2 ulp
+a=0xbe697659 b=0xfbecf866 y=0x01fc35d3  |y-a/b| = 2.0009 ulp  > 2 ulp
+a=0x0166712e b=0x02ecffa1 y=0x3df8eaf9  |y-a/b| = 2.0008 ulp  > 2 ulp
+a=0x3fdfa591 b=0xbfecff59 y=0xbf71942c  |y-a/b| = 2.0070 ulp  > 2 ulp
+6 of 6 pairs exceed the documented 2 ulp

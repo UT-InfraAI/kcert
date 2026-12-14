@@ -1,0 +1,500 @@
+{
+  "schema": "kcert.awq-gemv-intake/v1",
+  "compiler_build_identity": "5b7a3b2fa90b677002d15c253f4e31d68e4480f7f28743b538f99f41b7a9efa0",
+  "compiler_executable_sha256": "1a92561d94a1c4bc3cc5bc371140b4fad2c7ef82e0b1eef4fc0302476bdcbb8f",
+  "llvm_mlir": "22.1.8",
+  "native_execution": false,
+  "kernel_latency": "unmeasured",
+  "probes": [
+    {
+      "name": "extend",
+      "source_sha256": "7f86409e30bada6ec281d0264e819851a12b164ed27aa0cefb130239dafb3e0a",
+      "contract_sha256": "932fd00d2b19c4ca202509604dc173a3890b89f1d64f0eb92025cce55a46ad7e",
+      "witness_sha256": "a7ccc4353d8f778217755175876b632ade097781055a9146cd4fa396b3f536f9",
+      "pinned_mlir_verified": true,
+      "accepted": true,
+      "layer": "admitted",
+      "admission": {
+        "guarantee": "total-contract-domain/v1",
+        "build_identity": "5b7a3b2fa90b677002d15c253f4e31d68e4480f7f28743b538f99f41b7a9efa0",
+        "rules": [
+          {
+            "name": "region.typed-serial",
+            "version": 1,
+            "capability": "Sequences and nested bounded serial loops with typed integer and floating scalar carries"
+          },
+          {
+            "name": "region.bounded-serial",
+            "version": 1,
+            "capability": "Sequences and nested bounded serial loops; empty yields; no carried values"
+          },
+          {
+            "name": "index.bounded",
+            "version": 1,
+            "capability": "Bounded index arithmetic with checked signed range"
+          },
+          {
+            "name": "integer.constant-shift",
+            "version": 1,
+            "capability": "Integer shifts with a source-derived constant amount below the bit width"
+          },
+          {
+            "name": "integer.bounded-shift",
+            "version": 1,
+            "capability": "Integer shifts with a source-derived amount range below the bit width"
+          },
+          {
+            "name": "integer.index-cast-range",
+            "version": 1,
+            "capability": "Nonnegative integer ranges retained through unsigned nonwrapping index casts"
+          },
+          {
+            "name": "integer.to-float",
+            "version": 1,
+            "capability": "Signed and unsigned integer-to-floating conversion from defined typed operands"
+          },
+          {
+            "name": "floating.format-conversion",
+            "version": 1,
+            "capability": "FP16/FP32 extension and truncation from defined typed operands"
+          },
+          {
+            "name": "instruction.total",
+            "version": 1,
+            "capability": "Typed scalar and FP16/FP32 operations; initialized rank-one memory access"
+          }
+        ]
+      },
+      "native_observation": {
+        "schema": "arithmetic-nan-outputs/v1",
+        "count_argument": 2,
+        "output_arguments": [
+          1
+        ]
+      },
+      "complete_model_cases": 4,
+      "fresh_replay": true,
+      "emission_verified": true,
+      "emission_sha256": "cd1cc97ff3f59940cb88383e3268c82745abd3c57ea34f0e43c5c8a9342df96a",
+      "probe_seconds": 2.132402458228171
+    },
+    {
+      "name": "truncate",
+      "source_sha256": "9300f47dcc00c2ff90339b9e0fb829c9ae33383ac41a3de91be2279a7be9e73e",
+      "contract_sha256": "1b2ac5edf60d991a71df34edb5443a5dc160af926c7a852e09f6c7efd24d8ca1",
+      "witness_sha256": "cd2af43485cdb257f20ceb9f18c24cea20ed8ae970e60390f6337cbc1465793b",
+      "pinned_mlir_verified": true,
+      "accepted": true,
+      "layer": "admitted",
+      "admission": {
+        "guarantee": "total-contract-domain/v1",
+        "build_identity": "5b7a3b2fa90b677002d15c253f4e31d68e4480f7f28743b538f99f41b7a9efa0",
+        "rules": [
+          {
+            "name": "region.typed-serial",
+            "version": 1,
+            "capability": "Sequences and nested bounded serial loops with typed integer and floating scalar carries"
+          },
+          {
+            "name": "region.bounded-serial",
+            "version": 1,
+            "capability": "Sequences and nested bounded serial loops; empty yields; no carried values"
+          },
+          {
+            "name": "index.bounded",
+            "version": 1,
+            "capability": "Bounded index arithmetic with checked signed range"
+          },
+          {
+            "name": "integer.constant-shift",
+            "version": 1,
+            "capability": "Integer shifts with a source-derived constant amount below the bit width"
+          },
+          {
+            "name": "integer.bounded-shift",
+            "version": 1,
+            "capability": "Integer shifts with a source-derived amount range below the bit width"
+          },
+          {
+            "name": "integer.index-cast-range",
+            "version": 1,
+            "capability": "Nonnegative integer ranges retained through unsigned nonwrapping index casts"
+          },
+          {
+            "name": "integer.to-float",
+            "version": 1,
+            "capability": "Signed and unsigned integer-to-floating conversion from defined typed operands"
+          },
+          {
+            "name": "floating.format-conversion",
+            "version": 1,
+            "capability": "FP16/FP32 extension and truncation from defined typed operands"
+          },
+          {
+            "name": "instruction.total",
+            "version": 1,
+            "capability": "Typed scalar and FP16/FP32 operations; initialized rank-one memory access"
+          }
+        ]
+      },
+      "native_observation": {
+        "schema": "arithmetic-nan-outputs/v3",
+        "format": "f16",
+        "count_argument": 2,
+        "elements_per_count": 1,
+        "output_arguments": [
+          1
+        ]
+      },
+      "complete_model_cases": 4,
+      "fresh_replay": true,
+      "emission_verified": true,
+      "emission_sha256": "71acf78000ff25b5ead67382a700b7b4d78f19947b0288d19ca267e59622ca97",
+      "probe_seconds": 2.1379157537594438
+    },
+    {
+      "name": "bounded_index_cast",
+      "source_sha256": "b4272ab859f98e62c12a2287e2b3dab5bab12a535e8b0a8b79e1a1637f19fd8d",
+      "contract_sha256": "42b34d21bbf9ca42cda2a5b692c37f691227a9c28f22e5779d5b545b3d9e124a",
+      "witness_sha256": "7d7a67bc6418c8cf90c887ad21b26849657cd985791ad272e1007fb6e313eee8",
+      "pinned_mlir_verified": true,
+      "accepted": true,
+      "layer": "admitted",
+      "admission": {
+        "guarantee": "total-contract-domain/v1",
+        "build_identity": "5b7a3b2fa90b677002d15c253f4e31d68e4480f7f28743b538f99f41b7a9efa0",
+        "rules": [
+          {
+            "name": "region.typed-serial",
+            "version": 1,
+            "capability": "Sequences and nested bounded serial loops with typed integer and floating scalar carries"
+          },
+          {
+            "name": "region.bounded-serial",
+            "version": 1,
+            "capability": "Sequences and nested bounded serial loops; empty yields; no carried values"
+          },
+          {
+            "name": "index.bounded",
+            "version": 1,
+            "capability": "Bounded index arithmetic with checked signed range"
+          },
+          {
+            "name": "integer.constant-shift",
+            "version": 1,
+            "capability": "Integer shifts with a source-derived constant amount below the bit width"
+          },
+          {
+            "name": "integer.bounded-shift",
+            "version": 1,
+            "capability": "Integer shifts with a source-derived amount range below the bit width"
+          },
+          {
+            "name": "integer.index-cast-range",
+            "version": 1,
+            "capability": "Nonnegative integer ranges retained through unsigned nonwrapping index casts"
+          },
+          {
+            "name": "integer.to-float",
+            "version": 1,
+            "capability": "Signed and unsigned integer-to-floating conversion from defined typed operands"
+          },
+          {
+            "name": "floating.format-conversion",
+            "version": 1,
+            "capability": "FP16/FP32 extension and truncation from defined typed operands"
+          },
+          {
+            "name": "instruction.total",
+            "version": 1,
+            "capability": "Typed scalar and FP16/FP32 operations; initialized rank-one memory access"
+          }
+        ]
+      },
+      "native_observation": {
+        "schema": "exact-initialized-bytes/v1"
+      },
+      "complete_model_cases": 4,
+      "fresh_replay": true,
+      "emission_verified": true,
+      "emission_sha256": "6d4e8b4d43d504fc0c9b96e85c1df9e5f9b591d569b495fd09da71469e6c054c",
+      "probe_seconds": 2.547840183135122
+    },
+    {
+      "name": "bounded_shift",
+      "source_sha256": "51b0a1b248be7347ddffbe0e9181ab0f1fac634375781ceecfe06d5dacd929bd",
+      "contract_sha256": "42b34d21bbf9ca42cda2a5b692c37f691227a9c28f22e5779d5b545b3d9e124a",
+      "witness_sha256": "7d7a67bc6418c8cf90c887ad21b26849657cd985791ad272e1007fb6e313eee8",
+      "pinned_mlir_verified": true,
+      "accepted": true,
+      "layer": "admitted",
+      "admission": {
+        "guarantee": "total-contract-domain/v1",
+        "build_identity": "5b7a3b2fa90b677002d15c253f4e31d68e4480f7f28743b538f99f41b7a9efa0",
+        "rules": [
+          {
+            "name": "region.typed-serial",
+            "version": 1,
+            "capability": "Sequences and nested bounded serial loops with typed integer and floating scalar carries"
+          },
+          {
+            "name": "region.bounded-serial",
+            "version": 1,
+            "capability": "Sequences and nested bounded serial loops; empty yields; no carried values"
+          },
+          {
+            "name": "index.bounded",
+            "version": 1,
+            "capability": "Bounded index arithmetic with checked signed range"
+          },
+          {
+            "name": "integer.constant-shift",
+            "version": 1,
+            "capability": "Integer shifts with a source-derived constant amount below the bit width"
+          },
+          {
+            "name": "integer.bounded-shift",
+            "version": 1,
+            "capability": "Integer shifts with a source-derived amount range below the bit width"
+          },
+          {
+            "name": "integer.index-cast-range",
+            "version": 1,
+            "capability": "Nonnegative integer ranges retained through unsigned nonwrapping index casts"
+          },
+          {
+            "name": "integer.to-float",
+            "version": 1,
+            "capability": "Signed and unsigned integer-to-floating conversion from defined typed operands"
+          },
+          {
+            "name": "floating.format-conversion",
+            "version": 1,
+            "capability": "FP16/FP32 extension and truncation from defined typed operands"
+          },
+          {
+            "name": "instruction.total",
+            "version": 1,
+            "capability": "Typed scalar and FP16/FP32 operations; initialized rank-one memory access"
+          }
+        ]
+      },
+      "native_observation": {
+        "schema": "exact-initialized-bytes/v1"
+      },
+      "complete_model_cases": 4,
+      "fresh_replay": true,
+      "emission_verified": true,
+      "emission_sha256": "5d61984cd1faaafc725d5209b2b8846578fc32ed17d4bdfcdd640c25a9be8f46",
+      "probe_seconds": 2.604621971026063
+    },
+    {
+      "name": "one_column_fp32",
+      "source_sha256": "6c72ec3810e30e4d1e81d9098eb1b3c8536e07ee4aa755f75babb33f4bbb38db",
+      "contract_sha256": "61c2279f29b499c4b46680ad74896cf626f212c4bfa9a02df10d667f9689cdba",
+      "witness_sha256": "bc59ec7d0887b40142bd17d8bb71683bb2d7a407f2b9946e836bb73a0abafa92",
+      "pinned_mlir_verified": true,
+      "accepted": true,
+      "layer": "admitted",
+      "admission": {
+        "guarantee": "total-contract-domain/v1",
+        "build_identity": "5b7a3b2fa90b677002d15c253f4e31d68e4480f7f28743b538f99f41b7a9efa0",
+        "rules": [
+          {
+            "name": "region.typed-serial",
+            "version": 1,
+            "capability": "Sequences and nested bounded serial loops with typed integer and floating scalar carries"
+          },
+          {
+            "name": "region.bounded-serial",
+            "version": 1,
+            "capability": "Sequences and nested bounded serial loops; empty yields; no carried values"
+          },
+          {
+            "name": "index.bounded",
+            "version": 1,
+            "capability": "Bounded index arithmetic with checked signed range"
+          },
+          {
+            "name": "integer.constant-shift",
+            "version": 1,
+            "capability": "Integer shifts with a source-derived constant amount below the bit width"
+          },
+          {
+            "name": "integer.bounded-shift",
+            "version": 1,
+            "capability": "Integer shifts with a source-derived amount range below the bit width"
+          },
+          {
+            "name": "integer.index-cast-range",
+            "version": 1,
+            "capability": "Nonnegative integer ranges retained through unsigned nonwrapping index casts"
+          },
+          {
+            "name": "integer.to-float",
+            "version": 1,
+            "capability": "Signed and unsigned integer-to-floating conversion from defined typed operands"
+          },
+          {
+            "name": "floating.format-conversion",
+            "version": 1,
+            "capability": "FP16/FP32 extension and truncation from defined typed operands"
+          },
+          {
+            "name": "instruction.total",
+            "version": 1,
+            "capability": "Typed scalar and FP16/FP32 operations; initialized rank-one memory access"
+          }
+        ]
+      },
+      "native_observation": {
+        "schema": "arithmetic-nan-outputs/v1",
+        "count_argument": 6,
+        "output_arguments": [
+          4
+        ]
+      },
+      "probe_seconds": 0.7183464113622904
+    },
+    {
+      "name": "full_fp32",
+      "source_sha256": "2e7fefbe0dab8669fd1ff839c32ce1d5d58f31974afb7d37e8b466e3d5cca35b",
+      "contract_sha256": "61c2279f29b499c4b46680ad74896cf626f212c4bfa9a02df10d667f9689cdba",
+      "witness_sha256": "fe15b196e5024e5cfa886ad3e10380883ae1e52c1160880e5db22fef7856c845",
+      "pinned_mlir_verified": true,
+      "accepted": true,
+      "layer": "admitted",
+      "admission": {
+        "guarantee": "total-contract-domain/v1",
+        "build_identity": "5b7a3b2fa90b677002d15c253f4e31d68e4480f7f28743b538f99f41b7a9efa0",
+        "rules": [
+          {
+            "name": "region.typed-serial",
+            "version": 1,
+            "capability": "Sequences and nested bounded serial loops with typed integer and floating scalar carries"
+          },
+          {
+            "name": "region.bounded-serial",
+            "version": 1,
+            "capability": "Sequences and nested bounded serial loops; empty yields; no carried values"
+          },
+          {
+            "name": "index.bounded",
+            "version": 1,
+            "capability": "Bounded index arithmetic with checked signed range"
+          },
+          {
+            "name": "integer.constant-shift",
+            "version": 1,
+            "capability": "Integer shifts with a source-derived constant amount below the bit width"
+          },
+          {
+            "name": "integer.bounded-shift",
+            "version": 1,
+            "capability": "Integer shifts with a source-derived amount range below the bit width"
+          },
+          {
+            "name": "integer.index-cast-range",
+            "version": 1,
+            "capability": "Nonnegative integer ranges retained through unsigned nonwrapping index casts"
+          },
+          {
+            "name": "integer.to-float",
+            "version": 1,
+            "capability": "Signed and unsigned integer-to-floating conversion from defined typed operands"
+          },
+          {
+            "name": "floating.format-conversion",
+            "version": 1,
+            "capability": "FP16/FP32 extension and truncation from defined typed operands"
+          },
+          {
+            "name": "instruction.total",
+            "version": 1,
+            "capability": "Typed scalar and FP16/FP32 operations; initialized rank-one memory access"
+          }
+        ]
+      },
+      "native_observation": {
+        "schema": "arithmetic-nan-outputs/v2",
+        "count_argument": 6,
+        "output_arguments": [
+          4
+        ],
+        "elements_per_count": 16
+      },
+      "probe_seconds": 0.6942904009483755
+    },
+    {
+      "name": "full_fp16",
+      "source_sha256": "662490dce2449cc9f8bcc2a65feefb9651c4a760d95d33a76dffd8b697a33da3",
+      "contract_sha256": "44509304b571db29ea711e7159ddc542702fa61234e6224517a3109516bd85d5",
+      "witness_sha256": "af50dcf239529532a08fcd0855d097d313ace3231e7e925d27ae8d008249e689",
+      "pinned_mlir_verified": true,
+      "accepted": true,
+      "layer": "admitted",
+      "admission": {
+        "guarantee": "total-contract-domain/v1",
+        "build_identity": "5b7a3b2fa90b677002d15c253f4e31d68e4480f7f28743b538f99f41b7a9efa0",
+        "rules": [
+          {
+            "name": "region.typed-serial",
+            "version": 1,
+            "capability": "Sequences and nested bounded serial loops with typed integer and floating scalar carries"
+          },
+          {
+            "name": "region.bounded-serial",
+            "version": 1,
+            "capability": "Sequences and nested bounded serial loops; empty yields; no carried values"
+          },
+          {
+            "name": "index.bounded",
+            "version": 1,
+            "capability": "Bounded index arithmetic with checked signed range"
+          },
+          {
+            "name": "integer.constant-shift",
+            "version": 1,
+            "capability": "Integer shifts with a source-derived constant amount below the bit width"
+          },
+          {
+            "name": "integer.bounded-shift",
+            "version": 1,
+            "capability": "Integer shifts with a source-derived amount range below the bit width"
+          },
+          {
+            "name": "integer.index-cast-range",
+            "version": 1,
+            "capability": "Nonnegative integer ranges retained through unsigned nonwrapping index casts"
+          },
+          {
+            "name": "integer.to-float",
+            "version": 1,
+            "capability": "Signed and unsigned integer-to-floating conversion from defined typed operands"
+          },
+          {
+            "name": "floating.format-conversion",
+            "version": 1,
+            "capability": "FP16/FP32 extension and truncation from defined typed operands"
+          },
+          {
+            "name": "instruction.total",
+            "version": 1,
+            "capability": "Typed scalar and FP16/FP32 operations; initialized rank-one memory access"
+          }
+        ]
+      },
+      "native_observation": {
+        "schema": "arithmetic-nan-outputs/v3",
+        "format": "f16",
+        "count_argument": 6,
+        "elements_per_count": 16,
+        "output_arguments": [
+          4
+        ]
+      },
+      "probe_seconds": 0.6926258578896523
+    }
+  ],
+  "full_gemv_admitted": true
+}

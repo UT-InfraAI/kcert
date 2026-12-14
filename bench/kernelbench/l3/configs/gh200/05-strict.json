@@ -1,0 +1,114 @@
+{
+ "n": 5,
+ "name": "AlexNet",
+ "track": "strict",
+ "class": "strict",
+ "window": "l3-gh200",
+ "source": "l3-gh200/5/beam.json",
+ "compiler": null,
+ "code": null,
+ "decision": "win",
+ "model_tier": "tight",
+ "ratios": {
+  "1907": {
+   "events": 1.3804,
+   "graphs": 1.3781,
+   "host": 1.3801
+  },
+  "1234": {
+   "events": 1.3808,
+   "graphs": 1.3775,
+   "host": 1.3804
+  }
+ },
+ "medians_ms": {
+  "1907": {
+   "events": {
+    "kdsl": 34.228945,
+    "eager_fp32": 47.946545,
+    "compile_fp32": 47.250256
+   },
+   "graphs": {
+    "kdsl": 34.164766,
+    "eager_fp32": 47.844496,
+    "compile_fp32": 47.083073
+   },
+   "host": {
+    "kdsl": 34.238408,
+    "eager_fp32": 47.94483,
+    "compile_fp32": 47.252389
+   }
+  },
+  "1234": {
+   "events": {
+    "kdsl": 34.230017,
+    "eager_fp32": 47.9436,
+    "compile_fp32": 47.265728
+   },
+   "graphs": {
+    "kdsl": 34.165264,
+    "eager_fp32": 47.842607,
+    "compile_fp32": 47.06152
+   },
+   "host": {
+    "kdsl": 34.24228,
+    "eager_fp32": 47.943741,
+    "compile_fp32": 47.267204
+   }
+  }
+ },
+ "errors": [
+  {
+   "seed": 1907,
+   "guards_intact": true,
+   "class": {
+    "fp32": 0.000297,
+    "compile_fp32": 0.000353
+   },
+   "state_class": {
+    "fp32": 0.0
+   },
+   "fp64": 0.000537,
+   "state_fp64": 0.0,
+   "fp32_vs_fp64": 0.00042,
+   "state_fp32_vs_fp64": 0.0,
+   "eager_tf32_vs_fp64": 0.07491,
+   "state_eager_tf32_vs_fp64": 0.0
+  },
+  {
+   "seed": 1234,
+   "guards_intact": true,
+   "class": {
+    "fp32": 0.000316,
+    "compile_fp32": 0.000316
+   },
+   "state_class": {
+    "fp32": 0.0
+   },
+   "fp64": 0.000493,
+   "state_fp64": 0.0,
+   "fp32_vs_fp64": 0.000428,
+   "state_fp32_vs_fp64": 0.0,
+   "eager_tf32_vs_fp64": 0.072799,
+   "state_eager_tf32_vs_fp64": 0.0
+  }
+ ],
+ "run": {
+  "env": {},
+  "beam_py": "beam.py --tracks strict"
+ },
+ "rewrites": null,
+ "groups": [
+ {"count":2,"first":0,"plan":{"block":128,"kind":"conv_s2d","tile":[96,64,8,48,32,4,1]}},
+ {"count":1,"first":2,"plan":{"block":256,"groups":32767,"kind":"pool","launch":"","layout":"plane","map":"tiled","narrow":false,"omax":true,"out_unroll":0,"tiles":2,"unroll":0}},
+ {"count":2,"first":3,"plan":{"block":512,"kind":"conv_fft","n":32,"tiles":{"cg":[128,128,16,32,64,4,2],"f1":[64,32,16,32,32,4,1],"f2":[16,64,8,16,64,2,1],"i1":[64,128,8,32,64,4,1],"i2":[64,32,16,32,32,4,1]},"weight":[16384,128]}},
+ {"count":1,"first":5,"plan":{"block":256,"groups":65535,"kind":"pool","launch":"static_launch","layout":"plane","map":"tiled","narrow":true,"omax":true,"out_unroll":0,"tiles":1,"unroll":0}},
+ {"count":2,"first":6,"plan":{"block":256,"kind":"conv_winograd_gemm","tile":[64,128,16,32,64,4,1]}},
+ {"count":2,"first":8,"plan":{"block":256,"kind":"conv_winograd_gemm","tile":[64,128,16,32,64,4,1]}},
+ {"count":2,"first":10,"plan":{"block":128,"kind":"conv_winograd_gemm","tile":[64,128,16,32,64,4,1]}},
+ {"count":1,"first":12,"plan":{"block":512,"groups":216,"kind":"pool","launch":"","layout":"flat","map":"tiled","narrow":true,"omax":true,"out_unroll":0,"tiles":18,"unroll":0}},
+ {"count":2,"first":13,"plan":{"kind":"gemm_tiles","tile":[128,128,16,32,64,4,2]}},
+ {"count":2,"first":15,"plan":{"kind":"gemm_tiles","tile":[128,128,16,32,64,4,2]}},
+ {"count":1,"first":17,"plan":{"kind":"gemm_tiles","tile":[64,128,16,32,64,4,1]}}
+ ]
+}

@@ -1,0 +1,143 @@
+{
+ "device": "NVIDIA GH200 120GB",
+ "cubin_sha256": "dff209208a2d030a30ad5ecf31b843249a3643fc5790ff5b19902e8aad2bd51f",
+ "P1_order": {
+  "launches": 200,
+  "violations": 0,
+  "warp_generations": 419654400,
+  "launches_with_violations": 0
+ },
+ "P2_bar0_full_block": {
+  "launches": 200,
+  "violations": 0,
+  "warp_generations": 561792000,
+  "launches_with_violations": 0
+ },
+ "P1_control_one_warp_skips": {
+  "launches": 20,
+  "violations": 344979648,
+  "warp_generations": 51110400,
+  "launches_with_violations": 20
+ },
+ "P1_count": [
+  {
+   "warps": 4,
+   "count": 32,
+   "released_early": 0,
+   "saw_exactly_count": 1358336,
+   "releases": 13516800
+  },
+  {
+   "warps": 4,
+   "count": 64,
+   "released_early": 0,
+   "saw_exactly_count": 2893408,
+   "releases": 13516800
+  },
+  {
+   "warps": 8,
+   "count": 64,
+   "released_early": 0,
+   "saw_exactly_count": 1347936,
+   "releases": 27033600
+  },
+  {
+   "warps": 8,
+   "count": 128,
+   "released_early": 0,
+   "saw_exactly_count": 2850848,
+   "releases": 27033600
+  },
+  {
+   "warps": 12,
+   "count": 128,
+   "released_early": 0,
+   "saw_exactly_count": 421760,
+   "releases": 40550400
+  },
+  {
+   "warps": 12,
+   "count": 192,
+   "released_early": 0,
+   "saw_exactly_count": 728096,
+   "releases": 40550400
+  },
+  {
+   "warps": 16,
+   "count": 256,
+   "released_early": 0,
+   "saw_exactly_count": 739712,
+   "releases": 54067200
+  },
+  {
+   "warps": 32,
+   "count": 512,
+   "released_early": 0,
+   "saw_exactly_count": 140832,
+   "releases": 108134400
+  },
+  {
+   "warps": 12,
+   "count": 384,
+   "released_early": 0,
+   "saw_exactly_count": 40550400,
+   "releases": 40550400
+  }
+ ],
+ "P5_tids": [
+  {
+   "block": 128,
+   "bad": 0,
+   "each_tid_once_per_block": true
+  },
+  {
+   "block": 384,
+   "bad": 0,
+   "each_tid_once_per_block": true
+  },
+  {
+   "block": 32,
+   "bad": 0,
+   "each_tid_once_per_block": true
+  },
+  {
+   "block": 1024,
+   "bad": 0,
+   "each_tid_once_per_block": true
+  }
+ ],
+ "P4_tma_box_bytes": {
+  "loads": 600,
+  "by_rank": {
+   "1": 203,
+   "2": 192,
+   "4": 75,
+   "3": 111,
+   "5": 19
+  },
+  "by_elem": {
+   "2": 152,
+   "8": 131,
+   "4": 155,
+   "1": 162
+  },
+  "oob": 313,
+  "max_box_bytes": 39936,
+  "not_completed": 0,
+  "bytes_left_over": 0,
+  "data_mismatch": 0,
+  "control_plus16_completed": 0,
+  "unexpected": [],
+  "control_minus16": "trapped: CUDA error: unspecified launch failure"
+ },
+ "P3b_descriptor_start": {
+  "launches": 368,
+  "wrong_A": 0,
+  "wrong_B": 0,
+  "control_shift16": 336,
+  "control_shift16_detected": 336,
+  "control_next_slot": 336,
+  "control_next_slot_detected": 336,
+  "examples": []
+ }
+}

@@ -1,0 +1,8 @@
+From Kcert.Analyses.integer Require Import PackedTernaryDecode.
+Print Assumptions ternary_decode_four_signed_bytes.
+Print Assumptions ternary_product_headroom.
+Print Assumptions ternary_eight_shape_headroom.
+Print Assumptions ternary_i32_add_associative.
+Print Assumptions ternary_i32_add_commutative.
+Print Assumptions ternary_i32_fold_sum.
+Print Assumptions ternary_i32_fold_permutation.

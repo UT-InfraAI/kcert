@@ -1,0 +1,69 @@
+Require Import Kcert.Analyses.execution.CheckedStructuredIdentities.
+Print Assumptions Kcert.Analyses.execution.CheckedStructuredIdentities.checked_structured_identities.
+Print Assumptions Kcert.Analyses.execution.CheckedStructuredIdentities.checked_structured_identity_bound.
+
+Require Import Kcert.Analyses.execution.RootEnvironmentFrame.
+Print Assumptions Kcert.Analyses.execution.RootEnvironmentFrame.root_region_result_ids.
+Print Assumptions Kcert.Analyses.execution.RootEnvironmentFrame.root_results_disjoint.
+Print Assumptions Kcert.Analyses.execution.RootEnvironmentFrame.root_environment_control.
+Print Assumptions Kcert.Analyses.execution.RootEnvironmentFrame.root_environment_continuation.
+Print Assumptions Kcert.Analyses.execution.RootEnvironmentFrame.root_environment_parent.
+Print Assumptions Kcert.Analyses.execution.RootEnvironmentFrame.root_results_disjoint_app.
+Print Assumptions Kcert.Analyses.execution.RootEnvironmentFrame.root_environment_resume_parent.
+Print Assumptions Kcert.Analyses.execution.RootEnvironmentFrame.root_environment_enter_loop.
+Print Assumptions Kcert.Analyses.execution.RootEnvironmentFrame.root_environment_resume_continuation.
+Print Assumptions Kcert.Analyses.execution.RootEnvironmentFrame.root_environment_begin_loop.
+Print Assumptions Kcert.Analyses.execution.RootEnvironmentFrame.root_environment_begin_branch.
+Print Assumptions Kcert.Analyses.execution.RootEnvironmentFrame.root_environment_instruction_parent.
+Print Assumptions Kcert.Analyses.execution.RootEnvironmentFrame.root_environment_instruction_next.
+Print Assumptions Kcert.Analyses.execution.RootEnvironmentFrame.root_environment_step.
+Print Assumptions Kcert.Analyses.execution.RootEnvironmentFrame.root_environment_at_boundary.
+Print Assumptions Kcert.Analyses.execution.RootEnvironmentFrame.root_result_ids_prefix.
+Print Assumptions Kcert.Analyses.execution.RootEnvironmentFrame.root_environment_run_steps.
+
+Require Import Kcert.Analyses.scheduling.SmallStepRefocus.
+Print Assumptions Kcert.Analyses.scheduling.SmallStepRefocus.source_prefix_frame_initial.
+Print Assumptions Kcert.Analyses.scheduling.SmallStepRefocus.source_prefix_frame_step.
+Print Assumptions Kcert.Analyses.scheduling.SmallStepRefocus.source_prefix_frame_boundary.
+
+Require Import Kcert.Analyses.admission.PoolSetupAdmission.
+Print Assumptions Kcert.Analyses.admission.PoolSetupAdmission.pure_pool_setup_entry.
+Print Assumptions Kcert.Analyses.admission.PoolSetupAdmission.pure_pool_setup_pair.
+Print Assumptions Kcert.Analyses.admission.PoolSetupAdmission.admitted_pool_setup_suffix.
+Print Assumptions Kcert.Analyses.admission.PoolSetupAdmission.admitted_complete_pool_setup.
+
+Require Import Kcert.Analyses.coarsen.CoarsenedPostEntry.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedPostEntry.coarsened_source_post_frame.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedPostEntry.coarsened_source_post_exact.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedPostEntry.coarsened_source_post_void_fragment.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedPostEntry.coarsened_post_member_entry.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedPostEntry.coarsened_source_post_finish_path.
+
+Require Import Kcert.Analyses.coarsen.CoarsenedPoolCorrespondence.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedPoolCorrespondence.coarsened_source_index.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedPoolCorrespondence.coarsened_source_indices_distinct.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedPoolCorrespondence.coarsened_source_index_coordinates.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedPoolCorrespondence.coarsened_launch_population.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedPoolCorrespondence.coarsened_source_index_bound.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedPoolCorrespondence.coarsened_source_index_coverage.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedPoolCorrespondence.coarsened_virtual_context_ordinal.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedPoolCorrespondence.coarsened_complete_context_member.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedPoolCorrespondence.coarsened_pool_member_lookup.
+
+Require Import Kcert.Analyses.coarsen.CoarsenedGroupedPool.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedGroupedPool.coarsened_cell_members.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedGroupedPool.coarsened_cell_members_length.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedGroupedPool.coarsened_cell_member_lookup.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedGroupedPool.coarsened_cell_other_update.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedGroupedPool.coarsened_cell_members_map.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedGroupedPool.coarsened_grouped_pools.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedGroupedPool.coarsened_grouped_lookup.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedGroupedPool.coarsened_grouped_target_update.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedGroupedPool.coarsened_grouped_source_update.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedGroupedPool.coarsened_grouped_paired_update.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedGroupedPool.coarsened_grouped_map.
+
+Require Import Kcert.Analyses.coarsen.CoarsenedPoolFrontier.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedPoolFrontier.coarsened_frontier_reflects.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedPoolFrontier.coarsened_pool_frontier_nonconflicting.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedPoolFrontier.coarsened_reowned_advance_reflects.

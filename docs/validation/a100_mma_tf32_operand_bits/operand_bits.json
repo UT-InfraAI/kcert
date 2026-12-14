@@ -1,0 +1,76 @@
+{
+ "schema": "kdsl.a100-mma-tf32-operand-bits/v1",
+ "premise": "a100_mma_tf32_operand_bits_conformance",
+ "instruction": "mma.sync.aligned.m16n8k8.row.col.f32.tf32.tf32.f32",
+ "created_utc": "2026-11-24T21:13:40.732012+00:00",
+ "seed": 20261124,
+ "gpu": "NVIDIA A100 80GB PCIe, GPU-REDACTED, 580.178.04",
+ "cuda_visible_devices": "1",
+ "compile_command": [
+  "<cuda-toolkit>/bin/nvcc",
+  "-std=c++17",
+  "-O2",
+  "-arch=sm_80",
+  "-shared",
+  "-Xcompiler",
+  "-fPIC",
+  "<repo>/.claude/worktrees/nifty-thompson-fae97c/test/native/a100_mma_tf32_operand_bits.cu",
+  "-o",
+  "/tmp/claude-1068/-mnt-nfs-<user>-kdv--claude-worktrees-nifty-thompson-fae97c/4332ffe0-e59f-4413-b28f-d7fcc2f15a2c/scratchpad/litmus_full/litmus.so"
+ ],
+ "nvcc": "nvcc: NVIDIA (R) Cuda compiler driver\nCopyright (c) 2005-2023 NVIDIA Corporation\nBuilt on Wed_Nov_22_10:17:15_PST_2023\nCuda compilation tools, release 12.3, V12.3.107\nBuild cuda_12.3.r12.3/compiler.33567101_0\n",
+ "source_sha256": {
+  "test/native/a100_mma_tf32_operand_bits.cu": "3c13beaa306719a148b6d311e311fe57cd3704aac99fd39f34e02c0fb030fa7b",
+  "test/native/check_a100_mma_tf32_operand_bits.py": "fecf3a67031bb2650441e43d9df7cd7e27d13350ddddda4ae8e8db467c12ffbf"
+ },
+ "sass_sha256": "030a2f20a2d62c66dcf1da996e8c935ec27161b482ef9e3c36a9689703592b25",
+ "results": {
+  "0": {
+   "family": "every bit pattern",
+   "tiles": 67108864,
+   "outputs": 8589934592,
+   "mismatches": 0,
+   "nan_outputs": 552551100,
+   "first_mismatch": null
+  },
+  "1": {
+   "family": "exponents 100..154, random fraction",
+   "tiles": 67108864,
+   "outputs": 8589934592,
+   "mismatches": 0,
+   "nan_outputs": 0,
+   "first_mismatch": null
+  },
+  "2": {
+   "family": "printed words w + 0x1000 of family 1",
+   "tiles": 67108864,
+   "outputs": 8589934592,
+   "mismatches": 0,
+   "nan_outputs": 0,
+   "first_mismatch": null
+  },
+  "3": {
+   "family": "exponents 0, 1, 254, 255, 100..154",
+   "tiles": 67108864,
+   "outputs": 8589934592,
+   "mismatches": 0,
+   "nan_outputs": 7573727595,
+   "first_mismatch": null
+  },
+  "4": {
+   "family": "negative control: bit 13 flipped",
+   "tiles": 1048576,
+   "outputs": 134217728,
+   "mismatches": 133729749,
+   "nan_outputs": 0,
+   "first_mismatch": {
+    "tile": 775,
+    "lane": 0,
+    "register": 0,
+    "raw_output": "5686528a",
+    "second_output": "5686236a"
+   }
+  }
+ },
+ "passed": true
+}

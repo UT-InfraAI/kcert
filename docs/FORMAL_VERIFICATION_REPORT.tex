@@ -1,0 +1,608 @@
+\documentclass[11pt,letterpaper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,longtable,array}
+\usepackage{xcolor,listings,microtype,hyperref}
+\hypersetup{colorlinks=true,linkcolor=blue!45!black,urlcolor=blue!45!black,
+ citecolor=blue!45!black,pdftitle={Reusable Correctness Proofs for GPU Kernel Transformations},
+ pdfauthor={KCert project}}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.45em}
+\setlength{\emergencystretch}{3em}
+\newcommand{\id}[1]{\nolinkurl{#1}}
+\newcommand{\repo}[1]{\href{https://github.com/ut-infraai/kcert/blob/4c4f59478c0f61489d9e7164bb1b670146b434c2/#1}{\nolinkurl{#1}}}
+\newcommand{\repodir}[1]{\href{https://github.com/ut-infraai/kcert/tree/4c4f59478c0f61489d9e7164bb1b670146b434c2/#1}{\nolinkurl{#1}}}
+\newcommand{\theoremref}[2]{\href{https://github.com/ut-infraai/kcert/blob/4c4f59478c0f61489d9e7164bb1b670146b434c2/#1}{\nolinkurl{#2}}}
+\newcommand{\Out}{\mathsf{Out}}
+\newcommand{\Adm}{\mathsf{Adm}}
+\newcommand{\KRef}{\mathsf{Ref}}
+\newcommand{\MemEq}{\mathrel{\equiv_{\mathrm{bytes}}}}
+\lstset{basicstyle=\ttfamily\footnotesize,columns=fullflexible,
+ keepspaces=true,showstringspaces=false,breaklines=true,
+ frame=single,rulecolor=\color{black!20},backgroundcolor=\color{black!2},
+ aboveskip=0.5em,belowskip=0.5em}
+
+\begin{document}
+\begin{center}
+{\Large\bfseries Reusable Correctness Proofs for\\[0.15em]
+GPU Kernel Transformations}\par
+\vspace{0.45em}
+{\large The KCert Architecture and A100 Case Studies}\par
+\vspace{0.45em}
+KCert project \quad October 8, 2026\\
+{\small Concise technical report; implementation checkpoint \id{4c4f594}}
+\end{center}
+
+\begin{abstract}
+KCert is a Rocq-based compiler framework for GPU kernel optimization.
+An input Multi-Level Intermediate Representation (MLIR) program defines kernel behavior.
+A caller contract states valid input conditions.
+Shared admission rules establish complete modeled execution over that contract.
+Each accepted transformation supplies a new admitted program and a proof of observation refinement.
+The initial A100 model provides conditional execution and legality laws for selected integer and scalar floating-point fragments.
+ReLU and FP32 addition demonstrate reuse of parallelization and width-four vectorization.
+This report explains the guarantee, proof architecture, measured results, and external obligations.
+The main text occupies six pages; the appendix gives interfaces, theorem locations, and reproduction details.
+\end{abstract}
+
+\section{Problem, Approach, and Contributions}
+GPU optimization changes execution order, work assignment, and memory access width.
+A correct rewrite must preserve results for every permitted caller, including empty work, tails, aliases allowed by the contract, and floating-point edge cases.
+KCert places this obligation in reusable compiler components.
+
+The compiler first decodes the exact source and contract into a typed representation.
+It derives bounds and memory facts, constructs admission evidence, and applies registered passes.
+Each successful pass returns checked evidence tied to its actual output program.
+Composition keeps every candidate related to the immutable input source:
+\[
+\text{MLIR + contract}\ \longrightarrow\ \text{admitted source}
+\ \longrightarrow\ \text{proved rewrites}
+\ \longrightarrow\ \text{bound native artifact}.
+\]
+
+The implementation has three principal contributions.
+First, instruction and region admission certificates compose across sequences and nested bounded serial loops.
+Second, one pass interface combines candidate admission, unchanged caller parameters, and complete source refinement.
+Third, target capability contracts make legality conditional on GPU behavior and keep native correspondence obligations explicit.
+Compact memory and participant representations support large buffers and launches without listing every byte or thread during admission.
+
+The demonstrated performance passes cover flat independent pointwise loops.
+The machine model also contains capabilities, such as block barriers and owned memory, that await public compiler integration.
+The current evidence therefore supports a scoped optimization campaign.
+It does not establish arbitrary MLIR support or universal correctness of the external native toolchain.
+Appendices~\ref{app:proofs}--\ref{app:reproduction} give the exact boundaries.
+
+\clearpage
+\section{The Formal Correctness Guarantee}
+Let $P$ be the decoded source, $C$ its caller contract, and $T$ the selected target laws.
+A caller supplies scalar arguments, memory descriptors, and allocation bytes.
+The contract states types, bounds, alignment, permissions, initialization, and separation conditions.
+The source supplies the computation and access expressions.
+A concrete witness establishes that the contract has an allowed caller.
+
+\paragraph{Total admission.}
+The public guarantee is \id{total-contract-domain/v1}.
+Its explanatory form is
+\[
+\Adm_T(C,P):\qquad
+\forall x,\ C(x)\ \Longrightarrow\ P(x)\text{ has a complete modeled execution}.
+\]
+Shared operational results also establish completion of maximal finite executions and exclude infinite execution for the admitted family.
+Fair paused progress has its own stated premises.
+A witness execution tests one input; checker soundness establishes the quantified guarantee.
+Admission remains mandatory in the public workflow.
+
+For example, a contract can bound $0\le n\le256$, provide initialized readable input bytes, and provide a writable separate output view.
+Admission of a loop over $0\le i<n$ derives valid loads and stores from these clauses and the source indices.
+It also establishes finite control and defined selected arithmetic.
+It requires no theorem that names ReLU or describes its output formula.
+
+\paragraph{Observation refinement.}
+Write $\Out_T(P,x)$ for complete source outcomes projected to caller memory.
+For observation relation $R$, accepted candidate $Q$ satisfies
+\[
+\KRef_{T,C,R}(P,Q):\qquad
+\forall x,\ C(x)\Longrightarrow
+\forall o_Q\in\Out_T(Q,x),\ \exists o_P\in\Out_T(P,x),\ R(o_P,o_Q).
+\]
+Current registered passes use exact modeled byte observations, $o_P\MemEq o_Q$.
+The observation includes allocation headers and defined byte cells under the representation relation.
+Owned scratch is retired before caller projection.
+Uninitialized cells carry the model's definedness information.
+
+\paragraph{A common pass certificate.}
+A checked step binds its exact output AST, candidate admission, equality of caller parameters, and refinement to its input stage.
+Transitivity connects a sequence of steps to the original source.
+Candidate admission supplies completion; it prevents an empty outcome set from making refinement vacuous.
+Consequently every permitted caller has modeled source and candidate executions, and every completed candidate observation matches a permitted source observation.
+Target and external implementation premises remain part of the native acceptance theorem.
+
+\clearpage
+\section{Reusable Admission and Transformation Proofs}
+Admission recursively checks source instructions and regions.
+An instruction certificate provides a sufficient execution budget, resulting environment facts, and totality for every environment satisfying its input facts.
+Sequence composition transfers those resulting facts to the next instruction.
+The loop constructor introduces a bounded fresh induction variable and admits its body recursively.
+This supports nested serial loops with empty yields and returns.
+Registered sound rules permit shared extensions; their semantic proofs are compiled into the checker.
+
+The following ReLU body illustrates the source-defined computation:
+\begin{lstlisting}
+scf.for %i = %lower to %n step %step {
+  %x = memref.load %input[%i] : memref<256xf32>
+  %p = arith.cmpf ole, %x, %zero : f32
+  %y = arith.select %p, %zero, %x : f32
+  memref.store %y, %output[%i] : memref<256xf32>
+}
+\end{lstlisting}
+Here \id{lower}, \id{step}, and \id{zero} are constants 0, 1, and positive floating zero.
+This expression defines the signed-zero and NaN behavior used by the study~\cite{arith}.
+
+\begin{center}
+\small
+\begin{tabular}{@{}p{0.30\linewidth}p{0.65\linewidth}@{}}
+\toprule
+Registered pass & Shared correctness argument\\
+\midrule
+\id{integer.add.swap} & Commute checked integer operands and lift equality through the serial source.\\
+\id{integer.multiply.swap} & Apply the corresponding multiplication argument.\\
+\id{loop.parallelize} & Cover each source index once, exclude conflicting iterations, and establish collective completion and observation refinement.\\
+\id{loop.vectorize} & Relate grouped execution to four scalar iterations; preserve lane bytes, alignment fallback, and remaining tail work.\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Parallelization assigns owner $r=bD+t$ and stride $s=GD$ for grid size $G$ and block size $D$.
+Thread $r$ executes indices $r+ks<n$.
+Division and remainder prove coverage and unique ownership.
+Checked access footprints and contract separation establish iteration independence.
+Vectorization groups four consecutive indices, checks actual 16-byte alignment for each view, and retains a scalar fallback and tail.
+The original four-byte caller alignment remains sufficient.
+
+These proofs belong to shared analyses and passes.
+A supported kernel package supplies MLIR, a contract, a witness, and validation data.
+Current performance passes require flat bodies with direct induction-index accesses; a nested program can pass admission while its requested mapping remains unsupported.
+
+\clearpage
+\section{A100 Semantics, Numerics, and the Trust Boundary}
+The initial conditional A100 model is implemented for selected integer and scalar FP16/FP32 fragments.
+Portable interfaces specify launch, memory layout, synchronization, visibility, numerical outcomes, vector transport, and resources.
+The \id{a100_v0} profile supplies their selected instances, including \id{sm_80}, 64-bit indices and addresses, and little-endian storage.
+Transformation proofs consume these contracts as premises.
+A new GPU requires corresponding capability instances and implementation evidence.
+
+Byte memory records allocation identity, live storage, initialization, access permissions, and global or owned address domains.
+Each allocation has one canonical virtual mapping; ordinary aliases through views remain expressible.
+Collective execution models thread contexts, structured continuations, full-block barriers, publication, and progress.
+Complete-launch constructors represent all participants compactly.
+These laws determine when work can move or memory operations can commute.
+
+\paragraph{Floating-point observations.}
+Reference arithmetic defines FP16/FP32 operations and rounding.
+Current public FP32 addition and multiplication use nearest-even semantics with empty fast-math flags.
+Registered mapping and vector passes retain the arithmetic expression and exact reference result bits.
+Loads and stores preserve actual bits, including NaN payloads and zero signs.
+
+For supported flat arithmetic outputs, the native comparator accepts documented arithmetic NaN encodings while requiring exact non-NaN results~\cite{ptx}.
+Input bytes, inactive output, and allocation tails keep exact requirements.
+A generic theorem that automatically derives universal native numerical execution coupling from an arbitrary admitted source remains open.
+Finite arithmetic comparisons supply evidence for recorded executions.
+
+\begin{center}
+\small
+\begin{tabular}{@{}p{0.29\linewidth}p{0.66\linewidth}@{}}
+\toprule
+Boundary & Established evidence and remaining premises\\
+\midrule
+Modeled source and passes & Rocq proofs establish admission and refinement for accepted ASTs under selected target laws.\\
+Extraction and adapters & Restricted extraction, sealed interfaces, identities, and replay bind actual checker results; trusted extraction and decoding correspondence remain.\\
+Native lowering and launch & Receipts bind MLIR, PTX, binary, ABI, device, and inspected resources; external compiler, driver, memory, numerical, and device conformance remain.\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The recorded strict audit checks 3,603 entries without global axioms.
+A separate numerical audit checks 72 exact reviewed mathematical dependency sets.
+These results characterize proof closure under the stated policies.
+They do not discharge the native acceptance theorem's external implementation premises.
+
+\clearpage
+\section{Evaluation: ReLU and FP32 Addition}
+The studies use an A100 80\,GB PCIe GPU with 108 multiprocessors and the pinned native toolchain.
+The ReLU workload contains 1,610,612,736 FP32 elements.
+The addition workload contains 16,777,216 elements.
+Each final comparison has four interleaved rounds and 80 timing samples per operation and scope.
+Recorded benchmark revisions are separate from this report's implementation checkpoint.
+
+\begin{center}
+\small
+\begin{tabular}{@{}llrr@{}}
+\toprule
+Workload & Implementation & Device median (ms) & Host median (ms)\\
+\midrule
+ReLU & Compiler scalar & 8.279040 & 8.286489\\
+     & Compiler vector four & 7.597056 & 7.603041\\
+     & CUDA vector, matched launch & 7.604224 & 7.610005\\
+\addlinespace
+FP32 add & Compiler scalar & 0.134144 & 0.139869\\
+         & Compiler vector four & 0.126976 & 0.132816\\
+         & PyTorch, resident output & 0.128000 & 0.132504\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Device timing uses CUDA events around the launched work.
+Host timing records the corresponding wall-clock launch and completion scope.
+Setup and correctness transfers occur outside those samples.
+Compiler and matched CUDA ReLU use resident buffers.
+The FP32 comparison caches tensor views before timing.
+Output allocation has a separate measurement scope in the archived studies.
+
+Vectorization reduces recorded ReLU device time by 8.24\% and addition time by 5.34\% relative to the compiler scalar versions.
+The matched CUDA ReLU difference is 0.094\%, within the recorded spread.
+The FP32 library and compiler distributions also overlap.
+These data support successful pass reuse and competitive performance on two workloads; they do not establish a broad optimality claim.
+PTX and SASS inspection confirms wide loads and stores in both selected vector binaries.
+
+\paragraph{Correctness and cost.}
+The ReLU suite records 138 small caller cases.
+The arithmetic suite covers 64 addition/multiplication caller cases through three stages, for 192 launches.
+Checks include empty work, all alignment residues used by the suites, incomplete groups, floating edge cases, and complete observations.
+Large-workload checks validate inputs, active and inactive output, and allocation tails.
+
+Recorded ReLU search stages took 751.54 seconds: about 598 seconds were correctness checks and about 17 seconds were measurement.
+Proof development and unrecorded agent reasoning are outside these stage totals.
+The final FP32 stage took 3.464 seconds, including 2.487 seconds of full correctness checks and 0.187 seconds of measurement.
+Large transfers and host oracles explain much of the experiment cost.
+The repository reports preserve raw scope, coverage, and artifact identities.
+
+\clearpage
+\section{Findings, Limitations, and Next Work}
+The central result is reuse of correctness arguments across source programs.
+ReLU required caller conditions and test data after the shared mapping and vector passes existed.
+FP32 addition used the same passes and exposed a distinct numerical observation obligation.
+Nested serial admission then extended source coverage through common instruction and region certificates.
+This supports the intended division of work: kernel authors propose programs and schedules, and compiler engineers prove shared extensions.
+
+\paragraph{Lessons.}
+First, source MLIR must remain the behavioral reference through every optimization.
+Second, admission and pass applicability need separate capability descriptions: accepted source syntax can exceed a pass's fragment.
+Third, compact symbolic bounds, initialization evidence, and complete participants are essential for realistic sizes.
+Fourth, alignment fallback and tails let optimization retain the original caller domain.
+Finally, validation cost must be measured separately from search, build, and kernel execution.
+
+\paragraph{Present boundaries.}
+Public admission covers sequences and bounded nested serial loops with empty region results.
+It supports selected integer/index operations and restricted FP32 pointwise operations over static rank-one views.
+Loop-carried SSA values, branch joins, general layouts, reduction mapping, and barrier/scratch integration require shared compiler extensions.
+Initialization facts currently require complete static initialization of readable views.
+Current performance passes cover flat independent loops.
+The machine baseline excludes further capability gates such as atomics, asynchronous copies, warp collectives, tensor instructions, BF16, and packed quantization.
+
+\paragraph{Development strategy.}
+A multi-kernel campaign should keep immutable source packages under \id{bench/problems/}, with plans, schedules, measurements, and reports in each package.
+When a proposed schedule exceeds current support, an optimizer records its source pattern, premises, expected MLIR, and evidence in \id{study/compiler_requests/}.
+A compiler engineer implements and proves the reusable capability, then validates it on more than one source body.
+The next proposed study is diagonal row scaling, $C_{ij}=A_iB_{ij}$, which exercises nested indexing and broadcast access.
+This report assigns no measured result to that prospective study.
+
+\paragraph{Research context.}
+CompCert demonstrates verified compiler preservation~\cite{compcert}; GPUVerify addresses GPU race and barrier properties~\cite{gpuverify}.
+MLIR supplies extensible compiler representations~\cite{mlir}, and Flocq supplies floating-point proof foundations~\cite{flocq}.
+KernelBench supplies optimization workloads~\cite{kernelbench}.
+KCert brings these concerns into a checked pass workflow with explicit total source admission and target premises.
+The current studies motivate broader workload evaluation and further reduction of external correspondence obligations.
+
+The appendix provides the proof interfaces (A), capability and repository maps (B), validation and reproduction records (C), and references (D).
+\label{main-text-end}
+
+\clearpage
+% After the main text is shipped, page 7 is the first allowed appendix page.
+% Keep this check so later edits preserve the requested six-page main-text limit.
+\ifnum\value{page}>7\relax
+  \PackageError{KCert report}{Main text exceeds six pages}{Move details to the appendix.}
+\fi
+\appendix
+\section{Proof Interfaces and a Worked Compiler Session}\label{app:proofs}
+\subsection{Composable admission}
+The following record is explanatory pseudocode.
+The actual dependent record in \repo{analyses/AdmissionCertificate.v} also binds index width, expected terminator, configuration, execution context, and base memory.
+\begin{lstlisting}
+Record region_admission facts region := {
+  budget : N;
+  total : forall environment memory fuel,
+    environment_models facts environment ->
+    initialized_memory_extension base memory ->
+    sufficient_fuel budget fuel ->
+    exists final,
+      evaluate region environment memory fuel = Returned ([], final)
+      /\ initialized_memory_extension base final
+}.
+\end{lstlisting}
+The initialized extension preserves memory validity and initial definedness.
+Stores can change byte values.
+Observation refinement separately controls allowed changes to observable values.
+Instruction certificates add resulting environment facts and a proof that the actual returned environment models those facts.
+
+Sequence construction composes an instruction's resulting facts with the following region's entry facts.
+The bounded-loop rule checks geometry, a fresh induction identifier, representable index bounds, and an admitted body with an empty yield.
+Loop-local identifiers remain local.
+Budgets use binary natural numbers; source admission does not enumerate concrete iterations.
+Registered rules \id{instruction.total}, \id{index.bounded}, and \id{region.bounded-serial} cover the current fragment.
+A rule extension supplies a proved sound checker through the common interface.
+Public callers cannot install arbitrary proof assertions.
+
+For a nested source, the rule derives row and column bounds from the contract and loop geometry:
+\begin{lstlisting}
+// Explanatory body: statically bounded, flattened rank-one storage.
+scf.for %i = %zero to %rows step %one {
+  %base = arith.muli %i, %width : index
+  scf.for %j = %zero to %cols step %one {
+    %k = arith.addi %base, %j : index
+    %x = memref.load %input[%k] : memref<16xi32>
+    %y = arith.addi %x, %one_i32 : i32
+    memref.store %y, %output[%k] : memref<16xi32>
+  }
+}
+\end{lstlisting}
+With $\mathit{width}=4$ and $0\le\mathit{rows},\mathit{cols}\le4$, the checker derives $0\le k<16$ for executed accesses.
+Initialized input and writable separated output complete the access premises.
+Shared serial operand exchange applies inside this structure.
+The present flat parallelization pass rejects its nested body.
+
+\subsection{Checked steps, composition, and replay}
+The common step in \repo{src/core/SourcePass.v} binds an output normalized module, its checked stage, caller-parameter equality, and a checked refinement proof.
+AST denotes an abstract syntax tree.
+ABI denotes an application binary interface.
+The candidate state stores refinement from the immutable original and a generation identity.
+\id{compose_source_step} combines an accepted step with this state by refinement transitivity.
+Analyses derive facts from the selected AST and decoded caller conditions.
+Proposals bind their sites, generation, and checked parameters; stale proposals are rejected.
+
+A minimal session for the included FP32 package is:
+\begin{lstlisting}
+import json
+from pathlib import Path
+from kcert import Session
+p = Path("bench/micro/pointwise_fp32_add/kcert/a100/default")
+contract = json.loads((p / "contract.json").read_text())
+s = Session(p / "source.mlir", contract, target="a100@v0", device="docs-a100-test")
+s = s.lower("pointwise_add", "loop.parallelize", at=[2], integers=[65535, 256])
+s = s.lower("pointwise_add", "loop.vectorize", at=[9], integers=[4])
+emission, recipe = s.mlir(), s.recipe()
+assert Session.replay(p / "source.mlir", contract, recipe,
+                      device="docs-a100-test").mlir() == emission
+\end{lstlisting}
+Paths refer to the unchanged included source and the immediately preceding rewrite.
+The complete example, \repo{docs/examples/fp32.py}, also checks caller counts and has a native build mode.
+Replay binds the original source, contract, target/device selection, checker identity, and accepted schedule to emitted bytes.
+Native build receipts add external artifacts and resource checks.
+
+\subsection{Selected theorem entry points}
+These names identify implementation entry points at the report checkpoint.
+The source files contain exact hypotheses and dependent parameters.
+\small
+\begin{longtable}{@{}p{0.34\linewidth}p{0.61\linewidth}@{}}
+\toprule
+Property & Theorem or record\\
+\midrule
+\endhead
+Recursive admission & \theoremref{analyses/AdmissionCertificate.v}{instruction_admission}, \theoremref{analyses/AdmissionCertificate.v}{region_admission}, \theoremref{analyses/AdmissionCertificate.v}{admit_sequence}, \theoremref{analyses/LoopComposition.v}{admit_bounded_loop}.\\
+Source family completion & \theoremref{spec/problem/BaselineSource.v}{admitted_family_complete}, \theoremref{spec/problem/BaselineSource.v}{admitted_family_every_maximal_finishes}, \theoremref{spec/problem/BaselineSource.v}{admitted_family_no_infinite_execution}.\\
+Operational schedule equivalence & \theoremref{spec/machine/OperationalConfluence.v}{admitted_maximal_runs_equivalent}.\\
+Refinement composition & \theoremref{spec/problem/SourceRefinement.v}{program_refines_transitive}; \theoremref{core/SourcePass.v}{compose_source_step}.\\
+Iteration independence & \theoremref{analyses/IterationIndependence.v}{iteration_footprints_check_sound}.\\
+Complete participants & \theoremref{analyses/CompleteLaunchInitialization.v}{complete_launch_initialization}, \theoremref{analyses/CompleteLaunchInitialization.v}{complete_launch_initialization_premises_exact}.\\
+Parallelization & \theoremref{forms/loop_parallelize/Admission.v}{prepared_parallel_admitted}; \theoremref{forms/loop_parallelize/Refinement.v}{prepared_parallel_exact_run}, \theoremref{forms/loop_parallelize/Refinement.v}{prepared_parallel_refines}.\\
+Vectorization & \theoremref{forms/loop_vectorize/Admission.v}{prepared_vector_admitted}; \theoremref{forms/loop_vectorize/Execution.v}{prepared_vector_complete_run}; \theoremref{forms/loop_vectorize/Refinement.v}{prepared_vector_common_reference}, \theoremref{forms/loop_vectorize/Refinement.v}{prepared_vector_refines}.\\
+Conditional native acceptance & \theoremref{spec/acceptance/BaselineContracts.v}{external_pipeline_refines_model}, \theoremref{spec/acceptance/BaselineContracts.v}{baseline_native_acceptance}, \theoremref{spec/acceptance/BaselineContracts.v}{baseline_native_fair_acceptance}; \theoremref{spec/acceptance/FloatingContracts.v}{floating_native_acceptance}.\\
+\bottomrule
+\end{longtable}
+\normalsize
+
+\clearpage
+\section{Capabilities, Proof Ownership, and Repository Map}\label{app:capabilities}
+\subsection{Three capability layers}
+A capability in the semantic model can precede an intake rule or an optimization pass.
+The following inventory distinguishes current interfaces.
+\small
+\begin{longtable}{@{}p{0.22\linewidth}p{0.35\linewidth}p{0.36\linewidth}@{}}
+\toprule
+Area & Machine model & Public compiler boundary\\
+\midrule
+\endhead
+Integer and index & Selected typed bitvector operations, operation properties, poison, casts, and 64-bit index interpretation. & Selected constants, arithmetic, logical operations, comparisons, casts, and selection; bounded index addition/multiplication.\\
+Memory & Byte storage, liveness, initialization, permissions, aliases, owned shared/private storage, framing, and retirement. & Static rank-one integer/FP32 views; checked permissions and full readable-view initialization. Broader layouts and owned storage await integration.\\
+Control and launch & Structured regions, continuations, positive 3D launch geometry, contexts, and complete participants. & Serial sequences and bounded nested loops with empty results; generated x-dimensional mapped/grouped loops. Carried values and branch joins await admission rules.\\
+Synchronization & Full-block dynamic barriers, wait/release transitions, publication, causal visibility, and progress premises. & Public barrier and scratch source composition awaits integration.\\
+Floating point & FP16/FP32 classification, exact transport, reference add/multiply/FMA, comparisons, conversions, rounding, and permitted arithmetic outcomes. & FP32 positive zero, nearest-even add/multiply, ordered less-or-equal, and selection. Native arithmetic observation supports a restricted flat descriptor.\\
+Vector transport & Checked lane-byte relations and access events under target transport laws. & Generated width-four \id{i32}/\id{f32} loads/stores, guarded alignment fallback, and scalar tails. General vector intake awaits integration.\\
+Resources & Reservation data, launch constraints, inspected binary usage, loaded limits, and acceptance premises. & Bound resource receipts under the zero-dynamic-shared baseline policy.\\
+\bottomrule
+\end{longtable}
+\normalsize
+
+\subsection{Where shared and kernel-specific work belongs}
+\small
+\begin{longtable}{@{}p{0.29\linewidth}p{0.64\linewidth}@{}}
+\toprule
+Location & Responsibility\\
+\midrule
+\endhead
+\repodir{spec/} & Instruction, memory, execution, observation, target, and acceptance semantics. Portable contracts are in \id{spec/target/}; A100 instances are in \id{spec/profiles/a100_v0/}.\\
+\repodir{analyses/} & Shared admission certificates, bounds, initialization, footprints, participant construction, and checker soundness.\\
+\repodir{core/} & Immutable source families, checked stages, pass composition, resource binding, and registry assembly.\\
+\repodir{forms/} & Reusable transformation packages: preparation, checked applicability, admission, execution, and refinement proofs.\\
+\repodir{extract/}, \repodir{runtime/} & Restricted extracted interfaces; Python compiler, native build, launch, and receipt adapters.\\
+\repodir{bench/problems/} & Per-kernel MLIR, caller contracts, witnesses, workload provenance, tests, optimization plans, schedules, and measured reports.\\
+\repodir{study/compiler_requests/} & Shared extension requests with source patterns, expected output MLIR, legality premises, and cross-kernel validation requirements.\\
+\repodir{test/}, \repodir{ci/} & Formal/public regressions, finite native comparisons, protected paths, extraction policy, and assumption audits.\\
+\repodir{docs/}, \id{outputs/} & Current manual and tracked reports; local generated receipts, binaries, sample data, and large comparison evidence.\\
+\bottomrule
+\end{longtable}
+\normalsize
+
+A new pass first defines an exact checked fragment and rewrite.
+Its package then proves actual candidate execution, admission, caller-domain preservation, and source refinement.
+Registration makes this proved checker callable through the common source API.
+Validation should include rejected premises, empty work, boundaries, aliases where allowed, and more than one body.
+A kernel optimizer records opportunities and measurements; shared production proofs stay with the compiler capability they justify.
+
+\subsection{Numerical observations and remaining coupling}
+The modeled session uses \id{exact-storage-bytes/v1}.
+The supported flat arithmetic native descriptor is \id{arithmetic-nan-outputs/v1}, with the count argument and arithmetic output arguments derived from the source.
+It allows alternate NaN encodings only in active arithmetic result cells.
+The native wrapper preserves the actual resulting bits.
+Mixed or nested arithmetic structures can be admitted in the model while native observation construction rejects them as unsupported.
+
+\repo{analyses/ArithmeticObservation.v} derives the descriptor.
+\repo{core/SourceFloatingObservation.v} provides a lift with a numerical-observation premise.
+Generic automatic construction of that universal execution premise is remaining work.
+Expression reassociation and multiply-add fusion also need an appropriate numerical relation and compositional proof before registration.
+The selected model excludes further hardware contracts for atomics, alternate virtual aliases, asynchronous copies, warp collectives, tensor operations, BF16, and packed quantization.
+
+\clearpage
+\section{Validation and Reproduction Records}\label{app:reproduction}
+\subsection{Evidence and revision scope}
+Implementation links in this report select revision
+\id{4c4f59478c0f61489d9e7164bb1b670146b434c2}.
+The composable-admission implementation is recorded at \id{21e93f0}; the subsequent manual update is \id{4c4f594}.
+The following are recorded results of those checkpoints.
+This report revision changes documentation and does not rerun proof or GPU suites.
+
+\begin{itemize}
+\item The production Rocq build and strict audit passed for 3,603 entries.
+The separate numerical policy passed for 72 exact reviewed dependency sets.
+All 278 protected semantic paths were unchanged.
+\item Composable admission added 11 formal examples and eight API cases.
+The existing 33 source API and four arithmetic API cases also passed.
+The local adapter suite passed 84 tests.
+\item Twenty native comparisons covered two nested integer sources before and after operand exchange, each at five shapes: $(0,4)$, $(4,0)$, $(1,1)$, $(2,3)$, and $(4,4)$.
+\item The manual update checked 1,295 local Markdown links and anchors, ran three modeled tutorials, and checked 11 native tutorial callers.
+\end{itemize}
+See \repo{docs/COMPOSABLE_ADMISSION_VALIDATION.md} and \repo{docs/examples/README.md} for exact scope.
+Finite comparisons exercise actual artifacts and callers.
+The formal pass theorems quantify over the complete checked contract domain.
+
+\subsection{Proof foundations and tools}
+The strict audit requires closure without global axioms for its listed entries.
+Numerical entries use exact per-theorem reviewed dependency sets, which can include:
+\begin{lstlisting}
+ClassicalDedekindReals.sig_forall_dec
+ClassicalDedekindReals.sig_not_dec
+Classical_Prop.classic
+FunctionalExtensionality.functional_extensionality_dep
+\end{lstlisting}
+The numerical policy permits only each entry's specified set.
+It provides no general exemption for a new theorem.
+\repo{docs/FLOATING_FOUNDATIONS.md} documents this boundary.
+
+The proof environment uses Rocq 9.1.1, Flocq 4.2.2, OCaml 4.14.2, and Dune 3.23.1.
+Native tools are LLVM/MLIR 22.1.8, ptxas 12.3.107, and NVIDIA driver 580.178.04.
+Numerical settings disable flush-to-zero and fast-math; floating contraction is off.
+\repo{docs/toolchain_pins.json} records paths and configuration.
+The native studies ran on an NVIDIA A100 80GB PCIe device.
+
+\subsection{Build, audit, and example commands}
+Run these commands at the repository root with the pinned toolchain available.
+The native commands require the recorded hardware environment.
+\begin{lstlisting}
+make source-pass-regression source-public-regression
+python3 ci/check_assumptions.py
+python3 ci/check_admitted.py
+python3 ci/check_extraction.py
+python3 ci/check_protected_paths.py
+python3 -m unittest discover -s test/local -q
+python3 docs/check_manual.py --site
+python3 ci/freeze_core.py
+PYTHONPATH=. python3 docs/examples/quickstart.py
+PYTHONPATH=. python3 docs/examples/fp32.py
+PYTHONPATH=. python3 docs/examples/fp32.py --native
+\end{lstlisting}
+\repo{docs/REPRODUCTION_GUIDE.md} gives isolated-host setup and synchronization instructions.
+
+\subsection{Historical benchmark records}
+The ReLU confirmation ran at
+\id{29b81e851df7973d78c3aca0e02a21deb6b71e1c}, after pass checkpoint
+\id{b9a20f17a3acd8bf1d7c61695db8c9f73c89dbe2}.
+The selected launch is $393216\times1024$; the scalar comparator uses $3145728\times256$.
+The selected vector binary uses 22 registers per thread and zero local, stack, and static shared storage.
+Matched CUDA uses the selected vector launch.
+The device sample standard deviations are 0.005179\,ms for compiler vector, 0.005132\,ms for compiler scalar, and 0.006272\,ms for matched CUDA.
+
+The FP32 addition study selects $16384\times256$ and 38 registers per thread, with zero local, stack, and static shared storage.
+Its scalar comparator uses $65536\times256$.
+The vector and scalar device sample standard deviations are 0.001386\,ms and 0.001629\,ms; resident-output PyTorch is 0.001672\,ms.
+The library is PyTorch 2.9.1+cu128.
+A second vector finalist at $4096\times1024$ has the same recorded device median.
+The measurements do not resolve a winner between those finalists.
+
+ReLU's separately measured allocating-output PyTorch median is 7.683072\,ms; its resident-output median is 15.369216\,ms.
+The FP32 allocating-output median is 0.129024\,ms.
+These scopes have different storage behavior and must retain their labels.
+The workload sizes, measured schedules, input identities, exact receipts, wide-instruction inspection, comparison coverage, and replay commands are in:
+\begin{itemize}
+\item \repo{bench/problems/kernelbench_relu/optimizations/vectorize/REPORT.md}
+\item \repo{bench/problems/pointwise_fp32_add/optimizations/baseline/REPORT.md}
+\item \repo{docs/BENCHMARK_GUIDE.md}
+\end{itemize}
+Large generated evidence remains under \id{outputs/relu-vectorize-agent/20261008/} and \id{outputs/pointwise-fp32/}.
+A source clone requires regeneration of these artifacts.
+The source contract and comparison policy should remain fixed within each measured experiment.
+
+\clearpage
+\section{References}\label{app:references}
+\renewcommand{\refname}{Primary Sources}
+\begin{thebibliography}{9}
+\bibitem{compcert}
+X. Leroy.
+Formal verification of a realistic compiler.
+\emph{Communications of the ACM}, 52(7):107--115, 2009.
+\href{https://doi.org/10.1145/1538788.1538814}{doi:10.1145/1538788.1538814}.
+\url{https://compcert.org/}.
+
+\bibitem{gpuverify}
+A. Betts, N. Chong, A. F. Donaldson, S. Qadeer, and P. Thomson.
+GPUVerify: A Verifier for GPU Kernels.
+\emph{OOPSLA}, pages 113--132, 2012.
+\url{https://www.doc.ic.ac.uk/~afd/homepages/papers/pdfs/2012/OOPSLA.pdf}.
+
+\bibitem{mlir}
+C. Lattner et al.
+MLIR: Scaling Compiler Infrastructure for Domain Specific Computation.
+\emph{CGO}, 2021.
+\url{https://mlir.llvm.org/}.
+
+\bibitem{flocq}
+S. Boldo and G. Melquiond.
+Flocq: A Unified Library for Proving Floating-point Algorithms in Coq.
+\emph{IEEE Symposium on Computer Arithmetic}, pages 243--252, 2011.
+\url{https://guillaume.melquiond.fr/doc/11-arith20-article.pdf}.
+
+\bibitem{kernelbench}
+A. Ouyang, S. Guo, S. Arora, A. L. Zhang, W. Hu, C. R\'e, and A. Mirhoseini.
+KernelBench: Can LLMs Write Efficient GPU Kernels?
+arXiv:2502.10517, 2025.
+\url{https://arxiv.org/abs/2502.10517}.
+
+\bibitem{ptx}
+NVIDIA.
+\emph{Parallel Thread Execution ISA 8.3}, CUDA 12.3.2 documentation archive.
+\url{https://docs.nvidia.com/cuda/archive/12.3.2/parallel-thread-execution/index.html}.
+
+\bibitem{arith}
+LLVM Project.
+\emph{MLIR Arithmetic Dialect}.
+\url{https://mlir.llvm.org/docs/Dialects/ArithOps/}.
+The project experiments use the pinned MLIR 22.1.8 toolchain.
+
+\bibitem{repository}
+KCert project.
+Implementation snapshot \id{4c4f59478c0f61489d9e7164bb1b670146b434c2}, October 8, 2026.
+\url{https://github.com/ut-infraai/kcert/tree/4c4f59478c0f61489d9e7164bb1b670146b434c2}.
+Repository links select this implementation; benchmark reports retain their own measured revisions.
+\end{thebibliography}
+\end{document}

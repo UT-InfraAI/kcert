@@ -1,0 +1,75 @@
+{
+  "schema": "kcert.kernelbench-problem/v1",
+  "problem_id": "kernelbench/level1/33_BatchNorm",
+  "upstream": {
+    "repository": "https://github.com/ScalingIntelligence/KernelBench",
+    "commit": "423217d9fda91e0c2d67e4a43bf62f96f6d104f1",
+    "source_path": "KernelBench/level1/33_BatchNorm.py",
+    "source_sha256": "0b7f5ca58d6ec76a6faef2f583fa84ab2c14c0bfd09e7faf8c6289187a56cfc4",
+    "license": "MIT",
+    "license_sha256": "fb5917dd8e4476fa75e89ef6f03dccf07d4859636bc23c7db50e6c0413887b9e",
+    "evaluator_path": "src/kernelbench/eval.py",
+    "evaluator_sha256": "b42ce1268ec64ee7274db307ab98945c1e868792b54689554014b28c41787ee6"
+  },
+  "benchmark": {
+    "dtype": "float32",
+    "input_shape": [
+      64,
+      64,
+      512,
+      512
+    ],
+    "output_shape": [
+      64,
+      64,
+      512,
+      512
+    ],
+    "operator": "nn.BatchNorm2d(64) in training mode: batch statistics per channel over N*H*W = 2^24 elements, biased variance, eps=1e-5, affine weight 1 and bias 0; running_mean and running_var updated with momentum 0.1 and the unbiased variance",
+    "inputs": "x = torch.rand(64, 64, 512, 512)",
+    "input_bytes": 4294967296,
+    "output_bytes": 4294967296
+  },
+  "observed_operator": {
+    "outputs": [
+      "y",
+      "new_running_mean",
+      "new_running_var"
+    ],
+    "decision": "the evaluator compares only y; the pipeline also computes both updated running statistics as separate caller-visible outputs from the old ones (a functional update, not in place). num_batches_tracked is not computed: with momentum 0.1 it affects no value."
+  },
+  "numerical_contract": {
+    "source": "one-pass shifted-data moments with shift k_c = x[0, c, 0, 0]; each plane viewed as [128, 2048] with 256 packets of 8 adjacent columns, 16384 packets per channel numbered n * 256 + column: zero-initialized two-carry folds over 128 increasing rows, each row adding the pairwise sum of its 8 values of d = x - k_c and of d*d; combine stages fold [f, P/f] blocks by increasing row with fanouts [16, 16]; one increasing fold of 64 values; m1 = t1/D, var = max(t2/D - m1*m1, +0), mean = k_c + m1, denom = sqrt(var + eps); y = (x - mean) / denom with one correctly rounded FP32 division; running_mean' = running_mean*0.9 + mean*0.1, running_var' = running_var*0.9 + ((var*D)/(D-1))*0.1",
+    "algorithm": "shifted-data (assumed-mean) moments, not Welford and not the mean-then-centered two-pass; see README for the source-bound error and its checked per-channel premise",
+    "path_additions": 223,
+    "upstream_criterion": {
+      "rtol": 0.0001,
+      "atol": 0.0001,
+      "equal_nan": false
+    },
+    "boundary": "PyTorch does not specify its CUDA reduction order. KDSL proves each stage exact against its own source; agreement with the actual pinned Model is a separate finite measurement."
+  },
+  "formal_scope": {
+    "small_tree": [
+      2,
+      3,
+      2,
+      16,
+      4,
+      2,
+      2
+    ],
+    "original_tree": [
+      64,
+      64,
+      128,
+      2048,
+      8,
+      16,
+      16
+    ],
+    "pipeline": "runtime.compiler.pipeline.SourcePipeline over 5 exact sessions",
+    "stage_generator": "workload.sources",
+    "kernel_specific_production_proofs": false
+  }
+}

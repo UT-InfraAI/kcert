@@ -1,0 +1,634 @@
+{
+ "div": {
+  "chunks": 16,
+  "device_seconds": 13.714,
+  "inputs": 17200299584,
+  "slots": {
+   "29": {
+    "count": 4182791599,
+    "name": "outside 2^-126<=|b|<=2^126 or a NaN/inf: y = mul.rn(a, r) exactly",
+    "violations": 0,
+    "worst_input": 9187343243904286719,
+    "worst_metric": 0
+   },
+   "30": {
+    "count": 11372005389,
+    "limit": 1,
+    "name": "core: |y-a/b| / (2^-21 |a/b| + 2^-149)",
+    "violations": 0,
+    "within_limit": true,
+    "worst_input": 12934338129782898687,
+    "worst_metric": 0.499999881,
+    "worst_oracle": {
+     "divisor": "0xfe7fffff",
+     "exact_a/b": "7.0064923216240853546186479164",
+     "numerator": "0xb37fffff"
+    }
+   },
+   "31": {
+    "count": 2161165990,
+    "name": "core, subnormal quotient: |y-a/b| / 2^-149",
+    "violations": 0,
+    "worst_input": 9472505749880401719,
+    "worst_metric": 1.28075635,
+    "worst_oracle": {
+     "divisor": "0xc2776f37",
+     "exact_a/b": "1.1644075969745822409868776910",
+     "numerator": "0x837519ca"
+    }
+   },
+   "33": {
+    "count": 1645502596,
+    "name": "infinite result in the core",
+    "violations": 0,
+    "worst_input": 9187343234458714111,
+    "worst_metric": 0
+   },
+   "36": {
+    "count": 8495402,
+    "name": "reciprocal: NaN",
+    "violations": 0,
+    "worst_input": 12884901887,
+    "worst_metric": 0
+   },
+   "37": {
+    "count": 36161,
+    "name": "reciprocal: infinite b",
+    "violations": 0,
+    "worst_input": 9151314451398393856,
+    "worst_metric": 0
+   },
+   "38": {
+    "count": 36421,
+    "name": "reciprocal: zero b",
+    "violations": 0,
+    "worst_input": 864691130602618880,
+    "worst_metric": 0
+   },
+   "39": {
+    "count": 541950735,
+    "name": "reciprocal: infinite result",
+    "violations": 0,
+    "worst_input": 18014400657489920,
+    "worst_metric": 0
+   },
+   "41": {
+    "count": 2002430387,
+    "name": "reciprocal: |b| > 2^126, |r-1/b| / 2^-149",
+    "violations": 0,
+    "worst_input": 9501926719246950399,
+    "worst_metric": 0.984809101,
+    "worst_oracle": {
+     "divisor": "0xfe81dfff",
+     "exact_a/b": "1.5090872005974360136772886384",
+     "numerator": "0x83dda001"
+    }
+   },
+   "42": {
+    "count": 1623361581,
+    "name": "reciprocal: subnormal b",
+    "violations": 0,
+    "worst_input": 9523103100626346032,
+    "worst_metric": 0.486337662,
+    "worst_oracle": {
+     "divisor": "0x80412030",
+     "exact_a/b": "331.87966486101478885119304230",
+     "numerator": "0x8428dbd0"
+    }
+   },
+   "43": {
+    "count": 13023988897,
+    "limit": 1,
+    "name": "reciprocal: declared set (normal b)",
+    "violations": 0,
+    "within_limit": true,
+    "worst_input": 9103765491209588735,
+    "worst_metric": 0.487436265,
+    "worst_oracle": {
+     "divisor": "0xfe01cfff",
+     "exact_a/b": "-1.656791136083906335091451656",
+     "numerator": "0x7e57127a"
+    }
+   }
+  },
+  "violation_samples": [],
+  "violations": 0
+ },
+ "diva": {
+  "chunks": 16,
+  "device_seconds": 6.176,
+  "inputs": 17200299584,
+  "slots": {
+   "34": {
+    "count": 8430545594,
+    "name": "documented div.approx.f32 2-ulp statement: |y-a/b| / ulp(a/b) (diagnostic)",
+    "violations": 2701,
+    "worst_input": 18008734859629756009,
+    "worst_metric": 2.11706781,
+    "worst_oracle": {
+     "divisor": "0xc26cfe69",
+     "exact_a/b": "258393276456012839699819989367",
+     "numerator": "0xf9ebe0f0"
+    }
+   }
+  },
+  "violation_samples": [
+   {
+    "input": "0x24f0e809bff778f2",
+    "result": "0xa4793529",
+    "slot": 34
+   },
+   {
+    "input": "0x7e7ec3b44cff41ec",
+    "result": "0x70ff8168",
+    "slot": 34
+   },
+   {
+    "input": "0x7ef62a013ff74607",
+    "result": "0x7e7ed9f2",
+    "slot": 34
+   },
+   {
+    "input": "0xbe697659fbecf866",
+    "result": "0x1fc35d3",
+    "slot": 34
+   },
+   {
+    "input": "0x2dfe91264b7f3a0a",
+    "result": "0x21ff5697",
+    "slot": 34
+   },
+   {
+    "input": "0x3fdfa591bfecff59",
+    "result": "0xbf71942c",
+    "slot": 34
+   },
+   {
+    "input": "0x166712e02ecffa1",
+    "result": "0x3df8eaf9",
+    "slot": 34
+   },
+   {
+    "input": "0x37fe19c743ff537d",
+    "result": "0x337ec574",
+    "slot": 34
+   },
+   {
+    "input": "0x80f24e6c83777964",
+    "result": "0x3cfaa772",
+    "slot": 34
+   },
+   {
+    "input": "0xa8717eee83776b48",
+    "result": "0x6479df0d",
+    "slot": 34
+   },
+   {
+    "input": "0xbff538ef03f76534",
+    "result": "0xfb7dc060",
+    "slot": 34
+   },
+   {
+    "input": "0x367dd8ac1ecfed5",
+    "result": "0x80fa7563",
+    "slot": 34
+   },
+   {
+    "input": "0x3cf36e9eb0774210",
+    "result": "0xcbfc09eb",
+    "slot": 34
+   },
+   {
+    "input": "0xf97178e23cf7430a",
+    "result": "0xfbfa0175",
+    "slot": 34
+   },
+   {
+    "input": "0x7f7c6c763fff4da9",
+    "result": "0x7efd1cc8",
+    "slot": 34
+   },
+   {
+    "input": "0x69f233a33f7757d5",
+    "result": "0x69faadbb",
+    "slot": 34
+   }
+  ],
+  "violations": 2701
+ },
+ "ex2": {
+  "chunks": 16,
+  "device_seconds": 6.917,
+  "inputs": 4294967296,
+  "slots": {
+   "0": {
+    "count": 16777214,
+    "name": "NaN input -> NaN",
+    "violations": 0,
+    "worst_input": 2147483647,
+    "worst_metric": 0
+   },
+   "1": {
+    "count": 2,
+    "name": "infinite input -> +0 / +inf",
+    "violations": 0,
+    "worst_input": 2139095040,
+    "worst_metric": 0
+   },
+   "2": {
+    "count": 16777216,
+    "name": "zero or subnormal input -> +1",
+    "violations": 0,
+    "worst_input": 8388607,
+    "worst_metric": 0
+   },
+   "3": {
+    "count": 2231107585,
+    "name": "normal-range result: |y-2^t| / (2^-22.5 2^t)",
+    "violations": 0,
+    "worst_input": 1065877597,
+    "worst_metric": 0.865082085,
+    "worst_oracle": {
+     "exact_2^t": "2.0885636144672201120188400558",
+     "input": "0x3f88005d"
+    }
+   },
+   "4": {
+    "count": 1015283711,
+    "name": "subnormal-range result: |y-2^t| / 2^-149",
+    "violations": 0,
+    "worst_input": 3271315466,
+    "worst_metric": 2.3834362,
+    "worst_oracle": {
+     "exact_2^t": "1.0547794082140300228362208915",
+     "input": "0xc2fc500a"
+    }
+   },
+   "6": {
+    "count": 1015021568,
+    "name": "infinite result for a finite input",
+    "violations": 0,
+    "worst_input": 1342177279,
+    "worst_metric": 0
+   },
+   "7": {
+    "count": 2231107585,
+    "name": "diagnostic: |y-2^t| / 2^(floor(t)-22.5)",
+    "violations": 0,
+    "worst_input": 3213492480,
+    "worst_metric": 1.45309305,
+    "worst_oracle": {
+     "exact_2^t": "0.4736339764292219824423175201",
+     "input": "0xbf8a0100"
+    }
+   },
+   "8": {
+    "count": 3246391296,
+    "limit": 1,
+    "name": "declared set: |y-2^t| / (2^-22.5 2^t + 2^-147)",
+    "violations": 0,
+    "within_limit": true,
+    "worst_input": 1065877597,
+    "worst_metric": 0.865082085,
+    "worst_oracle": {
+     "exact_2^t": "2.0885636144672201120188400558",
+     "input": "0x3f88005d"
+    }
+   }
+  },
+  "violation_samples": [],
+  "violations": 0
+ },
+ "exp": {
+  "chunks": 16,
+  "device_seconds": 4.707,
+  "inputs": 4294967296,
+  "slots": {
+   "10": {
+    "count": 16777214,
+    "name": "NaN input -> NaN",
+    "violations": 0,
+    "worst_input": 2147483647,
+    "worst_metric": 0
+   },
+   "11": {
+    "count": 2,
+    "name": "infinite input -> +0 / +inf",
+    "violations": 0,
+    "worst_input": 2139095040,
+    "worst_metric": 0
+   },
+   "12": {
+    "count": 2,
+    "name": "zero input -> 1",
+    "violations": 0,
+    "worst_input": 0,
+    "worst_metric": 0
+   },
+   "13": {
+    "count": 3258020374,
+    "limit": 1,
+    "name": "declared exp bound: |y-e^x| / ((2^-20+2^-23|x|) e^x + 2^-125)",
+    "violations": 0,
+    "within_limit": true,
+    "worst_input": 1110545773,
+    "worst_metric": 0.523602784,
+    "worst_oracle": {
+     "exact_e^x": "19094339705011469887.757410515",
+     "input": "0x4231956d"
+    }
+   },
+   "14": {
+    "count": 2130706432,
+    "name": "diagnostic, |x|<=1: relative error / 2^-22.5",
+    "violations": 0,
+    "worst_input": 1060932317,
+    "worst_metric": 1.04115736,
+    "worst_oracle": {
+     "exact_e^x": "2.0885997920878362338516579791",
+     "input": "0x3f3c8add"
+    }
+   },
+   "16": {
+    "count": 1020169704,
+    "name": "infinite result for a finite input",
+    "violations": 0,
+    "worst_input": 1342177279,
+    "worst_metric": 0
+   }
+  },
+  "violation_samples": [],
+  "violations": 0
+ },
+ "lg2": {
+  "chunks": 16,
+  "device_seconds": 3.159,
+  "inputs": 4294967296,
+  "near_limit_rechecked": [],
+  "slots": {
+   "44": {
+    "count": 16777214,
+    "name": "NaN input -> NaN",
+    "violations": 0,
+    "worst_input": 2147483647,
+    "worst_metric": 0,
+    "worst_result": "0x7fffffff"
+   },
+   "45": {
+    "count": 1,
+    "name": "+inf -> +inf",
+    "violations": 0,
+    "worst_input": 2139095040,
+    "worst_metric": 0,
+    "worst_result": "0x7f800000"
+   },
+   "46": {
+    "count": 2,
+    "name": "zero input -> -inf",
+    "violations": 0,
+    "worst_input": 0,
+    "worst_metric": 0,
+    "worst_result": "0xff800000"
+   },
+   "47": {
+    "count": 2130706433,
+    "name": "negative normal or -inf -> NaN",
+    "violations": 0,
+    "worst_input": 2415919103,
+    "worst_metric": 0,
+    "worst_result": "0x7fffffff"
+   },
+   "48": {
+    "count": 8388607,
+    "name": "negative subnormal -> NaN or -inf",
+    "violations": 0,
+    "worst_input": 2155872255,
+    "worst_metric": 0,
+    "worst_result": "0x7fffffff"
+   },
+   "50": {
+    "count": 8388608,
+    "name": "diagnostic, [1, 2): |y-log2 a| / A, A = 11459177/2^46",
+    "violations": 0,
+    "worst_input": 1065705471,
+    "worst_metric": 0.981469691,
+    "worst_metric_exact": "0.981469682438622856",
+    "worst_oracle": {
+     "input": "0x3f855fff",
+     "result": "0x3d73132c"
+    },
+    "worst_result": "0x3d73132c"
+   },
+   "51": {
+    "count": 2130706432,
+    "limit": 1,
+    "name": "declared set (positive normal): |y-log2 a| / (A + 2^-22 |E|)",
+    "violations": 0,
+    "within_limit": true,
+    "worst_input": 1065705471,
+    "worst_metric": 0.981469691,
+    "worst_metric_exact": "0.981469682438622856",
+    "worst_oracle": {
+     "input": "0x3f855fff",
+     "result": "0x3d73132c"
+    },
+    "worst_result": "0x3d73132c"
+   },
+   "52": {
+    "count": 8388607,
+    "limit": 1,
+    "name": "declared set (positive subnormal, finite result): |y-log2 a| / (A + 2^-22 |E|)",
+    "violations": 0,
+    "within_limit": true,
+    "worst_input": 1093623,
+    "worst_metric": 0.498202741,
+    "worst_metric_exact": "0.498202756058501496",
+    "worst_oracle": {
+     "input": "0x10aff7",
+     "result": "0xc300f076"
+    },
+    "worst_result": "0xc300f076"
+   },
+   "53": {
+    "count": 8388608,
+    "name": "documented statement, [1, 2): |y-log2 a| / 2^-22.6 (diagnostic)",
+    "violations": 0,
+    "worst_input": 1065705471,
+    "worst_metric": 1.01608121,
+    "worst_metric_exact": "1.016081204661048042",
+    "worst_oracle": {
+     "input": "0x3f855fff",
+     "result": "0x3d73132c"
+    },
+    "worst_result": "0x3d73132c"
+   }
+  },
+  "violation_samples": [],
+  "violations": 0
+ },
+ "log": {
+  "chunks": 16,
+  "device_seconds": 4.694,
+  "inputs": 4294967296,
+  "near_limit_rechecked": [],
+  "slots": {
+   "56": {
+    "count": 16777214,
+    "name": "NaN input -> NaN",
+    "violations": 0,
+    "worst_input": 2147483647,
+    "worst_metric": 0,
+    "worst_result": "0x7fffffff"
+   },
+   "57": {
+    "count": 1,
+    "name": "+inf -> +inf",
+    "violations": 0,
+    "worst_input": 2139095040,
+    "worst_metric": 0,
+    "worst_result": "0x7f800000"
+   },
+   "58": {
+    "count": 2,
+    "name": "zero input -> -inf",
+    "violations": 0,
+    "worst_input": 0,
+    "worst_metric": 0,
+    "worst_result": "0xff800000"
+   },
+   "59": {
+    "count": 2130706433,
+    "name": "negative normal or -inf -> NaN",
+    "violations": 0,
+    "worst_input": 2415919103,
+    "worst_metric": 0,
+    "worst_result": "0x7fffffff"
+   },
+   "60": {
+    "count": 8388607,
+    "name": "negative subnormal -> NaN or -inf",
+    "violations": 0,
+    "worst_input": 2155872255,
+    "worst_metric": 0,
+    "worst_result": "0x7fffffff"
+   },
+   "61": {
+    "count": 8388607,
+    "limit": 1,
+    "name": "declared log bound (positive subnormal): |y-ln x| / (2^-23 + 3 2^-24 |E| + 2^-23 |ln x| + 2^-150)",
+    "violations": 0,
+    "within_limit": true,
+    "worst_input": 1928984,
+    "worst_metric": 0.419357747,
+    "worst_metric_exact": "0.419357741167079002",
+    "worst_oracle": {
+     "input": "0x1d6f18",
+     "result": "0xc2b19ce2"
+    },
+    "worst_result": "0xc2b19ce2"
+   },
+   "62": {
+    "count": 2130706432,
+    "limit": 1,
+    "name": "declared log bound (positive normal): |y-ln x| / (2^-23 + 3 2^-24 |E| + 2^-23 |ln x| + 2^-150)",
+    "violations": 0,
+    "within_limit": true,
+    "worst_input": 1065705471,
+    "worst_metric": 0.901090503,
+    "worst_metric_exact": "0.901090511316687769",
+    "worst_oracle": {
+     "input": "0x3f855fff",
+     "result": "0x3d287c97"
+    },
+    "worst_result": "0x3d287c97"
+   },
+   "63": {
+    "count": 2114871900,
+    "name": "diagnostic, |ln x| >= 1: relative error / 2^-23",
+    "violations": 0,
+    "worst_input": 1052114510,
+    "worst_metric": 1.89998722,
+    "worst_metric_exact": "1.899987216199355338",
+    "worst_oracle": {
+     "input": "0x3eb5fe4e",
+     "result": "0xbf8465b7"
+    },
+    "worst_result": "0xbf8465b7"
+   }
+  },
+  "violation_samples": [],
+  "violations": 0
+ },
+ "rcp": {
+  "chunks": 16,
+  "device_seconds": 3.15,
+  "inputs": 4294967296,
+  "slots": {
+   "20": {
+    "count": 16777214,
+    "name": "NaN input -> NaN",
+    "violations": 0,
+    "worst_input": 2147483647,
+    "worst_metric": 0
+   },
+   "21": {
+    "count": 2,
+    "name": "infinite input -> signed zero",
+    "violations": 0,
+    "worst_input": 2139095040,
+    "worst_metric": 0
+   },
+   "22": {
+    "count": 2,
+    "name": "zero input -> signed infinity",
+    "violations": 0,
+    "worst_input": 0,
+    "worst_metric": 0
+   },
+   "23": {
+    "count": 4194304,
+    "name": "infinite result (subnormal divisor only)",
+    "violations": 0,
+    "worst_input": 2097152,
+    "worst_metric": 0
+   },
+   "25": {
+    "count": 33554430,
+    "name": "|b| > 2^126: |y-1/b| / 2^-149",
+    "violations": 0,
+    "worst_input": 2122440703,
+    "worst_metric": 0.984809101,
+    "worst_oracle": {
+     "exact_1/b": "1.1585239236413857611069143459",
+     "input": "0x7e81dfff"
+    }
+   },
+   "26": {
+    "count": 12582910,
+    "name": "subnormal b, finite result: |y-1/b| / 2^(-23-e)",
+    "violations": 0,
+    "worst_input": 4268080,
+    "worst_metric": 0.486337662,
+    "worst_oracle": {
+     "exact_1/b": "167200203921430699642261387960",
+     "input": "0x412030"
+    }
+   },
+   "27": {
+    "count": 4227858434,
+    "limit": 1,
+    "name": "declared set (normal b): |y-1/b| / 2^(-23-e)",
+    "violations": 0,
+    "within_limit": true,
+    "worst_input": 260165631,
+    "worst_metric": 0.487436265,
+    "worst_oracle": {
+     "exact_1/b": "78121952769357601696207865624.",
+     "input": "0xf81cfff"
+    }
+   }
+  },
+  "violation_samples": [],
+  "violations": 0
+ }
+}

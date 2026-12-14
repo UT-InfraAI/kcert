@@ -1,0 +1,165 @@
+{
+ "n": 44,
+ "name": "MiniGPTBlock",
+ "track": "strict",
+ "class": "strict",
+ "window": "i1445m/l3",
+ "source": "i1445m/l3/44/beam.json",
+ "compiler": {
+  "executable_sha256": "825936fe43fe42866857a162ae11e9cffd4d4870331b97f7901696466b7bbf54",
+  "profile": "h100@v0"
+ },
+ "code": {
+  "main": "c9b0e36ff6813622f235dffd4115b11eb2ff2e21",
+  "branch": "main a193ed865 l3-autotune (#1475 merged as 6f7b6ce43: #1445 E1 + E2-LN, the tied-sampling fix)",
+  "tuner_main": "a193ed86508096fe2887f1fb635db0cb8c3c4baa",
+  "layering": "the GH200 snapshot of main c9b0e36ff (every tracked file, and its sealed compilers) as one hard-linked tree, with the 10 l3-autotune files that differ on main a193ed865 replaced (rm + cp): beam.py, engine.py, family_bmm.py, family_conv.py, family_pool.py, family_reduce.py, fusion_inline.py, plans.py, rows.py, wgmma_rne.py; all 38 l3-autotune Python/recipes files equal main a193ed865 (sha256 checked); runtime/ and bench/ are c9b0e36ff's",
+  "runs_changed_files": [
+   "study/compiler_requests/l3-autotune/*.py (main a193ed865)"
+  ],
+  "compiler_sha256": "825936fe43fe42866857a162ae11e9cffd4d4870331b97f7901696466b7bbf54",
+  "profile": "h100@v0",
+  "emission": "every kernel of the recorded candidates and controls (#28, #30, #32, #43, #44) lowers and emits identically with this compiler and with a current-main build (main a193ed865 + #1474); i1445b-emit/compare-*.json",
+  "settings": "strict, seeds 1907 1234, --class-references; each row next to its same-window control ctl/<N> = the standing record configuration (i1424) --confirm-only, no flags (#30: --pin-host-scalars). Rows: #32 r-32 (no flags: the raw-order and inline groups decode unconditionally), #44 e1-44, #28 k-28, #30 k-30 (see runs). Raw runs: i1445b-32, i1445b-44, i1445b-2830.",
+  "runs": {
+   "32": {
+    "env": {},
+    "beam_py": "beam.py --tracks strict --class-references --start <e2-32: the configuration of a 2-round KDSL_L3_INLINE=1 KDSL_LAYERNORM_RAW=1 search from the i1424 configuration with every layernorm_row raw> --rounds 0"
+   },
+   "44": {
+    "env": {
+     "KDSL_L3_INLINE": "1"
+    },
+    "beam_py": "beam.py --tracks strict --class-references --start <the i1424 configuration with the NewGELU F1 pairs 21:2, 23:2, 25:2 split> --rounds 3"
+   },
+   "28": {
+    "env": {},
+    "beam_py": "beam.py --tracks strict --class-references --start <the i1445 F3 + E2-LN candidate (i1445/e2-28)> --rounds 0"
+   },
+   "30": {
+    "env": {
+     "KDSL_L3_TIED_GROUPS": "1000000"
+    },
+    "beam_py": "beam.py --tracks strict --class-references --start <the i1445 E1 untied candidate (i1445/e1u-30)> --rounds 0 --pin-host-scalars"
+   }
+  }
+ },
+ "decision": "below",
+ "model_tier": "tight",
+ "ratios": {
+  "1907": {
+   "events": 0.921,
+   "graphs": 0.9173,
+   "host": 0.9205
+  },
+  "1234": {
+   "events": 0.9206,
+   "graphs": 0.9172,
+   "host": 0.9204
+  }
+ },
+ "medians_ms": {
+  "1907": {
+   "events": {
+    "kdsl": 25.096895,
+    "eager_fp32": 29.085649,
+    "compile_fp32": 23.114976
+   },
+   "graphs": {
+    "kdsl": 25.067649,
+    "eager_fp32": 29.008736,
+    "compile_fp32": 22.993312
+   },
+   "host": {
+    "kdsl": 25.106348,
+    "eager_fp32": 29.087898,
+    "compile_fp32": 23.111381
+   }
+  },
+  "1234": {
+   "events": {
+    "kdsl": 25.096048,
+    "eager_fp32": 29.081312,
+    "compile_fp32": 23.104033
+   },
+   "graphs": {
+    "kdsl": 25.05976,
+    "eager_fp32": 29.009104,
+    "compile_fp32": 22.985697
+   },
+   "host": {
+    "kdsl": 25.103916,
+    "eager_fp32": 29.083385,
+    "compile_fp32": 23.105302
+   }
+  }
+ },
+ "errors": [
+  {
+   "seed": 1907,
+   "guards_intact": true,
+   "class": {
+    "fp32": 0.016655,
+    "compile_fp32": 0.01907
+   },
+   "state_class": {
+    "fp32": 0.0
+   },
+   "fp64": 0.028591,
+   "state_fp64": 0.0,
+   "fp32_vs_fp64": 0.026521,
+   "state_fp32_vs_fp64": 0.0,
+   "eager_tf32_vs_fp64": 7.588925,
+   "state_eager_tf32_vs_fp64": 0.0
+  },
+  {
+   "seed": 1234,
+   "guards_intact": true,
+   "class": {
+    "fp32": 0.013109,
+    "compile_fp32": 0.014208
+   },
+   "state_class": {
+    "fp32": 0.0
+   },
+   "fp64": 0.025955,
+   "state_fp64": 0.0,
+   "fp32_vs_fp64": 0.026318,
+   "state_fp32_vs_fp64": 0.0,
+   "eager_tf32_vs_fp64": 7.498776,
+   "state_eager_tf32_vs_fp64": 0.0
+  }
+ ],
+ "run": {
+  "env": {
+   "KDSL_L3_INLINE": "1"
+  },
+  "beam_py": "beam.py --tracks strict --class-references --start <the i1424 configuration with the NewGELU F1 pairs 21:2, 23:2, 25:2 split> --rounds 3"
+ },
+ "rewrites": {
+  "hoisted": 0,
+  "counters": 0,
+  "concat_recurrences": 0,
+  "dead": 0
+ },
+ "groups": [
+ {"count":2,"first":0,"plan":{"kind":"layernorm_row","lanes":32,"mean_order":"shifted","steps":24,"warps":2}},
+ {"count":1,"first":2,"plan":{"kind":"gemm_tiles","tile":[128,128,16,32,64,4,2]}},
+ {"count":1,"first":3,"plan":{"block":256,"grid":65535,"kind":"elementwise"}},
+ {"count":1,"first":4,"plan":{"block":256,"grid":864,"kind":"elementwise"}},
+ {"count":1,"first":5,"plan":{"kind":"bmm_tiles","tile":[64,128,8,32,64,4,2]}},
+ {"count":1,"first":6,"plan":{"block":512,"grid":864,"kind":"elementwise"}},
+ {"count":2,"first":7,"plan":{"block":256,"grid":65535,"kind":"elementwise"}},
+ {"count":2,"first":9,"plan":{"kind":"softmax_row","lanes":32,"order":"single","packet":1,"reciprocal":true,"steps":16,"warps":4}},
+ {"count":1,"first":11,"plan":{"block":256,"grid":65535,"kind":"elementwise"}},
+ {"count":1,"first":12,"plan":{"kind":"bmm_tiles","tile":[128,48,16,32,48,8,2]}},
+ {"count":1,"first":13,"plan":{"block":256,"grid":65535,"kind":"elementwise"}},
+ {"count":1,"first":14,"plan":{"kind":"gemm_tiles","tile":[128,128,16,32,64,4,2]}},
+ {"count":1,"first":15,"plan":{"block":256,"grid":65535,"kind":"elementwise"}},
+ {"count":2,"first":16,"plan":{"kind":"layernorm_row","lanes":32,"mean_order":"shifted","steps":24,"warps":2}},
+ {"count":1,"first":18,"plan":{"kind":"gemm_tiles","tile":[128,128,16,32,64,4,2]}},
+ {"count":8,"first":19,"plan":{"kind":"inline","plans":[{"block":256,"grid":65535,"kind":"elementwise"},{"block":256,"grid":65535,"kind":"elementwise"},{"block":256,"grid":65535,"kind":"elementwise"},{"block":256,"grid":65535,"kind":"elementwise"},{"block":256,"grid":65535,"kind":"elementwise"},{"block":256,"grid":65535,"kind":"elementwise"},{"block":256,"grid":65535,"kind":"elementwise"},{"block":256,"grid":65535,"kind":"elementwise"}],"producers":[19,20,21,22,23,24,25]}},
+ {"count":1,"first":27,"plan":{"kind":"gemm_tiles","tile":[128,128,16,32,64,4,2]}},
+ {"count":1,"first":28,"plan":{"block":256,"grid":65535,"kind":"elementwise"}}
+ ]
+}

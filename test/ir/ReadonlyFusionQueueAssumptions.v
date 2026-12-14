@@ -1,0 +1,64 @@
+
+From Kcert.Analyses Require Import prefix.InferredPrefixTrail.
+Print Assumptions Kcert.Analyses.prefix.InferredPrefixTrail.observed_thread_path.
+Print Assumptions Kcert.Analyses.prefix.InferredPrefixTrail.complete_prefix_has_observed_path.
+Print Assumptions Kcert.Analyses.prefix.InferredPrefixTrail.observed_thread_path_reference.
+Print Assumptions Kcert.Analyses.prefix.InferredPrefixTrail.observed_thread_path_execution.
+Print Assumptions Kcert.Analyses.prefix.InferredPrefixTrail.observed_finished_path.
+Print Assumptions Kcert.Analyses.prefix.InferredPrefixTrail.observed_prefix_boundary.
+Print Assumptions Kcert.Analyses.prefix.InferredPrefixTrail.write_trail.
+Print Assumptions Kcert.Analyses.prefix.InferredPrefixTrail.reference_trace_write_projection.
+Print Assumptions Kcert.Analyses.prefix.InferredPrefixTrail.inferred_prefix_trail.
+Print Assumptions Kcert.Analyses.prefix.InferredPrefixTrail.inferred_prefix_trail_initial.
+Print Assumptions Kcert.Analyses.prefix.InferredPrefixTrail.inferred_prefix_trail_at_boundary.
+Print Assumptions Kcert.Analyses.prefix.InferredPrefixTrail.inferred_prefix_trail_cursor.
+Print Assumptions Kcert.Analyses.prefix.InferredPrefixTrail.inferred_prefix_trail_enabled.
+Print Assumptions Kcert.Analyses.prefix.InferredPrefixTrail.inferred_prefix_trail_follows_actual_step.
+Print Assumptions Kcert.Analyses.prefix.InferredPrefixTrail.inferred_prefix_trail_writes_step.
+Print Assumptions Kcert.Analyses.prefix.InferredPrefixTrail.ObservedThreadDone.
+Print Assumptions Kcert.Analyses.prefix.InferredPrefixTrail.ObservedThreadStep.
+Print Assumptions Kcert.Analyses.prefix.InferredPrefixTrail.InferredPrefixTrail.
+
+From Kcert.Analyses Require Import scheduling.PendingOwnerQueue.
+Print Assumptions Kcert.Analyses.scheduling.PendingOwnerQueue.pending_owner_queue.
+Print Assumptions Kcert.Analyses.scheduling.PendingOwnerQueue.pending_owner_queue_member.
+Print Assumptions Kcert.Analyses.scheduling.PendingOwnerQueue.pending_owner_queue_head.
+Print Assumptions Kcert.Analyses.scheduling.PendingOwnerQueue.pending_owner_queue_remove_other.
+Print Assumptions Kcert.Analyses.scheduling.PendingOwnerQueue.pending_owner_queue_none.
+Print Assumptions Kcert.Analyses.scheduling.PendingOwnerQueue.pending_owner_frame_discharge.
+Print Assumptions Kcert.Analyses.scheduling.PendingOwnerQueue.released_block_has_no_pending_publications.
+Print Assumptions Kcert.Analyses.scheduling.PendingOwnerQueue.released_block_access_independent.
+Print Assumptions Kcert.Analyses.scheduling.PendingOwnerQueue.valid_workgroup_event_block.
+Print Assumptions Kcert.Analyses.scheduling.PendingOwnerQueue.released_block_actual_access_independent.
+Print Assumptions Kcert.Analyses.scheduling.PendingOwnerQueue.pending_queues_include_all_entries.
+Print Assumptions Kcert.Analyses.scheduling.PendingOwnerQueue.pending_owner_queue_tail_keeps_entries.
+
+From Kcert.Analyses Require Import publication.InferredPublicationStep.
+Print Assumptions Kcert.Analyses.publication.InferredPublicationStep.inferred_publication_step.
+
+From Kcert.Test.ir Require Import PrefixTrailQueueRegression.
+Print Assumptions Kcert.Test.ir.PrefixTrailQueueRegression.actual_nested_fused_prefix_has_a_faithful_write_trail.
+Print Assumptions Kcert.Test.ir.PrefixTrailQueueRegression.nested_trail_replays_after_peer_writes.
+Print Assumptions Kcert.Test.ir.PrefixTrailQueueRegression.second_owner.
+Print Assumptions Kcert.Test.ir.PrefixTrailQueueRegression.second_event.
+Print Assumptions Kcert.Test.ir.PrefixTrailQueueRegression.owned_pending.
+Print Assumptions Kcert.Test.ir.PrefixTrailQueueRegression.second_owner_step.
+Print Assumptions Kcert.Test.ir.PrefixTrailQueueRegression.second_owner_after_first.
+Print Assumptions Kcert.Test.ir.PrefixTrailQueueRegression.owners_have_an_actual_pending_frame.
+Print Assumptions Kcert.Test.ir.PrefixTrailQueueRegression.each_participant_has_its_own_ordered_queue.
+Print Assumptions Kcert.Test.ir.PrefixTrailQueueRegression.a_participant_can_pass_an_independent_peer_publication.
+Print Assumptions Kcert.Test.ir.PrefixTrailQueueRegression.a_participant_keeps_its_own_publication_order.
+Print Assumptions Kcert.Test.ir.PrefixTrailQueueRegression.a_ready_participant_still_has_a_peer_in_its_block.
+Print Assumptions Kcert.Test.ir.PrefixTrailQueueRegression.other_block_read.
+Print Assumptions Kcert.Test.ir.PrefixTrailQueueRegression.a_released_other_block_can_access_its_own_scratch.
+Print Assumptions Kcert.Test.ir.PrefixTrailQueueRegression.an_empty_release_queue_has_no_pending_owner_in_that_block.
+Print Assumptions Kcert.Test.ir.PrefixTrailQueueRegression.single_publication_root.
+Print Assumptions Kcert.Test.ir.PrefixTrailQueueRegression.single_publication_start.
+Print Assumptions Kcert.Test.ir.PrefixTrailQueueRegression.single_publication_end.
+Print Assumptions Kcert.Test.ir.PrefixTrailQueueRegression.single_publication_event.
+Print Assumptions Kcert.Test.ir.PrefixTrailQueueRegression.single_publication_after.
+Print Assumptions Kcert.Test.ir.PrefixTrailQueueRegression.single_publication_actual_step.
+Print Assumptions Kcert.Test.ir.PrefixTrailQueueRegression.single_publication_actual_trail.
+Print Assumptions Kcert.Test.ir.PrefixTrailQueueRegression.single_publication_pending_frame.
+Print Assumptions Kcert.Test.ir.PrefixTrailQueueRegression.one_actual_publication_step_consumes_its_trail_and_owner_queue.
+Print Assumptions Kcert.Test.ir.PrefixTrailQueueRegression.the_completed_publication_has_no_remaining_observations.

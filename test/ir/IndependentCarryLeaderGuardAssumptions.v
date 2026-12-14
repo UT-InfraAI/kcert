@@ -1,0 +1,14 @@
+(** Closed audit of actual dynamic source bounds and leader guard selection. *)
+Require Import Kcert.Analyses.correspondence.CanonicalActiveGuard.
+Print Assumptions Kcert.Analyses.correspondence.CanonicalActiveGuard.actual_prefix_scalar_pair_value.
+Print Assumptions Kcert.Analyses.correspondence.CanonicalActiveGuard.canonical_unsigned_less_true.
+Print Assumptions Kcert.Analyses.correspondence.CanonicalActiveGuard.actual_canonical_active_guard.
+Print Assumptions Kcert.Analyses.correspondence.CanonicalActiveGuard.canonical_unsigned_less_zero_not_one.
+Print Assumptions Kcert.Analyses.correspondence.CanonicalActiveGuard.actual_canonical_zero_row_guard.
+Require Import Kcert.Forms.distribute_carries.IndependentCarrySourceControls.
+Print Assumptions Kcert.Forms.distribute_carries.IndependentCarrySourceControls.actual_independent_source_root_controls.
+Require Import Kcert.Forms.distribute_carries.IndependentCarrySetupAgreement.
+Print Assumptions Kcert.Forms.distribute_carries.IndependentCarrySetupAgreement.actual_independent_setup_parent_agreement.
+Print Assumptions Kcert.Forms.distribute_carries.IndependentCarrySetupAgreement.independent_candidate_roles_origin.
+Print Assumptions Kcert.Forms.distribute_carries.IndependentCarrySetupAgreement.actual_independent_setup_guard_controls.
+Print Assumptions Kcert.Forms.distribute_carries.IndependentCarrySetupAgreement.actual_independent_active_leader_guard.

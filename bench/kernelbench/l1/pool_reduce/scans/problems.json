@@ -1,0 +1,194 @@
+{
+  "cumprod": {
+    "schema": "kcert.kernelbench-problem/v1",
+    "problem_id": "kernelbench/level1/90_cumprod",
+    "upstream": {
+      "repository": "https://github.com/ScalingIntelligence/KernelBench",
+      "commit": "423217d9fda91e0c2d67e4a43bf62f96f6d104f1",
+      "source_path": "KernelBench/level1/90_cumprod.py",
+      "source_sha256": "17408793b4846d75bef22fff5c2a16c7d836409eabc0476c8060f75183a64665",
+      "license": "MIT",
+      "license_sha256": "fb5917dd8e4476fa75e89ef6f03dccf07d4859636bc23c7db50e6c0413887b9e",
+      "evaluator_path": "src/kernelbench/eval.py",
+      "evaluator_sha256": "b42ce1268ec64ee7274db307ab98945c1e868792b54689554014b28c41787ee6"
+    },
+    "benchmark": {
+      "dtype": "float32",
+      "shape": [
+        32768,
+        32768
+      ],
+      "scan_dimension": 1,
+      "output_shape": [
+        32768,
+        32768
+      ],
+      "input_bytes": 4294967296,
+      "output_bytes": 4294967296
+    },
+    "numerical_contract": {
+      "source": "inclusive product per row: carry starts at FP32 1.0, one rounded FP32 multiplication per increasing column, each partial stored",
+      "upstream_criterion": {
+        "rtol": 0.0001,
+        "atol": 0.0001,
+        "equal_nan": false
+      },
+      "boundary": "The upstream Python operator does not specify a CUDA scan order. Finite comparison to the actual pinned Model is separate from the KDSL exact source-refinement proof; no universal PyTorch implementation equivalence is claimed."
+    },
+    "formal_scope": {
+      "small_source_capacity": [
+        3,
+        5
+      ],
+      "full_fixture_generator": "workload.fixture",
+      "source": "fixtures/cumprod/source.mlir",
+      "contract": "fixtures/cumprod/contract.json",
+      "kernel_specific_production_proofs": false
+    },
+    "starting_revision": "af174825"
+  },
+  "reverse": {
+    "schema": "kcert.kernelbench-problem/v1",
+    "problem_id": "kernelbench/level1/91_cumsum_reverse",
+    "upstream": {
+      "repository": "https://github.com/ScalingIntelligence/KernelBench",
+      "commit": "423217d9fda91e0c2d67e4a43bf62f96f6d104f1",
+      "source_path": "KernelBench/level1/91_cumsum_reverse.py",
+      "source_sha256": "170f4bb30f01abdec9b149d78a816e66bdc93967253ade8244dca1b8372038fd",
+      "license": "MIT",
+      "license_sha256": "fb5917dd8e4476fa75e89ef6f03dccf07d4859636bc23c7db50e6c0413887b9e",
+      "evaluator_path": "src/kernelbench/eval.py",
+      "evaluator_sha256": "b42ce1268ec64ee7274db307ab98945c1e868792b54689554014b28c41787ee6"
+    },
+    "benchmark": {
+      "dtype": "float32",
+      "shape": [
+        32768,
+        32768
+      ],
+      "scan_dimension": 1,
+      "output_shape": [
+        32768,
+        32768
+      ],
+      "input_bytes": 4294967296,
+      "output_bytes": 4294967296
+    },
+    "numerical_contract": {
+      "source": "inclusive sum per row in decreasing column order: carry starts at FP32 negative zero, one rounded FP32 addition per element from the last column down, each partial stored",
+      "upstream_criterion": {
+        "rtol": 0.0001,
+        "atol": 0.0001,
+        "equal_nan": false
+      },
+      "boundary": "The upstream Python operator does not specify a CUDA scan order. Finite comparison to the actual pinned Model is separate from the KDSL exact source-refinement proof; no universal PyTorch implementation equivalence is claimed."
+    },
+    "formal_scope": {
+      "small_source_capacity": [
+        3,
+        5
+      ],
+      "full_fixture_generator": "workload.fixture",
+      "source": "fixtures/reverse/source.mlir",
+      "contract": "fixtures/reverse/contract.json",
+      "kernel_specific_production_proofs": false
+    },
+    "starting_revision": "af174825"
+  },
+  "exclusive": {
+    "schema": "kcert.kernelbench-problem/v1",
+    "problem_id": "kernelbench/level1/92_cumsum_exclusive",
+    "upstream": {
+      "repository": "https://github.com/ScalingIntelligence/KernelBench",
+      "commit": "423217d9fda91e0c2d67e4a43bf62f96f6d104f1",
+      "source_path": "KernelBench/level1/92_cumsum_exclusive.py",
+      "source_sha256": "ec1551c196130f5d7fae707f0750016c35b988e76aa3f1657da4347f463ced86",
+      "license": "MIT",
+      "license_sha256": "fb5917dd8e4476fa75e89ef6f03dccf07d4859636bc23c7db50e6c0413887b9e",
+      "evaluator_path": "src/kernelbench/eval.py",
+      "evaluator_sha256": "b42ce1268ec64ee7274db307ab98945c1e868792b54689554014b28c41787ee6"
+    },
+    "benchmark": {
+      "dtype": "float32",
+      "shape": [
+        32768,
+        32768
+      ],
+      "scan_dimension": 1,
+      "output_shape": [
+        32768,
+        32768
+      ],
+      "input_bytes": 4294967296,
+      "output_bytes": 4294967296
+    },
+    "numerical_contract": {
+      "source": "exclusive sum per row: column 0 stores +0.0; column j>0 stores the carry after j rounded FP32 additions of columns 0..j-1 from a +0.0 carry",
+      "upstream_criterion": {
+        "rtol": 0.0001,
+        "atol": 0.0001,
+        "equal_nan": false
+      },
+      "boundary": "The upstream Python operator does not specify a CUDA scan order. Finite comparison to the actual pinned Model is separate from the KDSL exact source-refinement proof; no universal PyTorch implementation equivalence is claimed."
+    },
+    "formal_scope": {
+      "small_source_capacity": [
+        3,
+        5
+      ],
+      "full_fixture_generator": "workload.fixture",
+      "source": "fixtures/exclusive/source.mlir",
+      "contract": "fixtures/exclusive/contract.json",
+      "kernel_specific_production_proofs": false
+    },
+    "starting_revision": "af174825"
+  },
+  "masked": {
+    "schema": "kcert.kernelbench-problem/v1",
+    "problem_id": "kernelbench/level1/93_masked_cumsum",
+    "upstream": {
+      "repository": "https://github.com/ScalingIntelligence/KernelBench",
+      "commit": "423217d9fda91e0c2d67e4a43bf62f96f6d104f1",
+      "source_path": "KernelBench/level1/93_masked_cumsum.py",
+      "source_sha256": "8b1591c5c8242968acc0677a4a1308b7a704534724782c3858b4cb0b10828769",
+      "license": "MIT",
+      "license_sha256": "fb5917dd8e4476fa75e89ef6f03dccf07d4859636bc23c7db50e6c0413887b9e",
+      "evaluator_path": "src/kernelbench/eval.py",
+      "evaluator_sha256": "b42ce1268ec64ee7274db307ab98945c1e868792b54689554014b28c41787ee6"
+    },
+    "benchmark": {
+      "dtype": "float32",
+      "shape": [
+        32768,
+        32768
+      ],
+      "scan_dimension": 1,
+      "output_shape": [
+        32768,
+        32768
+      ],
+      "input_bytes": 5368709120,
+      "output_bytes": 4294967296
+    },
+    "numerical_contract": {
+      "source": "inclusive sum per row of x*uitofp(mask): one rounded FP32 multiplication by 0.0 or 1.0 and one rounded FP32 addition per increasing column from a negative-zero carry, each partial stored",
+      "upstream_criterion": {
+        "rtol": 0.0001,
+        "atol": 0.0001,
+        "equal_nan": false
+      },
+      "boundary": "The upstream Python operator does not specify a CUDA scan order. Finite comparison to the actual pinned Model is separate from the KDSL exact source-refinement proof; no universal PyTorch implementation equivalence is claimed."
+    },
+    "formal_scope": {
+      "small_source_capacity": [
+        3,
+        5
+      ],
+      "full_fixture_generator": "workload.fixture",
+      "source": "fixtures/masked/source.mlir",
+      "contract": "fixtures/masked/contract.json",
+      "kernel_specific_production_proofs": false
+    },
+    "starting_revision": "af174825"
+  }
+}

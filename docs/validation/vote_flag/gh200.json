@@ -1,0 +1,118 @@
+{
+ "device": "NVIDIA GH200 120GB",
+ "cubin_sha256": "3a19e21382f91209b2c5159155c73b21e414160b16e4070411b7daaf119055c4",
+ "tests": {
+  "SAME_ROLE": {
+   "hazard": {
+    "wrong": 90568672,
+    "split_rounds": 1323414,
+    "thread_rounds": 270336000
+   },
+   "control": {
+    "wrong": 0,
+    "split_rounds": 0,
+    "thread_rounds": 270336000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "OTHER_ROLE": {
+   "hazard": {
+    "wrong": 135168000,
+    "split_rounds": 0,
+    "thread_rounds": 135168000
+   },
+   "control": {
+    "wrong": 0,
+    "split_rounds": 0,
+    "thread_rounds": 135168000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "WRONG_BAR": {
+   "hazard": {
+    "wrong": 135168000,
+    "split_rounds": 0,
+    "thread_rounds": 135168000
+   },
+   "control": {
+    "wrong": 0,
+    "split_rounds": 0,
+    "thread_rounds": 135168000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "OVERWRITE": {
+   "hazard": {
+    "wrong": 70637408,
+    "split_rounds": 749671,
+    "thread_rounds": 135168000
+   },
+   "control": {
+    "wrong": 0,
+    "split_rounds": 0,
+    "thread_rounds": 135168000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "STALE": {
+   "hazard": {
+    "wrong": 135168000,
+    "split_rounds": 0,
+    "thread_rounds": 135168000
+   },
+   "control": {
+    "wrong": 0,
+    "split_rounds": 0,
+    "thread_rounds": 135168000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "PARTIAL": {
+   "hazard": {
+    "wrong": 135117696,
+    "split_rounds": 0,
+    "thread_rounds": 270336000
+   },
+   "control": {
+    "wrong": 0,
+    "split_rounds": 0,
+    "thread_rounds": 270336000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "BARE_VOTE": {
+   "hazard": {
+    "wrong": 101452896,
+    "split_rounds": 1056801,
+    "thread_rounds": 270336000
+   },
+   "control": {
+    "wrong": 0,
+    "split_rounds": 0,
+    "thread_rounds": 270336000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "P7_VOTE": {
+   "hazard": {
+    "wrong": 193617344,
+    "split_rounds": 0,
+    "thread_rounds": 270336000
+   },
+   "control": {
+    "wrong": 0,
+    "split_rounds": 0,
+    "thread_rounds": 270336000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  }
+ }
+}

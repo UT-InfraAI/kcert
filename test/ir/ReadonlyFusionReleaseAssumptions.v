@@ -1,0 +1,35 @@
+
+From Kcert.Analyses Require Import publication.PendingReleaseFrame.
+Print Assumptions Kcert.Analyses.publication.PendingReleaseFrame.pending_thread_pair.
+Print Assumptions Kcert.Analyses.publication.PendingReleaseFrame.pending_release_pool.
+Print Assumptions Kcert.Analyses.publication.PendingReleaseFrame.pending_thread_pair_block.
+Print Assumptions Kcert.Analyses.publication.PendingReleaseFrame.pending_thread_pair_waiting.
+Print Assumptions Kcert.Analyses.publication.PendingReleaseFrame.pending_release_pool_owners.
+Print Assumptions Kcert.Analyses.publication.PendingReleaseFrame.pending_release_pool_lookup.
+Print Assumptions Kcert.Analyses.publication.PendingReleaseFrame.pending_release_pool_ready_block.
+Print Assumptions Kcert.Analyses.publication.PendingReleaseFrame.pending_release_thread_pair.
+Print Assumptions Kcert.Analyses.publication.PendingReleaseFrame.pending_release_pool_after_release.
+Print Assumptions Kcert.Analyses.publication.PendingReleaseFrame.pending_pool_actual_release.
+
+From Kcert.Test.ir Require Import PendingReleaseFrameRegression.
+Print Assumptions Kcert.Test.ir.PendingReleaseFrameRegression.release_shape.
+Print Assumptions Kcert.Test.ir.PendingReleaseFrameRegression.release_context.
+Print Assumptions Kcert.Test.ir.PendingReleaseFrameRegression.release_settings.
+Print Assumptions Kcert.Test.ir.PendingReleaseFrameRegression.release_following.
+Print Assumptions Kcert.Test.ir.PendingReleaseFrameRegression.release_waiting.
+Print Assumptions Kcert.Test.ir.PendingReleaseFrameRegression.release_source_peer.
+Print Assumptions Kcert.Test.ir.PendingReleaseFrameRegression.release_candidate_peer.
+Print Assumptions Kcert.Test.ir.PendingReleaseFrameRegression.release_state.
+Print Assumptions Kcert.Test.ir.PendingReleaseFrameRegression.release_source.
+Print Assumptions Kcert.Test.ir.PendingReleaseFrameRegression.release_candidate.
+Print Assumptions Kcert.Test.ir.PendingReleaseFrameRegression.release_run.
+Print Assumptions Kcert.Test.ir.PendingReleaseFrameRegression.release_next.
+Print Assumptions Kcert.Test.ir.PendingReleaseFrameRegression.release_events.
+Print Assumptions Kcert.Test.ir.PendingReleaseFrameRegression.actual_release_pool_frame.
+Print Assumptions Kcert.Test.ir.PendingReleaseFrameRegression.the_ready_block_can_release.
+Print Assumptions Kcert.Test.ir.PendingReleaseFrameRegression.the_other_block_prefix_keeps_running.
+Print Assumptions Kcert.Test.ir.PendingReleaseFrameRegression.a_release_has_an_actual_source_counterpart.
+Print Assumptions Kcert.Test.ir.PendingReleaseFrameRegression.an_unfinished_peer_cannot_release_its_own_block.
+Print Assumptions Kcert.Test.ir.PendingReleaseFrameRegression.ready_block_participants_match_before_release.
+Print Assumptions Kcert.Test.ir.PendingReleaseFrameRegression.both_block_contexts_are_valid.
+Print Assumptions Kcert.Test.ir.PendingReleaseFrameRegression.the_unfinished_peer_has_an_actual_next_step.

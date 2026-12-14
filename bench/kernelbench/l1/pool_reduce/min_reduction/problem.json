@@ -1,0 +1,47 @@
+{
+  "schema": "kcert.kernelbench-problem/v1",
+  "problem_id": "kernelbench/level1/53_Min_reduction_over_a_dimension",
+  "upstream": {
+    "repository": "https://github.com/ScalingIntelligence/KernelBench",
+    "commit": "423217d9fda91e0c2d67e4a43bf62f96f6d104f1",
+    "source_path": "KernelBench/level1/53_Min_reduction_over_a_dimension.py",
+    "source_sha256": "db0c4b3f62e99ffc3a2cacd10c919db886f49c6ec9d97b9fc1ce14ff1e0925a7",
+    "license": "MIT",
+    "license_sha256": "fb5917dd8e4476fa75e89ef6f03dccf07d4859636bc23c7db50e6c0413887b9e"
+  },
+  "benchmark": {
+    "dtype": "float32",
+    "shape": [
+      128,
+      4096,
+      4095
+    ],
+    "reduction_dimension": 1,
+    "output_shape": [
+      128,
+      4095
+    ],
+    "input_elements": 2146959360,
+    "operation": "output[b,c] = min(input[b,:,c])"
+  },
+  "formal_scope": {
+    "source": "source.mlir",
+    "source_capacity": [
+      2,
+      4,
+      4
+    ],
+    "kernel_specific_production_proofs": false,
+    "comparison_order": "Increasing row index; keep the first equal minimum and first NaN storage bits",
+    "checkpoint": "Original source and checked output-fold candidates admitted; complete modeled/native checks, fresh replay, full-shape optimization and confirmation complete"
+  },
+  "starting_revision": "2cedb54ddc6ccffe9575a6bf80a9d660127fc69b",
+  "verified_plan": {
+    "pass": "loop.map_output_folds/v1",
+    "site": [
+      5
+    ],
+    "grid_x": 128,
+    "block_x": 1024
+  }
+}

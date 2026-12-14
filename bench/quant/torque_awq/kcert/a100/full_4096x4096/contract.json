@@ -1,0 +1,114 @@
+{
+  "buffers": [
+    {
+      "alignment": 16,
+      "argument": 0,
+      "initialized": [
+        {
+          "length": [
+            "constant",
+            8388608
+          ],
+          "start": [
+            "view_offset",
+            0
+          ]
+        }
+      ],
+      "readable": true,
+      "role": "input",
+      "writable": false
+    },
+    {
+      "alignment": 4,
+      "argument": 1,
+      "initialized": [
+        {
+          "length": [
+            "constant",
+            65536
+          ],
+          "start": [
+            "view_offset",
+            1
+          ]
+        }
+      ],
+      "readable": true,
+      "role": "input",
+      "writable": false
+    },
+    {
+      "alignment": 2,
+      "argument": 2,
+      "initialized": [
+        {
+          "length": [
+            "constant",
+            262144
+          ],
+          "start": [
+            "view_offset",
+            2
+          ]
+        }
+      ],
+      "readable": true,
+      "role": "input",
+      "writable": false
+    },
+    {
+      "alignment": 16,
+      "argument": 3,
+      "initialized": [
+        {
+          "length": [
+            "constant",
+            8192
+          ],
+          "start": [
+            "view_offset",
+            3
+          ]
+        }
+      ],
+      "readable": true,
+      "role": "input",
+      "writable": false
+    },
+    {
+      "alignment": 2,
+      "argument": 4,
+      "initialized": [],
+      "readable": false,
+      "role": "output",
+      "writable": true
+    }
+  ],
+  "scalars": [
+    {
+      "argument": 5,
+      "lower": 0,
+      "upper": 1
+    }
+  ],
+  "schema": "kcert.program-contract/v1",
+  "separations": [
+    [
+      0,
+      4
+    ],
+    [
+      1,
+      4
+    ],
+    [
+      2,
+      4
+    ],
+    [
+      3,
+      4
+    ]
+  ]
+}

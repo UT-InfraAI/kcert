@@ -1,0 +1,104 @@
+{
+ "n": 2,
+ "name": "ShallowWideMLP",
+ "track": "strict",
+ "window": "beam-v5-g2",
+ "source": "outputs:beam-v5-g2/02/beam.json",
+ "compiler": {
+  "label": "g2-main-a53eb7e7",
+  "sha256": null
+ },
+ "env": {},
+ "decision": "win",
+ "model_tier": "tight",
+ "ratios": {
+  "1907": {
+   "graphs": 1.0898,
+   "events": 1.0941,
+   "host": 1.1001
+  },
+  "1234": {
+   "graphs": 1.0932,
+   "events": 1.0824,
+   "host": 1.0934
+  }
+ },
+ "medians_ms": {
+  "1907": {
+   "graphs": {
+    "kdsl": 34.098688,
+    "eager_fp32": 37.161985,
+    "compile_fp32": 39.901695
+   },
+   "events": {
+    "kdsl": 34.24,
+    "eager_fp32": 37.462017,
+    "compile_fp32": 40.341503
+   },
+   "host": {
+    "kdsl": 34.298575,
+    "eager_fp32": 37.731183,
+    "compile_fp32": 40.335477
+   }
+  },
+  "1234": {
+   "graphs": {
+    "kdsl": 34.283007,
+    "eager_fp32": 37.477377,
+    "compile_fp32": 40.153599
+   },
+   "events": {
+    "kdsl": 34.575872,
+    "eager_fp32": 37.425665,
+    "compile_fp32": 40.372736
+   },
+   "host": {
+    "kdsl": 34.296337,
+    "eager_fp32": 37.499925,
+    "compile_fp32": 40.598154
+   }
+  }
+ },
+ "errors": [
+  {
+   "seed": 1907,
+   "guards_intact": true,
+   "class": {
+    "fp32": 0.010417,
+    "compile_fp32": 0.009245
+   },
+   "fp64": 0.006414,
+   "state_class": {
+    "fp32": 0.0
+   },
+   "fp32_vs_fp64": 0.009116,
+   "eager_tf32_vs_fp64": 1.421335,
+   "state_fp64": 0.0,
+   "state_fp32_vs_fp64": 0.0,
+   "state_eager_tf32_vs_fp64": 0.0
+  },
+  {
+   "seed": 1234,
+   "guards_intact": true,
+   "class": {
+    "fp32": 0.010227,
+    "compile_fp32": 0.009657
+   },
+   "fp64": 0.00663,
+   "state_class": {
+    "fp32": 0.0
+   },
+   "fp32_vs_fp64": 0.009735,
+   "eager_tf32_vs_fp64": 1.363248,
+   "state_fp64": 0.0,
+   "state_fp32_vs_fp64": 0.0,
+   "state_eager_tf32_vs_fp64": 0.0
+  }
+ ],
+ "groups": [
+ {"count":1,"first":0,"plan":{"body":"fma","kind":"gemm_splitk","partials":[64,64,16,32,32,4,1],"reduce":[2,256],"slices":2}},
+ {"count":1,"first":1,"plan":{"block":512,"grid":1728,"kind":"elementwise"}},
+ {"count":2,"first":2,"plan":{"body":"fma","kind":"gemm_splitk","partials":[64,64,16,32,32,4,1],"reduce":[2,512],"slices":2}},
+ {"count":1,"first":4,"plan":{"body":"fma","kind":"gemm_splitk","partials":[64,64,16,32,32,4,1],"reduce":[2,256],"slices":8}}
+ ]
+}

@@ -1,0 +1,8 @@
+threads=288 numRegs=200 localBytes=376 occupancyAPI=0(no error) launch=too many resources requested for launch sync=no error observed_peak_blocks_per_sm=[1073741824,0]
+threads=256 numRegs=200 localBytes=376 occupancyAPI=1(no error) launch=no error sync=no error observed_peak_blocks_per_sm=[1,1]
+threads=288 numRegs=168 localBytes=624 occupancyAPI=1(no error) launch=no error sync=no error observed_peak_blocks_per_sm=[1,1]
+threads=288 numRegs=112 localBytes=1072 occupancyAPI=1(no error) launch=no error sync=no error observed_peak_blocks_per_sm=[1,1]
+threads=256 numRegs=112 localBytes=1072 occupancyAPI=2(no error) launch=no error sync=no error observed_peak_blocks_per_sm=[2,2]
+threads=384 numRegs=112 localBytes=1072 occupancyAPI=1(no error) launch=no error sync=no error observed_peak_blocks_per_sm=[1,1]
+threads=288 numRegs=96 localBytes=1200 occupancyAPI=2(no error) launch=no error sync=no error observed_peak_blocks_per_sm=[2,2]
+threads=288 numRegs=104 localBytes=1136 occupancyAPI=1(no error) launch=no error sync=no error observed_peak_blocks_per_sm=[1,1]

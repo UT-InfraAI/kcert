@@ -1,0 +1,334 @@
+{
+  "buffers": [
+    {
+      "alignment": 4,
+      "argument": 0,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 1,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 2,
+      "role": "input"
+    },
+    {
+      "alignment": 16,
+      "argument": 3,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 4,
+      "role": "input"
+    },
+    {
+      "alignment": 16,
+      "argument": 5,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 6,
+      "role": "input"
+    },
+    {
+      "alignment": 16,
+      "argument": 7,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 8,
+      "role": "input"
+    },
+    {
+      "alignment": 16,
+      "argument": 9,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 10,
+      "role": "input"
+    },
+    {
+      "alignment": 16,
+      "argument": 11,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 12,
+      "role": "input"
+    },
+    {
+      "alignment": 16,
+      "argument": 13,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 14,
+      "role": "input"
+    },
+    {
+      "alignment": 16,
+      "argument": 15,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 16,
+      "role": "input"
+    },
+    {
+      "alignment": 16,
+      "argument": 17,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 18,
+      "role": "input"
+    },
+    {
+      "alignment": 16,
+      "argument": 19,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 20,
+      "role": "input"
+    },
+    {
+      "alignment": 16,
+      "argument": 21,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 22,
+      "role": "input"
+    },
+    {
+      "alignment": 16,
+      "argument": 23,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 24,
+      "role": "input"
+    },
+    {
+      "alignment": 16,
+      "argument": 25,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 26,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 27,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 28,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 29,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 30,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 31,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 32,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 33,
+      "role": "output"
+    }
+  ],
+  "scalars": [],
+  "schema": "kcert.program-contract/v1",
+  "separations": [
+    [
+      0,
+      33
+    ],
+    [
+      1,
+      33
+    ],
+    [
+      2,
+      33
+    ],
+    [
+      3,
+      33
+    ],
+    [
+      4,
+      33
+    ],
+    [
+      5,
+      33
+    ],
+    [
+      6,
+      33
+    ],
+    [
+      7,
+      33
+    ],
+    [
+      8,
+      33
+    ],
+    [
+      9,
+      33
+    ],
+    [
+      10,
+      33
+    ],
+    [
+      11,
+      33
+    ],
+    [
+      12,
+      33
+    ],
+    [
+      13,
+      33
+    ],
+    [
+      14,
+      33
+    ],
+    [
+      15,
+      33
+    ],
+    [
+      16,
+      33
+    ],
+    [
+      17,
+      33
+    ],
+    [
+      18,
+      33
+    ],
+    [
+      19,
+      33
+    ],
+    [
+      20,
+      33
+    ],
+    [
+      21,
+      33
+    ],
+    [
+      22,
+      33
+    ],
+    [
+      23,
+      33
+    ],
+    [
+      24,
+      33
+    ],
+    [
+      25,
+      33
+    ],
+    [
+      26,
+      33
+    ],
+    [
+      27,
+      33
+    ],
+    [
+      28,
+      33
+    ],
+    [
+      29,
+      33
+    ],
+    [
+      30,
+      33
+    ],
+    [
+      31,
+      33
+    ],
+    [
+      32,
+      33
+    ]
+  ],
+  "values": [
+    {
+      "argument": 0,
+      "format": "f32",
+      "kind": "finite-magnitude",
+      "magnitude_below_power": 54
+    },
+    {
+      "argument": 1,
+      "format": "f32",
+      "kind": "finite-magnitude",
+      "magnitude_below_power": 54
+    },
+    {
+      "argument": 0,
+      "format": "f32",
+      "kind": "no-subnormal"
+    },
+    {
+      "argument": 1,
+      "format": "f32",
+      "kind": "no-subnormal"
+    }
+  ]
+}

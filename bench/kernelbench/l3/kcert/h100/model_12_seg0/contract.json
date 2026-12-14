@@ -1,0 +1,364 @@
+{
+  "buffers": [
+    {
+      "alignment": 4,
+      "argument": 0,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 1,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 2,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 3,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 4,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 5,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 6,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 7,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 8,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 9,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 10,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 11,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 12,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 13,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 14,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 15,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 16,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 17,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 18,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 19,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 20,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 21,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 22,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 23,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 24,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 25,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 26,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 27,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 28,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 29,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 30,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 31,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 32,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 33,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 34,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 35,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 36,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 37,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 38,
+      "role": "output"
+    },
+    {
+      "alignment": 4,
+      "argument": 39,
+      "role": "input"
+    }
+  ],
+  "scalars": [],
+  "schema": "kcert.program-contract/v1",
+  "separations": [
+    [
+      0,
+      38
+    ],
+    [
+      1,
+      38
+    ],
+    [
+      2,
+      38
+    ],
+    [
+      3,
+      38
+    ],
+    [
+      4,
+      38
+    ],
+    [
+      5,
+      38
+    ],
+    [
+      6,
+      38
+    ],
+    [
+      7,
+      38
+    ],
+    [
+      8,
+      38
+    ],
+    [
+      9,
+      38
+    ],
+    [
+      10,
+      38
+    ],
+    [
+      11,
+      38
+    ],
+    [
+      12,
+      38
+    ],
+    [
+      13,
+      38
+    ],
+    [
+      14,
+      38
+    ],
+    [
+      15,
+      38
+    ],
+    [
+      16,
+      38
+    ],
+    [
+      17,
+      38
+    ],
+    [
+      18,
+      38
+    ],
+    [
+      19,
+      38
+    ],
+    [
+      20,
+      38
+    ],
+    [
+      21,
+      38
+    ],
+    [
+      22,
+      38
+    ],
+    [
+      23,
+      38
+    ],
+    [
+      24,
+      38
+    ],
+    [
+      25,
+      38
+    ],
+    [
+      26,
+      38
+    ],
+    [
+      27,
+      38
+    ],
+    [
+      28,
+      38
+    ],
+    [
+      29,
+      38
+    ],
+    [
+      30,
+      38
+    ],
+    [
+      31,
+      38
+    ],
+    [
+      32,
+      38
+    ],
+    [
+      33,
+      38
+    ],
+    [
+      34,
+      38
+    ],
+    [
+      35,
+      38
+    ],
+    [
+      36,
+      38
+    ],
+    [
+      37,
+      38
+    ],
+    [
+      38,
+      39
+    ]
+  ]
+}

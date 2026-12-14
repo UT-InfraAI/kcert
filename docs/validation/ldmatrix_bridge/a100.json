@@ -1,0 +1,154 @@
+{
+ "device": "NVIDIA A100 80GB PCIe",
+ "cubin_sha256": "f179c4b180a0e9abc9061a0fa5aa13db4a06a76180c9f39e4f5d212547558504",
+ "launches_per_form": 20,
+ "rounds_per_launch": 400,
+ "blocks": 216,
+ "tests": {
+  "LDM_CP_WAIT": {
+   "hazard": {
+    "wrong": 110547456,
+    "thread_rounds": 110592000
+   },
+   "control": {
+    "wrong": 0,
+    "thread_rounds": 110592000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "LDM_CP_WAIT_TRANS": {
+   "hazard": {
+    "wrong": 110019736,
+    "thread_rounds": 110592000
+   },
+   "control": {
+    "wrong": 0,
+    "thread_rounds": 110592000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "LDM_CP_BAR": {
+   "hazard": {
+    "wrong": 110592000,
+    "thread_rounds": 110592000
+   },
+   "control": {
+    "wrong": 0,
+    "thread_rounds": 110592000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "LDM_CP_BAR_TRANS": {
+   "hazard": {
+    "wrong": 110592000,
+    "thread_rounds": 110592000
+   },
+   "control": {
+    "wrong": 0,
+    "thread_rounds": 110592000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "LDM_ST_BAR": {
+   "hazard": {
+    "wrong": 110592000,
+    "thread_rounds": 110592000
+   },
+   "control": {
+    "wrong": 0,
+    "thread_rounds": 110592000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "LDM_ST_BAR_TRANS": {
+   "hazard": {
+    "wrong": 110592000,
+    "thread_rounds": 110592000
+   },
+   "control": {
+    "wrong": 0,
+    "thread_rounds": 110592000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "LDM_CP_WAR": {
+   "hazard": {
+    "wrong": 46784512,
+    "thread_rounds": 110592000
+   },
+   "control": {
+    "wrong": 0,
+    "thread_rounds": 110592000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "LDM_CP_WAR_TRANS": {
+   "hazard": {
+    "wrong": 46479944,
+    "thread_rounds": 110592000
+   },
+   "control": {
+    "wrong": 0,
+    "thread_rounds": 110592000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "LDM_ROLE_CP": {
+   "hazard": {
+    "wrong": 18112352,
+    "thread_rounds": 110592000
+   },
+   "control": {
+    "wrong": 0,
+    "thread_rounds": 110592000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "LDM_ROLE_CP_TRANS": {
+   "hazard": {
+    "wrong": 18620528,
+    "thread_rounds": 110592000
+   },
+   "control": {
+    "wrong": 0,
+    "thread_rounds": 110592000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "LDM_ROLE_ST": {
+   "hazard": {
+    "wrong": 40305384,
+    "thread_rounds": 110592000
+   },
+   "control": {
+    "wrong": 0,
+    "thread_rounds": 110592000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "LDM_ROLE_ST_TRANS": {
+   "hazard": {
+    "wrong": 42458136,
+    "thread_rounds": 110592000
+   },
+   "control": {
+    "wrong": 0,
+    "thread_rounds": 110592000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  }
+ },
+ "seconds": 0.6
+}

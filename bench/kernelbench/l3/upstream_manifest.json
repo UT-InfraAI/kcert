@@ -1,0 +1,356 @@
+{
+  "revision": "423217d9fda91e0c2d67e4a43bf62f96f6d104f1",
+  "repository": "ScalingIntelligence/KernelBench",
+  "files": [
+    {
+      "name": "1_MLP.py",
+      "path": "KernelBench/level3/1_MLP.py",
+      "git_blob_sha1": "1d9318f97f8b3cf6557c8a882f34bfbed68b0345",
+      "sha256": "3fabb8e6bb6f0f5a9524a62226ce25fc3a8f5289464e809a29a85919536c4efc",
+      "bytes": 1270
+    },
+    {
+      "name": "2_ShallowWideMLP.py",
+      "path": "KernelBench/level3/2_ShallowWideMLP.py",
+      "git_blob_sha1": "46090a14e5433d46d8957513fad9766187b8a032",
+      "sha256": "d14b777049a7795a02cf7a3c79438541698692dd512538909908547e39335624",
+      "bytes": 1309
+    },
+    {
+      "name": "3_DeepNarrowMLP.py",
+      "path": "KernelBench/level3/3_DeepNarrowMLP.py",
+      "git_blob_sha1": "78ca0d2ab61be86a07c0c4fbe9621c390f6561c0",
+      "sha256": "6945a0e90da524f41fd2f228e6ba1a23f0d6d670feb65f260e6e628f5aacfb1e",
+      "bytes": 1339
+    },
+    {
+      "name": "4_LeNet5.py",
+      "path": "KernelBench/level3/4_LeNet5.py",
+      "git_blob_sha1": "ad96d114672be747534e9209346cb9bdee9bb1e1",
+      "sha256": "517275f989a3c3b7bb8a9e5a9bf63b843b167bf2c7fb93db147f64ff2c1e16de",
+      "bytes": 1932
+    },
+    {
+      "name": "5_AlexNet.py",
+      "path": "KernelBench/level3/5_AlexNet.py",
+      "git_blob_sha1": "bd18143d30ed71b56efdb8e0b0df75546715267b",
+      "sha256": "021d44956638c6a4f77eb3a60b0fdb4a3cdc50540e0268eb86fb9d22d8dd971e",
+      "bytes": 2837
+    },
+    {
+      "name": "6_GoogleNetInceptionModule.py",
+      "path": "KernelBench/level3/6_GoogleNetInceptionModule.py",
+      "git_blob_sha1": "7d69175c5388770504c7723bb3c54cf7a6f1aca4",
+      "sha256": "a3d863c2a2c6f54ca5509ab39bd4c9f2ad31c960a0bb4200ad1acbede9f3ee85",
+      "bytes": 2412
+    },
+    {
+      "name": "7_GoogleNetInceptionV1.py",
+      "path": "KernelBench/level3/7_GoogleNetInceptionV1.py",
+      "git_blob_sha1": "3c3a36ecc725d1fef6b03aa2b1843a60d84edd48",
+      "sha256": "4b9270e248132f8d15215a69f3395b292e25584b89f6054915bfad37d4388c0d",
+      "bytes": 4625
+    },
+    {
+      "name": "8_ResNetBasicBlock.py",
+      "path": "KernelBench/level3/8_ResNetBasicBlock.py",
+      "git_blob_sha1": "8758f835774739f8bd27c41ebba416017cde83d8",
+      "sha256": "8e1ae06aca5126c9d75e213da14d660b83f2a335059d049cc659b9f0f101a36e",
+      "bytes": 1860
+    },
+    {
+      "name": "9_ResNet18.py",
+      "path": "KernelBench/level3/9_ResNet18.py",
+      "git_blob_sha1": "0c6ae06325da774c45e89984e283edf5752b9ea7",
+      "sha256": "7458bb2ffb7e81fe8d9d8bf192e8249f887d6d2436c958480be272629f22be00",
+      "bytes": 3705
+    },
+    {
+      "name": "10_ResNet101.py",
+      "path": "KernelBench/level3/10_ResNet101.py",
+      "git_blob_sha1": "fa286dab00c6753db7b2eab798fbdb68ceb7e3dd",
+      "sha256": "ab5fab154c73fe7ab056c534c820286ce7ad8e0fc0b3e6bdefb27ffa10f81380",
+      "bytes": 4203
+    },
+    {
+      "name": "11_VGG16.py",
+      "path": "KernelBench/level3/11_VGG16.py",
+      "git_blob_sha1": "faea573f8d3d37eabf10952d4df2d7f7044144b5",
+      "sha256": "61f70e59d41e85a9b54fa9d060ef1aba3f144d2e4af5859ccba5f82f560a9c81",
+      "bytes": 2963
+    },
+    {
+      "name": "12_VGG19.py",
+      "path": "KernelBench/level3/12_VGG19.py",
+      "git_blob_sha1": "07194fefa0a9b0fd6b475a2baef8db2d0e264904",
+      "sha256": "688113e05dedf10a1881e549d86559e3cc5b32be1259e976bf98b020f503340e",
+      "bytes": 3168
+    },
+    {
+      "name": "13_DenseNet121TransitionLayer.py",
+      "path": "KernelBench/level3/13_DenseNet121TransitionLayer.py",
+      "git_blob_sha1": "84cb012eb4eedf79361c979769894c761f6cda5b",
+      "sha256": "bcfebd2d217074b24616b4b4c35ec9a717620b491c296ff40344452f55869429",
+      "bytes": 1146
+    },
+    {
+      "name": "14_DenseNet121DenseBlock.py",
+      "path": "KernelBench/level3/14_DenseNet121DenseBlock.py",
+      "git_blob_sha1": "3f8f8a33a2f0542642a3ff22087f4cf27c19a85c",
+      "sha256": "ddaeba7851ccbe7ff08bf5188a7c3471a503e9a54b4f1c7e4d5e30deb975fb27",
+      "bytes": 1799
+    },
+    {
+      "name": "15_DenseNet121.py",
+      "path": "KernelBench/level3/15_DenseNet121.py",
+      "git_blob_sha1": "39489cd99fc9171ce1a2eff82f0d989e1ef67428",
+      "sha256": "06bc981e52eeffd0d48dd86346711a68b392b2d4cf962f75277e0efd788835f5",
+      "bytes": 4838
+    },
+    {
+      "name": "16_DenseNet201.py",
+      "path": "KernelBench/level3/16_DenseNet201.py",
+      "git_blob_sha1": "206f66e064625ce2e2a2928b55b2469dcb255f51",
+      "sha256": "576b877998f189f731e1dbf06e7189ce34aa2166ea66303d8726ee48ef5c409e",
+      "bytes": 4838
+    },
+    {
+      "name": "17_SqueezeNetFireModule.py",
+      "path": "KernelBench/level3/17_SqueezeNetFireModule.py",
+      "git_blob_sha1": "6859f1cfef044372a8c56e921aaa4a906cfa2015",
+      "sha256": "99864d7e0e7e3b7c06fc4316dd25c2422fec8ba4413d7e2a55c2c5964f89737b",
+      "bytes": 1845
+    },
+    {
+      "name": "18_SqueezeNet.py",
+      "path": "KernelBench/level3/18_SqueezeNet.py",
+      "git_blob_sha1": "22d16b8a1d4ca05705147705a07fb9c7945741c7",
+      "sha256": "690a7f3e49ad8e329e9915b116f834b5cb7223493cff7c04be56416738064638",
+      "bytes": 3082
+    },
+    {
+      "name": "19_MobileNetV1.py",
+      "path": "KernelBench/level3/19_MobileNetV1.py",
+      "git_blob_sha1": "ee286b2d896e6658d889cf0942e57b9f842ac2e4",
+      "sha256": "7c18cb9e79f8fa0e5442b64a472c1a5bfc1b3b5098f4e11fdf1d1c271fe4ce5a",
+      "bytes": 2673
+    },
+    {
+      "name": "20_MobileNetV2.py",
+      "path": "KernelBench/level3/20_MobileNetV2.py",
+      "git_blob_sha1": "f21049a7aff040e181d3f9a8278e01b101ed5ec0",
+      "sha256": "919ef276726fa3c68f3733fbc818085721bc309513f3b44ddd315773e9a15b85",
+      "bytes": 4427
+    },
+    {
+      "name": "21_EfficientNetMBConv.py",
+      "path": "KernelBench/level3/21_EfficientNetMBConv.py",
+      "git_blob_sha1": "a4915908d9be7df4c425f0c4d1f5d165acec5454",
+      "sha256": "24e555726c4856120cceaa8dad2dbbca798a56c0a99313c77fbe84c16e37c20b",
+      "bytes": 2303
+    },
+    {
+      "name": "22_EfficientNetB0.py",
+      "path": "KernelBench/level3/22_EfficientNetB0.py",
+      "git_blob_sha1": "2edcc62c1a0911c4bd31f940b575296d3b065229",
+      "sha256": "4c87c629cfa01ee15ec7142ba6ae9d03e8f6e950290e3998c7a7966fab6d68c4",
+      "bytes": 4855
+    },
+    {
+      "name": "23_EfficientNetB1.py",
+      "path": "KernelBench/level3/23_EfficientNetB1.py",
+      "git_blob_sha1": "61a9c3bf950d79ae1ce58708edb5cdb1abee4497",
+      "sha256": "c71964547b244e26ac4205a46032fe69b8f425cefbf3f92503f5641668a2d34f",
+      "bytes": 3119
+    },
+    {
+      "name": "24_EfficientNetB2.py",
+      "path": "KernelBench/level3/24_EfficientNetB2.py",
+      "git_blob_sha1": "2fe261ba202947debbaea850e393325d5eab9312",
+      "sha256": "643b34d676eaf2a9367050c3c550aad7bc6669dfb35637f9936bef18331e0de4",
+      "bytes": 3754
+    },
+    {
+      "name": "25_ShuffleNetUnit.py",
+      "path": "KernelBench/level3/25_ShuffleNetUnit.py",
+      "git_blob_sha1": "a4f81e69d433412d2d2dfdf5b2aa99d262e0fdea",
+      "sha256": "420d20f4b43329d6eafe3fd01faddb0efc08dfe7568fe20dcf8f362a712dcdc8",
+      "bytes": 3352
+    },
+    {
+      "name": "26_ShuffleNet.py",
+      "path": "KernelBench/level3/26_ShuffleNet.py",
+      "git_blob_sha1": "e41a702aba1090be252f440c85b44ea1fc78999d",
+      "sha256": "85a6fbc528ae1cfc55b0040a49e87525fac3ad8a2fa707e2fd34bded17da4f9b",
+      "bytes": 5946
+    },
+    {
+      "name": "27_RegNet.py",
+      "path": "KernelBench/level3/27_RegNet.py",
+      "git_blob_sha1": "d1a399e8ccf5212d5e9bec9b72615961e58f4e52",
+      "sha256": "bd51db0cd40f9e3c334f3360500d6ffef66dfd8d1935b76c71700329c77118d3",
+      "bytes": 2688
+    },
+    {
+      "name": "28_VisionTransformer.py",
+      "path": "KernelBench/level3/28_VisionTransformer.py",
+      "git_blob_sha1": "3eef225222f6e8b338e9ba3b9b907cbf30a4bbc2",
+      "sha256": "f537369b6a72f9e5b976927a74944a272443c509c3db23e1216fd5c8bb2fef8f",
+      "bytes": 3086
+    },
+    {
+      "name": "29_SwinMLP.py",
+      "path": "KernelBench/level3/29_SwinMLP.py",
+      "git_blob_sha1": "a635a4d0823f0b01c8592769f56dc568bc55bab5",
+      "sha256": "7ad16631ae633d196f2464e40dc7f5786696421eace938cef23c287e3b61042f",
+      "bytes": 15937
+    },
+    {
+      "name": "30_SwinTransformerV2.py",
+      "path": "KernelBench/level3/30_SwinTransformerV2.py",
+      "git_blob_sha1": "f221ae62e20f1010c17f6afa3ac4b6ff2d9fb5a3",
+      "sha256": "7d1c6195d4f15a88380d5e7e38582361b50b38080f9bb70aff097a9048cd5bd7",
+      "bytes": 23170
+    },
+    {
+      "name": "31_VisionAttention.py",
+      "path": "KernelBench/level3/31_VisionAttention.py",
+      "git_blob_sha1": "4e0e04dfff1767a4dccbe7a69def6111eeb7eaeb",
+      "sha256": "96c0d2c7a18b4219266b002728e8d03dddba25e9537ee4c5b74598e9857de64a",
+      "bytes": 1256
+    },
+    {
+      "name": "32_ConvolutionalVisionTransformer.py",
+      "path": "KernelBench/level3/32_ConvolutionalVisionTransformer.py",
+      "git_blob_sha1": "5771f5b61faa47940bd290c13fe91dc0ef3dda98",
+      "sha256": "8ec3e9e2bc98ea22d26857774b1bae578c7c6cf9a0b7f2df3dbdd8469a1033f9",
+      "bytes": 2755
+    },
+    {
+      "name": "33_VanillaRNN.py",
+      "path": "KernelBench/level3/33_VanillaRNN.py",
+      "git_blob_sha1": "c725983ff084f65683fa1ad1ecbe836b00fa9e08",
+      "sha256": "00cebeed898faa796b965b29e7031422231a7da4d0a2b609d8f1d73a6988abd2",
+      "bytes": 2005
+    },
+    {
+      "name": "34_VanillaRNNHidden.py",
+      "path": "KernelBench/level3/34_VanillaRNNHidden.py",
+      "git_blob_sha1": "04df3201423d1d4ffb2dab451d39fa447a58e0d3",
+      "sha256": "6c7ff403e45c644e7d5bc829eb3c950c38edabdca22ffae90276426dd4815749",
+      "bytes": 2062
+    },
+    {
+      "name": "35_LSTM.py",
+      "path": "KernelBench/level3/35_LSTM.py",
+      "git_blob_sha1": "7423ad188e2ee7cd813cf0c087031feaea558bf6",
+      "sha256": "6bd5d8260dbba650dfd57809e125fc4df10e93db3c6a8c2608e0425075319698",
+      "bytes": 2119
+    },
+    {
+      "name": "36_LSTMHn.py",
+      "path": "KernelBench/level3/36_LSTMHn.py",
+      "git_blob_sha1": "b3365931a12c5fa52a421e657fb21fb2e50ad057",
+      "sha256": "a6737470247611cf52a96c375e9566f967104ba8f8ab017b9e15a793d4efa37b",
+      "bytes": 1920
+    },
+    {
+      "name": "37_LSTMCn.py",
+      "path": "KernelBench/level3/37_LSTMCn.py",
+      "git_blob_sha1": "06f4a326893f5c693d030eb82d2a58afe5802610",
+      "sha256": "b612d96b0e926560ac48e8766d913dd977fb2f78ac1af62dd85cf3c06c2134cd",
+      "bytes": 1922
+    },
+    {
+      "name": "38_LSTMBidirectional.py",
+      "path": "KernelBench/level3/38_LSTMBidirectional.py",
+      "git_blob_sha1": "df2906a31b0b74bc3c7dd1124b0d23ec75e29e4b",
+      "sha256": "84fa50c2d83976b92ef3c0add2b81d08485297afdbd2e4f96702864ec7cd6005",
+      "bytes": 1910
+    },
+    {
+      "name": "39_GRU.py",
+      "path": "KernelBench/level3/39_GRU.py",
+      "git_blob_sha1": "e66ea4116b0325916adf19505040e3bff2d56750",
+      "sha256": "6aabf4586f15af75dd6a429b4ff1ba9b3fdc22604d6bff2315ced96a06d3f88e",
+      "bytes": 1886
+    },
+    {
+      "name": "40_GRUHidden.py",
+      "path": "KernelBench/level3/40_GRUHidden.py",
+      "git_blob_sha1": "c55d726cdcf30d7a932632e235ef76aa4091165b",
+      "sha256": "7638f1c7f65a235d3c45d105531d0b5037fa13656d0ef6812c1a23b4f741f45b",
+      "bytes": 1883
+    },
+    {
+      "name": "41_GRUBidirectional.py",
+      "path": "KernelBench/level3/41_GRUBidirectional.py",
+      "git_blob_sha1": "07ebef31329ca8b107e13677f10883131dce5273",
+      "sha256": "617286deb7371cef38786280af5f7efd5c867fe0d855ee6df99ef39bd86ac350",
+      "bytes": 1960
+    },
+    {
+      "name": "42_GRUBidirectionalHidden.py",
+      "path": "KernelBench/level3/42_GRUBidirectionalHidden.py",
+      "git_blob_sha1": "266ad3118da65bb3afe83db14f7503de19f33ea9",
+      "sha256": "0f06b7ef896abbfe304bca92e7c9e873df09821609efb1db33d7415cec7007b6",
+      "bytes": 1884
+    },
+    {
+      "name": "43_MinGPTCausalAttention.py",
+      "path": "KernelBench/level3/43_MinGPTCausalAttention.py",
+      "git_blob_sha1": "f04205f5f5328d8c74ecfb7942d4b34e02caedd2",
+      "sha256": "9d280c98c015edca0e7e521594380f9def43fdea7bbd95f5f71ff83689632900",
+      "bytes": 2614
+    },
+    {
+      "name": "44_MiniGPTBlock.py",
+      "path": "KernelBench/level3/44_MiniGPTBlock.py",
+      "git_blob_sha1": "079df4241b93d75074d82889cc9ed23807bd14fb",
+      "sha256": "e73093b5d6648474f161cc62c60f121a1468cdacb855cd5ae5ed3056a12ac58e",
+      "bytes": 3887
+    },
+    {
+      "name": "45_UNetSoftmax.py",
+      "path": "KernelBench/level3/45_UNetSoftmax.py",
+      "git_blob_sha1": "7003010ae9f9ef1797426840084f7cb311429aa9",
+      "sha256": "e97cb50d77b1da3040581a3aee376b97e20b3b1dda26f261c5baa0ba1171b9aa",
+      "bytes": 3377
+    },
+    {
+      "name": "46_NetVladWithGhostClusters.py",
+      "path": "KernelBench/level3/46_NetVladWithGhostClusters.py",
+      "git_blob_sha1": "101793efe281064e2cbd00e457d7e20fcc3bc800",
+      "sha256": "2d2f73d0075a94a2655af1ed1c642363627f9be22c1c5b6dc6149ce3e6b27e2d",
+      "bytes": 3484
+    },
+    {
+      "name": "47_NetVladNoGhostClusters.py",
+      "path": "KernelBench/level3/47_NetVladNoGhostClusters.py",
+      "git_blob_sha1": "79365df00c63fd26146b418e8bf0ae73d036a754",
+      "sha256": "c6e7431519d6cb2e974ad354e955674c91f92e96dfef099aa20be1d7148faaea",
+      "bytes": 3483
+    },
+    {
+      "name": "48_Mamba2ReturnY.py",
+      "path": "KernelBench/level3/48_Mamba2ReturnY.py",
+      "git_blob_sha1": "6dba1403b1292297052fa641a4cc051a53c25d31",
+      "sha256": "9d002dee6313689d0ba60694e68a5c352e6afec82d1971408dfcd71382ff8e5c",
+      "bytes": 3859
+    },
+    {
+      "name": "49_Mamba2ReturnFinalState.py",
+      "path": "KernelBench/level3/49_Mamba2ReturnFinalState.py",
+      "git_blob_sha1": "e0d70bf00585e55550e0b4876defe3762f57216c",
+      "sha256": "d3ab760329c78d78540af79aec556ef9e73c908f3a9e42dadfa84d79bde11e3d",
+      "bytes": 3474
+    },
+    {
+      "name": "50_ReLUSelfAttention.py",
+      "path": "KernelBench/level3/50_ReLUSelfAttention.py",
+      "git_blob_sha1": "838f085a871a617937a397ff89dd4ea0b68edd5d",
+      "sha256": "08768b53a425354ef974509119705759398c9cbd3ee8b2553210f73bea223820",
+      "bytes": 2842
+    }
+  ]
+}

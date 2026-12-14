@@ -1,0 +1,388 @@
+{
+  "buffers": [
+    {
+      "alignment": 4,
+      "argument": 0,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 1,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 2,
+      "role": "input"
+    },
+    {
+      "alignment": 16,
+      "argument": 3,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 4,
+      "role": "input"
+    },
+    {
+      "alignment": 16,
+      "argument": 5,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 6,
+      "role": "input"
+    },
+    {
+      "alignment": 16,
+      "argument": 7,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 8,
+      "role": "input"
+    },
+    {
+      "alignment": 16,
+      "argument": 9,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 10,
+      "role": "input"
+    },
+    {
+      "alignment": 16,
+      "argument": 11,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 12,
+      "role": "input"
+    },
+    {
+      "alignment": 16,
+      "argument": 13,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 14,
+      "role": "input"
+    },
+    {
+      "alignment": 16,
+      "argument": 15,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 16,
+      "role": "input"
+    },
+    {
+      "alignment": 16,
+      "argument": 17,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 18,
+      "role": "input"
+    },
+    {
+      "alignment": 16,
+      "argument": 19,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 20,
+      "role": "input"
+    },
+    {
+      "alignment": 16,
+      "argument": 21,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 22,
+      "role": "input"
+    },
+    {
+      "alignment": 16,
+      "argument": 23,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 24,
+      "role": "input"
+    },
+    {
+      "alignment": 16,
+      "argument": 25,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 26,
+      "role": "input"
+    },
+    {
+      "alignment": 16,
+      "argument": 27,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 28,
+      "role": "input"
+    },
+    {
+      "alignment": 16,
+      "argument": 29,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 30,
+      "role": "input"
+    },
+    {
+      "alignment": 16,
+      "argument": 31,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 32,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 33,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 34,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 35,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 36,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 37,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 38,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 39,
+      "role": "output"
+    }
+  ],
+  "scalars": [],
+  "schema": "kcert.program-contract/v1",
+  "separations": [
+    [
+      0,
+      39
+    ],
+    [
+      1,
+      39
+    ],
+    [
+      2,
+      39
+    ],
+    [
+      3,
+      39
+    ],
+    [
+      4,
+      39
+    ],
+    [
+      5,
+      39
+    ],
+    [
+      6,
+      39
+    ],
+    [
+      7,
+      39
+    ],
+    [
+      8,
+      39
+    ],
+    [
+      9,
+      39
+    ],
+    [
+      10,
+      39
+    ],
+    [
+      11,
+      39
+    ],
+    [
+      12,
+      39
+    ],
+    [
+      13,
+      39
+    ],
+    [
+      14,
+      39
+    ],
+    [
+      15,
+      39
+    ],
+    [
+      16,
+      39
+    ],
+    [
+      17,
+      39
+    ],
+    [
+      18,
+      39
+    ],
+    [
+      19,
+      39
+    ],
+    [
+      20,
+      39
+    ],
+    [
+      21,
+      39
+    ],
+    [
+      22,
+      39
+    ],
+    [
+      23,
+      39
+    ],
+    [
+      24,
+      39
+    ],
+    [
+      25,
+      39
+    ],
+    [
+      26,
+      39
+    ],
+    [
+      27,
+      39
+    ],
+    [
+      28,
+      39
+    ],
+    [
+      29,
+      39
+    ],
+    [
+      30,
+      39
+    ],
+    [
+      31,
+      39
+    ],
+    [
+      32,
+      39
+    ],
+    [
+      33,
+      39
+    ],
+    [
+      34,
+      39
+    ],
+    [
+      35,
+      39
+    ],
+    [
+      36,
+      39
+    ],
+    [
+      37,
+      39
+    ],
+    [
+      38,
+      39
+    ]
+  ],
+  "values": [
+    {
+      "argument": 0,
+      "format": "f32",
+      "kind": "finite-magnitude",
+      "magnitude_below_power": 54
+    },
+    {
+      "argument": 1,
+      "format": "f32",
+      "kind": "finite-magnitude",
+      "magnitude_below_power": 54
+    },
+    {
+      "argument": 0,
+      "format": "f32",
+      "kind": "no-subnormal"
+    },
+    {
+      "argument": 1,
+      "format": "f32",
+      "kind": "no-subnormal"
+    }
+  ]
+}

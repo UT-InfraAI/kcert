@@ -1,0 +1,538 @@
+{
+ "device": "NVIDIA GH200 120GB",
+ "cubin_sha256": "a42649d467712f4f075b99681b0e0570ae3c7d554bd22ddae6ae659619c4b4a9",
+ "tests": {
+  "RAW": {
+   "hazard": {
+    "wrong": 135168000,
+    "timeouts": 0,
+    "thread_rounds": 270336000
+   },
+   "control": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 270336000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "WAW": {
+   "hazard": {
+    "wrong": 108379520,
+    "timeouts": 0,
+    "thread_rounds": 270336000
+   },
+   "control": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 270336000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "WAR": {
+   "hazard": {
+    "wrong": 43715200,
+    "timeouts": 0,
+    "thread_rounds": 270336000
+   },
+   "control": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 270336000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "CP_READ": {
+   "hazard": {
+    "wrong": 270260756,
+    "timeouts": 0,
+    "thread_rounds": 270336000
+   },
+   "control": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 270336000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "CP_WRITE": {
+   "hazard": {
+    "wrong": 270336000,
+    "timeouts": 0,
+    "thread_rounds": 270336000
+   },
+   "control": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 270336000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "CP_CP": {
+   "hazard": {
+    "wrong": 270064768,
+    "timeouts": 0,
+    "thread_rounds": 270336000
+   },
+   "control": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 270336000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "CP_WAR": {
+   "hazard": {
+    "wrong": 31222936,
+    "timeouts": 0,
+    "thread_rounds": 270336000
+   },
+   "control": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 270336000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "CP_WAW": {
+   "hazard": {
+    "wrong": 70273328,
+    "timeouts": 0,
+    "thread_rounds": 270336000
+   },
+   "control": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 270336000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "UNINIT": {
+   "hazard": {
+    "wrong": 134492160,
+    "timeouts": 0,
+    "thread_rounds": 270336000
+   },
+   "control": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 270336000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "BAR_COUNT": {
+   "hazard": {
+    "wrong": 431011936,
+    "timeouts": 0,
+    "thread_rounds": 865075200
+   },
+   "control": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 865075200
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "BAR_REUSE": {
+   "hazard": {
+    "wrong": 277924832,
+    "timeouts": 0,
+    "thread_rounds": 865075200
+   },
+   "control": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 865075200
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "ROLE_STORE": {
+   "hazard": {
+    "wrong": 56591360,
+    "timeouts": 0,
+    "thread_rounds": 270336000
+   },
+   "control": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 270336000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "ROLE_CP": {
+   "hazard": {
+    "wrong": 36097882,
+    "timeouts": 0,
+    "thread_rounds": 270336000
+   },
+   "control": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 270336000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "TMA_READ": {
+   "hazard": {
+    "wrong": 270336000,
+    "timeouts": 0,
+    "thread_rounds": 540672000
+   },
+   "control": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 540672000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "TMA_WRITE": {
+   "hazard": {
+    "wrong": 540671984,
+    "timeouts": 0,
+    "thread_rounds": 540672000
+   },
+   "control": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 540672000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "TMA_WAR": {
+   "hazard": {
+    "wrong": 52786440,
+    "timeouts": 0,
+    "thread_rounds": 540672000
+   },
+   "control": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 540672000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "TMA_TMA": {
+   "hazard": {
+    "wrong": 212654528,
+    "timeouts": 0,
+    "thread_rounds": 540672000
+   },
+   "control": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 540672000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "WG_WRITE": {
+   "hazard": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 540672000
+   },
+   "control": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 540672000
+   },
+   "outcome": "not observed in 540672000 thread-rounds",
+   "control_clean": true
+  },
+  "WG_TMA": {
+   "hazard": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 540672000
+   },
+   "control": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 540672000
+   },
+   "outcome": "not observed in 540672000 thread-rounds",
+   "control_clean": true
+  },
+  "WG_FENCE": {
+   "hazard": {
+    "wrong": 1506912,
+    "timeouts": 0,
+    "thread_rounds": 540672000
+   },
+   "control": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 540672000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "WG_RACE": {
+   "hazard": {
+    "wrong": 270336000,
+    "timeouts": 0,
+    "thread_rounds": 540672000
+   },
+   "control": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 540672000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "WG_TMA_READ": {
+   "hazard": {
+    "wrong": 270336000,
+    "timeouts": 0,
+    "thread_rounds": 540672000
+   },
+   "control": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 540672000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "BULK_FENCE": {
+   "hazard": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 540672000
+   },
+   "control": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 540672000
+   },
+   "outcome": "not observed in 540672000 thread-rounds",
+   "control_clean": true
+  },
+  "BULK_RACE": {
+   "hazard": {
+    "wrong": 270336000,
+    "timeouts": 0,
+    "thread_rounds": 540672000
+   },
+   "control": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 540672000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "BULK_WRITE": {
+   "hazard": {
+    "wrong": 1752137,
+    "timeouts": 0,
+    "thread_rounds": 540672000
+   },
+   "control": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 540672000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "BULK_TMA_READ": {
+   "hazard": {
+    "wrong": 540672000,
+    "timeouts": 0,
+    "thread_rounds": 540672000
+   },
+   "control": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 540672000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "OVER_ARRIVE": {
+   "hazard": {
+    "wrong": 24768,
+    "timeouts": 652480,
+    "thread_rounds": 1354496
+   },
+   "control": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 540672000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "REINIT": {
+   "hazard": {
+    "wrong": 0,
+    "timeouts": 5280,
+    "thread_rounds": 1351680
+   },
+   "control": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 540672000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "ROLE_ELECT": {
+   "hazard": {
+    "wrong": 65544960,
+    "timeouts": 0,
+    "thread_rounds": 540672000
+   },
+   "control": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 540672000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "WG_REG_FENCE": {
+   "hazard": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 270336000
+   },
+   "control": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 270336000
+   },
+   "outcome": "not observed in 270336000 thread-rounds",
+   "control_clean": true
+  },
+  "WG_REG_READ": {
+   "hazard": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 270336000
+   },
+   "control": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 270336000
+   },
+   "outcome": "not observed in 270336000 thread-rounds",
+   "control_clean": true
+  },
+  "DOUBLE_ARRIVE": {
+   "hazard": {
+    "wrong": 83136992,
+    "timeouts": 0,
+    "thread_rounds": 540672000
+   },
+   "control": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 540672000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "OLD_PARITY_ALL": {
+   "hazard": {
+    "wrong": 172540288,
+    "timeouts": 0,
+    "thread_rounds": 540672000
+   },
+   "control": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 540672000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "OLD_PARITY_ONE": {
+   "hazard": {
+    "wrong": 202752000,
+    "timeouts": 0,
+    "thread_rounds": 540672000
+   },
+   "control": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 540672000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  }
+ },
+ "faulting": {
+  "note": "run of 2026-12-08 02:26 UTC with an earlier litmus.cu",
+  "cubin_sha256": "340e0f4abf6e585b66b0a60545b419209b702a82887149e1414cd347b620cb76",
+  "tests": {
+   "MB_NOINIT": {
+    "hazard": {
+     "error": "CUDA error: unspecified launch failure"
+    },
+    "control": {
+     "wrong": 0,
+     "timeouts": 0,
+     "thread_rounds": 256
+    },
+    "outcome": "trapped",
+    "control_clean": true
+   },
+   "MB_RACE": {
+    "hazard": {
+     "error": "CUDA error: unspecified launch failure"
+    },
+    "control": {
+     "wrong": 0,
+     "timeouts": 0,
+     "thread_rounds": 256
+    },
+    "outcome": "trapped",
+    "control_clean": true
+   },
+   "TMA_NO_EXPECT": {
+    "hazard": {
+     "wrong": 1,
+     "timeouts": 0,
+     "thread_rounds": 256
+    },
+    "control": {
+     "wrong": 0,
+     "timeouts": 0,
+     "thread_rounds": 256
+    },
+    "outcome": "observed",
+    "control_clean": true
+   },
+   "MB_ZERO": {
+    "hazard": {
+     "error": "CUDA error: unspecified launch failure"
+    },
+    "control": {
+     "wrong": 0,
+     "timeouts": 0,
+     "thread_rounds": 256
+    },
+    "outcome": "trapped",
+    "control_clean": true
+   }
+  }
+ }
+}

@@ -1,0 +1,5 @@
+{
+  "schema": "kcert.kernel-plan/v1",
+  "passes": [],
+  "purpose": "Test generic source admission, registered passes, and native byte preservation."
+}

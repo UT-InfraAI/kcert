@@ -1,0 +1,6 @@
+test_sealed_ocaml_sessions_reject_foreign_handles (test_numerical_policy_source_api.NumericalPolicySourceTests) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 1.256s
+
+OK

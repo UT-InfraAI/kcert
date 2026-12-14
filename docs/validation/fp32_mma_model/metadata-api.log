@@ -1,0 +1,9 @@
+test_actual_bounds_and_separation_survive_numerical_mapping (test_execution_native_metadata.ExecutionNativeMetadataTests) ... ok
+test_both_backends_and_uncoalesced_stage (test_execution_native_metadata.ExecutionNativeMetadataTests) ... ok
+test_exact_rewrites_retain_the_facts_and_numerical_history (test_execution_native_metadata.ExecutionNativeMetadataTests) ... ok
+test_witness_independence_and_resealed_wrong_mode_refuse (test_execution_native_metadata.ExecutionNativeMetadataTests) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 51.630s
+
+OK

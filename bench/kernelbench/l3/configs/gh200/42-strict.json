@@ -1,0 +1,127 @@
+{
+ "n": 42,
+ "name": "GRUBidirectionalHidden",
+ "track": "strict",
+ "class": "strict",
+ "window": "i1423/l3",
+ "source": "i1423/l3/42/beam.json",
+ "compiler": {
+  "executable_sha256": "f6439b6afb215ca5cc84198412642d36f6168c432e69d799c9c6e28580d8e8ad",
+  "profile": "h100@v0"
+ },
+ "code": {
+  "main": "44376f513181ac389b4cd17f445089adb3b25a5d",
+  "branch": "claude/issue-1423 (W3 30e6dec5e) merged with claude/issue-1424 a13784597 for the run tree (local merge 71b8e0da3)",
+  "runs_changed_files": [
+   "study/compiler_requests/l3-autotune/beam.py",
+   "study/compiler_requests/l3-autotune/engine.py",
+   "study/compiler_requests/l3-autotune/extensions.py",
+   "study/compiler_requests/l3-autotune/family_persistent.py",
+   "study/compiler_requests/l3-autotune/runner.py",
+   "study/compiler_requests/rnn-persistent/benchmark_b3.py",
+   "study/compiler_requests/rnn-persistent/w2_collect.py"
+  ],
+  "compiler_sha256": "f6439b6afb215ca5cc84198412642d36f6168c432e69d799c9c6e28580d8e8ad",
+  "profile": "h100@v0",
+  "settings": "KDSL_L3_PERSISTENT_START=1 beam.py --tracks strict --rounds 2 (every reference timed in confirmation)"
+ },
+ "decision": "win",
+ "model_tier": "tight",
+ "ratios": {
+  "1907": {
+   "events": 3.9442,
+   "graphs": 2.5754,
+   "host": 3.7511
+  },
+  "1234": {
+   "events": 3.9877,
+   "graphs": 2.5739,
+   "host": 3.7364
+  }
+ },
+ "medians_ms": {
+  "1907": {
+   "events": {
+    "kdsl": 7.596112,
+    "eager_fp32": 29.96032
+   },
+   "graphs": {
+    "kdsl": 7.553328,
+    "eager_fp32": 19.452752
+   },
+   "host": {
+    "kdsl": 7.634176,
+    "eager_fp32": 28.636817
+   }
+  },
+  "1234": {
+   "events": {
+    "kdsl": 7.593376,
+    "eager_fp32": 30.27984
+   },
+   "graphs": {
+    "kdsl": 7.561392,
+    "eager_fp32": 19.462209
+   },
+   "host": {
+    "kdsl": 7.638176,
+    "eager_fp32": 28.539122
+   }
+  }
+ },
+ "errors": [
+  {
+   "seed": 1907,
+   "guards_intact": true,
+   "class": {
+    "fp32": 0.002468
+   },
+   "state_class": {
+    "fp32": 0.0
+   },
+   "fp64": 0.002505,
+   "state_fp64": 0.0,
+   "fp32_vs_fp64": 0.002966,
+   "state_fp32_vs_fp64": 0.0,
+   "eager_tf32_vs_fp64": 2.003486,
+   "state_eager_tf32_vs_fp64": 0.0
+  },
+  {
+   "seed": 1234,
+   "guards_intact": true,
+   "class": {
+    "fp32": 0.002061
+   },
+   "state_class": {
+    "fp32": 0.0
+   },
+   "fp64": 0.003293,
+   "state_fp64": 0.0,
+   "fp32_vs_fp64": 0.003511,
+   "state_fp32_vs_fp64": 0.0,
+   "eager_tf32_vs_fp64": 2.154717,
+   "state_eager_tf32_vs_fp64": 0.0
+  }
+ ],
+ "run": {
+  "env": {
+   "KDSL_L3_PERSISTENT_START": "1"
+  },
+  "beam_py": "beam.py --tracks strict --rounds 2"
+ },
+ "rewrites": {
+  "hoisted": 12,
+  "counters": 0,
+  "concat_recurrences": 0,
+  "dead": 1026
+ },
+ "groups": [
+ {"count":8197,"first":0,"plan":{"groups":5,"kind":"persistent_rnn","projection":{"kind":"gemm_tiles","tile":[64,64,16,32,32,4,2]},"slices":2,"threads":256,"units":4}},
+ {"count":8197,"first":8197,"plan":{"groups":5,"kind":"persistent_rnn","projection":{"kind":"gemm_tiles","tile":[128,128,16,32,64,4,2]},"slices":2,"threads":256,"units":4}},
+ {"count":8197,"first":16394,"plan":{"groups":5,"kind":"persistent_rnn","projection":{"kind":"gemm_tiles","tile":[128,128,16,32,64,4,2]},"slices":2,"threads":256,"units":4}},
+ {"count":8197,"first":24591,"plan":{"groups":5,"kind":"persistent_rnn","projection":{"kind":"gemm_tiles","tile":[128,128,16,32,64,4,2]},"slices":2,"threads":256,"units":4}},
+ {"count":8197,"first":32788,"plan":{"groups":5,"kind":"persistent_rnn","projection":{"kind":"gemm_tiles","tile":[128,128,16,32,64,4,2]},"slices":2,"threads":256,"units":4}},
+ {"count":8194,"first":40985,"plan":{"groups":5,"kind":"persistent_rnn","projection":{"kind":"gemm_tiles","tile":[128,128,16,32,64,4,2]},"slices":2,"threads":256,"units":4}},
+ {"count":1,"first":49179,"plan":{"block":256,"grid":864,"kind":"cat","mode":"gather"}}
+ ]
+}

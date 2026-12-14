@@ -1,0 +1,112 @@
+
+From Kcert.Analyses Require Import fusion.FusedMemberObserved.
+Print Assumptions Kcert.Analyses.fusion.FusedMemberObserved.fusion_readonly_primitive_prefix.
+Print Assumptions Kcert.Analyses.fusion.FusedMemberObserved.completed_fusion_member_observed.
+
+From Kcert.Analyses Require Import fusion.FusedMemberReplay.
+Print Assumptions Kcert.Analyses.fusion.FusedMemberReplay.fusion_scoped_chain_replay.
+Print Assumptions Kcert.Analyses.fusion.FusedMemberReplay.fusion_scoped_instruction_replay.
+Print Assumptions Kcert.Analyses.fusion.FusedMemberReplay.fusion_scoped_void_events_replay.
+Print Assumptions Kcert.Analyses.fusion.FusedMemberReplay.completed_fusion_member_replay.
+
+From Kcert.Analyses Require Import fusion.FusedSourcePaths.
+Print Assumptions Kcert.Analyses.fusion.FusedSourcePaths.fusion_bounded_fold.
+Print Assumptions Kcert.Analyses.fusion.FusedSourcePaths.fusion_member_identity_bounds.
+Print Assumptions Kcert.Analyses.fusion.FusedSourcePaths.fusion_member_readonly_facts.
+Print Assumptions Kcert.Analyses.fusion.FusedSourcePaths.fusion_fixed_views_chain.
+Print Assumptions Kcert.Analyses.fusion.FusedSourcePaths.fusion_void_path_domains.
+
+From Kcert.Analyses Require Import fusion.FusedSetupCompletion.
+Print Assumptions Kcert.Analyses.fusion.FusedSetupCompletion.completed_fusion_guard_common.
+Print Assumptions Kcert.Analyses.fusion.FusedSetupCompletion.completed_fusion_setup.
+
+From Kcert.Analyses Require Import fusion.FusedCompleteSourcePrefix.
+Print Assumptions Kcert.Analyses.fusion.FusedCompleteSourcePrefix.fusion_source_suffix_observed.
+Print Assumptions Kcert.Analyses.fusion.FusedCompleteSourcePrefix.fusion_combined_setup.
+Require Import Kcert.Analyses.fusion.FusedReplaceableJoint.
+Print Assumptions Kcert.Analyses.fusion.FusedReplaceableJoint.completed_fusion_source_prefix.
+
+From Kcert.Analyses Require Import prefix.MatchedPrefixInitialization.
+Print Assumptions Kcert.Analyses.prefix.MatchedPrefixInitialization.complete_prefix_frame.
+Print Assumptions Kcert.Analyses.prefix.MatchedPrefixInitialization.source_prefix_thread.
+Print Assumptions Kcert.Analyses.prefix.MatchedPrefixInitialization.initial_prefix_source_entry.
+Print Assumptions Kcert.Analyses.prefix.MatchedPrefixInitialization.local_prefix_plan.
+Print Assumptions Kcert.Analyses.prefix.MatchedPrefixInitialization.matching_prefix_entries.
+Print Assumptions Kcert.Analyses.prefix.MatchedPrefixInitialization.admitted_matched_prefix_initialization.
+
+From Kcert.Analyses Require Import fusion.FusedPrefixMembers.
+Print Assumptions Kcert.Analyses.fusion.FusedPrefixMembers.fusion_original_truth_facts.
+Print Assumptions Kcert.Analyses.fusion.FusedPrefixMembers.completed_fusion_prefix_members.
+
+From Kcert.Analyses Require Import fusion.FusedPrefixInputFrame.
+Print Assumptions Kcert.Analyses.fusion.FusedPrefixInputFrame.fusion_parameter_views_agree.
+Print Assumptions Kcert.Analyses.fusion.FusedPrefixInputFrame.fusion_parameter_memory_frame.
+Print Assumptions Kcert.Analyses.fusion.FusedPrefixInputFrame.fusion_reachable_input_agreement.
+Print Assumptions Kcert.Analyses.fusion.FusedPrefixInputFrame.fusion_reachable_nonprivate.
+
+From Kcert.Analyses Require Import fusion.FusedAdmittedPrefix.
+Print Assumptions Kcert.Analyses.fusion.FusedAdmittedPrefix.fusion_source_prefix_instructions.
+Print Assumptions Kcert.Analyses.fusion.FusedAdmittedPrefix.fusion_candidate_prefix_instructions.
+Print Assumptions Kcert.Analyses.fusion.FusedAdmittedPrefix.fusion_prefix_entry_environment.
+Print Assumptions Kcert.Analyses.fusion.FusedAdmittedPrefix.admitted_fusion_prefix_adapter.
+
+From Kcert.Analyses Require Import prefix.MatchedPrefixFacts.
+Print Assumptions Kcert.Analyses.prefix.MatchedPrefixFacts.matched_prefix_physical.
+Print Assumptions Kcert.Analyses.prefix.MatchedPrefixFacts.matched_prefix_live.
+Print Assumptions Kcert.Analyses.prefix.MatchedPrefixFacts.matched_prefix_boundaries.
+Print Assumptions Kcert.Analyses.prefix.MatchedPrefixFacts.matched_prefix_terminals.
+Print Assumptions Kcert.Analyses.prefix.MatchedPrefixFacts.matched_prefix_owners.
+Print Assumptions Kcert.Analyses.prefix.MatchedPrefixFacts.matched_prefix_frames.
+Print Assumptions Kcert.Analyses.prefix.MatchedPrefixFacts.matched_prefix_scoped_owners.
+Print Assumptions Kcert.Analyses.prefix.MatchedPrefixFacts.matched_prefix_terminal_heads.
+
+From Kcert.Analyses Require Import collective.MatchedPrefixPool.
+Print Assumptions Kcert.Analyses.collective.MatchedPrefixPool.same_initial_prefix_threads.
+Print Assumptions Kcert.Analyses.collective.MatchedPrefixPool.matched_prefix_candidate_initial_pool.
+Print Assumptions Kcert.Analyses.collective.MatchedPrefixPool.matched_prefix_complete_frames.
+Print Assumptions Kcert.Analyses.collective.MatchedPrefixPool.matched_prefix_distinct_candidate_owners.
+Print Assumptions Kcert.Analyses.collective.MatchedPrefixPool.matched_prefix_cut_generations.
+
+From Kcert.Forms.fuse_readonly_members Require Import FusedCompleteLaunch.
+Print Assumptions Kcert.Forms.fuse_readonly_members.FusedCompleteLaunch.complete_fused_launch_initialization.
+Print Assumptions Kcert.Forms.fuse_readonly_members.FusedCompleteLaunch.complete_fused_launch_phase_evidence.
+Print Assumptions Kcert.Forms.fuse_readonly_members.FusedCompleteLaunch.complete_fused_launch_phase_certificate.
+Print Assumptions Kcert.Forms.fuse_readonly_members.FusedCompleteLaunch.complete_fused_launch_finished_output.
+
+From Kcert.Analyses Require Import execution.AttributedWriteFrames.
+Print Assumptions Kcert.Analyses.execution.AttributedWriteFrames.attribution_binding_runtime_layout.
+Print Assumptions Kcert.Analyses.execution.AttributedWriteFrames.attribution_binding_nonglobal.
+Print Assumptions Kcert.Analyses.execution.AttributedWriteFrames.attributed_participant_write_environment.
+Print Assumptions Kcert.Analyses.execution.AttributedWriteFrames.attributed_invocation_initial_write_frame.
+
+From Kcert.Analyses Require Import rewrite.AttributedRootReplacement.
+Print Assumptions Kcert.Analyses.rewrite.AttributedRootReplacement.same_initial_root_threads.
+Print Assumptions Kcert.Analyses.rewrite.AttributedRootReplacement.attributed_invocation_replace_root.
+
+From Kcert.Forms.fuse_readonly_members Require Import FusedLaunchChecks.
+Print Assumptions Kcert.Forms.fuse_readonly_members.FusedLaunchChecks.fusion_launch_prefix_root.
+Print Assumptions Kcert.Forms.fuse_readonly_members.FusedLaunchChecks.fusion_launch_read_views.
+Print Assumptions Kcert.Forms.fuse_readonly_members.FusedLaunchChecks.fusion_launch_checks.
+Print Assumptions Kcert.Forms.fuse_readonly_members.FusedLaunchChecks.fusion_launch_facts.
+Print Assumptions Kcert.Forms.fuse_readonly_members.FusedLaunchChecks.fusion_launch_checks_sound.
+
+From Kcert.Forms.fuse_readonly_members Require Import FusedOwnedLaunchPreparation.
+Print Assumptions Kcert.Forms.fuse_readonly_members.FusedOwnedLaunchPreparation.fused_owned_launch_bound.
+Print Assumptions Kcert.Forms.fuse_readonly_members.FusedOwnedLaunchPreparation.fused_owned_launch_phase.
+Print Assumptions Kcert.Forms.fuse_readonly_members.FusedOwnedLaunchPreparation.checked_fused_owned_launch_preparation.
+Print Assumptions Kcert.Forms.fuse_readonly_members.FusedOwnedLaunchPreparation.certify_fused_owned_launch_preparation.
+
+From Kcert.Test.ir Require Import FusedCompleteSourcePrefixRegression.
+Print Assumptions Kcert.Test.ir.FusedCompleteSourcePrefixRegression.complete_test_member.
+Print Assumptions Kcert.Test.ir.FusedCompleteSourcePrefixRegression.complete_test_memory.
+Print Assumptions Kcert.Test.ir.FusedCompleteSourcePrefixRegression.complete_test_middle.
+Print Assumptions Kcert.Test.ir.FusedCompleteSourcePrefixRegression.complete_test_final.
+Print Assumptions Kcert.Test.ir.FusedCompleteSourcePrefixRegression.complete_test_paths.
+Print Assumptions Kcert.Test.ir.FusedCompleteSourcePrefixRegression.complete_test_parent_bounded.
+Print Assumptions Kcert.Test.ir.FusedCompleteSourcePrefixRegression.equal_controls_have_complete_source_derived_fusion_paths.
+Print Assumptions Kcert.Test.ir.FusedCompleteSourcePrefixRegression.unequal_controls_have_complete_source_derived_fallback_paths.
+
+From Kcert.Test.ir Require Import FusedOwnedLaunchPreparationRegression.
+Print Assumptions Kcert.Test.ir.FusedOwnedLaunchPreparationRegression.actual_awq_fusion_complete_launch_checkb.
+Print Assumptions Kcert.Test.ir.FusedOwnedLaunchPreparationRegression.actual_awq_has_all_complete_launch_checks.
+Print Assumptions Kcert.Test.ir.FusedOwnedLaunchPreparationRegression.four_members_refuse_the_complete_launch_adapter.

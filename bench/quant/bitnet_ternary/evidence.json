@@ -1,0 +1,1070 @@
+{
+  "schema": "kcert.bitnet-checkpoint/v1",
+  "date": "2026-10-23",
+  "formal_refinement_of_fast_candidate": false,
+  "assurance": "experimental-unverified",
+  "confirmation": {
+    "configuration": {
+      "prototype": true,
+      "lanes": 32,
+      "outputs": 4,
+      "seed": 731,
+      "iterations": 200,
+      "warmups": 50
+    },
+    "shapes": [
+      {
+        "shape": [
+          2560,
+          2560
+        ],
+        "seed": 731,
+        "bit_exact_outputs": 7680,
+        "checked_before_and_after_timing": true,
+        "guard_bytes_per_kernel": 16,
+        "iterations": 200,
+        "samples_us": {
+          "kdsl": [
+            4.44928,
+            4.41856,
+            4.43904,
+            4.44416,
+            4.42368
+          ],
+          "microsoft": [
+            5.48864,
+            5.48864,
+            5.48864,
+            5.49888,
+            5.493761
+          ],
+          "v2": [
+            5.6064,
+            5.60128,
+            5.60128,
+            5.61152,
+            5.6064
+          ]
+        },
+        "median_us": {
+          "kdsl": 4.43904,
+          "microsoft": 5.48864,
+          "v2": 5.6064
+        },
+        "assurance": "experimental-unverified",
+        "formal_refinement": false,
+        "launch": {
+          "grid": [
+            640,
+            1,
+            1
+          ],
+          "block": [
+            128,
+            1,
+            1
+          ]
+        },
+        "build_receipt_sha256": "52171af0ee472f6d7f74b30a0fca6dfab721ba9746b5a29d3a2f0e0f2e0e1a75",
+        "artifacts": {
+          "cubin": "d50a6b7ce593be324aedb9b7a61dbb3316d8b6f54f8055abdebafa109831953c",
+          "ptx": "419ce3572faa26f309abdd3944aaf1653336241ec5d12e1f181e6924b3af6583",
+          "sass": "ca660314d62b36fd5932a2cc36f3d45f0997c476312f32a1cd2d58e4c0ab208a"
+        },
+        "prototype_mlir_sha256": "a29ac193b205be45473a4d60d76b2618f6e65a59c1006a3cd11868eccc6112cf",
+        "competing_processes_detected_before_or_after": false
+      },
+      {
+        "shape": [
+          3840,
+          2560
+        ],
+        "seed": 731,
+        "bit_exact_outputs": 11520,
+        "checked_before_and_after_timing": true,
+        "guard_bytes_per_kernel": 16,
+        "iterations": 200,
+        "samples_us": {
+          "kdsl": [
+            4.9152,
+            4.90496,
+            4.89472,
+            4.91008,
+            4.90496
+          ],
+          "microsoft": [
+            6.78912,
+            6.783999,
+            6.783999,
+            6.783999,
+            6.78912
+          ],
+          "v2": [
+            6.69696,
+            6.7072,
+            6.681601,
+            6.69184,
+            6.68672
+          ]
+        },
+        "median_us": {
+          "kdsl": 4.90496,
+          "microsoft": 6.783999,
+          "v2": 6.69184
+        },
+        "assurance": "experimental-unverified",
+        "formal_refinement": false,
+        "launch": {
+          "grid": [
+            960,
+            1,
+            1
+          ],
+          "block": [
+            128,
+            1,
+            1
+          ]
+        },
+        "build_receipt_sha256": "6259a11d9a8714ea08d8ee2bbd891705d5b9e398f255b105f80b38742ca5c3a0",
+        "artifacts": {
+          "cubin": "d50a6b7ce593be324aedb9b7a61dbb3316d8b6f54f8055abdebafa109831953c",
+          "ptx": "419ce3572faa26f309abdd3944aaf1653336241ec5d12e1f181e6924b3af6583",
+          "sass": "ca660314d62b36fd5932a2cc36f3d45f0997c476312f32a1cd2d58e4c0ab208a"
+        },
+        "prototype_mlir_sha256": "02c9b0e46b8a59b4babf78890f59beba813d39154139dc62a74dab088a31a04a",
+        "competing_processes_detected_before_or_after": false
+      },
+      {
+        "shape": [
+          13824,
+          2560
+        ],
+        "seed": 731,
+        "bit_exact_outputs": 41472,
+        "checked_before_and_after_timing": true,
+        "guard_bytes_per_kernel": 16,
+        "iterations": 200,
+        "samples_us": {
+          "kdsl": [
+            9.76384,
+            9.74336,
+            9.76384,
+            9.76896,
+            9.75872
+          ],
+          "microsoft": [
+            12.9536,
+            12.96384,
+            12.9536,
+            12.9536,
+            12.93824
+          ],
+          "v2": [
+            14.77632,
+            14.760961,
+            14.77632,
+            14.76608,
+            14.77632
+          ]
+        },
+        "median_us": {
+          "kdsl": 9.76384,
+          "microsoft": 12.9536,
+          "v2": 14.77632
+        },
+        "assurance": "experimental-unverified",
+        "formal_refinement": false,
+        "launch": {
+          "grid": [
+            3456,
+            1,
+            1
+          ],
+          "block": [
+            128,
+            1,
+            1
+          ]
+        },
+        "build_receipt_sha256": "b93fc1977e3d58ce471ddd65a2b7405fb3c522dc92f968e17e4edc04ed0b1f90",
+        "artifacts": {
+          "cubin": "d50a6b7ce593be324aedb9b7a61dbb3316d8b6f54f8055abdebafa109831953c",
+          "ptx": "419ce3572faa26f309abdd3944aaf1653336241ec5d12e1f181e6924b3af6583",
+          "sass": "ca660314d62b36fd5932a2cc36f3d45f0997c476312f32a1cd2d58e4c0ab208a"
+        },
+        "prototype_mlir_sha256": "cfed171b1d970a8307cd54a2dfc26a864fc4c4cdeff59b9c233d88c5f8304da3",
+        "competing_processes_detected_before_or_after": false
+      },
+      {
+        "shape": [
+          2560,
+          6912
+        ],
+        "seed": 731,
+        "bit_exact_outputs": 7680,
+        "checked_before_and_after_timing": true,
+        "guard_bytes_per_kernel": 16,
+        "iterations": 200,
+        "samples_us": {
+          "kdsl": [
+            6.4768,
+            6.48192,
+            6.47168,
+            6.4768,
+            6.47168
+          ],
+          "microsoft": [
+            10.009601,
+            10.009601,
+            10.009601,
+            9.99424,
+            10.009601
+          ],
+          "v2": [
+            10.03008,
+            10.01472,
+            10.01472,
+            10.01472,
+            10.01984
+          ]
+        },
+        "median_us": {
+          "kdsl": 6.4768,
+          "microsoft": 10.009601,
+          "v2": 10.01472
+        },
+        "assurance": "experimental-unverified",
+        "formal_refinement": false,
+        "launch": {
+          "grid": [
+            640,
+            1,
+            1
+          ],
+          "block": [
+            128,
+            1,
+            1
+          ]
+        },
+        "build_receipt_sha256": "de5abb0a789cc47b048561e3e400d22625b7486f24009956d3ccd3441fa32adf",
+        "artifacts": {
+          "cubin": "ffbd0e52313984f5487eefde19d454ea20bba088443602e537fc92046a84ff46",
+          "ptx": "359933d9ca965a245dc385da152c5be7906d2334888669ebd6a01603772c5b35",
+          "sass": "b459eca463e664eb8c69e91b939671158316684fa3bf2787378478b19fdc347e"
+        },
+        "prototype_mlir_sha256": "c1ab78798232f538c21e064814c36376265edf2ae172b983bdbb6b7c74020524",
+        "competing_processes_detected_before_or_after": false
+      },
+      {
+        "shape": [
+          3200,
+          3200
+        ],
+        "seed": 731,
+        "bit_exact_outputs": 9600,
+        "checked_before_and_after_timing": true,
+        "guard_bytes_per_kernel": 16,
+        "iterations": 200,
+        "samples_us": {
+          "kdsl": [
+            5.59104,
+            5.58592,
+            5.5808,
+            5.59616,
+            5.59104
+          ],
+          "microsoft": [
+            6.20544,
+            6.21056,
+            6.21056,
+            6.21056,
+            6.20544
+          ],
+          "v2": [
+            7.408639,
+            7.41376,
+            7.41376,
+            7.41888,
+            7.41888
+          ]
+        },
+        "median_us": {
+          "kdsl": 5.59104,
+          "microsoft": 6.21056,
+          "v2": 7.41376
+        },
+        "assurance": "experimental-unverified",
+        "formal_refinement": false,
+        "launch": {
+          "grid": [
+            800,
+            1,
+            1
+          ],
+          "block": [
+            128,
+            1,
+            1
+          ]
+        },
+        "build_receipt_sha256": "c408d42b290059a28993a9fec452d73b469b6086599ff963f116a95e913cb95c",
+        "artifacts": {
+          "cubin": "52a2d57c83d2cfd08ea6d801aed2e3121829199c14a6916793fac43f392f9e26",
+          "ptx": "219b7b8d852a08703498a3085453460f21e33fafe9d48a14de158bb24ce88bf1",
+          "sass": "b1bad500d4cee5b13f15c68620f97c42c8036e69536664ea327289fc4c9b8e94"
+        },
+        "prototype_mlir_sha256": "33a0f1c1ffeed254b79edbad6f9536d3a44a0b0f8d24986b13df9b909bf9e73a",
+        "competing_processes_detected_before_or_after": false
+      },
+      {
+        "shape": [
+          4800,
+          3200
+        ],
+        "seed": 731,
+        "bit_exact_outputs": 14400,
+        "checked_before_and_after_timing": true,
+        "guard_bytes_per_kernel": 16,
+        "iterations": 200,
+        "samples_us": {
+          "kdsl": [
+            6.58944,
+            6.5792,
+            6.5792,
+            6.58944,
+            6.58432
+          ],
+          "microsoft": [
+            7.81312,
+            7.81824,
+            7.82336,
+            7.81312,
+            7.81312
+          ],
+          "v2": [
+            9.02656,
+            9.03168,
+            9.02656,
+            9.02656,
+            9.02656
+          ]
+        },
+        "median_us": {
+          "kdsl": 6.58432,
+          "microsoft": 7.81312,
+          "v2": 9.02656
+        },
+        "assurance": "experimental-unverified",
+        "formal_refinement": false,
+        "launch": {
+          "grid": [
+            1200,
+            1,
+            1
+          ],
+          "block": [
+            128,
+            1,
+            1
+          ]
+        },
+        "build_receipt_sha256": "fc84dd70b06af198748cb1f0d277f85e41adaca21940a836ea3e8f78b2f89ca2",
+        "artifacts": {
+          "cubin": "52a2d57c83d2cfd08ea6d801aed2e3121829199c14a6916793fac43f392f9e26",
+          "ptx": "219b7b8d852a08703498a3085453460f21e33fafe9d48a14de158bb24ce88bf1",
+          "sass": "b1bad500d4cee5b13f15c68620f97c42c8036e69536664ea327289fc4c9b8e94"
+        },
+        "prototype_mlir_sha256": "9217991853be4aed21d3799807eae119a0ec3016df913ac2d5ecb421148ff316",
+        "competing_processes_detected_before_or_after": false
+      },
+      {
+        "shape": [
+          20480,
+          3200
+        ],
+        "seed": 731,
+        "bit_exact_outputs": 61440,
+        "checked_before_and_after_timing": true,
+        "guard_bytes_per_kernel": 16,
+        "iterations": 200,
+        "samples_us": {
+          "kdsl": [
+            16.69632,
+            16.62464,
+            16.645121,
+            16.62464,
+            16.63488
+          ],
+          "microsoft": [
+            21.3248,
+            21.263361,
+            21.28384,
+            21.263361,
+            21.263361
+          ],
+          "v2": [
+            26.327042,
+            26.23488,
+            26.219521,
+            26.214399,
+            26.20928
+          ]
+        },
+        "median_us": {
+          "kdsl": 16.63488,
+          "microsoft": 21.263361,
+          "v2": 26.219521
+        },
+        "assurance": "experimental-unverified",
+        "formal_refinement": false,
+        "launch": {
+          "grid": [
+            5120,
+            1,
+            1
+          ],
+          "block": [
+            128,
+            1,
+            1
+          ]
+        },
+        "build_receipt_sha256": "3a04a6869816450003e150bc389a9bcc0356e5ded61192fde4e2a86c01815d93",
+        "artifacts": {
+          "cubin": "52a2d57c83d2cfd08ea6d801aed2e3121829199c14a6916793fac43f392f9e26",
+          "ptx": "219b7b8d852a08703498a3085453460f21e33fafe9d48a14de158bb24ce88bf1",
+          "sass": "b1bad500d4cee5b13f15c68620f97c42c8036e69536664ea327289fc4c9b8e94"
+        },
+        "prototype_mlir_sha256": "e7cc4ba5d86c9d39813675bcf95ac15cfb5d4f25ed8be5e8503cd97f7f2d6743",
+        "competing_processes_detected_before_or_after": false
+      },
+      {
+        "shape": [
+          3200,
+          10240
+        ],
+        "seed": 731,
+        "bit_exact_outputs": 9600,
+        "checked_before_and_after_timing": true,
+        "guard_bytes_per_kernel": 16,
+        "iterations": 200,
+        "samples_us": {
+          "kdsl": [
+            8.6272,
+            8.6272,
+            8.6016,
+            8.6016,
+            8.59648
+          ],
+          "microsoft": [
+            13.260799,
+            13.25568,
+            13.184,
+            13.184,
+            13.173759
+          ],
+          "v2": [
+            14.58688,
+            14.55616,
+            14.479361,
+            14.49984,
+            14.479361
+          ]
+        },
+        "median_us": {
+          "kdsl": 8.6016,
+          "microsoft": 13.184,
+          "v2": 14.49984
+        },
+        "assurance": "experimental-unverified",
+        "formal_refinement": false,
+        "launch": {
+          "grid": [
+            800,
+            1,
+            1
+          ],
+          "block": [
+            128,
+            1,
+            1
+          ]
+        },
+        "build_receipt_sha256": "9165f2c896972cfd02754873905946876ea6828bd545e40685ec9371f8e33135",
+        "artifacts": {
+          "cubin": "5abf70b3bdbaa97bcb185fbd3ba97e85f80155c64cb0b56b8b476952b34c59fc",
+          "ptx": "778331eafad03bae3948232af00bce207281cf373fb5c1022e4903f19c6b2c78",
+          "sass": "06df779619c621d4d1b84d5b3935ba5d6cf9b2a41e28c570e747b6d5c39c4a6f"
+        },
+        "prototype_mlir_sha256": "c792d6c055102ded6724c07cb984b164dc1cbbedc52f7910a50a26d9347bae8c",
+        "competing_processes_detected_before_or_after": false
+      }
+    ]
+  },
+  "initial_seven_shape_run": [
+    {
+      "shape": [
+        2560,
+        2560
+      ],
+      "seed": 199,
+      "bit_exact_outputs": 7680,
+      "checked_before_and_after_timing": true,
+      "guard_bytes_per_kernel": 16,
+      "iterations": 50,
+      "samples_us": {
+        "kdsl": [
+          4.58752,
+          4.58752,
+          4.58752,
+          4.608,
+          4.58752
+        ],
+        "microsoft": [
+          5.632,
+          5.65248,
+          5.632,
+          5.65248,
+          5.65248
+        ],
+        "v2": [
+          5.71392,
+          5.69344,
+          5.71392,
+          5.71392,
+          5.69344
+        ]
+      },
+      "median_us": {
+        "kdsl": 4.58752,
+        "microsoft": 5.65248,
+        "v2": 5.71392
+      },
+      "assurance": "experimental-unverified",
+      "formal_refinement": false,
+      "build_receipt_sha256": "294d01100968dc475b8977923edd74c38aa59a6e300f44669a718090bb4f263b"
+    },
+    {
+      "shape": [
+        3840,
+        2560
+      ],
+      "seed": 199,
+      "bit_exact_outputs": 11520,
+      "checked_before_and_after_timing": true,
+      "guard_bytes_per_kernel": 16,
+      "iterations": 50,
+      "samples_us": {
+        "kdsl": [
+          4.87424,
+          4.87424,
+          4.87424,
+          4.87424,
+          4.89472
+        ],
+        "microsoft": [
+          6.840321,
+          6.8608,
+          6.81984,
+          6.840321,
+          6.81984
+        ],
+        "v2": [
+          6.656,
+          6.656,
+          6.63552,
+          6.656,
+          6.67648
+        ]
+      },
+      "median_us": {
+        "kdsl": 4.87424,
+        "microsoft": 6.840321,
+        "v2": 6.656
+      },
+      "assurance": "experimental-unverified",
+      "formal_refinement": false,
+      "build_receipt_sha256": "364bcc53969d1f95a04fab47f87d2d892fe58b81967a9793f8356d01b1875c68"
+    },
+    {
+      "shape": [
+        13824,
+        2560
+      ],
+      "seed": 199,
+      "bit_exact_outputs": 41472,
+      "checked_before_and_after_timing": true,
+      "guard_bytes_per_kernel": 16,
+      "iterations": 50,
+      "samples_us": {
+        "kdsl": [
+          9.78944,
+          9.78944,
+          9.78944,
+          9.76896,
+          9.80992
+        ],
+        "microsoft": [
+          12.922879,
+          12.943359,
+          12.922879,
+          12.922879,
+          12.922879
+        ],
+        "v2": [
+          14.78656,
+          14.78656,
+          14.76608,
+          14.80704,
+          14.80704
+        ]
+      },
+      "median_us": {
+        "kdsl": 9.78944,
+        "microsoft": 12.922879,
+        "v2": 14.78656
+      },
+      "assurance": "experimental-unverified",
+      "formal_refinement": false,
+      "build_receipt_sha256": "d2665f81915088699c92d22fb391215f40ca00f622deac15936bd18e02dfcdfa"
+    },
+    {
+      "shape": [
+        2560,
+        6912
+      ],
+      "seed": 199,
+      "bit_exact_outputs": 7680,
+      "checked_before_and_after_timing": true,
+      "guard_bytes_per_kernel": 16,
+      "iterations": 50,
+      "samples_us": {
+        "kdsl": [
+          6.59456,
+          6.61504,
+          6.61504,
+          6.63552,
+          6.61504
+        ],
+        "microsoft": [
+          9.91232,
+          9.91232,
+          9.932799,
+          9.91232,
+          9.91232
+        ],
+        "v2": [
+          10.0352,
+          10.0352,
+          9.99424,
+          10.01472,
+          10.0352
+        ]
+      },
+      "median_us": {
+        "kdsl": 6.61504,
+        "microsoft": 9.91232,
+        "v2": 10.0352
+      },
+      "assurance": "experimental-unverified",
+      "formal_refinement": false,
+      "build_receipt_sha256": "8707fc022dec3532dd613a4ec01a346316e28fca1e01ac2cd618653fa312fda1"
+    },
+    {
+      "shape": [
+        3200,
+        3200
+      ],
+      "seed": 199,
+      "bit_exact_outputs": 9600,
+      "checked_before_and_after_timing": true,
+      "guard_bytes_per_kernel": 16,
+      "iterations": 50,
+      "samples_us": {
+        "kdsl": [
+          5.61152,
+          5.57056,
+          5.59104,
+          5.59104,
+          5.61152
+        ],
+        "microsoft": [
+          6.16448,
+          6.18496,
+          6.16448,
+          6.18496,
+          6.18496
+        ],
+        "v2": [
+          7.3728,
+          7.35232,
+          7.3728,
+          7.3728,
+          7.3728
+        ]
+      },
+      "median_us": {
+        "kdsl": 5.59104,
+        "microsoft": 6.18496,
+        "v2": 7.3728
+      },
+      "assurance": "experimental-unverified",
+      "formal_refinement": false,
+      "build_receipt_sha256": "c0265c06b2479a990770d64f00773fb71ee86ec3982fb75ccb71665305c76230"
+    },
+    {
+      "shape": [
+        4800,
+        3200
+      ],
+      "seed": 199,
+      "bit_exact_outputs": 14400,
+      "checked_before_and_after_timing": true,
+      "guard_bytes_per_kernel": 16,
+      "iterations": 50,
+      "samples_us": {
+        "kdsl": [
+          6.71744,
+          6.7584,
+          6.73792,
+          6.73792,
+          6.71744
+        ],
+        "microsoft": [
+          7.92576,
+          7.92576,
+          7.92576,
+          7.92576,
+          7.92576
+        ],
+        "v2": [
+          9.113601,
+          9.13408,
+          9.13408,
+          9.113601,
+          9.113601
+        ]
+      },
+      "median_us": {
+        "kdsl": 6.73792,
+        "microsoft": 7.92576,
+        "v2": 9.113601
+      },
+      "assurance": "experimental-unverified",
+      "formal_refinement": false,
+      "build_receipt_sha256": "380e4990736f330785b7a6964440030adfd56ede7b7a10a9115b2b70ce3a66c9"
+    },
+    {
+      "shape": [
+        20480,
+        3200
+      ],
+      "seed": 199,
+      "bit_exact_outputs": 61440,
+      "checked_before_and_after_timing": true,
+      "guard_bytes_per_kernel": 16,
+      "iterations": 50,
+      "samples_us": {
+        "kdsl": [
+          16.711679,
+          16.75264,
+          16.75264,
+          16.75264,
+          16.711679
+        ],
+        "microsoft": [
+          21.319679,
+          21.319679,
+          21.2992,
+          21.34016,
+          21.34016
+        ],
+        "v2": [
+          26.39872,
+          26.357761,
+          26.378241,
+          26.378241,
+          26.357761
+        ]
+      },
+      "median_us": {
+        "kdsl": 16.75264,
+        "microsoft": 21.319679,
+        "v2": 26.378241
+      },
+      "assurance": "experimental-unverified",
+      "formal_refinement": false,
+      "build_receipt_sha256": "0cc8b6518f35d3d2c6a6bffe893e14edd0e41733be129ba8f161da2ed45edd67"
+    }
+  ],
+  "admission": [
+    {
+      "shape": [
+        16,
+        32
+      ],
+      "source_sha256": "420d57625880867221cc4e59e46b043754045ae746682162aa566e9651b0d986",
+      "admitted": true,
+      "model_cases": 5,
+      "output_mapping": {
+        "accepted": true
+      },
+      "fresh_replay": true
+    },
+    {
+      "shape": [
+        2560,
+        2560
+      ],
+      "source_sha256": "2c7ebb331cefa49642a417152f9b39dff0550d4baa98b2ac2dc495514a9e5abf",
+      "admitted": true,
+      "model_cases": 0,
+      "output_mapping": {
+        "accepted": true
+      },
+      "fresh_replay": true
+    },
+    {
+      "shape": [
+        3840,
+        2560
+      ],
+      "source_sha256": "3597738254d7c7e1356043cf42d38991714ffb7cba48fad5a1c37d9e8c42ff74",
+      "admitted": true,
+      "model_cases": 0,
+      "output_mapping": {
+        "accepted": true
+      },
+      "fresh_replay": true
+    },
+    {
+      "shape": [
+        13824,
+        2560
+      ],
+      "source_sha256": "58bb0dc68c3f7086faaf7af8935d09dc7ed45134573e6e0318963eb5a2ad89c4",
+      "admitted": true,
+      "model_cases": 0,
+      "output_mapping": {
+        "accepted": true
+      },
+      "fresh_replay": true
+    },
+    {
+      "shape": [
+        2560,
+        6912
+      ],
+      "source_sha256": "704eee055f9d4a7a9650799719e379829d55b47c0b2ffdc3d921e2a569b790be",
+      "admitted": true,
+      "model_cases": 0,
+      "output_mapping": {
+        "accepted": true
+      },
+      "fresh_replay": true
+    },
+    {
+      "shape": [
+        3200,
+        3200
+      ],
+      "source_sha256": "deb9edc290c016bcfe894b3338f97bb56af4da0facca7d2e5ab4c753c438284b",
+      "admitted": true,
+      "model_cases": 0,
+      "output_mapping": {
+        "accepted": true
+      },
+      "fresh_replay": true
+    },
+    {
+      "shape": [
+        4800,
+        3200
+      ],
+      "source_sha256": "a029c4c460df300f9c3479cb165722d83de6735d4213fec43898e50ba5f1d542",
+      "admitted": true,
+      "model_cases": 0,
+      "output_mapping": {
+        "accepted": true
+      },
+      "fresh_replay": true
+    },
+    {
+      "shape": [
+        20480,
+        3200
+      ],
+      "source_sha256": "f1680b80ac908a8136e9743050eb027528cc1b880fa810615baad4f7f791c9a4",
+      "admitted": true,
+      "model_cases": 0,
+      "output_mapping": {
+        "accepted": true
+      },
+      "fresh_replay": true
+    },
+    {
+      "shape": [
+        3200,
+        10240
+      ],
+      "source_sha256": "385675cf7b54a5f6595b9fd2bbc70e89dffb5523a97c749285fe324ff83c0078",
+      "admitted": true,
+      "model_cases": 0,
+      "output_mapping": {
+        "accepted": true
+      },
+      "fresh_replay": true
+    }
+  ],
+  "files": {
+    "bench/problems/bitnet_ternary/suite.py": "3bb30acc7dd05167843bccf8e099655f58a8205745b77f8986dc724c91a185d5",
+    "bench/problems/bitnet_ternary/preflight.py": "57172d526631446f2572e8a34e1025a2e18ef17d397069a16a421434f2bc97c6",
+    "bench/problems/bitnet_ternary/native.py": "c87f44db69579b1d62b0f53ef669d83995e1e4ebdf19057afbed64cf3ded627f",
+    "bench/problems/bitnet_ternary/prototype.py": "12bd142c3bd0dc1f3229bdd4a4e93f970bed1ad0a336eed9fb840646ef356456",
+    "bench/problems/bitnet_ternary/native.cu": "19f84146d99e577c3a4498456a8b0c5bdbe6e92dfd8a0cc70183e435c596391e",
+    "bench/problems/bitnet_ternary/source.mlir": "420d57625880867221cc4e59e46b043754045ae746682162aa566e9651b0d986",
+    "bench/problems/bitnet_ternary/contract.json": "025fcfde97f9e70ff8be19a3ba35548b0b11cf90a4d8a40d2af338d7fcf793cb",
+    "bench/problems/bitnet_ternary/witness.json": "21e05f18786340b5f3c6b72be1da67be138e97de7356db8823d45b28202e9764",
+    "analyses/integer/PackedTernaryDecode.v": "ba6133675f502115df5c5a29d17eb44256e55fe74893075c0fbcac0808251487"
+  },
+  "four_code_and_inactive_group_check": {
+    "shape": [
+      3200,
+      10240
+    ],
+    "seed": 101,
+    "code_count": 4,
+    "bit_exact_outputs": 9600,
+    "checked_before_and_after_timing": true,
+    "checked_active_outputs": [
+      0,
+      16,
+      3200
+    ],
+    "guard_bytes_per_kernel": 16,
+    "iterations": 20,
+    "assurance": "experimental-unverified",
+    "formal_refinement": false,
+    "launch": {
+      "grid": [
+        800,
+        1,
+        1
+      ],
+      "block": [
+        128,
+        1,
+        1
+      ]
+    },
+    "build_receipt_sha256": "53c879225ad7f14c6f72cf1bb17eb8c042afcadb591577acb016652128c9c2a0"
+  },
+  "admission_compiler_sha256": "b8d84256f0d600c03daaad1573b40b4b25db93e1f6dd76affc59c8ae33939e79",
+  "admission_build_identity": "fbaa12535fd3a840c87574a78ba6492013123ce14f30abe8aff2c01c0b9651eb",
+  "reference": {
+    "revision": "ddb650c91af2b004a1c0741410c60bd2136e51fd",
+    "path": "workloads/bitnet_kernels/benchmark_vs_microsoft.cu",
+    "source_sha256": "5dd1caa39174c08647c1434d623c0f6529db8732b702b870c0b1f4ca0f06d78c",
+    "extracted_sha256": "bc61c5623bd15ee29d7a06378a80bc0301af8ed3ad539e80afb410e8ec688f07",
+    "nvcc": "nvcc: NVIDIA (R) Cuda compiler driver\nCopyright (c) 2005-2023 NVIDIA Corporation\nBuilt on Wed_Nov_22_10:17:15_PST_2023\nCuda compilation tools, release 12.3, V12.3.107\nBuild cuda_12.3.r12.3/compiler.33567101_0\n"
+  },
+  "confirmation_native_harness_binary_sha256": "01706744eaa89a0dabe5f72e34d6989bfe88b708e357559ebad236b437d46d98",
+  "validation": {
+    "proof_build": "passed",
+    "admitted_policy": "passed",
+    "extraction_policy": "passed",
+    "reference_tests": 6,
+    "source_api_tests": 3,
+    "new_theorems_closed_under_global_context": 7,
+    "exact_native_confirmation_shapes": 8,
+    "four_code_native_check": true,
+    "strict_existing_statements_closed_under_global_context": 11880,
+    "numerical_constants_with_reviewed_dependencies": 452,
+    "assumptions_policy": "passed"
+  },
+  "integration": {
+    "base_commit": "9a5a0de770504cdaea8c9a53a555b811ad89952b",
+    "admission_compiler_sha256": "581b0e6a632cab7e17f0c4f54d9f6a4bbd651be7cb374ea669fc2ff96d394f49",
+    "admission_build_identity": "44aeee967299bd5715d7c3dc309f6901e9d37f9691790fcb348f252e30ef3cdf",
+    "admitted_mapped_replayed_shapes": [
+      [
+        16,
+        32
+      ],
+      [
+        2560,
+        2560
+      ],
+      [
+        3840,
+        2560
+      ],
+      [
+        13824,
+        2560
+      ],
+      [
+        2560,
+        6912
+      ],
+      [
+        3200,
+        3200
+      ],
+      [
+        4800,
+        3200
+      ],
+      [
+        20480,
+        3200
+      ],
+      [
+        3200,
+        10240
+      ]
+    ],
+    "mapped_emissions_identical_to_original_checkpoint": true,
+    "native_validation": {
+      "shape": [
+        3200,
+        10240
+      ],
+      "seed": 101,
+      "code_count": 4,
+      "bit_exact_outputs": 9600,
+      "checked_before_and_after_timing": false,
+      "checked_active_outputs": [
+        0,
+        16,
+        3200
+      ],
+      "guard_bytes_per_kernel": 16,
+      "validation_only": true,
+      "assurance": "experimental-unverified",
+      "formal_refinement": false,
+      "launch": {
+        "grid": [
+          800,
+          1,
+          1
+        ],
+        "block": [
+          128,
+          1,
+          1
+        ]
+      },
+      "build_receipt_sha256": "d67eea5ef5c76a9bc237b6b3528f730c3fb133c8796730b017b2811acc2419d6"
+    },
+    "native_artifacts_identical_to_confirmation": {
+      "ptx": true,
+      "sass": true,
+      "cubin": true
+    },
+    "global_documentation_existing_failures": 70,
+    "package_index_links_checked": 49
+  }
+}

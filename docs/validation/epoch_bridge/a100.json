@@ -1,0 +1,188 @@
+{
+ "device": "NVIDIA A100 80GB PCIe",
+ "cubin_sha256": "bf7eecd8801793e5017148c0379ebfb010f42284fa69cd917925d4096fb1e54c",
+ "tests": {
+  "RAW": {
+   "hazard": {
+    "wrong": 110592000,
+    "timeouts": 0,
+    "thread_rounds": 221184000
+   },
+   "control": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 221184000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "WAW": {
+   "hazard": {
+    "wrong": 83667584,
+    "timeouts": 0,
+    "thread_rounds": 221184000
+   },
+   "control": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 221184000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "WAR": {
+   "hazard": {
+    "wrong": 38170784,
+    "timeouts": 0,
+    "thread_rounds": 221184000
+   },
+   "control": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 221184000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "CP_READ": {
+   "hazard": {
+    "wrong": 220994770,
+    "timeouts": 0,
+    "thread_rounds": 221184000
+   },
+   "control": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 221184000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "CP_WRITE": {
+   "hazard": {
+    "wrong": 221184000,
+    "timeouts": 0,
+    "thread_rounds": 221184000
+   },
+   "control": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 221184000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "CP_CP": {
+   "hazard": {
+    "wrong": 220961536,
+    "timeouts": 0,
+    "thread_rounds": 221184000
+   },
+   "control": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 221184000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "CP_WAR": {
+   "hazard": {
+    "wrong": 27548498,
+    "timeouts": 0,
+    "thread_rounds": 221184000
+   },
+   "control": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 221184000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "CP_WAW": {
+   "hazard": {
+    "wrong": 62312708,
+    "timeouts": 0,
+    "thread_rounds": 221184000
+   },
+   "control": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 221184000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "UNINIT": {
+   "hazard": {
+    "wrong": 110039040,
+    "timeouts": 0,
+    "thread_rounds": 221184000
+   },
+   "control": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 221184000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "BAR_COUNT": {
+   "hazard": {
+    "wrong": 353283488,
+    "timeouts": 0,
+    "thread_rounds": 707788800
+   },
+   "control": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 707788800
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "BAR_REUSE": {
+   "hazard": {
+    "wrong": 229369248,
+    "timeouts": 0,
+    "thread_rounds": 707788800
+   },
+   "control": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 707788800
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "ROLE_STORE": {
+   "hazard": {
+    "wrong": 46532128,
+    "timeouts": 0,
+    "thread_rounds": 221184000
+   },
+   "control": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 221184000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "ROLE_CP": {
+   "hazard": {
+    "wrong": 32291084,
+    "timeouts": 0,
+    "thread_rounds": 221184000
+   },
+   "control": {
+    "wrong": 0,
+    "timeouts": 0,
+    "thread_rounds": 221184000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  }
+ }
+}

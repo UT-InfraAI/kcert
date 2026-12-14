@@ -1,0 +1,28 @@
+{
+  "schema": "kcert.kernelbench-problem/v1",
+  "issue": 77,
+  "kernelbench_commit": "423217d9fda91e0c2d67e4a43bf62f96f6d104f1",
+  "source_sha256": "615a5a6d6baa0d13774cc17b305dd0588625e13a829bdef16395f5cd101e06bc",
+  "license_sha256": "fb5917dd8e4476fa75e89ef6f03dccf07d4859636bc23c7db50e6c0413887b9e",
+  "starting_revision": "12bde4be4b2c769d9fb9ac48a69da32b541ea0b7",
+  "shape": [
+    32,
+    64,
+    512,
+    512
+  ],
+  "output_shape": [
+    32,
+    64,
+    511,
+    511
+  ],
+  "parameters": {
+    "kernel_size": 4,
+    "stride": 1,
+    "padding": 1,
+    "dilation": 1,
+    "return_indices": false,
+    "ceil_mode": false
+  }
+}

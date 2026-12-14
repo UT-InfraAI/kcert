@@ -1,0 +1,122 @@
+{
+  "arguments": [
+    {
+      "allocation": 0,
+      "offset": 0,
+      "extent": 12,
+      "stride": 1
+    },
+    {
+      "allocation": 1,
+      "offset": 0,
+      "extent": 12,
+      "stride": 1
+    },
+    {
+      "integer": 0
+    }
+  ],
+  "allocations": [
+    {
+      "identity": 0,
+      "base": 4096,
+      "virtual_base": 4096,
+      "size": 80,
+      "live": true,
+      "readable": true,
+      "writable": false,
+      "buffer": {
+        "kind": "segments",
+        "segments": [
+          {
+            "size": 48,
+            "buffer": {
+              "kind": "pattern",
+              "bytes": [
+                0,
+                0,
+                128,
+                62,
+                0,
+                0,
+                128,
+                191,
+                0,
+                0,
+                0,
+                64,
+                0,
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "size": 32,
+            "buffer": {
+              "kind": "pattern",
+              "bytes": [
+                208
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "identity": 1,
+      "base": 8240,
+      "virtual_base": 8240,
+      "size": 80,
+      "live": true,
+      "readable": false,
+      "writable": true,
+      "buffer": {
+        "kind": "segments",
+        "segments": [
+          {
+            "size": 48,
+            "buffer": {
+              "kind": "pattern",
+              "bytes": [
+                165
+              ]
+            }
+          },
+          {
+            "size": 32,
+            "buffer": {
+              "kind": "pattern",
+              "bytes": [
+                209
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "windows": [
+    {
+      "identity": 0,
+      "start": 0,
+      "count": 48
+    },
+    {
+      "identity": 1,
+      "start": 0,
+      "count": 48
+    },
+    {
+      "identity": 0,
+      "start": 48,
+      "count": 32
+    },
+    {
+      "identity": 1,
+      "start": 48,
+      "count": 32
+    }
+  ]
+}

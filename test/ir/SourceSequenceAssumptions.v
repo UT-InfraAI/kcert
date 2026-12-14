@@ -1,0 +1,23 @@
+(** Closed audit of checked composition and unchanged structured prefixes. *)
+Require Import Kcert.Analyses.rewrite.ScalarReplayRewrite.
+Print Assumptions Kcert.Analyses.rewrite.ScalarReplayRewrite.replay_prefix_equivalence_check.
+Print Assumptions Kcert.Analyses.rewrite.ScalarReplayRewrite.replay_prefix_complete_more_fuel.
+Print Assumptions Kcert.Analyses.rewrite.ScalarReplayRewrite.scalar_replay_path_check_complete.
+Require Import Kcert.Forms.source_sequence.Extension.
+Print Assumptions Kcert.Forms.source_sequence.Extension.source_sequence_request.
+Print Assumptions Kcert.Forms.source_sequence.Extension.source_sequence_take.
+Print Assumptions Kcert.Forms.source_sequence.Extension.source_sequence_countb.
+Print Assumptions Kcert.Forms.source_sequence.Extension.source_sequence_siteb.
+Print Assumptions Kcert.Forms.source_sequence.Extension.decode_source_sequence.
+Print Assumptions Kcert.Forms.source_sequence.Extension.source_sequence_parameters.
+Print Assumptions Kcert.Forms.source_sequence.Extension.source_sequence_identity.
+Print Assumptions Kcert.Forms.source_sequence.Extension.source_sequence_compose.
+Print Assumptions Kcert.Forms.source_sequence.Extension.checked_source_sequence.
+Print Assumptions Kcert.Forms.source_sequence.Extension.source_sequence_extension.
+Print Assumptions Kcert.Forms.source_sequence.Extension.source_sequence_complete_memory.
+Print Assumptions Kcert.Forms.source_sequence.Extension.source_sequence_signature_preserved.
+Require Import Kcert.Core.StrictPassCatalog.
+Print Assumptions Kcert.Core.StrictPassCatalog.source_extension_base_registry.
+Print Assumptions Kcert.Core.StrictPassCatalog.source_extension_registry.
+Require Import Kcert.Forms.distribute_carries.IndependentCarryRewrite.
+Print Assumptions Kcert.Forms.distribute_carries.IndependentCarryRewrite.carry_rename_packet.

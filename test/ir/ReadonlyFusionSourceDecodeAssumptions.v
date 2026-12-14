@@ -1,0 +1,63 @@
+
+From Kcert.Analyses Require Import fusion.FusedSourceDecode.
+Print Assumptions Kcert.Analyses.fusion.FusedSourceDecode.fusion_source_member.
+Print Assumptions Kcert.Analyses.fusion.FusedSourceDecode.fusion_member_loop.
+Print Assumptions Kcert.Analyses.fusion.FusedSourceDecode.fusion_member_inner_region.
+Print Assumptions Kcert.Analyses.fusion.FusedSourceDecode.fusion_member_outer_region.
+Print Assumptions Kcert.Analyses.fusion.FusedSourceDecode.fusion_member_instruction.
+Print Assumptions Kcert.Analyses.fusion.FusedSourceDecode.fusion_split_readonly_setup.
+Print Assumptions Kcert.Analyses.fusion.FusedSourceDecode.fusion_split_readonly_setup_exact.
+Print Assumptions Kcert.Analyses.fusion.FusedSourceDecode.fusion_split_readonly_setup_checked.
+Print Assumptions Kcert.Analyses.fusion.FusedSourceDecode.decode_fusion_member.
+Print Assumptions Kcert.Analyses.fusion.FusedSourceDecode.fusion_member_checkb.
+Print Assumptions Kcert.Analyses.fusion.FusedSourceDecode.checked_fusion_member.
+Print Assumptions Kcert.Analyses.fusion.FusedSourceDecode.certify_fusion_member.
+Print Assumptions Kcert.Analyses.fusion.FusedSourceDecode.checked_fusion_member_readonly_loop.
+Print Assumptions Kcert.Analyses.fusion.FusedSourceDecode.checked_fusion_member_loop_arities.
+Print Assumptions Kcert.Analyses.fusion.FusedSourceDecode.fusion_source_truth.
+Print Assumptions Kcert.Analyses.fusion.FusedSourceDecode.fusion_source_phase.
+Print Assumptions Kcert.Analyses.fusion.FusedSourceDecode.fusion_phase_prefix.
+Print Assumptions Kcert.Analyses.fusion.FusedSourceDecode.fusion_phase_source_region.
+Print Assumptions Kcert.Analyses.fusion.FusedSourceDecode.checked_fusion_source_phase.
+Print Assumptions Kcert.Analyses.fusion.FusedSourceDecode.certify_fusion_source_phase.
+Print Assumptions Kcert.Analyses.fusion.FusedSourceDecode.checked_fusion_phase_retained_continuation.
+
+From Kcert.Analyses Require Import fusion.FusedSourceCompletion.
+Print Assumptions Kcert.Analyses.fusion.FusedSourceCompletion.returned_prefix_completed_chain.
+Print Assumptions Kcert.Analyses.fusion.FusedSourceCompletion.completed_private_scope_source_body.
+Print Assumptions Kcert.Analyses.fusion.FusedSourceCompletion.completed_instruction_source_tail.
+Print Assumptions Kcert.Analyses.fusion.FusedSourceCompletion.checked_member_source_evaluations.
+Print Assumptions Kcert.Analyses.fusion.FusedSourceCompletion.completed_paired_source_members.
+
+From Kcert.Framework Require Import FusedOwnedSourceDecode.
+Print Assumptions Kcert.Framework.FusedOwnedSourceDecode.checked_owned_fusion_source.
+Print Assumptions Kcert.Framework.FusedOwnedSourceDecode.certify_owned_fusion_source.
+Print Assumptions Kcert.Framework.FusedOwnedSourceDecode.owned_fusion_decode_exact.
+
+From Kcert.Test.ir Require Import FusedSourceDecodeRegression.
+Print Assumptions Kcert.Test.ir.FusedSourceDecodeRegression.decode_test_shape.
+Print Assumptions Kcert.Test.ir.FusedSourceDecodeRegression.decode_test_barrier.
+Print Assumptions Kcert.Test.ir.FusedSourceDecodeRegression.decode_test_setup.
+Print Assumptions Kcert.Test.ir.FusedSourceDecodeRegression.decode_test_body.
+Print Assumptions Kcert.Test.ir.FusedSourceDecodeRegression.decode_test_loop.
+Print Assumptions Kcert.Test.ir.FusedSourceDecodeRegression.decode_test_description.
+Print Assumptions Kcert.Test.ir.FusedSourceDecodeRegression.decode_test_source.
+Print Assumptions Kcert.Test.ir.FusedSourceDecodeRegression.fusion_source_acceptsb.
+Print Assumptions Kcert.Test.ir.FusedSourceDecodeRegression.the_current_coarsened_source_decodes.
+Print Assumptions Kcert.Test.ir.FusedSourceDecodeRegression.generated_coarsening_bindings_are_included_in_the_bound.
+Print Assumptions Kcert.Test.ir.FusedSourceDecodeRegression.a_source_truth_constant_changed_to_false_is_refused.
+Print Assumptions Kcert.Test.ir.FusedSourceDecodeRegression.an_extra_member_is_refused.
+Print Assumptions Kcert.Test.ir.FusedSourceDecodeRegression.a_loop_store_is_refused.
+Print Assumptions Kcert.Test.ir.FusedSourceDecodeRegression.a_wrong_loop_argument_arity_is_refused.
+Print Assumptions Kcert.Test.ir.FusedSourceDecodeRegression.decode_test_first.
+Print Assumptions Kcert.Test.ir.FusedSourceDecodeRegression.a_changed_inner_condition_is_refused.
+Print Assumptions Kcert.Test.ir.FusedSourceDecodeRegression.a_nonempty_outer_false_branch_is_refused.
+Print Assumptions Kcert.Test.ir.FusedSourceDecodeRegression.the_exact_retained_barrier_and_post_region_are_returned.
+Print Assumptions Kcert.Test.ir.FusedSourceDecodeRegression.source_evidence_is_derived_for_every_completed_checked_member.
+
+From Kcert.Test.ir Require Import FusedOwnedSourceDecodeRegression.
+Print Assumptions Kcert.Test.ir.FusedOwnedSourceDecodeRegression.actual_awq_fusion_source_acceptsb.
+Print Assumptions Kcert.Test.ir.FusedOwnedSourceDecodeRegression.actual_awq_current_mlir_supplies_the_fusion_source_plan.
+Print Assumptions Kcert.Test.ir.FusedOwnedSourceDecodeRegression.another_member_count_does_not_enter_the_paired_fusion_adapter.
+Print Assumptions Kcert.Test.ir.FusedOwnedSourceDecodeRegression.actual_awq_coarsen_first_fusion_source_acceptsb.
+Print Assumptions Kcert.Test.ir.FusedOwnedSourceDecodeRegression.actual_awq_coarsen_first_path_supplies_the_same_source_adapter.

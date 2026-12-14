@@ -1,0 +1,124 @@
+{
+ "n": 11,
+ "name": "VGG16",
+ "track": "strict",
+ "class": "strict",
+ "window": "l3-gh200",
+ "source": "l3-gh200/11/beam.json",
+ "compiler": null,
+ "code": null,
+ "decision": "win",
+ "model_tier": "tight",
+ "ratios": {
+  "1907": {
+   "events": 2.0352,
+   "graphs": 2.0483,
+   "host": 2.031
+  },
+  "1234": {
+   "events": 2.0353,
+   "graphs": 2.049,
+   "host": 2.0319
+  }
+ },
+ "medians_ms": {
+  "1907": {
+   "events": {
+    "kdsl": 5.444832,
+    "eager_fp32": 11.081072,
+    "compile_fp32": 11.287024
+   },
+   "graphs": {
+    "kdsl": 5.354944,
+    "eager_fp32": 10.968688,
+    "compile_fp32": 11.042848
+   },
+   "host": {
+    "kdsl": 5.459017,
+    "eager_fp32": 11.087311,
+    "compile_fp32": 11.28875
+   }
+  },
+  "1234": {
+   "events": {
+    "kdsl": 5.444896,
+    "eager_fp32": 11.081904,
+    "compile_fp32": 11.30248
+   },
+   "graphs": {
+    "kdsl": 5.350064,
+    "eager_fp32": 10.962032,
+    "compile_fp32": 11.034848
+   },
+   "host": {
+    "kdsl": 5.459976,
+    "eager_fp32": 11.093967,
+    "compile_fp32": 11.315245
+   }
+  }
+ },
+ "errors": [
+  {
+   "seed": 1907,
+   "guards_intact": true,
+   "class": {
+    "fp32": 0.000251,
+    "compile_fp32": 0.000241
+   },
+   "state_class": {
+    "fp32": 0.0
+   },
+   "fp64": 0.000252,
+   "state_fp64": 0.0,
+   "fp32_vs_fp64": 2.5e-05,
+   "state_fp32_vs_fp64": 0.0,
+   "eager_tf32_vs_fp64": 0.041915,
+   "state_eager_tf32_vs_fp64": 0.0
+  },
+  {
+   "seed": 1234,
+   "guards_intact": true,
+   "class": {
+    "fp32": 0.000293,
+    "compile_fp32": 0.000312
+   },
+   "state_class": {
+    "fp32": 0.0
+   },
+   "fp64": 0.0003,
+   "state_fp64": 0.0,
+   "fp32_vs_fp64": 3e-05,
+   "state_fp32_vs_fp64": 0.0,
+   "eager_tf32_vs_fp64": 0.043441,
+   "state_eager_tf32_vs_fp64": 0.0
+  }
+ ],
+ "run": {
+  "env": {},
+  "beam_py": "beam.py --tracks strict"
+ },
+ "rewrites": null,
+ "groups": [
+ {"count":2,"first":0,"plan":{"block":128,"kind":"conv_direct","tile":[32,32,16,32,32,4,1]}},
+ {"count":2,"first":2,"plan":{"block":128,"kind":"conv_winograd","launch":[2,1,1728]}},
+ {"count":1,"first":4,"plan":{"block":256,"groups":216,"kind":"pool","launch":"static_launch","layout":"plane","map":"tiled","narrow":true,"omax":true,"out_unroll":0,"tiles":49,"unroll":0}},
+ {"count":2,"first":5,"plan":{"block":128,"kind":"conv_winograd","launch":[4,1,1728]}},
+ {"count":2,"first":7,"plan":{"block":256,"kind":"conv_winograd_gemm","tile":[64,128,16,32,64,4,1]}},
+ {"count":1,"first":9,"plan":{"block":256,"groups":1280,"kind":"pool","launch":"static_launch","layout":"plane","map":"tiled","narrow":true,"omax":true,"out_unroll":0,"tiles":2,"unroll":0}},
+ {"count":2,"first":10,"plan":{"block":128,"kind":"conv_winograd_gemm","tile":[128,128,16,32,64,4,2]}},
+ {"count":2,"first":12,"plan":{"block":128,"kind":"conv_winograd_gemm","tile":[128,128,16,32,64,4,2]}},
+ {"count":2,"first":14,"plan":{"block":128,"kind":"conv_winograd_gemm","tile":[128,128,16,32,64,4,2]}},
+ {"count":1,"first":16,"plan":{"block":256,"groups":1728,"kind":"pool","launch":"static_launch","layout":"plane","map":"tiled","narrow":false,"omax":true,"out_unroll":0,"tiles":4,"unroll":4}},
+ {"count":2,"first":17,"plan":{"block":256,"kind":"conv_winograd_gemm","tile":[64,128,16,32,64,4,1]}},
+ {"count":2,"first":19,"plan":{"block":256,"kind":"conv_winograd_gemm","tile":[64,128,16,32,64,4,1]}},
+ {"count":2,"first":21,"plan":{"block":256,"kind":"conv_winograd_gemm","tile":[64,128,16,32,64,4,1]}},
+ {"count":1,"first":23,"plan":{"block":256,"groups":3456,"kind":"pool","launch":"","layout":"plane","map":"tiled","narrow":true,"omax":true,"out_unroll":0,"tiles":1,"unroll":4}},
+ {"count":2,"first":24,"plan":{"block":128,"kind":"conv_winograd_gemm","tile":[128,128,16,32,64,4,2]}},
+ {"count":2,"first":26,"plan":{"block":128,"kind":"conv_winograd_gemm","tile":[128,128,16,32,64,4,2]}},
+ {"count":2,"first":28,"plan":{"block":128,"kind":"conv_winograd_gemm","tile":[128,128,16,32,64,4,2]}},
+ {"count":1,"first":30,"plan":{"block":256,"groups":10,"kind":"pool","launch":"static_launch","layout":"flat","map":"tiled","narrow":false,"omax":true,"out_unroll":0,"tiles":64,"unroll":4}},
+ {"count":2,"first":31,"plan":{"kind":"gemm_splitk_t","partials":[64,8,16,64,8,16,1],"slices":8}},
+ {"count":2,"first":33,"plan":{"kind":"gemm_splitk_t","partials":[64,8,16,64,8,16,1],"slices":8}},
+ {"count":1,"first":35,"plan":{"kind":"gemm_tiles","tile":[8,64,8,8,64,2,1]}}
+ ]
+}

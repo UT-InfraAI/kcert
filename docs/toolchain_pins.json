@@ -1,0 +1,23 @@
+{
+  "profile": "a100@v0",
+  "sm_target": "sm_80",
+  "tools": {
+    "rocq": "9.1.1",
+    "flocq": "4.2.2",
+    "ocaml": "4.14.2",
+    "dune": "3.23.1",
+    "llvm_mlir": "22.1.8",
+    "ptxas": "12.3.107",
+    "cuda_driver": "580.178.04"
+  },
+  "flags": {
+    "fp_contract": "off",
+    "flush_to_zero": false,
+    "fast_math": false
+  },
+  "paths": {
+    "mlir_opt": "/opt/kcert-toolchain/llvm/bin/mlir-opt",
+    "llc": "/opt/kcert-toolchain/llvm/bin/llc",
+    "ptxas": "/usr/local/cuda-12.3/bin/ptxas"
+  }
+}

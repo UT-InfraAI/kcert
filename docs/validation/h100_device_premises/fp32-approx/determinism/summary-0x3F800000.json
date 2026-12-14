@@ -1,0 +1,76 @@
+{
+ "schema": "kdsl.hw-determinism/v1",
+ "tiles": 65536,
+ "words_per_tile": 4096,
+ "runs": 4,
+ "sms_used_per_run": [
+  132,
+  132,
+  132,
+  132
+ ],
+ "pairs": [
+  {
+   "runs": [
+    "<outputs>/claude-h100-premises-588/approx/determinism/0x3F800000-a.txt",
+    "<outputs>/claude-h100-premises-588/approx/determinism/0x3F800000-b.txt"
+   ],
+   "tiles_on_different_sms": 63971,
+   "ex2_digest_mismatches": 0,
+   "rcp_digest_mismatches": 0,
+   "lg2_digest_mismatches": 0
+  },
+  {
+   "runs": [
+    "<outputs>/claude-h100-premises-588/approx/determinism/0x3F800000-a.txt",
+    "<outputs>/claude-h100-premises-588/approx/determinism/0x3F800000-c.txt"
+   ],
+   "tiles_on_different_sms": 65001,
+   "ex2_digest_mismatches": 0,
+   "rcp_digest_mismatches": 0,
+   "lg2_digest_mismatches": 0
+  },
+  {
+   "runs": [
+    "<outputs>/claude-h100-premises-588/approx/determinism/0x3F800000-a.txt",
+    "<outputs>/claude-h100-premises-588/approx/determinism/0x3F800000-d.txt"
+   ],
+   "tiles_on_different_sms": 64990,
+   "ex2_digest_mismatches": 0,
+   "rcp_digest_mismatches": 0,
+   "lg2_digest_mismatches": 0
+  },
+  {
+   "runs": [
+    "<outputs>/claude-h100-premises-588/approx/determinism/0x3F800000-b.txt",
+    "<outputs>/claude-h100-premises-588/approx/determinism/0x3F800000-c.txt"
+   ],
+   "tiles_on_different_sms": 65001,
+   "ex2_digest_mismatches": 0,
+   "rcp_digest_mismatches": 0,
+   "lg2_digest_mismatches": 0
+  },
+  {
+   "runs": [
+    "<outputs>/claude-h100-premises-588/approx/determinism/0x3F800000-b.txt",
+    "<outputs>/claude-h100-premises-588/approx/determinism/0x3F800000-d.txt"
+   ],
+   "tiles_on_different_sms": 65030,
+   "ex2_digest_mismatches": 0,
+   "rcp_digest_mismatches": 0,
+   "lg2_digest_mismatches": 0
+  },
+  {
+   "runs": [
+    "<outputs>/claude-h100-premises-588/approx/determinism/0x3F800000-c.txt",
+    "<outputs>/claude-h100-premises-588/approx/determinism/0x3F800000-d.txt"
+   ],
+   "tiles_on_different_sms": 65057,
+   "ex2_digest_mismatches": 0,
+   "rcp_digest_mismatches": 0,
+   "lg2_digest_mismatches": 0
+  }
+ ],
+ "lg2_recorded": true,
+ "bitwise_identical": true
+}

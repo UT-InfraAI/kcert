@@ -1,0 +1,232 @@
+{
+  "schema": "kdsl.h100-tma-im2col-litmus/v1",
+  "premise": "h100_tma_im2col_conformance",
+  "statement": "an im2col load (rank-4 NHWC FP32, SWIZZLE_128B, 32 channels per pixel, <= 256 pixels, corners in [-16, 15], offsets in [0, 15], 1024-byte aligned destination) signals 128 * pixels bytes on its mbarrier and places element (i, c) at wg_xor_swizzle 3 (dst + 128 i + 4 c): the i-th bounding-box pixel after the base pixel (W, H, N order), shifted by the offsets, or +0 outside",
+  "created_utc": "2026-11-24T22:10:52.705295+00:00",
+  "scope": "finite observations; the premise stays an explicit hypothesis of the theorems that use it",
+  "source_sha256": {
+    "test/native/h100_tma_im2col.cu": "a8bcf7635e0410231a4fe870c78b7fc0d82c17b0f9439473ef709cacb4147130",
+    "test/native/check_h100_tma_im2col.py": "b83429559eb32ce30bd5479433f2f996cf23991437b1fbd999d3a5bba0280296",
+    "spec/target/TmaIm2col.v": "b8a7967476672607639890a9e53fbe35b6549e9d99a8b27d5aceee6e9ed94816",
+    "emit/WgmmaConvPrinter.v": "02e5f1d101d425702fe5a321bb83a718cec4cf4c5572939ef0600383db41716d"
+  },
+  "library_sha256": "f0bde6a82ac47f002ab9e939899d0c27d5b42e35e66519e83a8a794bb2d6e8b8",
+  "sass_sha256": "5b423650f6c4b3b207aa3af8b0aeec24fa04a25d60efd5e27de80799f7b06625",
+  "compile_command": [
+    "nvcc",
+    "-std=c++17",
+    "-O2",
+    "-arch=sm_90a",
+    "-shared",
+    "-Xcompiler",
+    "-fPIC",
+    "<work>/vista/kdv-vista/repo54/test/native/h100_tma_im2col.cu",
+    "-lcuda",
+    "-o",
+    "outputs/wc/litmus-im2col/probe.so"
+  ],
+  "nvcc": "nvcc: NVIDIA (R) Cuda compiler driver\nCopyright (c) 2005-2023 NVIDIA Corporation\nBuilt on Wed_Nov_22_11:03:34_PST_2023\nCuda compilation tools, release 12.3, V12.3.107\nBuild cuda_12.3.r12.3/compiler.33567101_0\n",
+  "gpu": "NVIDIA GH200 120GB, GPU-REDACTED, 615.71.09",
+  "sm_count": 132,
+  "cuda_visible_devices": "0",
+  "host_self_check": {
+    "linear": 2034,
+    "per_image": 1868,
+    "no_offsets": 2128
+  },
+  "stopped_at": null,
+  "cases": 7,
+  "failures": 0,
+  "words_checked": 17809408,
+  "results": [
+    {
+      "case": "l2-k3p0",
+      "extents": [
+        64,
+        20,
+        18,
+        3
+      ],
+      "corners": [
+        0,
+        0,
+        -2,
+        -2
+      ],
+      "pixels": 256,
+      "loads": 180,
+      "status": 0,
+      "misplaced": 0,
+      "fill": 0,
+      "unwritten": 0,
+      "words_checked": 1474560,
+      "controls_matching_loads": {
+        "linear": 18,
+        "per_image": 108,
+        "no_offsets": 20
+      }
+    },
+    {
+      "case": "l2-k3p0-c128",
+      "extents": [
+        128,
+        12,
+        10,
+        2
+      ],
+      "corners": [
+        0,
+        0,
+        -2,
+        -2
+      ],
+      "pixels": 256,
+      "loads": 324,
+      "status": 0,
+      "misplaced": 0,
+      "fill": 0,
+      "unwritten": 0,
+      "words_checked": 2654208,
+      "controls_matching_loads": {
+        "linear": 36,
+        "per_image": 0,
+        "no_offsets": 36
+      }
+    },
+    {
+      "case": "k3p1",
+      "extents": [
+        32,
+        17,
+        9,
+        3
+      ],
+      "corners": [
+        -1,
+        -1,
+        -1,
+        -1
+      ],
+      "pixels": 256,
+      "loads": 90,
+      "status": 0,
+      "misplaced": 0,
+      "fill": 0,
+      "unwritten": 0,
+      "words_checked": 737280,
+      "controls_matching_loads": {
+        "linear": 9,
+        "per_image": 0,
+        "no_offsets": 10
+      }
+    },
+    {
+      "case": "k5x7p0-dil2",
+      "extents": [
+        64,
+        24,
+        21,
+        2
+      ],
+      "corners": [
+        0,
+        0,
+        -6,
+        -8
+      ],
+      "pixels": 256,
+      "loads": 700,
+      "status": 0,
+      "misplaced": 0,
+      "fill": 0,
+      "unwritten": 0,
+      "words_checked": 5734400,
+      "controls_matching_loads": {
+        "linear": 70,
+        "per_image": 0,
+        "no_offsets": 20
+      }
+    },
+    {
+      "case": "pad2x4-k3x5",
+      "extents": [
+        64,
+        19,
+        11,
+        3
+      ],
+      "corners": [
+        -4,
+        -2,
+        0,
+        0
+      ],
+      "pixels": 256,
+      "loads": 300,
+      "status": 0,
+      "misplaced": 0,
+      "fill": 0,
+      "unwritten": 0,
+      "words_checked": 2457600,
+      "controls_matching_loads": {
+        "linear": 30,
+        "per_image": 180,
+        "no_offsets": 20
+      }
+    },
+    {
+      "case": "k7p3",
+      "extents": [
+        32,
+        13,
+        12,
+        2
+      ],
+      "corners": [
+        -3,
+        -3,
+        -3,
+        -3
+      ],
+      "pixels": 256,
+      "loads": 490,
+      "status": 0,
+      "misplaced": 0,
+      "fill": 0,
+      "unwritten": 0,
+      "words_checked": 4014080,
+      "controls_matching_loads": {
+        "linear": 49,
+        "per_image": 0,
+        "no_offsets": 10
+      }
+    },
+    {
+      "case": "l2-k3p0-p128",
+      "extents": [
+        64,
+        20,
+        18,
+        3
+      ],
+      "corners": [
+        0,
+        0,
+        -2,
+        -2
+      ],
+      "pixels": 128,
+      "loads": 180,
+      "status": 0,
+      "misplaced": 0,
+      "fill": 0,
+      "unwritten": 0,
+      "words_checked": 737280,
+      "controls_matching_loads": {
+        "linear": 18,
+        "per_image": 108,
+        "no_offsets": 20
+      }
+    }
+  ]
+}

@@ -1,0 +1,85 @@
+{
+ "ex2": {
+  "chunks": 16,
+  "device_seconds": 6.955,
+  "inputs": 4294967296,
+  "slots": {
+   "0": {
+    "count": 16777214,
+    "name": "NaN input -> NaN",
+    "violations": 0,
+    "worst_input": 2147483647,
+    "worst_metric": 0
+   },
+   "1": {
+    "count": 2,
+    "name": "infinite input -> +0 / +inf",
+    "violations": 0,
+    "worst_input": 2139095040,
+    "worst_metric": 0
+   },
+   "2": {
+    "count": 16777216,
+    "name": "zero or subnormal input -> +1",
+    "violations": 0,
+    "worst_input": 8388575,
+    "worst_metric": 0
+   },
+   "3": {
+    "count": 2231107585,
+    "name": "normal-range result: |y-2^t| / (2^-22.5 2^t)",
+    "violations": 0,
+    "worst_input": 1065877597,
+    "worst_metric": 0.865082085,
+    "worst_oracle": {
+     "exact_2^t": "2.0885636144672201120188400558",
+     "input": "0x3f88005d"
+    }
+   },
+   "4": {
+    "count": 1015283711,
+    "name": "subnormal-range result: |y-2^t| / 2^-149",
+    "violations": 0,
+    "worst_input": 3271315466,
+    "worst_metric": 2.3834362,
+    "worst_oracle": {
+     "exact_2^t": "1.0547794082140300228362208915",
+     "input": "0xc2fc500a"
+    }
+   },
+   "6": {
+    "count": 1015021568,
+    "name": "infinite result for a finite input",
+    "violations": 0,
+    "worst_input": 1342177279,
+    "worst_metric": 0
+   },
+   "7": {
+    "count": 2231107585,
+    "name": "diagnostic: |y-2^t| / 2^(floor(t)-22.5)",
+    "violations": 0,
+    "worst_input": 3213492480,
+    "worst_metric": 1.45309305,
+    "worst_oracle": {
+     "exact_2^t": "0.4736339764292219824423175201",
+     "input": "0xbf8a0100"
+    }
+   },
+   "8": {
+    "count": 3246391296,
+    "limit": 1,
+    "name": "declared set: |y-2^t| / (2^-22.5 2^t + 2^-147)",
+    "violations": 0,
+    "within_limit": true,
+    "worst_input": 1065877597,
+    "worst_metric": 0.865082085,
+    "worst_oracle": {
+     "exact_2^t": "2.0885636144672201120188400558",
+     "input": "0x3f88005d"
+    }
+   }
+  },
+  "violation_samples": [],
+  "violations": 0
+ }
+}

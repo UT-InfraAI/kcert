@@ -1,0 +1,51 @@
+(** Recheck all full and tail components of the actual normalized source.
+    Import the retained proposal fixture; do not substitute a generated kernel. *)
+From Stdlib Require Import Lists.List Bool.Bool ZArith.ZArith.
+From Kcert.Spec.ir Require Import Scalar FloatingValue StructuredIR NormalizedStructured NormalizedDeclarations.
+From Kcert.Spec.machine Require Import NormalizedInvocation SerialInvocation.
+From Kcert.Analyses.rewrite Require Import NormalizedSourceRewrite.
+From Kcert.Analyses.mapping Require Import SerialRectangularForm SerialOutputFoldForm.
+From Kcert.Framework Require Import SourceLaunch OwnedSourcePreparation.
+From Kcert.Domains.halfdot Require Import OriginalParallelSyntax.
+From Kcert.Analyses.boolean Require Import CheckedBooleanBlockProtocol.
+From Kcert.Forms.distribute_carries Require Import CarryOutputSource CarryOutputDecode IndependentCarryComponents IndependentCarryFamilies.
+Require Import IndependentCarryProposal.
+Import ListNotations.
+Definition component_base:=normalized_rewrite_fresh_base actual_function.
+Definition component_roles:independent_worker_roles:={|
+ independent_worker_induction:=(component_base+11)%nat;
+ independent_worker_tile:=(component_base+12)%nat;
+ independent_worker_address:=(component_base+15)%nat;
+ independent_worker_carry:=(component_base+13)%nat;
+ independent_worker_bookkeeping:=(component_base+14)%nat;
+ independent_worker_group:=(component_base+7)%nat;
+ independent_worker_shift:=(component_base+9)%nat;
+ independent_worker_width:=(component_base+5)%nat|}.
+Definition all_actual_components_stage:=match
+ certify_owned_source_preparation target original selector serial_launch_shape,proposal with
+ |Some original_prepared,Some candidate=>match certify_owned_source_preparation target candidate selector shape with
+ |Some prepared=>let source:=decoded_body(decoded_function_region(owned_preparation_kernel _ _ _ _ original_prepared))in
+   let worker_source:=decoded_body(decoded_function_region(owned_preparation_kernel _ _ _ _ prepared))in
+   match certify_serial_output_fold_form component_base source,describe_parallel_boolean_protocol worker_source with
+   |Some rectangular,Some worker=>let description:=serial_output_fold_data _ _ rectangular in
+     let root:=rectangular_prefix description in
+     match certify_decoded_carry_column(rectangular_body(rectangular_row description))32(FloatingType Binary32)with
+     |Some decoded=>let data:=decoded_carry_column_proposal _ _ _ decoded in
+       let column:=proposed_carry_column data in
+       match certify_independent_family component_base[0%nat;1%nat;2%nat;3%nat]root
+         (carry_column_loop_body column)(carry_column_induction column)(carry_column_arguments column)
+         (protocol_local_body worker)component_roles 32 with
+       |Some _=>let tails:=proposed_carry_tail_results data in
+         let tail_body:=fold_right RegionDo(RegionEnd YieldExit tails)(carry_column_tail column)in
+         match certify_independent_family component_base[0%nat;1%nat;2%nat;3%nat]root tail_body
+           (carry_column_upper column)(firstn(List.length tails)(carry_column_results column))
+           (protocol_local_body worker)component_roles(List.length tails)with
+         |Some _=>7%nat|None=>6%nat end
+       |None=>5%nat end
+     |None=>4%nat end
+   |_,_=>3%nat end
+ |None=>2%nat end
+ |_,_=>1%nat end.
+Example every_actual_full_and_tail_component_is_checked:all_actual_components_stage=7%nat.
+Proof. vm_compute;reflexivity. Qed.
+Print Assumptions every_actual_full_and_tail_component_is_checked.

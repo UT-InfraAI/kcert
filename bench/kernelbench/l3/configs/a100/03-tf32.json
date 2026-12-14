@@ -1,0 +1,135 @@
+{
+ "n": 3,
+ "name": "DeepNarrowMLP",
+ "track": "tf32",
+ "window": "i1404",
+ "source": "outputs:tf32-premise-1404/03/beam.json",
+ "compiler": {
+  "label": "ad856f05 (claude/issue-1404 rebased onto 44376f513)",
+  "sha256": "ad856f05e5aa1e0f5e85c059991845b267ba10e9e97c2365bc4ec3a019db0a97"
+ },
+ "env": {},
+ "decision": "parity",
+ "model_tier": "tight",
+ "ratios": {
+  "1907": {
+   "graphs": 0.9772,
+   "events": 1.0952,
+   "host": 1.0448
+  },
+  "1234": {
+   "graphs": 0.979,
+   "events": 1.0755,
+   "host": 1.0495
+  }
+ },
+ "medians_ms": {
+  "1907": {
+   "graphs": {
+    "kdsl": 0.922624,
+    "eager": 4.852224,
+    "eager_tf32": 0.901632,
+    "compile": 4.12928
+   },
+   "events": {
+    "kdsl": 0.968192,
+    "eager": 4.97152,
+    "eager_tf32": 1.060352,
+    "compile": 4.441088
+   },
+   "host": {
+    "kdsl": 0.983515,
+    "eager": 4.946873,
+    "eager_tf32": 1.027619,
+    "compile": 4.379955
+   }
+  },
+  "1234": {
+   "graphs": {
+    "kdsl": 0.924672,
+    "eager": 4.86656,
+    "eager_tf32": 0.905216,
+    "compile": 4.137472
+   },
+   "events": {
+    "kdsl": 0.969216,
+    "eager": 4.993024,
+    "eager_tf32": 1.042432,
+    "compile": 4.460032
+   },
+   "host": {
+    "kdsl": 0.985533,
+    "eager": 4.952108,
+    "eager_tf32": 1.034344,
+    "compile": 4.405356
+   }
+  }
+ },
+ "errors": [
+  {
+   "seed": 1907,
+   "guards_intact": true,
+   "class": {
+    "eager_tf32": 0.093234
+   },
+   "fp64": 0.118804,
+   "state_class": {
+    "eager_tf32": 0.0
+   },
+   "fp32_vs_fp64": 0.000392,
+   "eager_tf32_vs_fp64": 0.123009,
+   "state_fp64": 0.0,
+   "state_fp32_vs_fp64": 0.0,
+   "state_eager_tf32_vs_fp64": 0.0,
+   "premise_check": {
+    "premise": "(|x| < 2^54, no-subnormal), declared per stage",
+    "stage_inputs_checked": 50,
+    "words_checked": 57695232,
+    "violations": 0,
+    "max_abs": 1.4362627267837524
+   }
+  },
+  {
+   "seed": 1234,
+   "guards_intact": true,
+   "class": {
+    "eager_tf32": 0.085459
+   },
+   "fp64": 0.121999,
+   "state_class": {
+    "eager_tf32": 0.0
+   },
+   "fp32_vs_fp64": 0.000409,
+   "eager_tf32_vs_fp64": 0.127095,
+   "state_fp64": 0.0,
+   "state_fp32_vs_fp64": 0.0,
+   "state_eager_tf32_vs_fp64": 0.0,
+   "premise_check": {
+    "premise": "(|x| < 2^54, no-subnormal), declared per stage",
+    "stage_inputs_checked": 50,
+    "words_checked": 57695232,
+    "violations": 0,
+    "max_abs": 1.4299678802490234
+   }
+  }
+ ],
+ "groups": [
+ {"count":2,"first":0,"plan":{"body":"single","kind":"gemm_splitk","partials":[512],"reduce":[1,512],"slices":8}},
+ {"count":2,"first":2,"plan":{"body":"single","kind":"gemm_splitk","partials":[64],"reduce":[1,256],"slices":1}},
+ {"count":2,"first":4,"plan":{"body":"single","kind":"gemm_splitk","partials":[64],"reduce":[1,256],"slices":1}},
+ {"count":2,"first":6,"plan":{"body":"single","kind":"gemm_splitk","partials":[64],"reduce":[1,256],"slices":1}},
+ {"count":2,"first":8,"plan":{"body":"single","kind":"gemm_splitk","partials":[64],"reduce":[1,256],"slices":1}},
+ {"count":2,"first":10,"plan":{"body":"single","kind":"gemm_splitk","partials":[64],"reduce":[1,256],"slices":1}},
+ {"count":2,"first":12,"plan":{"body":"single","kind":"gemm_splitk","partials":[64],"reduce":[1,256],"slices":1}},
+ {"count":2,"first":14,"plan":{"body":"single","kind":"gemm_splitk","partials":[64],"reduce":[1,256],"slices":1}},
+ {"count":2,"first":16,"plan":{"body":"single","kind":"gemm_splitk","partials":[64],"reduce":[1,256],"slices":1}},
+ {"count":2,"first":18,"plan":{"body":"single","kind":"gemm_splitk","partials":[64],"reduce":[1,256],"slices":1}},
+ {"count":2,"first":20,"plan":{"body":"single","kind":"gemm_splitk","partials":[64],"reduce":[1,256],"slices":1}},
+ {"count":2,"first":22,"plan":{"body":"single","kind":"gemm_splitk","partials":[64],"reduce":[1,256],"slices":1}},
+ {"count":2,"first":24,"plan":{"body":"single","kind":"gemm_splitk","partials":[64],"reduce":[1,256],"slices":1}},
+ {"count":2,"first":26,"plan":{"body":"single","kind":"gemm_splitk","partials":[64],"reduce":[1,256],"slices":1}},
+ {"count":2,"first":28,"plan":{"body":"single","kind":"gemm_splitk","partials":[64],"reduce":[1,256],"slices":1}},
+ {"count":2,"first":30,"plan":{"body":"single","kind":"gemm_splitk","partials":[64],"reduce":[1,256],"slices":1}},
+ {"count":1,"first":32,"plan":{"body":"single","kind":"gemm_splitk","partials":[432],"reduce":[1,256],"slices":1}}
+ ]
+}

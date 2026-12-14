@@ -1,0 +1,53 @@
+make -f Makefile.coq
+make[1]: Entering directory '<workspace>/kdsl-awq-proof-resume/production'
+make[2]: Nothing to be done for 'real-all'.
+make[1]: Leaving directory '<workspace>/kdsl-awq-proof-resume/production'
+rocq compile -Q spec Kdsl.Spec -Q study/compiler_requests/awq-gemv/fp32-mma-review Kdsl.Test.MmaReview study/compiler_requests/awq-gemv/fp32-mma-review/Envelope.v
+rocq compile -Q spec Kdsl.Spec test/ir/MmaNumericalRegression.v
+rocq compile -Q spec Kdsl.Spec test/ir/MmaNumericalProfilesRegression.v
+PYTHONPATH=. python3 test/compiler/test_mma_contract.py
+..............
+----------------------------------------------------------------------
+Ran 14 tests in 0.109s
+
+OK
+Closed under the global context
+Closed under the global context
+Closed under the global context
+Closed under the global context
+Closed under the global context
+Closed under the global context
+Closed under the global context
+Closed under the global context
+Closed under the global context
+Closed under the global context
+Closed under the global context
+Closed under the global context
+Closed under the global context
+Closed under the global context
+Closed under the global context
+Closed under the global context
+PYTHONPATH=. python3 test/compiler/test_numerical_contract.py
+Closed under the global context
+Closed under the global context
+Closed under the global context
+Closed under the global context
+Closed under the global context
+Closed under the global context
+Closed under the global context
+Closed under the global context
+Closed under the global context
+Closed under the global context
+Closed under the global context
+Closed under the global context
+..Closed under the global context
+....Closed under the global context
+.Closed under the global context
+Closed under the global context
+Closed under the global context
+rocq compile -Q spec Kdsl.Spec -Q study/compiler_requests/awq-gemv/fp32-mma-review Kdsl.Test.MmaReview test/ir/MmaSingleNumericalRegression.v
+.......
+----------------------------------------------------------------------
+Ran 14 tests in 1.245s
+
+OK

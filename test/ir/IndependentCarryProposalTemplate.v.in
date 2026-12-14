@@ -1,0 +1,69 @@
+(** Generated from actual normalized source by check_independent_carry_proposal.py.
+    This is proposal admission only, not an execution-refinement certificate. *)
+From Stdlib Require Import Lists.List Strings.String Bool.Bool ZArith.ZArith.
+From Kcert.Spec.ir Require Import Scalar ScalarOps Syntax FloatingValue NormalizedFloating NormalizedTypes NormalizedPrimitive NormalizedDeclarations NormalizedStructured StructuredIR ExecutionOutcome.
+From Kcert.Spec.machine Require Import ByteMemory Memref LaunchContext NormalizedInvocation.
+From Kcert.Spec.target Require Import Baseline Launch.
+From Kcert.Spec.problem Require Import InputContract.
+From Kcert.Spec.profiles.a100_v0 Require Import Baseline.
+From Kcert.Analyses.halfdot Require Import ParallelHalfDotRewrite.
+From Kcert.Forms.distribute_carries Require Import IndependentCarryRewrite.
+From Kcert.Analyses.rewrite Require Import NormalizedSourceRewrite.
+From Kcert.Analyses.admission Require Import ArgumentAdmission OwnedAttributionAdmission.
+From Kcert.Analyses.contextual Require Import ContextualAdmission.
+From Kcert.Analyses.admission Require Import AdmissionCertificate.
+From Kcert.Analyses.execution Require Import StructuredFootprints StructuredInputReadEvents.
+From Kcert.Analyses.readonly Require Import ReadonlyPrefixReadSetTransport.
+From Kcert.Analyses.correspondence Require Import CanonicalPostSyntax CanonicalPostFactory.
+From Kcert.Framework Require Import SourceFamily SourceInputContract OwnedSourcePreparation.
+From Kcert.Domains.halfdot Require Import OriginalParallelSyntax.
+From Kcert.Analyses.boolean Require Import CheckedBooleanBlockProtocol OwnedBooleanEntryFactory.
+Import ListNotations.
+Open Scope string_scope.
+Open Scope Z_scope.
+Definition actual_function:normalized_function:={|
+ function_operation:="gpu.func";function_symbol:=@KERNEL@;
+ function_parameters:=@PARAMETERS@;function_returns:=[];function_workgroup:=[];function_private:=[];
+ function_attributes:=@DECLARATIONS@;function_region_count:=1;function_extra_fields:=[];
+ function_operands:=[];function_results:=[];function_body:=@BODY@|}.
+Definition envelope name:normalized_envelope_header:={|
+ envelope_operation:=name;envelope_region_count:=1;envelope_block_count:=1;
+ envelope_block_arguments:=[];envelope_operands:=[];envelope_results:=[];envelope_extra_fields:=[]|}.
+Definition original:normalized_module:={|
+ module_header:=envelope "builtin.module";module_symbol:=None;module_attributes:=[("gpu.container_module",UnitDeclaration)];
+ module_items:=[GpuModuleItem{|
+ gpu_module_header:=envelope "gpu.module";gpu_module_symbol:=@GPU@;gpu_module_attributes:=[];
+ gpu_module_functions:=[actual_function]|}]|}.
+Definition selector:kernel_selector:={|selector_module:=@GPU@;selector_function:=@KERNEL@|}.
+Definition schema:input_contract_schema:={|
+ contract_scalars:=[{|scalar_argument:=5;scalar_lower:=0;scalar_upper:=1|}];
+ contract_buffers:=@BUFFERS@;contract_separations:=[(0,4);(1,4);(2,4);(3,4)]%nat|}.
+Definition target:=a100_floating_default_target "carry-proposal-admission".
+Definition shape:launch_shape:={|launch_grid:={|dim_x:=@COLUMNS@;dim_y:=1;dim_z:=1|};
+ launch_block:={|dim_x:=32;dim_y:=1;dim_z:=1|}|}.
+Definition proposal:=carry_source @GROUPS@ @COLUMNS@ 1 @GROUP_ID@%nat @SHIFT_ID@%nat @PATH@ original.
+Definition proposal_admission_stage:=match proposal with
+ |None=>0%nat
+ |Some candidate=>match certify_owned_source_preparation target candidate selector shape with
+ |None=>1%nat
+ |Some prepared=>let kernel:=owned_preparation_kernel _ _ _ _ prepared in
+   let iw:=source_contract_index target in
+   let parameters:=decoded_function_parameters kernel in
+   let source:=decoded_body(decoded_function_region kernel)in
+   let input_scope:=filter(fun instruction=>match instruction with
+     |LoadInstruction _ view _=>existsb(Nat.eqb view)@INPUTS@|_=>false end)(structured_instructions source)in
+   match derive_parameter_facts iw(source_contract_memory target)schema 0 parameters with
+   |None=>2%nat
+   |Some facts=>match derive_owned_attribution_facts(source_contract_memory target)(decoded_function_attributions kernel)facts with
+   |None=>3%nat
+   |Some initial=>match describe_parallel_boolean_protocol source with
+   |None=>4%nat
+   |Some syntax=>match certify_owned_boolean_entry(baseline_settings target shape)(decoded_function_attributions kernel)
+     parameters schema initial syntax 32 with
+   |None=>5%nat
+   |Some _=>match certify_boolean_block_protocol iw(launch_context_scope shape)(certify_contextual_launch_instruction iw shape)
+     initial source input_scope syntax with
+   |None=>6%nat
+   |Some _=>7%nat end end end end end end end.
+Example actual_source_proposal_has_checked_worker_admission:proposal_admission_stage=7%nat.
+Proof. vm_compute;reflexivity. Qed.

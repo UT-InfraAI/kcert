@@ -1,0 +1,23 @@
+{
+  "schema": "kcert.awq-gemv-numerical-policy/v1",
+  "version": 1,
+  "default_profile": "fp16-rounded-dot/v1",
+  "available_profiles": [
+    "fp16-rounded-dot/v1",
+    "fp32-rounded-dot/v1"
+  ],
+  "reference_files": {
+    "source.mlir": "662490dce2449cc9f8bcc2a65feefb9651c4a760d95d33a76dffd8b697a33da3",
+    "contract.json": "184892c636b145254954f2b79ed631b0d945692f905c24e7a940e23dd1265875"
+  },
+  "active_outputs": "only stored output columns when vectors=1; inactive bytes remain exact",
+  "finite_relation": "absolute difference in exact FP16 subnormal units <= shared dot_output_budget(profile, rows, sum(abs(decoded exact products)))",
+  "nonfinite_relation": "same signed infinity; arithmetic NaN with arithmetic NaN; finite/nonfinite changes rejected",
+  "empty_fold": "exact storage bits",
+  "signed_zero": "finite value comparison permits either sign after arithmetic; exact passes retain bits",
+  "dequantization": "original FP16 weight rounding retained",
+  "caller_domain": "unchanged; all initialized FP16 patterns",
+  "composition": "add proved step budgets and check cumulative budget against source-bound profile",
+  "required_local_premise": "finite accumulation step has abs(rounding error) <= abs(exact step result)/2^precision + half smallest subnormal; no intermediate overflow",
+  "status": "proved generic foundations and benchmark diagnostics; public approximate registry and tensor-core target instance pending"
+}

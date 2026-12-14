@@ -1,0 +1,126 @@
+{
+  "arguments": [
+    {
+      "allocation": 0
+    },
+    {
+      "allocation": 1
+    },
+    {
+      "allocation": 2
+    },
+    {
+      "integer": 3
+    },
+    {
+      "integer": 4
+    }
+  ],
+  "allocations": [
+    {
+      "identity": 0,
+      "base": 4096,
+      "virtual_base": 4096,
+      "size": 24,
+      "live": true,
+      "readable": true,
+      "writable": false,
+      "bytes": [
+        0,
+        0,
+        0,
+        0,
+        255,
+        255,
+        255,
+        127,
+        0,
+        0,
+        0,
+        128,
+        255,
+        255,
+        255,
+        255,
+        165,
+        165,
+        165,
+        165,
+        165,
+        165,
+        165,
+        165
+      ]
+    },
+    {
+      "identity": 1,
+      "base": 8192,
+      "virtual_base": 8192,
+      "size": 24,
+      "live": true,
+      "readable": true,
+      "writable": false,
+      "bytes": [
+        0,
+        0,
+        0,
+        0,
+        255,
+        255,
+        255,
+        127,
+        0,
+        0,
+        0,
+        128,
+        255,
+        255,
+        255,
+        255,
+        165,
+        165,
+        165,
+        165,
+        165,
+        165,
+        165,
+        165
+      ]
+    },
+    {
+      "identity": 2,
+      "base": 12288,
+      "virtual_base": 12288,
+      "size": 24,
+      "live": true,
+      "readable": true,
+      "writable": true,
+      "bytes": [
+        0,
+        0,
+        0,
+        0,
+        255,
+        255,
+        255,
+        127,
+        0,
+        0,
+        0,
+        128,
+        255,
+        255,
+        255,
+        255,
+        165,
+        165,
+        165,
+        165,
+        165,
+        165,
+        165,
+        165
+      ]
+    }
+  ]
+}

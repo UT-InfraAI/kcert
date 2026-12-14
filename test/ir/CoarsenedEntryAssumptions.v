@@ -1,0 +1,72 @@
+(** Audit actual entry, live-member safety, and every changed constructor producer. *)
+
+Require Import Kcert.Analyses.collective.FragmentInternalProgress.
+Print Assumptions Kcert.Analyses.collective.FragmentInternalProgress.resume_parent_unfinished.
+Print Assumptions Kcert.Analyses.collective.FragmentInternalProgress.enter_loop_unfinished.
+Print Assumptions Kcert.Analyses.collective.FragmentInternalProgress.begin_loop_unfinished.
+Print Assumptions Kcert.Analyses.collective.FragmentInternalProgress.begin_branch_unfinished.
+Print Assumptions Kcert.Analyses.collective.FragmentInternalProgress.fragment_internal_step_unfinished.
+Print Assumptions Kcert.Analyses.collective.FragmentInternalProgress.fragment_control_finished_iff.
+Print Assumptions Kcert.Analyses.collective.FragmentInternalProgress.fragment_internal_embedding.
+Print Assumptions Kcert.Analyses.collective.FragmentInternalProgress.fragment_noninternal_root.
+
+Require Import Kcert.Analyses.coarsen.CoarsenedInitialCell.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedInitialCell.coarsened_parent_entry.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedInitialCell.coarsened_parent_entry_facts.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedInitialCell.pure_pool_setup_pair_lookup.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedInitialCell.pure_pool_setup_contexts.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedInitialCell.pure_pool_setup_at_initial_entry.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedInitialCell.coarsened_initial_control_path.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedInitialCell.coarsened_initial_cell.
+
+Require Import Kcert.Analyses.collective.MemberCursorProgress.
+Print Assumptions Kcert.Analyses.collective.MemberCursorProgress.silent_path_unfinished.
+Print Assumptions Kcert.Analyses.collective.MemberCursorProgress.workgroup_scoped_finished_iff.
+Print Assumptions Kcert.Analyses.collective.MemberCursorProgress.workgroup_member_cursor_unfinished.
+Print Assumptions Kcert.Analyses.collective.MemberCursorProgress.workgroup_member_cursor_ready_cases.
+
+Require Import Kcert.Forms.coarsen_participants.CoarsenedCellSafety.
+Print Assumptions Kcert.Forms.coarsen_participants.CoarsenedCellSafety.coarsened_cell_finished_members.
+Print Assumptions Kcert.Forms.coarsen_participants.CoarsenedCellSafety.coarsened_whole_finished.
+
+Require Import Kcert.Framework.CoarsenedPreparedMemory.
+Print Assumptions Kcert.Framework.CoarsenedPreparedMemory.coarsened_prepared_initial_memory.
+Print Assumptions Kcert.Framework.CoarsenedPreparedMemory.workgroup_attributed_initial_environments.
+Print Assumptions Kcert.Framework.CoarsenedPreparedMemory.coarsened_prepared_entry_environments.
+Print Assumptions Kcert.Framework.CoarsenedPreparedMemory.coarsened_prepared_pool_orders.
+Print Assumptions Kcert.Framework.CoarsenedPreparedMemory.coarsened_prepared_member_entry.
+Print Assumptions Kcert.Framework.CoarsenedPreparedMemory.owned_prepared_initial_entry.
+Print Assumptions Kcert.Framework.CoarsenedPreparedMemory.owned_prepared_initial_settings.
+Print Assumptions Kcert.Framework.CoarsenedPreparedMemory.owned_prepared_entry_environment_bounded.
+
+Require Import Kcert.Framework.CoarsenedPreparedSetup.
+Print Assumptions Kcert.Framework.CoarsenedPreparedSetup.attributed_initial_bound_contexts.
+Print Assumptions Kcert.Framework.CoarsenedPreparedSetup.attributed_initial_setup_entries.
+Print Assumptions Kcert.Framework.CoarsenedPreparedSetup.coarsened_prepared_source_setup.
+
+Require Import Kcert.Framework.CoarsenedPreparedCells.
+Print Assumptions Kcert.Framework.CoarsenedPreparedCells.coarsened_prepared_parent_scope.
+Print Assumptions Kcert.Framework.CoarsenedPreparedCells.coarsened_prepared_member_setup.
+Print Assumptions Kcert.Framework.CoarsenedPreparedCells.coarsened_prepared_initial_cells.
+Print Assumptions Kcert.Framework.CoarsenedPreparedCells.coarsened_prepared_initial_metadata.
+Print Assumptions Kcert.Framework.CoarsenedPreparedCells.coarsened_preparation_initialized_cells.
+
+Require Import Kcert.Analyses.scheduling.WorkgroupMemberCursor.
+Print Assumptions Kcert.Analyses.scheduling.WorkgroupMemberCursor.workgroup_member_cursor_body_collective.
+
+Require Import Kcert.Forms.coarsen_participants.CoarsenedCursorUpdate.
+Print Assumptions Kcert.Forms.coarsen_participants.CoarsenedCursorUpdate.coarsened_grouped_cursor_body.
+
+Require Import Kcert.Analyses.coarsen.CoarsenedCellState.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedCellState.coarsened_cell_state.
+
+Require Import Kcert.Analyses.coarsen.CoarsenedCellControl.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedCellControl.coarsened_cell_pre_select.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedCellControl.coarsened_cell_post_select.
+
+Require Import Kcert.Analyses.coarsen.CoarsenedCellBody.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedCellBody.coarsened_cell_pre_body.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedCellBody.coarsened_cell_post_body.
+
+Require Import Kcert.Forms.coarsen_participants.CoarsenedCellFrontier.
+Print Assumptions Kcert.Forms.coarsen_participants.CoarsenedCellFrontier.coarsened_complete_cell_frontier.

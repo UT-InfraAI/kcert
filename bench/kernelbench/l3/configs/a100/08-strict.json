@@ -1,0 +1,114 @@
+{
+ "n": 8,
+ "name": "ResNetBasicBlock",
+ "track": "strict",
+ "window": "beam-v5-g2",
+ "source": "outputs:beam-v5-g2/08/beam.json",
+ "compiler": {
+  "label": "g2-main-a53eb7e7",
+  "sha256": null
+ },
+ "env": {
+  "KDSL_L3_COUNTERS": "0"
+ },
+ "decision": "parity",
+ "model_tier": "tight",
+ "ratios": {
+  "1907": {
+   "graphs": 0.9928,
+   "events": 1.0508,
+   "host": 1.0424
+  },
+  "1234": {
+   "graphs": 0.9912,
+   "events": 1.0498,
+   "host": 1.051
+  }
+ },
+ "medians_ms": {
+  "1907": {
+   "graphs": {
+    "kdsl": 2.61376,
+    "eager_fp32": 3.575808,
+    "compile_fp32": 2.594816
+   },
+   "events": {
+    "kdsl": 2.6624,
+    "eager_fp32": 3.652608,
+    "compile_fp32": 2.797568
+   },
+   "host": {
+    "kdsl": 2.668299,
+    "eager_fp32": 3.652816,
+    "compile_fp32": 2.781544
+   }
+  },
+  "1234": {
+   "graphs": {
+    "kdsl": 2.61376,
+    "eager_fp32": 3.578368,
+    "compile_fp32": 2.59072
+   },
+   "events": {
+    "kdsl": 2.661376,
+    "eager_fp32": 3.65312,
+    "compile_fp32": 2.793984
+   },
+   "host": {
+    "kdsl": 2.657671,
+    "eager_fp32": 3.638645,
+    "compile_fp32": 2.793338
+   }
+  }
+ },
+ "errors": [
+  {
+   "seed": 1907,
+   "guards_intact": true,
+   "class": {
+    "fp32": 0.267508,
+    "compile_fp32": 0.268905
+   },
+   "fp64": 0.267131,
+   "state_class": {
+    "fp32": 0.000733
+   },
+   "fp32_vs_fp64": 0.022728,
+   "eager_tf32_vs_fp64": 17.515356,
+   "state_fp64": 0.000773,
+   "state_fp32_vs_fp64": 0.000279,
+   "state_eager_tf32_vs_fp64": 0.1475
+  },
+  {
+   "seed": 1234,
+   "guards_intact": true,
+   "class": {
+    "fp32": 0.141592,
+    "compile_fp32": 0.143805
+   },
+   "fp64": 0.1406,
+   "state_class": {
+    "fp32": 0.001047
+   },
+   "fp32_vs_fp64": 0.022402,
+   "eager_tf32_vs_fp64": 16.662556,
+   "state_fp64": 0.001056,
+   "state_fp32_vs_fp64": 0.000279,
+   "state_eager_tf32_vs_fp64": 0.147344
+  }
+ ],
+ "groups": [
+ {"count":1,"first":0,"plan":{"block":256,"kind":"conv_direct","tile":[32,32,16,32,32,4,1]}},
+ {"count":1,"first":1,"plan":{"block":128,"grid":1,"kind":"elementwise"}},
+ {"count":1,"first":2,"plan":{"base":[256,"two_pass","contiguous"],"block":32,"chunking":"strided","kind":"bn_stats","map":"tiled","moments":"shifted","reduce_unroll":0,"split":1024,"unroll":16}},
+ {"count":2,"first":3,"plan":{"block":256,"grid":31360,"kind":"bn_apply","vector":true}},
+ {"count":1,"first":5,"plan":{"block":128,"kind":"conv_winograd","launch":[2,1,864]}},
+ {"count":1,"first":6,"plan":{"block":128,"grid":864,"kind":"elementwise"}},
+ {"count":1,"first":7,"plan":{"base":[256,"two_pass","contiguous"],"block":32,"chunking":"strided","kind":"bn_stats","map":"tiled","moments":"shifted","reduce_unroll":0,"split":1024,"unroll":0}},
+ {"count":1,"first":8,"plan":{"block":1024,"grid":7840,"kind":"bn_apply","vector":true}},
+ {"count":1,"first":9,"plan":{"block":256,"kind":"conv_direct","tile":[8,64,8,8,64,2,1]}},
+ {"count":1,"first":10,"plan":{"block":256,"grid":1,"kind":"elementwise"}},
+ {"count":1,"first":11,"plan":{"base":[256,"two_pass","contiguous"],"block":32,"chunking":"strided","kind":"bn_stats","map":"tiled","moments":"shifted","reduce_unroll":0,"split":1024,"unroll":16}},
+ {"count":3,"first":12,"plan":{"block":512,"grid":15680,"kind":"bn_apply","vector":true}}
+ ]
+}

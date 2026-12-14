@@ -1,0 +1,50 @@
+{
+  "buffers": [
+    {
+      "alignment": 4,
+      "argument": 0,
+      "initialized": [
+        {
+          "length": [
+            "constant",
+            1024
+          ],
+          "start": [
+            "view_offset",
+            0
+          ]
+        }
+      ],
+      "readable": true,
+      "role": "input",
+      "writable": false
+    },
+    {
+      "alignment": 4,
+      "argument": 1,
+      "initialized": [],
+      "readable": false,
+      "role": "output",
+      "writable": true
+    }
+  ],
+  "scalars": [
+    {
+      "argument": 2,
+      "lower": 0,
+      "upper": 16
+    },
+    {
+      "argument": 3,
+      "lower": 0,
+      "upper": 16
+    }
+  ],
+  "schema": "kcert.program-contract/v1",
+  "separations": [
+    [
+      0,
+      1
+    ]
+  ]
+}

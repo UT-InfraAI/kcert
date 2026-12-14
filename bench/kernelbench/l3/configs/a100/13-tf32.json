@@ -1,0 +1,129 @@
+{
+ "n": 13,
+ "name": "DenseNet121TransitionLayer",
+ "track": "tf32",
+ "window": "tf32-catchup",
+ "source": "kdv:a100-tf32-catchup/beam/k-c13c/beam.json",
+ "compiler": {
+  "label": "main-664346b09",
+  "sha256": "102914a74803c22463ae19e3a2d752be0a63cd2125e2e6bd597a58f4ec0b0813"
+ },
+ "env": {
+  "KDSL_L3_INLINE": "1"
+ },
+ "decision": "parity",
+ "model_tier": "loose",
+ "ratios": {
+  "1907": {
+   "graphs": 0.9612,
+   "events": 1.0102,
+   "host": 1.0062
+  },
+  "1234": {
+   "graphs": 0.9601,
+   "events": 1.009,
+   "host": 1.0066
+  }
+ },
+ "medians_ms": {
+  "1907": {
+   "graphs": {
+    "kdsl": 5.810688,
+    "eager": 15.716352,
+    "eager_tf32": 15.671296,
+    "compile": 5.585408
+   },
+   "events": {
+    "kdsl": 5.844992,
+    "eager": 15.906816,
+    "eager_tf32": 15.941632,
+    "compile": 5.904384
+   },
+   "host": {
+    "kdsl": 5.863735,
+    "eager": 15.891377,
+    "eager_tf32": 15.922881,
+    "compile": 5.900126
+   }
+  },
+  "1234": {
+   "graphs": {
+    "kdsl": 5.820416,
+    "eager": 15.749632,
+    "eager_tf32": 15.755776,
+    "compile": 5.587968
+   },
+   "events": {
+    "kdsl": 5.861376,
+    "eager": 15.969792,
+    "eager_tf32": 15.96928,
+    "compile": 5.914112
+   },
+   "host": {
+    "kdsl": 5.872885,
+    "eager": 15.928471,
+    "eager_tf32": 15.941731,
+    "compile": 5.911356
+   }
+  }
+ },
+ "errors": [
+  {
+   "seed": 1907,
+   "guards_intact": true,
+   "class": {
+    "eager_tf32": 1.052321
+   },
+   "fp64": 4.768628,
+   "state_class": {
+    "eager_tf32": 0.000532
+   },
+   "fp32_vs_fp64": 0.003956,
+   "eager_tf32_vs_fp64": 4.981923,
+   "state_fp64": 0.000522,
+   "state_fp32_vs_fp64": 0.00032,
+   "state_eager_tf32_vs_fp64": 0.00032,
+   "premise_check": {
+    "premise": "(|x| < 2^54, no-subnormal), declared per stage",
+    "stage_inputs_checked": 2,
+    "words_checked": 268437504,
+    "violations": 0,
+    "flagged_views": 0,
+    "flags_set": 0,
+    "max_abs": 1.7327511310577393
+   }
+  },
+  {
+   "seed": 1234,
+   "guards_intact": true,
+   "class": {
+    "eager_tf32": 1.090838
+   },
+   "fp64": 4.979012,
+   "state_class": {
+    "eager_tf32": 0.000568
+   },
+   "fp32_vs_fp64": 0.004078,
+   "eager_tf32_vs_fp64": 4.979012,
+   "state_fp64": 0.000608,
+   "state_fp32_vs_fp64": 0.000305,
+   "state_eager_tf32_vs_fp64": 0.000305,
+   "premise_check": {
+    "premise": "(|x| < 2^54, no-subnormal), declared per stage",
+    "stage_inputs_checked": 2,
+    "words_checked": 268437504,
+    "violations": 0,
+    "flagged_views": 0,
+    "flags_set": 0,
+    "max_abs": 1.7329010963439941
+   }
+  }
+ ],
+ "groups": [
+ {"count":1,"first":0,"plan":{"block":256,"grid":864,"kind":"elementwise"}},
+ {"count":1,"first":1,"plan":{"base":[256,"two_pass","contiguous"],"block":64,"chunking":"strided4","kind":"bn_stats","map":"tiled","moments":"shifted","reduce_unroll":16,"split":2048,"unroll":4}},
+ {"count":2,"first":2,"plan":{"block":1024,"grid":65535,"kind":"bn_apply","vector":true}},
+ {"count":1,"first":4,"plan":{"block":256,"chunk":64,"grid":1728,"kind":"conv_tf32","pass":"contraction.tf32_mma"}},
+ {"count":1,"first":5,"plan":{"block":1024,"groups":4095,"kind":"pool","launch":"static_launch","layout":"plane","map":"tiled","narrow":true,"omax":false,"out_unroll":2,"tiles":16,"unroll":4}}
+ ]
+}

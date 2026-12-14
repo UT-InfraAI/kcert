@@ -1,0 +1,141 @@
+{
+ "n": 18,
+ "name": "SqueezeNet",
+ "track": "strict",
+ "class": "strict",
+ "window": "l3-gh200",
+ "source": "l3-gh200/18/beam.json",
+ "compiler": null,
+ "code": null,
+ "decision": "win",
+ "model_tier": "tight",
+ "ratios": {
+  "1907": {
+   "events": 1.2164,
+   "graphs": 1.2086,
+   "host": 1.2125
+  },
+  "1234": {
+   "events": 1.2123,
+   "graphs": 1.2094,
+   "host": 1.2127
+  }
+ },
+ "medians_ms": {
+  "1907": {
+   "events": {
+    "kdsl": 25.138336,
+    "eager_fp32": 35.033968,
+    "compile_fp32": 30.578448
+   },
+   "graphs": {
+    "kdsl": 24.929423,
+    "eager_fp32": 34.843313,
+    "compile_fp32": 30.129727
+   },
+   "host": {
+    "kdsl": 25.14768,
+    "eager_fp32": 35.034651,
+    "compile_fp32": 30.492265
+   }
+  },
+  "1234": {
+   "events": {
+    "kdsl": 25.12336,
+    "eager_fp32": 35.047422,
+    "compile_fp32": 30.457935
+   },
+   "graphs": {
+    "kdsl": 24.924624,
+    "eager_fp32": 34.833296,
+    "compile_fp32": 30.143087
+   },
+   "host": {
+    "kdsl": 25.148225,
+    "eager_fp32": 35.044571,
+    "compile_fp32": 30.497386
+   }
+  }
+ },
+ "errors": [
+  {
+   "seed": 1907,
+   "guards_intact": true,
+   "class": {
+    "fp32": 0.005493,
+    "compile_fp32": 0.005563
+   },
+   "state_class": {
+    "fp32": 0.0
+   },
+   "fp64": 0.005529,
+   "state_fp64": 0.0,
+   "fp32_vs_fp64": 0.000149,
+   "state_fp32_vs_fp64": 0.0,
+   "eager_tf32_vs_fp64": 0.201888,
+   "state_eager_tf32_vs_fp64": 0.0
+  },
+  {
+   "seed": 1234,
+   "guards_intact": true,
+   "class": {
+    "fp32": 0.005493,
+    "compile_fp32": 0.005563
+   },
+   "state_class": {
+    "fp32": 0.0
+   },
+   "fp64": 0.005537,
+   "state_fp64": 0.0,
+   "fp32_vs_fp64": 0.000144,
+   "state_fp32_vs_fp64": 0.0,
+   "eager_tf32_vs_fp64": 0.202693,
+   "state_eager_tf32_vs_fp64": 0.0
+  }
+ ],
+ "run": {
+  "env": {},
+  "beam_py": "beam.py --tracks strict"
+ },
+ "rewrites": null,
+ "groups": [
+ {"count":2,"first":0,"plan":{"block":128,"kind":"conv_s2d","tile":[96,64,8,48,32,4,1]}},
+ {"count":1,"first":2,"plan":{"block":512,"groups":1040,"kind":"pool","launch":"static_launch","layout":"plane","map":"tiled","narrow":true,"omax":true,"out_unroll":0,"tiles":32,"unroll":0}},
+ {"count":2,"first":3,"plan":{"batch":"all","block":128,"kind":"conv_grouped_gemm","tile":[16,64,8,16,64,2,1]}},
+ {"count":2,"first":5,"plan":{"block":128,"kind":"conv_direct","tile":[64,128,24,16,64,2,1]}},
+ {"count":2,"first":7,"plan":{"block":128,"kind":"conv_winograd","launch":[2,1,1728]}},
+ {"count":1,"first":9,"plan":{"block":256,"grid":65535,"kind":"cat","mode":"gather"}},
+ {"count":2,"first":10,"plan":{"batch":"all","block":128,"kind":"conv_grouped_gemm","tile":[16,64,8,16,64,2,1]}},
+ {"count":2,"first":12,"plan":{"block":128,"kind":"conv_direct","tile":[64,128,24,16,64,2,1]}},
+ {"count":2,"first":14,"plan":{"block":128,"kind":"conv_winograd","launch":[2,1,1728]}},
+ {"count":1,"first":16,"plan":{"block":256,"grid":65535,"kind":"cat","mode":"gather"}},
+ {"count":2,"first":17,"plan":{"batch":"all","block":128,"kind":"conv_grouped_gemm","tile":[16,64,8,16,64,2,1]}},
+ {"count":2,"first":19,"plan":{"batch":"all","block":256,"kind":"conv_grouped_gemm","tile":[64,32,16,32,32,4,1]}},
+ {"count":2,"first":21,"plan":{"block":128,"kind":"conv_winograd","launch":[2,1,1728]}},
+ {"count":1,"first":23,"plan":{"block":256,"grid":65535,"kind":"cat","mode":"gather"}},
+ {"count":1,"first":24,"plan":{"block":256,"groups":16384,"kind":"pool","launch":"static_launch","layout":"plane","map":"tiled","narrow":false,"omax":true,"out_unroll":2,"tiles":2,"unroll":0}},
+ {"count":2,"first":25,"plan":{"batch":"all","block":256,"kind":"conv_grouped_gemm","tile":[16,64,8,16,64,2,1]}},
+ {"count":2,"first":27,"plan":{"batch":"all","block":128,"kind":"conv_grouped_gemm","tile":[16,64,8,16,64,2,1]}},
+ {"count":2,"first":29,"plan":{"block":256,"kind":"conv_winograd","launch":[2,1,1728]}},
+ {"count":1,"first":31,"plan":{"block":256,"grid":65535,"kind":"cat","mode":"gather"}},
+ {"count":2,"first":32,"plan":{"batch":"all","block":256,"kind":"conv_grouped_gemm","tile":[16,64,8,16,64,2,1]}},
+ {"count":2,"first":34,"plan":{"batch":"all","block":128,"kind":"conv_grouped_gemm","tile":[64,64,16,32,32,4,1]}},
+ {"count":2,"first":36,"plan":{"block":128,"kind":"conv_winograd","launch":[2,1,1728]}},
+ {"count":1,"first":38,"plan":{"block":256,"grid":65535,"kind":"cat","mode":"gather"}},
+ {"count":2,"first":39,"plan":{"batch":"all","block":256,"kind":"conv_grouped_gemm","tile":[16,64,8,16,64,2,1]}},
+ {"count":2,"first":41,"plan":{"batch":"all","block":128,"kind":"conv_grouped_gemm","tile":[64,64,16,32,32,4,1]}},
+ {"count":2,"first":43,"plan":{"block":128,"kind":"conv_winograd","launch":[2,1,1728]}},
+ {"count":1,"first":45,"plan":{"block":256,"grid":65535,"kind":"cat","mode":"gather"}},
+ {"count":2,"first":46,"plan":{"batch":"all","block":128,"kind":"conv_grouped_gemm","tile":[64,128,16,32,64,4,1]}},
+ {"count":2,"first":48,"plan":{"block":128,"kind":"conv_direct","tile":[64,128,24,16,64,2,1]}},
+ {"count":2,"first":50,"plan":{"block":256,"kind":"conv_winograd_gemm","tile":[128,128,16,32,64,4,2]}},
+ {"count":1,"first":52,"plan":{"block":256,"grid":65535,"kind":"cat","mode":"gather"}},
+ {"count":1,"first":53,"plan":{"block":256,"groups":32768,"kind":"pool","launch":"static_launch","layout":"plane","map":"tiled","narrow":true,"omax":true,"out_unroll":2,"tiles":1,"unroll":0}},
+ {"count":2,"first":54,"plan":{"batch":"all","block":512,"kind":"conv_grouped_gemm","tile":[64,128,16,32,64,4,1]}},
+ {"count":2,"first":56,"plan":{"block":128,"kind":"conv_direct","tile":[64,128,24,16,64,2,1]}},
+ {"count":2,"first":58,"plan":{"block":128,"kind":"conv_winograd_gemm","tile":[128,128,16,32,64,4,2]}},
+ {"count":1,"first":60,"plan":{"block":256,"grid":6912,"kind":"cat","mode":"gather"}},
+ {"count":2,"first":61,"plan":{"block":256,"body":"fma","chunk":64,"kind":"conv_gemm","partials":[128,128,16,32,64,4,2],"slices":1}},
+ {"count":1,"first":63,"plan":{"block":32,"groups":8,"kind":"pool","launch":"","layout":"flat","map":"tiled","narrow":true,"omax":false,"out_unroll":2,"tiles":32,"unroll":16}}
+ ]
+}

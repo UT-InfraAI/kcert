@@ -1,0 +1,153 @@
+{
+ "n": 6,
+ "name": "GoogleNetInceptionModule",
+ "track": "tf32",
+ "window": "i1408",
+ "source": "kdv:issue-1408/catslots/confirm-candidate/beam.json",
+ "compiler": {
+  "label": "main-9daad34ee",
+  "sha256": "e57faadc9e0229fa6f712c11390479d8d2f7988ff982f653508ddbe87061378a"
+ },
+ "env": {},
+ "decision": "win",
+ "model_tier": "loose",
+ "ratios": {
+  "1907": {
+   "graphs": 1.0162,
+   "events": 1.031,
+   "host": 1.0269
+  },
+  "1234": {
+   "graphs": 1.0129,
+   "events": 1.0289,
+   "host": 1.0273
+  }
+ },
+ "medians_ms": {
+  "1907": {
+   "graphs": {
+    "kdsl": 11.858432,
+    "eager": 17.222656,
+    "eager_tf32": 17.2288,
+    "compile": 12.140544,
+    "kdsl_paired": {
+     "eager": 11.810304,
+     "eager_tf32": 11.80416,
+     "compile": 11.946496
+    }
+   },
+   "events": {
+    "kdsl": 11.994112,
+    "eager": 17.371136,
+    "eager_tf32": 17.414656,
+    "compile": 12.515328,
+    "kdsl_paired": {
+     "eager": 11.925504,
+     "eager_tf32": 11.938304,
+     "compile": 12.139008
+    }
+   },
+   "host": {
+    "kdsl": 12.022174,
+    "eager": 17.295787,
+    "eager_tf32": 17.395145,
+    "compile": 12.4809,
+    "kdsl_paired": {
+     "eager": 11.943019,
+     "eager_tf32": 11.981929,
+     "compile": 12.153955
+    }
+   }
+  },
+  "1234": {
+   "graphs": {
+    "kdsl": 11.953152,
+    "eager": 17.36448,
+    "eager_tf32": 17.368576,
+    "compile": 12.209664,
+    "kdsl_paired": {
+     "eager": 11.90912,
+     "eager_tf32": 11.90144,
+     "compile": 12.054528
+    }
+   },
+   "events": {
+    "kdsl": 12.091392,
+    "eager": 17.511936,
+    "eager_tf32": 17.515008,
+    "compile": 12.56192,
+    "kdsl_paired": {
+     "eager": 12.032512,
+     "eager_tf32": 12.013056,
+     "compile": 12.20864
+    }
+   },
+   "host": {
+    "kdsl": 12.116686,
+    "eager": 17.475855,
+    "eager_tf32": 17.535149,
+    "compile": 12.528915,
+    "kdsl_paired": {
+     "eager": 12.054402,
+     "eager_tf32": 12.09887,
+     "compile": 12.196153
+    }
+   }
+  }
+ },
+ "errors": [
+  {
+   "seed": 1907,
+   "guards_intact": true,
+   "class": {
+    "eager_tf32": 3.99213
+   },
+   "fp64": 6.091168,
+   "state_class": {
+    "eager_tf32": 0.0
+   },
+   "fp32_vs_fp64": 0.011712,
+   "eager_tf32_vs_fp64": 6.091168,
+   "state_fp64": 0.0,
+   "state_fp32_vs_fp64": 0.0,
+   "state_eager_tf32_vs_fp64": 0.0,
+   "premise_check": {
+    "premise": "(|x| < 2^54, no-subnormal), declared per stage; tf32-flagged (with the flag set: tf32-rna/v1 words, |x| < 2^56) on pre-rounded convolutions",
+    "stage_inputs_checked": 14,
+    "words_checked": 1068136196,
+    "violations": 0,
+    "flagged_views": 4,
+    "flags_set": 4,
+    "max_abs": 1.7724609375
+   }
+  },
+  {
+   "seed": 1234,
+   "guards_intact": true,
+   "class": {
+    "eager_tf32": 4.078226
+   },
+   "fp64": 6.023369,
+   "state_class": {
+    "eager_tf32": 0.0
+   },
+   "fp32_vs_fp64": 0.012274,
+   "eager_tf32_vs_fp64": 6.023369,
+   "state_fp64": 0.0,
+   "state_fp32_vs_fp64": 0.0,
+   "state_eager_tf32_vs_fp64": 0.0,
+   "premise_check": {
+    "premise": "(|x| < 2^54, no-subnormal), declared per stage; tf32-flagged (with the flag set: tf32-rna/v1 words, |x| < 2^56) on pre-rounded convolutions",
+    "stage_inputs_checked": 14,
+    "words_checked": 1068136196,
+    "violations": 0,
+    "flagged_views": 4,
+    "flags_set": 4,
+    "max_abs": 1.7392578125
+   }
+  }
+ ],
+ "groups": [
+ {"count":8,"first":0,"plan":{"branches":[{"block":256,"fold":true,"grid":7840,"kind":"conv_1x1_tf32"},{"block":256,"chunk":192,"grid":432,"kind":"conv_tf32","pass":"contraction.tf32_window_prerounded"},{"block":128,"chunk":48,"grid":216,"kind":"conv_tf32","pass":"contraction.tf32_mma"},{"block":256,"chunk":64,"grid":216,"kind":"conv_tf32","pass":"contraction.tf32_mma"}],"kind":"cat_slots","modes":["copy","pitched","copy","copy"],"others":[{"block":512,"fold":true,"grid":3920,"kind":"conv_1x1_tf32","pad":true},{"block":256,"chunk":16,"grid":216,"kind":"conv_tf32","pass":"contraction.tf32_mma"},{"block":256,"groups":2047,"kind":"pool","launch":"static_launch","layout":"plane","map":"tiled","narrow":true,"omax":true,"out_unroll":0,"tiles":32,"unroll":0}]}}
+ ]
+}

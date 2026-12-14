@@ -1,0 +1,173 @@
+{
+  "initial_gh200": {
+    "vista_job": 1191757,
+    "sweep": {
+      "architecture": "sm_90a",
+      "device": "NVIDIA GH200 120GB",
+      "seed": 1548,
+      "tiles": 408,
+      "guarded_results": 204800,
+      "excluded_results": 4096,
+      "failures": 0,
+      "first_failure": null,
+      "source_sha256": "b88ba6508e5a34dae5444fbf74f717862772e190bde7992a62354e2a3b721742",
+      "library_sha256": "fa0270a5e08a5c75d22b69826fbd330107e8f98c9bc531d6ec81e0bed96144e2"
+    },
+    "session_scalar_kernels_matching_checked_source": [
+      "bfloat_gemv",
+      "bfloat_gemm"
+    ],
+    "bf16_tensor_maps_encoded_by_cuda_driver": 2
+  },
+  "hardened_a100": {
+    "sweep": {
+      "architecture": "sm_80",
+      "device": "NVIDIA A100 80GB PCIe",
+      "seed": 1548,
+      "tiles": 436,
+      "guarded_results": 54272,
+      "excluded_results": 1536,
+      "failures": 0,
+      "first_failure": null,
+      "coverage": {
+        "subnormal_left": {
+          "tiles": 8,
+          "guarded_results": 1024,
+          "excluded_results": 0,
+          "failures": 0
+        },
+        "subnormal_right": {
+          "tiles": 4,
+          "guarded_results": 512,
+          "excluded_results": 0,
+          "failures": 0
+        },
+        "uniform_exponents": {
+          "tiles": 396,
+          "guarded_results": 49664,
+          "excluded_results": 1024,
+          "failures": 0
+        },
+        "mixed_exponents": {
+          "tiles": 12,
+          "guarded_results": 1024,
+          "excluded_results": 512,
+          "failures": 0
+        },
+        "catastrophic_cancellation": {
+          "tiles": 16,
+          "guarded_results": 2048,
+          "excluded_results": 0,
+          "failures": 0
+        }
+      },
+      "source_sha256": "b88ba6508e5a34dae5444fbf74f717862772e190bde7992a62354e2a3b721742",
+      "checker_sha256": "e1d3bb1a9e86627ce9b0fca173201ef360680c42059a1fc05f17c4ac9c00c59e",
+      "library_sha256": "4c27715f2363044327b4cc3a40d9b628eceb9a3cca8c4ae7dace604343be6bed"
+    }
+  },
+  "hardened_gh200": {
+    "vista_job": 1191909,
+    "sweep": {
+      "architecture": "sm_90a",
+      "device": "NVIDIA GH200 120GB",
+      "seed": 1548,
+      "tiles": 436,
+      "guarded_results": 217088,
+      "excluded_results": 6144,
+      "failures": 0,
+      "first_failure": null,
+      "coverage": {
+        "subnormal_left": {
+          "tiles": 8,
+          "guarded_results": 4096,
+          "excluded_results": 0,
+          "failures": 0
+        },
+        "subnormal_right": {
+          "tiles": 4,
+          "guarded_results": 2048,
+          "excluded_results": 0,
+          "failures": 0
+        },
+        "uniform_exponents": {
+          "tiles": 396,
+          "guarded_results": 198656,
+          "excluded_results": 4096,
+          "failures": 0
+        },
+        "mixed_exponents": {
+          "tiles": 12,
+          "guarded_results": 4096,
+          "excluded_results": 2048,
+          "failures": 0
+        },
+        "catastrophic_cancellation": {
+          "tiles": 16,
+          "guarded_results": 8192,
+          "excluded_results": 0,
+          "failures": 0
+        }
+      },
+      "source_sha256": "b88ba6508e5a34dae5444fbf74f717862772e190bde7992a62354e2a3b721742",
+      "checker_sha256": "e1d3bb1a9e86627ce9b0fca173201ef360680c42059a1fc05f17c4ac9c00c59e",
+      "library_sha256": "20e4b5c68767be10cd4ba5b53cbef4a5262c67e4767cc6f7bd615f2d4ff8a6e0"
+    }
+  },
+  "session_native_budgeted_tiles": {
+    "policy": "bf16-dot-native/v1",
+    "a100": {
+      "device": "NVIDIA A100 80GB PCIe",
+      "kernels": {
+        "gemm": {
+          "pass": "contraction.bf16_mma_gemm",
+          "cubin_sha256": "e37647eff3918396f71c82aa77a3f2004b845cba6ca161a11013a30080dfd033",
+          "checked_outputs": 128,
+          "differing_source_words": 2,
+          "within_budget": true
+        },
+        "gemv-linear": {
+          "pass": "parallel-bf16-dot",
+          "cubin_sha256": "b5872f112154a84d9aad1a0d0d3fe266399625da829df5e24d6979791af1c9fd",
+          "checked_outputs": 3,
+          "differing_source_words": 1,
+          "within_budget": true
+        },
+        "gemv-tree": {
+          "pass": "parallel-bf16-dot-tree",
+          "cubin_sha256": "3a6f10e8e8afcb0da368113cacd5834f6180aa904f00ec6a60acc64e89824e97",
+          "checked_outputs": 3,
+          "differing_source_words": 2,
+          "within_budget": true
+        }
+      }
+    },
+    "gh200": {
+      "device": "NVIDIA GH200 120GB",
+      "vista_job": 1192348,
+      "kernels": {
+        "gemm": {
+          "pass": "contraction.bf16_mma_gemm",
+          "cubin_sha256": "e533c064788b221f705d1e0fbc4186bfe4178f58edb602c5e78f4df5c5c6bc77",
+          "checked_outputs": 512,
+          "differing_source_words": 2,
+          "within_budget": true
+        },
+        "gemv-linear": {
+          "pass": "parallel-bf16-dot",
+          "cubin_sha256": "e1f687958bcd7e6c047a5fe71b382e82e9c5060d55dbf6c2f529c4646e8551e1",
+          "checked_outputs": 3,
+          "differing_source_words": 1,
+          "within_budget": true
+        },
+        "gemv-tree": {
+          "pass": "parallel-bf16-dot-tree",
+          "cubin_sha256": "402cf6ebbfd86b9e7c9f43560c5305367f66aaba1300c30f88c11c6ce93ab34d",
+          "checked_outputs": 3,
+          "differing_source_words": 2,
+          "within_budget": true
+        }
+      }
+    }
+  }
+}

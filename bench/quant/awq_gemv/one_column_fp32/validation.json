@@ -1,0 +1,90 @@
+{
+  "schema": "kcert.awq-gemv-control/v1",
+  "source_sha256": "6c72ec3810e30e4d1e81d9098eb1b3c8536e07ee4aa755f75babb33f4bbb38db",
+  "problem_identity": "0b93f39211a76e87bf73a0e2848d8b45c61757205f3626f1c7f5ef946b979841",
+  "compiler_build_identity": "ccc4ebadf68c3f3eaa28520681b96d5092ae619afb76ca76e495af94ea0f30c5",
+  "compiler_executable_sha256": "09cf791970a45e6fbee0df3611da530b10c4cd74a31de8ad538f216e520f84fe",
+  "scope": "column zero with FP32 scales, activations, and output",
+  "native_execution": false,
+  "kernel_latency": "unmeasured",
+  "native_observation": {
+    "schema": "unsupported-arithmetic-observation/v1"
+  },
+  "cases": [
+    {
+      "rows": 0,
+      "vectors": 0,
+      "complete_allocation_bytes": true
+    },
+    {
+      "rows": 0,
+      "vectors": 1,
+      "complete_allocation_bytes": true
+    },
+    {
+      "rows": 1,
+      "vectors": 0,
+      "complete_allocation_bytes": true
+    },
+    {
+      "rows": 1,
+      "vectors": 1,
+      "complete_allocation_bytes": true
+    },
+    {
+      "rows": 127,
+      "vectors": 0,
+      "complete_allocation_bytes": true
+    },
+    {
+      "rows": 127,
+      "vectors": 1,
+      "complete_allocation_bytes": true
+    },
+    {
+      "rows": 128,
+      "vectors": 0,
+      "complete_allocation_bytes": true
+    },
+    {
+      "rows": 128,
+      "vectors": 1,
+      "complete_allocation_bytes": true
+    },
+    {
+      "rows": 129,
+      "vectors": 0,
+      "complete_allocation_bytes": true
+    },
+    {
+      "rows": 129,
+      "vectors": 1,
+      "complete_allocation_bytes": true
+    },
+    {
+      "rows": 256,
+      "vectors": 0,
+      "complete_allocation_bytes": true
+    },
+    {
+      "rows": 256,
+      "vectors": 1,
+      "complete_allocation_bytes": true
+    }
+  ],
+  "serial_fresh_replay": true,
+  "serial_emission_verified": true,
+  "invalid_callers_rejected": 6,
+  "mapping": {
+    "accepted": true,
+    "pass": "loop.map_output_folds/v1",
+    "site": 13,
+    "grid": 1,
+    "block": 4,
+    "complete_cases": 12,
+    "fresh_replay": true,
+    "emission_verified": true,
+    "validation_seconds": 9.978528537787497
+  },
+  "total_seconds": 27.41529669892043
+}

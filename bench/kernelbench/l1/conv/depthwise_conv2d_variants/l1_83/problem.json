@@ -1,0 +1,69 @@
+{
+  "schema": "kcert.kernelbench-problem/v1",
+  "problem_id": "kernelbench/level1/83_conv_depthwise_2D_square_input_asymmetric_kernel",
+  "upstream": {
+    "repository": "https://github.com/ScalingIntelligence/KernelBench",
+    "commit": "423217d9fda91e0c2d67e4a43bf62f96f6d104f1",
+    "source_path": "KernelBench/level1/83_conv_depthwise_2D_square_input_asymmetric_kernel.py",
+    "source_sha256": "09f5690aceba6d92769440e5a2698a76aec7b1f45d63e3198af5884c4d40ea10",
+    "license": "MIT",
+    "license_sha256": "fb5917dd8e4476fa75e89ef6f03dccf07d4859636bc23c7db50e6c0413887b9e",
+    "evaluator_path": "src/kernelbench/eval.py",
+    "evaluator_sha256": "b42ce1268ec64ee7274db307ab98945c1e868792b54689554014b28c41787ee6"
+  },
+  "benchmark": {
+    "dtype": "float32",
+    "input_shape": [
+      64,
+      8,
+      512,
+      512
+    ],
+    "weight_shape": [
+      8,
+      1,
+      3,
+      1
+    ],
+    "output_shape": [
+      64,
+      8,
+      510,
+      512
+    ],
+    "module": "nn.Conv2d(8, 8, kernel_size=(3, 1), stride=1, padding=0, dilation=1, groups=8, bias=False)",
+    "input_distribution": "torch.rand (uniform [0,1))",
+    "weight_state": "default nn.Conv2d initialization after torch.manual_seed(42) and torch.cuda.manual_seed(42), as eval.set_seed(seed_num=42)",
+    "input_bytes": 536870912,
+    "output_bytes": 534773760,
+    "precision_modes": {
+      "torch.backends.cudnn.allow_tf32": false,
+      "torch.backends.cuda.matmul.allow_tf32": false
+    }
+  },
+  "numerical_contract": {
+    "source": "per output, a +0 FP32 accumulator updated by 3 single-rounding FP32 FMAs acc = fma(w[kh,kw], x[oh+kh, ow+kw], acc), kh outer and kw inner; no reassociation, contraction change or fast-math",
+    "upstream_criterion": {
+      "rtol": 0.0001,
+      "atol": 0.0001,
+      "equal_nan": false
+    },
+    "pytorch_correspondence": "PyTorch 2.11 dispatches FP32 depthwise convolution to at::native conv_depthwise2d_forward_kernel (not cuDNN; the 3x3 specialization for #84 and the generic kernel for #83 and #85, confirmed with the profiler), whose loop accumulates value += weight * input from 0 in the same (kh, kw) order; nvcc contracts it to FMA. Original-shape outputs are compared bitwise, separately from the KDSL refinement proof.",
+    "boundary": "No universal PyTorch implementation equivalence is claimed; the pinned criterion is also checked."
+  },
+  "formal_scope": {
+    "small_source_capacity": {
+      "planes": 4,
+      "channels": 2,
+      "height": 5,
+      "width": 4,
+      "kernel_height": 3,
+      "kernel_width": 1
+    },
+    "full_fixture_generator": "workload.fixture",
+    "source": "l1_83/source.mlir",
+    "contract": "l1_83/contract.json",
+    "kernel_specific_production_proofs": false
+  },
+  "starting_revision": "30ffc9e9a8a23124574bee7121a217f343a901f3"
+}

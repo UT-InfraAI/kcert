@@ -1,0 +1,3 @@
+wgmma exit 0
+ex2 exit 0
+summary exit 0

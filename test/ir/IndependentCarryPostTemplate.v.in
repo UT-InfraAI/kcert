@@ -1,0 +1,66 @@
+(** Admission of the actual proposal's publication, leader reduction, and
+    point-output phase. The source execution refinement remains separate. *)
+From Stdlib Require Import Lists.List Strings.String Bool.Bool ZArith.ZArith.
+From Kcert.Spec.ir Require Import Scalar ScalarOps FloatingValue StructuredIR ExecutionOutcome NormalizedDeclarations NormalizedStructured.
+From Kcert.Spec.target Require Import Baseline Launch.
+From Kcert.Spec.machine Require Import ByteMemory Memref LaunchContext.
+From Kcert.Analyses.admission Require Import ArgumentAdmission OwnedAttributionAdmission.
+From Kcert.Analyses.contextual Require Import ContextualAdmission.
+From Kcert.Analyses.admission Require Import AdmissionCertificate.
+From Kcert.Analyses.execution Require Import StructuredFootprints.
+From Kcert.Analyses.rewrite Require Import NormalizedSourceRewrite.
+From Kcert.Analyses.correspondence Require Import CanonicalPostSyntax CanonicalPostFactory.
+From Kcert.Framework Require Import SourceFamily SourceInputContract OwnedSourcePreparation.
+From Kcert.Domains.halfdot Require Import OriginalParallelSyntax.
+From Kcert.Analyses.boolean Require Import CheckedBooleanBlockProtocol CheckedBooleanBlockControl.
+From Kcert.Domains.halfdot Require Import OwnedParallelWriterSetup OwnedBooleanEventSourceFactory.
+Require Import IndependentCarryProposal.
+Import ListNotations.
+Open Scope Z_scope.
+Definition base:=normalized_rewrite_fresh_base actual_function.
+Definition roles:canonical_post_roles:={|
+ canonical_partial_id:=base;canonical_flag_id:=(base+1)%nat;canonical_extent:=32;
+ canonical_tid_id:=(base+2)%nat;canonical_zero_id:=@ZERO_ID@%nat;
+ canonical_lane_equal_id:=(base+19)%nat;canonical_batch_valid_id:=(base+20)%nat;
+ canonical_column_valid_id:=(base+21)%nat;canonical_middle_id:=(base+22)%nat;canonical_condition_id:=(base+23)%nat;
+ canonical_batch_id:=@ROW_ID@%nat;canonical_batch_upper_id:=@ROW_UPPER_ID@%nat;
+ canonical_column_id:=@COLUMN_ID@%nat;canonical_column_upper_id:=@COLUMN_UPPER_ID@%nat;
+ canonical_input_views:=@INPUTS@;canonical_output_view:=@OUTPUT_ID@%nat|}.
+Definition proposal_post_admission_stage:=match proposal with
+ |None=>0%nat
+ |Some candidate=>match certify_owned_source_preparation target candidate selector shape with
+ |None=>1%nat
+ |Some prepared=>let kernel:=owned_preparation_kernel _ _ _ _ prepared in
+   let iw:=source_contract_index target in
+   let parameters:=decoded_function_parameters kernel in
+   let declarations:=decoded_function_attributions kernel in
+   let source:=decoded_body(decoded_function_region kernel)in
+   let input_scope:=filter(fun instruction=>match instruction with
+     |LoadInstruction _ view _=>existsb(Nat.eqb view)@INPUTS@|_=>false end)(structured_instructions source)in
+   match derive_parameter_facts iw(source_contract_memory target)schema 0 parameters with
+   |None=>2%nat
+   |Some facts=>match derive_owned_attribution_facts(source_contract_memory target)declarations facts with
+   |None=>3%nat
+   |Some initial=>match describe_parallel_boolean_protocol source with
+   |None=>4%nat
+   |Some syntax=>match certify_boolean_block_protocol iw(launch_context_scope shape)(certify_contextual_launch_instruction iw shape)
+     initial source input_scope syntax with
+   |None=>6%nat
+   |Some protocol=>let setup:=protocol_setup syntax in
+     let source_root:=firstn @ROOT_LENGTH@%nat setup in
+     let row_setup:=firstn @ROW_SETUP_LENGTH@%nat(skipn(@ROOT_LENGTH@+1)%nat setup)in
+     let dot:=firstn @COLUMN_PREFIX_LENGTH@%nat(skipn(@ROOT_LENGTH@+1+@ROW_SETUP_LENGTH@+1)%nat setup)in
+     let extra:=skipn(@ROOT_LENGTH@+1+@ROW_SETUP_LENGTH@+1+@COLUMN_PREFIX_LENGTH@)%nat setup in
+     match certify_canonical_post iw shape(boolean_protocol_final_facts _ _ _ _ _ _ protocol)roles parameters
+       input_scope(protocol_post syntax)with
+     |None=>7%nat
+     |Some _=>match certify_owned_parallel_writer_setup declarations parameters setup(boolean_protocol_following syntax)
+       source_root @ROW_ID@%nat row_setup @COLUMN_ID@%nat dot extra
+       @OUTPUT_INDEX@%nat @OUTPUT_LEFT@%nat @OUTPUT_RIGHT@%nat @COLUMNS@ with
+     |None=>8%nat
+     |Some _=>match certify_boolean_event_source(baseline_settings target shape)parameters schema syntax roles input_scope
+       (fold_right RegionDo(boolean_protocol_following syntax)extra)@OUTPUT_INDEX@%nat @COLUMNS@ 32 4%nat @COLUMNS@ with
+     |None=>9%nat
+     |Some _=>10%nat end end end end end end end end end.
+Example actual_source_proposal_has_checked_publication_and_output:proposal_post_admission_stage=10%nat.
+Proof. vm_compute;reflexivity. Qed.

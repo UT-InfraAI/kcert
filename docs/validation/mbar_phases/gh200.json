@@ -1,0 +1,120 @@
+{
+ "device": "NVIDIA GH200 120GB",
+ "driver": "615.71.09",
+ "date": "2026-12-08",
+ "cubin_sha256": "ae0298d8a42ca0a1529146c03f8f04d2ddebf14b5d2211f04a0887ee38b3e32c",
+ "runs": [
+  {
+   "test": "CONVERTER",
+   "form": "control",
+   "status": "done",
+   "launch": 39,
+   "wrong": 0,
+   "timeouts": 0,
+   "thread_chunks": 1622016000,
+   "seconds": 0.08,
+   "verdict": "clean"
+  },
+  {
+   "test": "CONVERTER",
+   "form": "hazard",
+   "status": "trapped",
+   "launch": 0,
+   "error": "CUDA error: unspecified launch failure",
+   "verdict": "observed"
+  },
+  {
+   "test": "LEAD_TX",
+   "form": "control",
+   "status": "done",
+   "launch": 39,
+   "wrong": 0,
+   "timeouts": 0,
+   "thread_chunks": 811008000,
+   "seconds": 0.09,
+   "verdict": "clean"
+  },
+  {
+   "test": "LEAD_TX",
+   "form": "hazard",
+   "status": "done",
+   "launch": 3,
+   "wrong": 78177833,
+   "timeouts": 0,
+   "thread_chunks": 81100800,
+   "seconds": 0.01,
+   "verdict": "observed"
+  },
+  {
+   "test": "LEAD_WAIT",
+   "form": "control",
+   "status": "done",
+   "launch": 399,
+   "wrong": 0,
+   "timeouts": 0,
+   "thread_chunks": 13516800,
+   "seconds": 0.4,
+   "verdict": "clean"
+  },
+  {
+   "test": "LEAD_WAIT",
+   "form": "hazard",
+   "status": "done",
+   "launch": 399,
+   "wrong": 13398154,
+   "timeouts": 0,
+   "thread_chunks": 13516800,
+   "seconds": 0.41,
+   "verdict": "observed"
+  },
+  {
+   "test": "RING_OVER_TX",
+   "form": "hazard",
+   "status": "trapped",
+   "launch": 0,
+   "error": "CUDA error: unspecified launch failure",
+   "verdict": "observed"
+  },
+  {
+   "test": "STAGE_RING",
+   "form": "control",
+   "status": "done",
+   "launch": 39,
+   "wrong": 0,
+   "timeouts": 0,
+   "thread_chunks": 817344000,
+   "seconds": 0.06,
+   "verdict": "clean"
+  },
+  {
+   "test": "STAGE_RING",
+   "form": "hazard",
+   "status": "done",
+   "launch": 3,
+   "wrong": 9099416,
+   "timeouts": 133916,
+   "thread_chunks": 23414558,
+   "seconds": 0.05,
+   "verdict": "observed"
+  }
+ ],
+ "first_batch": {
+  "cubin_sha256": "ad568e5df0e4b9838cd2592eb0a516600e63a15578e1c5a6fbcd2d3c0cd5d020",
+  "tests": {
+   "LEAD_TX": {
+    "control": {
+     "wrong": 0,
+     "timeouts": 0,
+     "thread_chunks": 811008000
+    },
+    "hazard": {
+     "wrong": 78168061,
+     "timeouts": 0,
+     "thread_chunks": 81100800
+    },
+    "control_clean": true,
+    "outcome": "observed"
+   }
+  }
+ }
+}

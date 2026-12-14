@@ -1,0 +1,31 @@
+{
+  "schema": "kcert.matvec-tree-policy/v1",
+  "tree": "q64-l4",
+  "shape": {
+    "m": 2048,
+    "k": 1048576,
+    "chunks": 64,
+    "lanes": 4,
+    "order": "q",
+    "row_lanes": 0,
+    "steps": 128,
+    "row_steps": 0
+  },
+  "source": "two ordinary strict FP32 sources (tree.stages); every multiplication and addition is one nearest-even FP32 operation, with no contraction (--fmad=false) and no fast-math",
+  "longest_path": {
+    "products": 1,
+    "additions": 579,
+    "total": 580,
+    "stage1_additions": 516,
+    "stage2_additions": 63
+  },
+  "bound": "without overflow or underflow, |C[m] - sum_k A[m,k] B[k]| <= gamma_580 * sum_k |A[m,k] B[k]|, gamma_n = n u / (1 - n u), u = 2^-24: one product rounding and at most 579 rounded additions on every leaf-to-root path (Higham, Accuracy and Stability, section 3.1); gamma_580 = 3.45719e-05",
+  "nonnegative_inputs": "for the upstream inputs (torch.rand in [0, 1)) every product is nonnegative, so the bound is relative: |C - exact| <= 3.45719e-05 |exact|, below rtol = 1e-4",
+  "serial_chain_bound": "the historical increasing-K source has gamma_1048576 = 0.0666667",
+  "upstream_criterion": {
+    "rtol": 0.0001,
+    "atol": 0.0001,
+    "equal_nan": false
+  },
+  "boundary": "The upstream operator does not specify a reduction tree. KDSL proves each stage exact against its own source; the bound above is a property of the source. Agreement with the actual PyTorch output (cuBLAS, with its own unspecified order) is a finite measurement (#243)."
+}

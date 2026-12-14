@@ -1,0 +1,29 @@
+{
+  "schema": "kcert.awq-gemv-shared-verification/v1",
+  "production_proof_build": "passed",
+  "new_formal_examples": 35,
+  "strict_zero_axiom_declarations": 4404,
+  "reviewed_numerical_dependency_sets": 72,
+  "numerical_dependency_sets_changed": false,
+  "local_tests": {"passed": 123},
+  "new_public_tests": {"passed": 10},
+  "compiler_api": {
+    "unique_tests": 152,
+    "broad_run": {"tests": 152, "passed": 151, "failed": 1},
+    "initial_failure": "The expected capability catalog lacked the three new registered rules. The implementation and all other tests passed.",
+    "correction": "Update the exact catalog expectation to include floating.format-conversion, integer.index-cast-range, and integer.bounded-shift.",
+    "affected_suite_rerun": {"tests": 8, "passed": 8},
+    "all_unique_tests_have_a_passing_result_after_correction": true
+  },
+  "source_programs_admitted": 7,
+  "full_gemv_model_cases": {"serial": 12, "mapped": 12},
+  "invalid_callers_per_candidate": 8,
+  "fresh_replay": true,
+  "emission_verified": true,
+  "admitted_scan": "passed",
+  "extraction_allow_list": "passed",
+  "target_capabilities_changed": false,
+  "numerical_policy_changed": false,
+  "primary_source_changed": false,
+  "primary_contract_changed": false
+}

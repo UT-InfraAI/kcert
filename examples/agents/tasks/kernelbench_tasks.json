@@ -1,0 +1,673 @@
+{
+  "schema": "kcert.agents.kernelbench-tasks/v1",
+  "target": "a100@v0",
+  "note": "Optional KernelBench sample manifest pairing reference models (resolved via KERNELBENCH_ROOT or CUDAFORGE_ROOT) with KCert bench/kernelbench source.mlir + contract.json artifacts.",
+  "tasks": [
+    {
+      "task_id": "L1_7",
+      "level": 1,
+      "problem_id": 7,
+      "model_py": "KernelBench/level1/7_Matmul_with_small_K_dimension_.py",
+      "source_mlir": "bench/kernelbench/l1/gemm/small_k_matmul/kcert/a100/full/source.mlir",
+      "contract_json": "bench/kernelbench/l1/gemm/small_k_matmul/kcert/a100/full/contract.json",
+      "policies": {
+        "fp32": [
+          "exact"
+        ],
+        "tf32": [
+          "exact",
+          "a100-tf32-mma/v1",
+          "tf32-rna/v1",
+          "tf32-rne/v1",
+          "fp32-split-k/v1",
+          "fp32-reassociated-conv/v1",
+          "fp32-reassociated-stats/v1",
+          "fp32-winograd-f2x2/v1",
+          "fp32-online-softmax/v1",
+          "fp32-collapse-tf32-conv/v1"
+        ]
+      }
+    },
+    {
+      "task_id": "L1_10",
+      "level": 1,
+      "problem_id": 10,
+      "model_py": "KernelBench/level1/10_3D_tensor_matrix_multiplication.py",
+      "source_mlir": "bench/kernelbench/l1/gemm/tensor_3d_matmul/kcert/a100/full/source.mlir",
+      "contract_json": "bench/kernelbench/l1/gemm/tensor_3d_matmul/kcert/a100/full/contract.json",
+      "policies": {
+        "fp32": [
+          "exact"
+        ],
+        "tf32": [
+          "exact",
+          "a100-tf32-mma/v1",
+          "tf32-rna/v1",
+          "tf32-rne/v1",
+          "fp32-split-k/v1",
+          "fp32-reassociated-conv/v1",
+          "fp32-reassociated-stats/v1",
+          "fp32-winograd-f2x2/v1",
+          "fp32-online-softmax/v1",
+          "fp32-collapse-tf32-conv/v1"
+        ]
+      }
+    },
+    {
+      "task_id": "L1_13",
+      "level": 1,
+      "problem_id": 13,
+      "model_py": "KernelBench/level1/13_Matmul_for_symmetric_matrices.py",
+      "source_mlir": "bench/kernelbench/l1/gemm/symmetric_matmul/kcert/a100/full/source.mlir",
+      "contract_json": "bench/kernelbench/l1/gemm/symmetric_matmul/kcert/a100/full/contract.json",
+      "policies": {
+        "fp32": [
+          "exact"
+        ],
+        "tf32": [
+          "exact",
+          "a100-tf32-mma/v1",
+          "tf32-rna/v1",
+          "tf32-rne/v1",
+          "fp32-split-k/v1",
+          "fp32-reassociated-conv/v1",
+          "fp32-reassociated-stats/v1",
+          "fp32-winograd-f2x2/v1",
+          "fp32-online-softmax/v1",
+          "fp32-collapse-tf32-conv/v1"
+        ]
+      }
+    },
+    {
+      "task_id": "L1_16",
+      "level": 1,
+      "problem_id": 16,
+      "model_py": "KernelBench/level1/16_Matmul_with_transposed_A.py",
+      "source_mlir": "bench/kernelbench/l1/gemm/transposed_a_matmul/kcert/a100/full/source.mlir",
+      "contract_json": "bench/kernelbench/l1/gemm/transposed_a_matmul/kcert/a100/full/contract.json",
+      "policies": {
+        "fp32": [
+          "exact"
+        ],
+        "tf32": [
+          "exact",
+          "a100-tf32-mma/v1",
+          "tf32-rna/v1",
+          "tf32-rne/v1",
+          "fp32-split-k/v1",
+          "fp32-reassociated-conv/v1",
+          "fp32-reassociated-stats/v1",
+          "fp32-winograd-f2x2/v1",
+          "fp32-online-softmax/v1",
+          "fp32-collapse-tf32-conv/v1"
+        ]
+      }
+    },
+    {
+      "task_id": "L1_29",
+      "level": 1,
+      "problem_id": 29,
+      "model_py": "KernelBench/level1/29_Softplus.py",
+      "source_mlir": "bench/kernelbench/l1/activation/softplus/kcert/a100/full/source.mlir",
+      "contract_json": "bench/kernelbench/l1/activation/softplus/kcert/a100/full/contract.json",
+      "policies": {
+        "fp32": [
+          "exact"
+        ],
+        "tf32": [
+          "exact",
+          "a100-tf32-mma/v1",
+          "tf32-rna/v1",
+          "tf32-rne/v1",
+          "fp32-split-k/v1",
+          "fp32-reassociated-conv/v1",
+          "fp32-reassociated-stats/v1",
+          "fp32-winograd-f2x2/v1",
+          "fp32-online-softmax/v1",
+          "fp32-collapse-tf32-conv/v1"
+        ]
+      }
+    },
+    {
+      "task_id": "L1_34",
+      "level": 1,
+      "problem_id": 34,
+      "model_py": "KernelBench/level1/34_InstanceNorm.py",
+      "source_mlir": "bench/kernelbench/l1/norm/instance_norm/kcert/a100/full/source.mlir",
+      "contract_json": "bench/kernelbench/l1/norm/instance_norm/kcert/a100/full/contract.json",
+      "policies": {
+        "fp32": [
+          "exact"
+        ],
+        "tf32": [
+          "exact",
+          "a100-tf32-mma/v1",
+          "tf32-rna/v1",
+          "tf32-rne/v1",
+          "fp32-split-k/v1",
+          "fp32-reassociated-conv/v1",
+          "fp32-reassociated-stats/v1",
+          "fp32-winograd-f2x2/v1",
+          "fp32-online-softmax/v1",
+          "fp32-collapse-tf32-conv/v1"
+        ]
+      }
+    },
+    {
+      "task_id": "L1_35",
+      "level": 1,
+      "problem_id": 35,
+      "model_py": "KernelBench/level1/35_GroupNorm_.py",
+      "source_mlir": "bench/kernelbench/l1/norm/group_norm/kcert/a100/full/source.mlir",
+      "contract_json": "bench/kernelbench/l1/norm/group_norm/kcert/a100/full/contract.json",
+      "policies": {
+        "fp32": [
+          "exact"
+        ],
+        "tf32": [
+          "exact",
+          "a100-tf32-mma/v1",
+          "tf32-rna/v1",
+          "tf32-rne/v1",
+          "fp32-split-k/v1",
+          "fp32-reassociated-conv/v1",
+          "fp32-reassociated-stats/v1",
+          "fp32-winograd-f2x2/v1",
+          "fp32-online-softmax/v1",
+          "fp32-collapse-tf32-conv/v1"
+        ]
+      }
+    },
+    {
+      "task_id": "L1_72",
+      "level": 1,
+      "problem_id": 72,
+      "model_py": "KernelBench/level1/72_conv_transposed_3D_asymmetric_input_asymmetric_kernel___strided_padded_grouped_.py",
+      "source_mlir": "bench/kernelbench/l1/conv/conv_transpose_72/kcert/a100/full/source.mlir",
+      "contract_json": "bench/kernelbench/l1/conv/conv_transpose_72/kcert/a100/full/contract.json",
+      "policies": {
+        "fp32": [
+          "exact"
+        ],
+        "tf32": [
+          "exact",
+          "a100-tf32-mma/v1",
+          "tf32-rna/v1",
+          "tf32-rne/v1",
+          "fp32-split-k/v1",
+          "fp32-reassociated-conv/v1",
+          "fp32-reassociated-stats/v1",
+          "fp32-winograd-f2x2/v1",
+          "fp32-online-softmax/v1",
+          "fp32-collapse-tf32-conv/v1"
+        ]
+      }
+    },
+    {
+      "task_id": "L1_89",
+      "level": 1,
+      "problem_id": 89,
+      "model_py": "KernelBench/level1/89_cumsum.py",
+      "source_mlir": "bench/kernelbench/l1/pool_reduce/cumsum/kcert/a100/full/source.mlir",
+      "contract_json": "bench/kernelbench/l1/pool_reduce/cumsum/kcert/a100/full/contract.json",
+      "policies": {
+        "fp32": [
+          "exact"
+        ],
+        "tf32": [
+          "exact",
+          "a100-tf32-mma/v1",
+          "tf32-rna/v1",
+          "tf32-rne/v1",
+          "fp32-split-k/v1",
+          "fp32-reassociated-conv/v1",
+          "fp32-reassociated-stats/v1",
+          "fp32-winograd-f2x2/v1",
+          "fp32-online-softmax/v1",
+          "fp32-collapse-tf32-conv/v1"
+        ]
+      }
+    },
+    {
+      "task_id": "L1_93",
+      "level": 1,
+      "problem_id": 93,
+      "model_py": "KernelBench/level1/93_masked_cumsum.py",
+      "source_mlir": "bench/kernelbench/l1/pool_reduce/scans/kcert/a100/masked_full/source.mlir",
+      "contract_json": "bench/kernelbench/l1/pool_reduce/scans/kcert/a100/masked_full/contract.json",
+      "policies": {
+        "fp32": [
+          "exact"
+        ],
+        "tf32": [
+          "exact",
+          "a100-tf32-mma/v1",
+          "tf32-rna/v1",
+          "tf32-rne/v1",
+          "fp32-split-k/v1",
+          "fp32-reassociated-conv/v1",
+          "fp32-reassociated-stats/v1",
+          "fp32-winograd-f2x2/v1",
+          "fp32-online-softmax/v1",
+          "fp32-collapse-tf32-conv/v1"
+        ]
+      }
+    },
+    {
+      "task_id": "L2_3",
+      "level": 2,
+      "problem_id": 3,
+      "model_py": "KernelBench/level2/3_ConvTranspose3d_Sum_LayerNorm_AvgPool_GELU.py",
+      "source_mlir": "bench/kernelbench/l2/l2_layernorm_transposed/kcert/a100/p3/source.mlir",
+      "contract_json": "bench/kernelbench/l2/l2_layernorm_transposed/kcert/a100/p3/contract.json",
+      "policies": {
+        "fp32": [
+          "exact"
+        ],
+        "tf32": [
+          "exact",
+          "a100-tf32-mma/v1",
+          "tf32-rna/v1",
+          "tf32-rne/v1",
+          "fp32-split-k/v1",
+          "fp32-reassociated-conv/v1",
+          "fp32-reassociated-stats/v1",
+          "fp32-winograd-f2x2/v1",
+          "fp32-online-softmax/v1",
+          "fp32-collapse-tf32-conv/v1"
+        ]
+      }
+    },
+    {
+      "task_id": "L2_13",
+      "level": 2,
+      "problem_id": 13,
+      "model_py": "KernelBench/level2/13_ConvTranspose3d_Mean_Add_Softmax_Tanh_Scaling.py",
+      "source_mlir": "bench/kernelbench/l2/l2_13/kcert/a100/full/source.mlir",
+      "contract_json": "bench/kernelbench/l2/l2_13/kcert/a100/full/contract.json",
+      "policies": {
+        "fp32": [
+          "exact"
+        ],
+        "tf32": [
+          "exact",
+          "a100-tf32-mma/v1",
+          "tf32-rna/v1",
+          "tf32-rne/v1",
+          "fp32-split-k/v1",
+          "fp32-reassociated-conv/v1",
+          "fp32-reassociated-stats/v1",
+          "fp32-winograd-f2x2/v1",
+          "fp32-online-softmax/v1",
+          "fp32-collapse-tf32-conv/v1"
+        ]
+      }
+    },
+    {
+      "task_id": "L2_17",
+      "level": 2,
+      "problem_id": 17,
+      "model_py": "KernelBench/level2/17_Conv2d_InstanceNorm_Divide.py",
+      "source_mlir": "bench/kernelbench/l2/l2_conv_norm/kcert/a100/p17/source.mlir",
+      "contract_json": "bench/kernelbench/l2/l2_conv_norm/kcert/a100/p17/contract.json",
+      "policies": {
+        "fp32": [
+          "exact"
+        ],
+        "tf32": [
+          "exact",
+          "a100-tf32-mma/v1",
+          "tf32-rna/v1",
+          "tf32-rne/v1",
+          "fp32-split-k/v1",
+          "fp32-reassociated-conv/v1",
+          "fp32-reassociated-stats/v1",
+          "fp32-winograd-f2x2/v1",
+          "fp32-online-softmax/v1",
+          "fp32-collapse-tf32-conv/v1"
+        ]
+      },
+      "ignored_reference_tensors": [
+        {
+          "name": "conv.bias",
+          "reason": "InstanceNorm2d(affine=False) is invariant to a per-channel constant, so the bias is intentionally omitted (l2_conv_norm/workload.py)"
+        }
+      ],
+      "scratch_memrefs": [
+        "nhwc",
+        "krsc"
+      ]
+    },
+    {
+      "task_id": "L2_19",
+      "level": 2,
+      "problem_id": 19,
+      "model_py": "KernelBench/level2/19_ConvTranspose2d_GELU_GroupNorm.py",
+      "source_mlir": "bench/kernelbench/l2/l2_11_19/kcert/a100/p19/source.mlir",
+      "contract_json": "bench/kernelbench/l2/l2_11_19/kcert/a100/p19/contract.json",
+      "policies": {
+        "fp32": [
+          "exact"
+        ],
+        "tf32": [
+          "exact",
+          "a100-tf32-mma/v1",
+          "tf32-rna/v1",
+          "tf32-rne/v1",
+          "fp32-split-k/v1",
+          "fp32-reassociated-conv/v1",
+          "fp32-reassociated-stats/v1",
+          "fp32-winograd-f2x2/v1",
+          "fp32-online-softmax/v1",
+          "fp32-collapse-tf32-conv/v1"
+        ]
+      }
+    },
+    {
+      "task_id": "L2_21",
+      "level": 2,
+      "problem_id": 21,
+      "model_py": "KernelBench/level2/21_Conv2d_Add_Scale_Sigmoid_GroupNorm.py",
+      "source_mlir": "bench/kernelbench/l2/l2_21/kcert/a100/full/source.mlir",
+      "contract_json": "bench/kernelbench/l2/l2_21/kcert/a100/full/contract.json",
+      "policies": {
+        "fp32": [
+          "exact"
+        ],
+        "tf32": [
+          "exact",
+          "a100-tf32-mma/v1",
+          "tf32-rna/v1",
+          "tf32-rne/v1",
+          "fp32-split-k/v1",
+          "fp32-reassociated-conv/v1",
+          "fp32-reassociated-stats/v1",
+          "fp32-winograd-f2x2/v1",
+          "fp32-online-softmax/v1",
+          "fp32-collapse-tf32-conv/v1"
+        ]
+      }
+    },
+    {
+      "task_id": "L2_26",
+      "level": 2,
+      "problem_id": 26,
+      "model_py": "KernelBench/level2/26_ConvTranspose3d_Add_HardSwish.py",
+      "source_mlir": "bench/kernelbench/l2/l2_tconv/kcert/a100/p26/source.mlir",
+      "contract_json": "bench/kernelbench/l2/l2_tconv/kcert/a100/p26/contract.json",
+      "policies": {
+        "fp32": [
+          "exact"
+        ],
+        "tf32": [
+          "exact",
+          "a100-tf32-mma/v1",
+          "tf32-rna/v1",
+          "tf32-rne/v1",
+          "fp32-split-k/v1",
+          "fp32-reassociated-conv/v1",
+          "fp32-reassociated-stats/v1",
+          "fp32-winograd-f2x2/v1",
+          "fp32-online-softmax/v1",
+          "fp32-collapse-tf32-conv/v1"
+        ]
+      },
+      "ignored_reference_tensors": [
+        {
+          "name": "bias",
+          "reason": "the reference Model.bias parameter is never used in forward()"
+        }
+      ],
+      "binding_overrides": {
+        "b0": "conv_transpose.bias"
+      }
+    },
+    {
+      "task_id": "L2_28",
+      "level": 2,
+      "problem_id": 28,
+      "model_py": "KernelBench/level2/28_BMM_InstanceNorm_Sum_ResidualAdd_Multiply.py",
+      "source_mlir": "bench/kernelbench/l2/gemm/kcert/a100/p28/source.mlir",
+      "contract_json": "bench/kernelbench/l2/gemm/kcert/a100/p28/contract.json",
+      "policies": {
+        "fp32": [
+          "exact"
+        ],
+        "tf32": [
+          "exact",
+          "a100-tf32-mma/v1",
+          "tf32-rna/v1",
+          "tf32-rne/v1",
+          "fp32-split-k/v1",
+          "fp32-reassociated-conv/v1",
+          "fp32-reassociated-stats/v1",
+          "fp32-winograd-f2x2/v1",
+          "fp32-online-softmax/v1",
+          "fp32-collapse-tf32-conv/v1"
+        ]
+      }
+    },
+    {
+      "task_id": "L2_34",
+      "level": 2,
+      "problem_id": 34,
+      "model_py": "KernelBench/level2/34_ConvTranspose3d_LayerNorm_GELU_Scaling.py",
+      "source_mlir": "bench/kernelbench/l2/l2_layernorm_transposed/kcert/a100/p34/source.mlir",
+      "contract_json": "bench/kernelbench/l2/l2_layernorm_transposed/kcert/a100/p34/contract.json",
+      "policies": {
+        "fp32": [
+          "exact"
+        ],
+        "tf32": [
+          "exact",
+          "a100-tf32-mma/v1",
+          "tf32-rna/v1",
+          "tf32-rne/v1",
+          "fp32-split-k/v1",
+          "fp32-reassociated-conv/v1",
+          "fp32-reassociated-stats/v1",
+          "fp32-winograd-f2x2/v1",
+          "fp32-online-softmax/v1",
+          "fp32-collapse-tf32-conv/v1"
+        ]
+      }
+    },
+    {
+      "task_id": "L2_38",
+      "level": 2,
+      "problem_id": 38,
+      "model_py": "KernelBench/level2/38_ConvTranspose3d_AvgPool_Clamp_Softmax_Multiply.py",
+      "source_mlir": "bench/kernelbench/l2/l2_38/kcert/a100/full/source.mlir",
+      "contract_json": "bench/kernelbench/l2/l2_38/kcert/a100/full/contract.json",
+      "policies": {
+        "fp32": [
+          "exact"
+        ],
+        "tf32": [
+          "exact",
+          "a100-tf32-mma/v1",
+          "tf32-rna/v1",
+          "tf32-rne/v1",
+          "fp32-split-k/v1",
+          "fp32-reassociated-conv/v1",
+          "fp32-reassociated-stats/v1",
+          "fp32-winograd-f2x2/v1",
+          "fp32-online-softmax/v1",
+          "fp32-collapse-tf32-conv/v1"
+        ]
+      }
+    },
+    {
+      "task_id": "L2_40",
+      "level": 2,
+      "problem_id": 40,
+      "model_py": "KernelBench/level2/40_Matmul_Scaling_ResidualAdd.py",
+      "source_mlir": "bench/kernelbench/l2/gemm/kcert/a100/p40/source.mlir",
+      "contract_json": "bench/kernelbench/l2/gemm/kcert/a100/p40/contract.json",
+      "policies": {
+        "fp32": [
+          "exact"
+        ],
+        "tf32": [
+          "exact",
+          "a100-tf32-mma/v1",
+          "tf32-rna/v1",
+          "tf32-rne/v1",
+          "fp32-split-k/v1",
+          "fp32-reassociated-conv/v1",
+          "fp32-reassociated-stats/v1",
+          "fp32-winograd-f2x2/v1",
+          "fp32-online-softmax/v1",
+          "fp32-collapse-tf32-conv/v1"
+        ]
+      }
+    },
+    {
+      "task_id": "L3_5",
+      "level": 3,
+      "problem_id": 5,
+      "model_py": "KernelBench/level3/5_AlexNet.py",
+      "source_mlir": "bench/kernelbench/l3/kcert/a100/model_05_seg0/source.mlir",
+      "contract_json": "bench/kernelbench/l3/kcert/a100/model_05_seg0/contract.json",
+      "policies": {
+        "fp32": [
+          "exact"
+        ],
+        "tf32": [
+          "exact",
+          "a100-tf32-mma/v1",
+          "tf32-rna/v1",
+          "tf32-rne/v1",
+          "fp32-split-k/v1",
+          "fp32-reassociated-conv/v1",
+          "fp32-reassociated-stats/v1",
+          "fp32-winograd-f2x2/v1",
+          "fp32-online-softmax/v1",
+          "fp32-collapse-tf32-conv/v1"
+        ]
+      },
+      "tf32_source_mlir": "bench/kernelbench/l3/kcert/a100/model_05_tf32_seg0/source.mlir",
+      "tf32_contract_json": "bench/kernelbench/l3/kcert/a100/model_05_tf32_seg0/contract.json",
+      "notes": "Whole model: unsliced export, input and output sizes match the reference."
+    },
+    {
+      "task_id": "L3_18",
+      "level": 3,
+      "problem_id": 18,
+      "model_py": "KernelBench/level3/18_SqueezeNet.py",
+      "source_mlir": "bench/kernelbench/l3/kcert/a100/model_18_seg0/source.mlir",
+      "contract_json": "bench/kernelbench/l3/kcert/a100/model_18_seg0/contract.json",
+      "policies": {
+        "fp32": [
+          "exact"
+        ],
+        "tf32": [
+          "exact",
+          "a100-tf32-mma/v1",
+          "tf32-rna/v1",
+          "tf32-rne/v1",
+          "fp32-split-k/v1",
+          "fp32-reassociated-conv/v1",
+          "fp32-reassociated-stats/v1",
+          "fp32-winograd-f2x2/v1",
+          "fp32-online-softmax/v1",
+          "fp32-collapse-tf32-conv/v1"
+        ]
+      },
+      "tf32_source_mlir": "bench/kernelbench/l3/kcert/a100/model_18_tf32_seg0/source.mlir",
+      "tf32_contract_json": "bench/kernelbench/l3/kcert/a100/model_18_tf32_seg0/contract.json",
+      "notes": "Whole model: unsliced export, input and output sizes match the reference."
+    },
+    {
+      "task_id": "L3_21",
+      "level": 3,
+      "problem_id": 21,
+      "model_py": "KernelBench/level3/21_EfficientNetMBConv.py",
+      "source_mlir": "bench/kernelbench/l3/kcert/a100/model_21_seg0/source.mlir",
+      "contract_json": "bench/kernelbench/l3/kcert/a100/model_21_seg0/contract.json",
+      "policies": {
+        "fp32": [
+          "exact"
+        ],
+        "tf32": [
+          "exact",
+          "a100-tf32-mma/v1",
+          "tf32-rna/v1",
+          "tf32-rne/v1",
+          "fp32-split-k/v1",
+          "fp32-reassociated-conv/v1",
+          "fp32-reassociated-stats/v1",
+          "fp32-winograd-f2x2/v1",
+          "fp32-online-softmax/v1",
+          "fp32-collapse-tf32-conv/v1"
+        ]
+      },
+      "tf32_source_mlir": "bench/kernelbench/l3/kcert/a100/model_21_tf32_seg0/source.mlir",
+      "tf32_contract_json": "bench/kernelbench/l3/kcert/a100/model_21_tf32_seg0/contract.json",
+      "notes": "Whole model: unsliced export, input and output sizes match the reference."
+    },
+    {
+      "task_id": "L3_32",
+      "level": 3,
+      "problem_id": 32,
+      "model_py": "KernelBench/level3/32_ConvolutionalVisionTransformer.py",
+      "source_mlir": "bench/kernelbench/l3/kcert/a100/model_32_seg0/source.mlir",
+      "contract_json": "bench/kernelbench/l3/kcert/a100/model_32_seg0/contract.json",
+      "policies": {
+        "fp32": [
+          "exact"
+        ],
+        "tf32": [
+          "exact",
+          "a100-tf32-mma/v1",
+          "tf32-rna/v1",
+          "tf32-rne/v1",
+          "fp32-split-k/v1",
+          "fp32-reassociated-conv/v1",
+          "fp32-reassociated-stats/v1",
+          "fp32-winograd-f2x2/v1",
+          "fp32-online-softmax/v1",
+          "fp32-collapse-tf32-conv/v1"
+        ]
+      },
+      "tf32_source_mlir": "bench/kernelbench/l3/kcert/a100/model_32_tf32_seg0/source.mlir",
+      "tf32_contract_json": "bench/kernelbench/l3/kcert/a100/model_32_tf32_seg0/contract.json",
+      "notes": "Whole model: unsliced export, input and output sizes match the reference."
+    },
+    {
+      "task_id": "L3_41",
+      "level": 3,
+      "problem_id": 41,
+      "model_py": "KernelBench/level3/41_GRUBidirectional.py",
+      "source_mlir": "bench/kernelbench/l3/kcert/a100/model_41_seg0/source.mlir",
+      "contract_json": "bench/kernelbench/l3/kcert/a100/model_41_seg0/contract.json",
+      "policies": {
+        "fp32": [
+          "exact"
+        ],
+        "tf32": [
+          "exact",
+          "a100-tf32-mma/v1",
+          "tf32-rna/v1",
+          "tf32-rne/v1",
+          "fp32-split-k/v1",
+          "fp32-reassociated-conv/v1",
+          "fp32-reassociated-stats/v1",
+          "fp32-winograd-f2x2/v1",
+          "fp32-online-softmax/v1",
+          "fp32-collapse-tf32-conv/v1"
+        ]
+      },
+      "tf32_source_mlir": "bench/kernelbench/l3/kcert/a100/model_41_tf32_seg0/source.mlir",
+      "tf32_contract_json": "bench/kernelbench/l3/kcert/a100/model_41_tf32_seg0/contract.json",
+      "scratch_memrefs": [
+        "s4149",
+        "s8248",
+        "s12347",
+        "s16446",
+        "s20545"
+      ],
+      "output_memref": "s24644"
+    }
+  ]
+}

@@ -1,0 +1,137 @@
+{
+ "n": 44,
+ "name": "MiniGPTBlock",
+ "track": "strict",
+ "window": "i1445b",
+ "source": "kdv:issue-1445b/beam/cand-44/beam.json",
+ "compiler": {
+  "label": "main-4ff33d101",
+  "sha256": "0265c49c936d4bb71bc4c876e2f0c27de193e66344b75b0576a7ca552a04eb1b"
+ },
+ "env": {
+  "KDSL_L3_INLINE": "1"
+ },
+ "decision": "parity",
+ "model_tier": "tight",
+ "ratios": {
+  "1907": {
+   "graphs": 0.9612,
+   "events": 0.9671,
+   "host": 0.9636
+  },
+  "1234": {
+   "graphs": 0.9626,
+   "events": 0.9665,
+   "host": 0.9637
+  }
+ },
+ "medians_ms": {
+  "1907": {
+   "graphs": {
+    "kdsl": 66.619389,
+    "eager_fp32": 76.451328,
+    "compile_fp32": 64.034302
+   },
+   "events": {
+    "kdsl": 66.661377,
+    "eager_fp32": 76.41856,
+    "compile_fp32": 64.467968
+   },
+   "host": {
+    "kdsl": 67.21254,
+    "eager_fp32": 76.966815,
+    "compile_fp32": 64.763674
+   }
+  },
+  "1234": {
+   "graphs": {
+    "kdsl": 67.1744,
+    "eager_fp32": 77.046272,
+    "compile_fp32": 64.658943
+   },
+   "events": {
+    "kdsl": 67.340797,
+    "eager_fp32": 77.060097,
+    "compile_fp32": 65.082878
+   },
+   "host": {
+    "kdsl": 67.415847,
+    "eager_fp32": 77.218859,
+    "compile_fp32": 64.971823
+   }
+  }
+ },
+ "errors": [
+  {
+   "seed": 1907,
+   "guards_intact": true,
+   "class": {
+    "fp32": 0.016655,
+    "compile_fp32": 0.014376
+   },
+   "fp64": 0.028591,
+   "state_class": {
+    "fp32": 0.0
+   },
+   "fp32_vs_fp64": 0.026521,
+   "eager_tf32_vs_fp64": 6.96996,
+   "state_fp64": 0.0,
+   "state_fp32_vs_fp64": 0.0,
+   "state_eager_tf32_vs_fp64": 0.0,
+   "premise_check": {
+    "premise": "none: no premised stage",
+    "stage_inputs_checked": 0,
+    "words_checked": 0,
+    "violations": 0,
+    "flagged_views": 0,
+    "flags_set": 0,
+    "max_abs": 0.0
+   }
+  },
+  {
+   "seed": 1234,
+   "guards_intact": true,
+   "class": {
+    "fp32": 0.013109,
+    "compile_fp32": 0.014653
+   },
+   "fp64": 0.025955,
+   "state_class": {
+    "fp32": 0.0
+   },
+   "fp32_vs_fp64": 0.026318,
+   "eager_tf32_vs_fp64": 7.221682,
+   "state_fp64": 0.0,
+   "state_fp32_vs_fp64": 0.0,
+   "state_eager_tf32_vs_fp64": 0.0,
+   "premise_check": {
+    "premise": "none: no premised stage",
+    "stage_inputs_checked": 0,
+    "words_checked": 0,
+    "violations": 0,
+    "flagged_views": 0,
+    "flags_set": 0,
+    "max_abs": 0.0
+   }
+  }
+ ],
+ "groups": [
+ {"count":2,"first":0,"plan":{"kind":"layernorm_row","lanes":32,"mean_order":"shifted","steps":24,"warps":2}},
+ {"count":1,"first":2,"plan":{"kind":"gemm_tiles","tile":[128,128,16,32,64,4,2]}},
+ {"count":1,"first":3,"plan":{"block":256,"grid":65535,"kind":"elementwise"}},
+ {"count":1,"first":4,"plan":{"block":1024,"grid":1728,"kind":"elementwise"}},
+ {"count":1,"first":5,"plan":{"kind":"bmm_tiles","tile":[64,128,8,32,64,4,2]}},
+ {"count":3,"first":6,"plan":{"kind":"inline","plans":[{"block":256,"grid":65535,"kind":"elementwise"},{"block":256,"grid":1024,"kind":"elementwise"},{"block":256,"grid":65535,"kind":"elementwise"}],"producers":[6,7]}},
+ {"count":2,"first":9,"plan":{"kind":"softmax_row","lanes":32,"order":"single","packet":1,"reciprocal":true,"steps":16,"warps":8}},
+ {"count":1,"first":11,"plan":{"block":256,"grid":65535,"kind":"elementwise"}},
+ {"count":1,"first":12,"plan":{"kind":"bmm_tiles","tile":[64,48,8,32,48,8,1]}},
+ {"count":1,"first":13,"plan":{"block":256,"grid":65535,"kind":"elementwise"}},
+ {"count":1,"first":14,"plan":{"kind":"gemm_tiles","tile":[128,64,16,32,32,4,2]}},
+ {"count":1,"first":15,"plan":{"block":1024,"grid":49152,"kind":"elementwise"}},
+ {"count":2,"first":16,"plan":{"kind":"layernorm_row","lanes":32,"mean_order":"shifted","steps":24,"warps":2}},
+ {"count":1,"first":18,"plan":{"kind":"gemm_tiles","tile":[128,128,16,32,64,4,2]}},
+ {"count":8,"first":19,"plan":{"kind":"inline","plans":[{"block":256,"grid":65535,"kind":"elementwise"},{"block":256,"grid":65535,"kind":"elementwise"},{"block":256,"grid":65535,"kind":"elementwise"},{"block":256,"grid":65535,"kind":"elementwise"},{"block":256,"grid":65535,"kind":"elementwise"},{"block":256,"grid":65535,"kind":"elementwise"},{"block":256,"grid":65535,"kind":"elementwise"},{"block":256,"grid":65535,"kind":"elementwise"}],"producers":[19,20,21,22,23,24,25]}},
+ {"count":1,"first":27,"plan":{"kind":"gemm_tiles","tile":[128,128,16,32,64,4,2]}},
+ {"count":1,"first":28,"plan":{"block":1024,"grid":49152,"kind":"elementwise"}}
+ ]
+}

@@ -1,0 +1,129 @@
+{
+ "n": 50,
+ "name": "ReLUSelfAttention",
+ "track": "strict",
+ "window": "i1445b",
+ "source": "kdv:issue-1445b/beam/cand-50/beam.json",
+ "compiler": {
+  "label": "main-4ff33d101",
+  "sha256": "0265c49c936d4bb71bc4c876e2f0c27de193e66344b75b0576a7ca552a04eb1b"
+ },
+ "env": {
+  "KDSL_L3_INLINE": "1"
+ },
+ "decision": "win",
+ "model_tier": "tight",
+ "ratios": {
+  "1907": {
+   "graphs": 1.134,
+   "events": 1.1713,
+   "host": 1.1647
+  },
+  "1234": {
+   "graphs": 1.1337,
+   "events": 1.1798,
+   "host": 1.1678
+  }
+ },
+ "medians_ms": {
+  "1907": {
+   "graphs": {
+    "kdsl": 7.998464,
+    "eager_fp32": 12.224,
+    "compile_fp32": 9.070592
+   },
+   "events": {
+    "kdsl": 8.032256,
+    "eager_fp32": 12.381184,
+    "compile_fp32": 9.408512
+   },
+   "host": {
+    "kdsl": 8.047432,
+    "eager_fp32": 12.352297,
+    "compile_fp32": 9.372617
+   }
+  },
+  "1234": {
+   "graphs": {
+    "kdsl": 8.007168,
+    "eager_fp32": 12.237824,
+    "compile_fp32": 9.07776
+   },
+   "events": {
+    "kdsl": 8.034816,
+    "eager_fp32": 12.413952,
+    "compile_fp32": 9.47968
+   },
+   "host": {
+    "kdsl": 8.055239,
+    "eager_fp32": 12.375836,
+    "compile_fp32": 9.407196
+   }
+  }
+ },
+ "errors": [
+  {
+   "seed": 1907,
+   "guards_intact": true,
+   "class": {
+    "fp32": 0.0,
+    "compile_fp32": 0.0
+   },
+   "fp64": 0.067847,
+   "state_class": {
+    "fp32": 0.0
+   },
+   "fp32_vs_fp64": 0.067847,
+   "eager_tf32_vs_fp64": 208.252541,
+   "state_fp64": 0.0,
+   "state_fp32_vs_fp64": 0.0,
+   "state_eager_tf32_vs_fp64": 0.0,
+   "premise_check": {
+    "premise": "none: no premised stage",
+    "stage_inputs_checked": 0,
+    "words_checked": 0,
+    "violations": 0,
+    "flagged_views": 0,
+    "flags_set": 0,
+    "max_abs": 0.0
+   }
+  },
+  {
+   "seed": 1234,
+   "guards_intact": true,
+   "class": {
+    "fp32": 0.0,
+    "compile_fp32": 0.0
+   },
+   "fp64": 0.05662,
+   "state_class": {
+    "fp32": 0.0
+   },
+   "fp32_vs_fp64": 0.05662,
+   "eager_tf32_vs_fp64": 225.768408,
+   "state_fp64": 0.0,
+   "state_fp32_vs_fp64": 0.0,
+   "state_eager_tf32_vs_fp64": 0.0,
+   "premise_check": {
+    "premise": "none: no premised stage",
+    "stage_inputs_checked": 0,
+    "words_checked": 0,
+    "violations": 0,
+    "flagged_views": 0,
+    "flags_set": 0,
+    "max_abs": 0.0
+   }
+  }
+ ],
+ "groups": [
+ {"count":1,"first":0,"plan":{"kind":"gemm_tiles","tile":[128,128,16,32,64,4,2]}},
+ {"count":1,"first":1,"plan":{"block":256,"grid":49152,"kind":"elementwise"}},
+ {"count":1,"first":2,"plan":{"block":1024,"grid":1728,"kind":"elementwise"}},
+ {"count":1,"first":3,"plan":{"kind":"bmm_tiles","tile":[64,128,8,32,64,4,2]}},
+ {"count":1,"first":4,"plan":{"block":128,"grid":864,"kind":"elementwise"}},
+ {"count":3,"first":5,"plan":{"block":256,"grid":65535,"kind":"elementwise"}},
+ {"count":1,"first":8,"plan":{"block":512,"grid":1728,"kind":"elementwise"}},
+ {"count":1,"first":9,"plan":{"kind":"bmm_tiles","tile":[64,64,16,32,32,4,2]}},
+ {"count":1,"first":10,"plan":{"block":512,"grid":432,"kind":"elementwise"}}
+ ]
+}

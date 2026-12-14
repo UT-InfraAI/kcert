@@ -1,0 +1,61 @@
+Require Import Kcert.Analyses.coarsen.CoarsenedCellState.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedCellState.coarsened_prepared_member.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedCellState.coarsened_waiting_member.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedCellState.coarsened_resumed_member.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedCellState.coarsened_finished_member.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedCellState.coarsened_member_status.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedCellState.coarsened_phase_remaining.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedCellState.coarsened_pre_selection.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedCellState.coarsened_post_selection.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedCellState.coarsened_cell_setup.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedCellState.coarsened_cell_state.
+
+Require Import Kcert.Analyses.coarsen.CoarsenedMemberStatus.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedMemberStatus.coarsened_replace_member.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedMemberStatus.coarsened_replace_member_length.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedMemberStatus.coarsened_replace_member_lookup.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedMemberStatus.coarsened_replace_member_other.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedMemberStatus.coarsened_cell_members_update.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedMemberStatus.coarsened_status_current_update.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedMemberStatus.coarsened_status_current_retained.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedMemberStatus.coarsened_status_complete_current.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedMemberStatus.coarsened_status_selected.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedMemberStatus.coarsened_status_all_complete.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedMemberStatus.coarsened_replace_member_same.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedMemberStatus.coarsened_status_focus.
+
+Require Import Kcert.Analyses.coarsen.CoarsenedCellControl.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedCellControl.coarsened_remaining_at_end.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedCellControl.coarsened_remaining_head.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedCellControl.coarsened_pre_selection_next.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedCellControl.coarsened_post_selection_next.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedCellControl.coarsened_cell_pre_select.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedCellControl.coarsened_cell_pre_controller_step.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedCellControl.coarsened_cell_post_controller_step.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedCellControl.coarsened_cell_post_select.
+
+Require Import Kcert.Analyses.coarsen.CoarsenedCellCompletion.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedCellCompletion.coarsened_cell_pre_complete.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedCellCompletion.coarsened_cell_post_complete.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedCellCompletion.coarsened_cell_physical_arrival.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedCellCompletion.coarsened_cell_physical_return.
+
+Require Import Kcert.Analyses.coarsen.CoarsenedCellBody.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedCellBody.coarsened_cell_pre_body.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedCellBody.coarsened_cell_post_body.
+
+Require Import Kcert.Analyses.coarsen.CoarsenedCellRelease.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedCellRelease.coarsened_waiting_member_release.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedCellRelease.coarsened_waiting_status_release.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedCellRelease.coarsened_post_selection_zero.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedCellRelease.coarsened_waiting_cell_release.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedCellRelease.coarsened_waiting_cell_members.
+
+Require Import Kcert.Forms.coarsen_participants.CoarsenedCellFrontier.
+Print Assumptions Kcert.Forms.coarsen_participants.CoarsenedCellFrontier.coarsened_complete_cell_frontier.
+
+Require Import Kcert.Analyses.coarsen.CoarsenedWholeCells.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedWholeCells.coarsened_other_block_cell_release.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedWholeCells.coarsened_whole_cells.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedWholeCells.coarsened_whole_cells_release.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedWholeCells.coarsened_whole_cells_logical_waiters.

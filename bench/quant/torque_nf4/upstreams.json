@@ -1,0 +1,47 @@
+{
+  "torque_sha256": "41f7ad183ed57f2d5d4129f911028521e6ab6aaab1cd6c7bc863ff82714de611",
+  "upstream": [
+    {
+      "repo": "bitsandbytes-foundation/bitsandbytes",
+      "sha": "833649043474794b8fe7a4136e0c40faf077b2e0",
+      "path": "csrc/gemm_4bit_simt.cu",
+      "sha256": "c22604d6fc7f6714a9be1973202507d282a12c7de0b11b433add84f80bed26b0",
+      "local_name": "bitsandbytes-gemm_4bit_simt.cu",
+      "url": "https://raw.githubusercontent.com/bitsandbytes-foundation/bitsandbytes/833649043474794b8fe7a4136e0c40faf077b2e0/csrc/gemm_4bit_simt.cu"
+    },
+    {
+      "repo": "bitsandbytes-foundation/bitsandbytes",
+      "sha": "833649043474794b8fe7a4136e0c40faf077b2e0",
+      "path": "csrc/compat.cuh",
+      "sha256": "80d0b3048be993b96086e0446728f3277ec9a319cc7480d6271a3be08c418dfc",
+      "local_name": "bnb/compat.cuh",
+      "url": "https://raw.githubusercontent.com/bitsandbytes-foundation/bitsandbytes/833649043474794b8fe7a4136e0c40faf077b2e0/csrc/compat.cuh"
+    },
+    {
+      "repo": "bitsandbytes-foundation/bitsandbytes",
+      "sha": "833649043474794b8fe7a4136e0c40faf077b2e0",
+      "path": "csrc/common.cuh",
+      "sha256": "d52f236ff48735458c2242be5544e12009a9b8b7b48f4a25f57378b1199edf6f",
+      "local_name": "bnb/common.cuh",
+      "url": "https://raw.githubusercontent.com/bitsandbytes-foundation/bitsandbytes/833649043474794b8fe7a4136e0c40faf077b2e0/csrc/common.cuh"
+    },
+    {
+      "repo": "bitsandbytes-foundation/bitsandbytes",
+      "sha": "833649043474794b8fe7a4136e0c40faf077b2e0",
+      "path": "csrc/gemm_4bit_simt.cuh",
+      "sha256": "b53cc2892b7335e2db8f49de0b4eefe94a130e46c2207dc146bc2ec111699ccd",
+      "local_name": "bnb/gemm_4bit_simt.cuh",
+      "url": "https://raw.githubusercontent.com/bitsandbytes-foundation/bitsandbytes/833649043474794b8fe7a4136e0c40faf077b2e0/csrc/gemm_4bit_simt.cuh"
+    },
+    {
+      "repo": "bitsandbytes-foundation/bitsandbytes",
+      "sha": "833649043474794b8fe7a4136e0c40faf077b2e0",
+      "path": "csrc/gemm_4bit_common.cuh",
+      "sha256": "21ebc933c3083ba7691f1c38af162284aa07f1807a319fc6cd81573fd8e2c12e",
+      "local_name": "bnb/gemm_4bit_common.cuh",
+      "url": "https://raw.githubusercontent.com/bitsandbytes-foundation/bitsandbytes/833649043474794b8fe7a4136e0c40faf077b2e0/csrc/gemm_4bit_common.cuh"
+    }
+  ],
+  "torque_revision": "ddb650c91af2b004a1c0741410c60bd2136e51fd",
+  "torque_path": "workloads/nf4_kernels/benchmark_vs_sota.cu"
+}

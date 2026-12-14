@@ -1,0 +1,49 @@
+{
+  "schema": "kcert.awq-optimization-latencies/v1",
+  "y_axis": "resident GPU microseconds, logarithmic scale",
+  "panels": [
+    {
+      "title": "AWQ GEMV \u00b7 256 rows \u00d7 16 columns",
+      "labels": [
+        "Serial source\n1 \u00d7 1",
+        "Existing output-fold mapping\n1 \u00d7 32"
+      ],
+      "medians_us": [
+        139.0800029039383,
+        10.280000045895576
+      ],
+      "reference_us": 4.472000058740377,
+      "reference_label": "vLLM AWQ compute \u00b7 {:.3f} \u00b5s\nFP16 tiled accumulation",
+      "samples": 40,
+      "graph_batch": 128,
+      "reference_scope": "unmodified AWQ GEMM compute kernel; SPLIT_K=1; source arithmetic differs",
+      "records": [
+        "reference_comparison/results/serial/measurement.json",
+        "reference_comparison/results/mapped-32/measurement.json"
+      ]
+    },
+    {
+      "title": "AWQ dequantization \u00b7 4096 \u00d7 4096",
+      "labels": [
+        "Grouped mapping\nscalar transport\n8192 \u00d7 256",
+        "Schedule + index preparation\nFP16 packets + grouped mapping\n8192 \u00d7 256",
+        "Same packet pipeline\nfewer blocks\n2048 \u00d7 256"
+      ],
+      "medians_us": [
+        133.760005235672,
+        31.512001529335976,
+        33.1679992377758
+      ],
+      "reference_us": 30.68000078201294,
+      "reference_label": "vLLM dequantization \u00b7 {:.3f} \u00b5s",
+      "samples": 60,
+      "graph_batch": 64,
+      "reference_scope": "pinned dequantization kernel; selected-candidate matched run; byte comparisons pass",
+      "records": [
+        "../awq_dequantize/wide/optimizations/packets/points/scalar-g8192-b256/measurements.json",
+        "../awq_dequantize/wide/optimizations/packets/points/g8192-b256/measurements.json",
+        "../awq_dequantize/wide/optimizations/packets/points/g2048-b256/measurements.json"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,149 @@
+{
+  "arguments": [
+    {
+      "allocation": 0,
+      "extent": 16
+    },
+    {
+      "allocation": 1,
+      "extent": 36
+    },
+    {
+      "allocation": 2,
+      "extent": 256
+    },
+    {
+      "integer": 0
+    }
+  ],
+  "allocations": [
+    {
+      "identity": 0,
+      "base": 68719476736,
+      "virtual_base": 68719476736,
+      "size": 4160,
+      "live": true,
+      "readable": true,
+      "writable": false,
+      "buffer": {
+        "kind": "segments",
+        "segments": [
+          {
+            "size": 64,
+            "buffer": {
+              "kind": "pattern",
+              "bytes": [
+                0
+              ]
+            }
+          },
+          {
+            "size": 4096,
+            "buffer": {
+              "kind": "pattern",
+              "bytes": [
+                165
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "identity": 1,
+      "base": 137438953472,
+      "virtual_base": 137438953472,
+      "size": 4240,
+      "live": true,
+      "readable": true,
+      "writable": false,
+      "buffer": {
+        "kind": "segments",
+        "segments": [
+          {
+            "size": 144,
+            "buffer": {
+              "kind": "pattern",
+              "bytes": [
+                0
+              ]
+            }
+          },
+          {
+            "size": 4096,
+            "buffer": {
+              "kind": "pattern",
+              "bytes": [
+                165
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "identity": 2,
+      "base": 206158430208,
+      "virtual_base": 206158430208,
+      "size": 5120,
+      "live": true,
+      "readable": false,
+      "writable": true,
+      "buffer": {
+        "kind": "segments",
+        "segments": [
+          {
+            "size": 1024,
+            "buffer": {
+              "kind": "pattern",
+              "bytes": [
+                165
+              ]
+            }
+          },
+          {
+            "size": 4096,
+            "buffer": {
+              "kind": "pattern",
+              "bytes": [
+                165
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "windows": [
+    {
+      "identity": 0,
+      "start": 0,
+      "count": 16
+    },
+    {
+      "identity": 0,
+      "start": 64,
+      "count": 16
+    },
+    {
+      "identity": 1,
+      "start": 0,
+      "count": 16
+    },
+    {
+      "identity": 1,
+      "start": 144,
+      "count": 16
+    },
+    {
+      "identity": 2,
+      "start": 0,
+      "count": 16
+    },
+    {
+      "identity": 2,
+      "start": 1024,
+      "count": 16
+    }
+  ]
+}

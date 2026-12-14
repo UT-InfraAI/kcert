@@ -1,0 +1,68 @@
+{
+  "schema": "kcert.awq-serial-validation/v1",
+  "passed": true,
+  "format": "f16",
+  "cases": [
+    {
+      "rows": 0,
+      "caller_sha256": "aadc833197963de6a6aac77fa79dae5220bbabea05a0736e3c0f614bf133077f",
+      "observation_sha256": "2a9f560c3133a57661046d17aa4f04be74b2ccea8b51c234601b17a0d01beca9",
+      "passed": true,
+      "native_verified": true
+    },
+    {
+      "rows": 1,
+      "caller_sha256": "4c79868a38c2c79640ca8d68a94c071080dc30dac28829f04909a0020c04cce3",
+      "observation_sha256": "39901eb3b82f5dab636e8cfa30d32357e82caa87f453e38d25b3818de2689398",
+      "passed": true,
+      "native_verified": true
+    },
+    {
+      "rows": 127,
+      "caller_sha256": "f32785915eaf2cd7caf85beac05e4bbda30a4efde55b83b4f1a4498ca4d51051",
+      "observation_sha256": "a94cc19c0971098b05c13e62f4516dacc8d49ae3f2b99fcf4c6015215f5d4f51",
+      "passed": true,
+      "native_verified": true
+    },
+    {
+      "rows": 128,
+      "caller_sha256": "aeca6ec7c9b832eb9a40956eec3145833edcdfb94a159d6b6f7199749eb3ee85",
+      "observation_sha256": "21a6c74a7ecd441998400fb56949a0f209cb6eecdda9ff6d0b1cbd5755516e26",
+      "passed": true,
+      "native_verified": true
+    },
+    {
+      "rows": 129,
+      "caller_sha256": "5e8713a0b9c1a898ba7638aff88f46e752d0e91d2d8af480f177ab349908b661",
+      "observation_sha256": "627960b325d006838ef769954039b3597934b11a20c1e4ef0a4e369e58623dc3",
+      "passed": true,
+      "native_verified": true
+    },
+    {
+      "rows": 256,
+      "caller_sha256": "ee721d3ed4e875a318e53ae35a2c4f3ff1b54b872a18e6d060f8c8e001dfe5b4",
+      "observation_sha256": "9a23dc5fba09872d12e8a413d2d9a20a6a8492a84141577bbc6c128a8747a298",
+      "passed": true,
+      "native_verified": true
+    }
+  ],
+  "compiler_build_identity": "84853be1eb926906e510e58bef32d4cedf7201a065e9490843f1b16b51329ad6",
+  "source_sha256": "f0e8bcca4e38c69baf19262828abc989ac67b4c931b9980e0d7669fea065e3f3",
+  "contract_sha256": "9556e2a5ab54084a0a0f4e68a760dae6ebdae1665215bcc37f9f4eee9fc2bd18",
+  "emission_sha256": "9263361883495ba9514ecc5f56093cb1e3a4d043d5bb49030619e64bf2881fee",
+  "fresh_replay": true,
+  "native_observation": {
+    "schema": "arithmetic-nan-outputs/v3",
+    "format": "f16",
+    "count_argument": 4,
+    "elements_per_count": 8,
+    "output_arguments": [
+      3
+    ]
+  },
+  "native_execution": true,
+  "device": "cuda-uuid:redacted",
+  "build_receipt_sha256": "f1146cc751220e4e424ecc33db9e8958e165e26ee21b9d40d588884075413fd5",
+  "kernel_latency": "unmeasured",
+  "numerical_reference": "finite stored scales; complete initialized bytes and allocation frames"
+}

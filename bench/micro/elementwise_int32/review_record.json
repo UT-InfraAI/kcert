@@ -1,0 +1,19 @@
+{
+  "schema": "kcert.review/v2",
+  "problem_id": "elementwise_int32",
+  "source_file": "source.mlir",
+  "mathematical_specification": "For 0 <= i < N: C[i] = signed_wrap32(signed_wrap32(A[i] * s) + B[i]); C[N:1024], A and B are unchanged.",
+  "contract": "1 <= N <= 1024; signed int32 scalar; three initialized 1024-element global int32 buffers; 16-byte aligned nonnegative 64-bit ranges; pairwise disjoint 4096-byte ranges.",
+  "formal_evidence": {
+    "source": "elementwise_source_certificate",
+    "rewrite": "elementwise_load_swap_implements",
+    "satisfiability": "elementwise_contract_inhabited",
+    "parallel_execution": "integer_parallel_execution",
+    "parallel_interleavings": "parallel_schedule_matches_source",
+    "registry": "integer_registry_certificate"
+  },
+  "reviewer": "",
+  "status": "PENDING",
+  "problem_snapshot": null,
+  "notes": "The previous review did not bind this complete Problem. Export a fresh review template and source preview through runtime/search/verified_integer.py; approval must be supplied explicitly. Test fixtures use separately labeled approvals."
+}

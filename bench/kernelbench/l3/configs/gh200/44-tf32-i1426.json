@@ -1,0 +1,142 @@
+{
+ "n": 44,
+ "name": "MiniGPTBlock",
+ "track": "tf32",
+ "class": "tf32",
+ "window": "i1426/l3",
+ "source": "i1426/l3/44/beam.json",
+ "compiler": {
+  "executable_sha256": "825936fe43fe42866857a162ae11e9cffd4d4870331b97f7901696466b7bbf54",
+  "profile": "h100@v0"
+ },
+ "code": "c9b0e36ff-main+2a99725b7",
+ "decision": "parity",
+ "model_tier": "loose",
+ "ratios": {
+  "1907": {
+   "events": 0.9778,
+   "graphs": 0.9759,
+   "host": 0.9785
+  },
+  "1234": {
+   "events": 0.979,
+   "graphs": 0.9765,
+   "host": 0.978
+  }
+ },
+ "medians_ms": {
+  "1907": {
+   "events": {
+    "kdsl": 11.703568,
+    "eager": 29.05832,
+    "eager_tf32": 11.443936,
+    "compile": 23.122593
+   },
+   "graphs": {
+    "kdsl": 11.655248,
+    "eager": 28.989584,
+    "eager_tf32": 11.374528,
+    "compile": 23.001456
+   },
+   "host": {
+    "kdsl": 11.696109,
+    "eager": 29.059089,
+    "eager_tf32": 11.444366,
+    "compile": 23.126907
+   }
+  },
+  "1234": {
+   "events": {
+    "kdsl": 11.679888,
+    "eager": 29.048128,
+    "eager_tf32": 11.43504,
+    "compile": 23.129681
+   },
+   "graphs": {
+    "kdsl": 11.637392,
+    "eager": 28.978416,
+    "eager_tf32": 11.363856,
+    "compile": 22.998321
+   },
+   "host": {
+    "kdsl": 11.702541,
+    "eager": 29.061778,
+    "eager_tf32": 11.445423,
+    "compile": 23.141372
+   }
+  }
+ },
+ "errors": [
+  {
+   "seed": 1907,
+   "guards_intact": true,
+   "class": {
+    "eager_tf32": 5.756053
+   },
+   "state_class": {
+    "eager_tf32": 0.0
+   },
+   "fp64": 7.096553,
+   "state_fp64": 0.0,
+   "fp32_vs_fp64": 0.026521,
+   "state_fp32_vs_fp64": 0.0,
+   "eager_tf32_vs_fp64": 7.588925,
+   "state_eager_tf32_vs_fp64": 0.0
+  },
+  {
+   "seed": 1234,
+   "guards_intact": true,
+   "class": {
+    "eager_tf32": 5.646313
+   },
+   "state_class": {
+    "eager_tf32": 0.0
+   },
+   "fp64": 6.508374,
+   "state_fp64": 0.0,
+   "fp32_vs_fp64": 0.026318,
+   "state_fp32_vs_fp64": 0.0,
+   "eager_tf32_vs_fp64": 7.498776,
+   "state_eager_tf32_vs_fp64": 0.0
+  }
+ ],
+ "arithmetic": [
+  "tf32"
+ ],
+ "run": {
+  "env": {
+   "KDSL_L3_WGMMA": "1"
+  },
+  "beam_py": "beam.py --problem 44 --tracks tf32 --strict-from <path> --class-references --rounds 3 --budget-minutes 30"
+ },
+ "rewrites": {
+  "hoisted": 0,
+  "counters": 0,
+  "concat_recurrences": 0,
+  "dead": 0
+ },
+ "groups": [
+ {"count":2,"first":0,"plan":{"kind":"layernorm_row","lanes":32,"mean_order":"shifted","steps":24,"warps":2}},
+ {"count":1,"first":2,"plan":{"body":"single","kind":"gemm_splitk","partials":[9216],"reduce":[1,256],"slices":1}},
+ {"count":1,"first":3,"plan":{"block":256,"grid":65535,"kind":"elementwise"}},
+ {"count":1,"first":4,"plan":{"block":256,"grid":864,"kind":"elementwise"}},
+ {"count":1,"first":5,"plan":{"grid":16384,"kind":"bmm_single"}},
+ {"count":1,"first":6,"plan":{"block":512,"grid":864,"kind":"elementwise"}},
+ {"count":2,"first":7,"plan":{"block":256,"grid":65535,"kind":"elementwise"}},
+ {"count":2,"first":9,"plan":{"kind":"softmax_row","lanes":32,"order":"single","packet":2,"reciprocal":true,"steps":8,"warps":4}},
+ {"count":1,"first":11,"plan":{"block":256,"grid":65535,"kind":"elementwise"}},
+ {"count":1,"first":12,"plan":{"grid":4096,"kind":"bmm_split"}},
+ {"count":1,"first":13,"plan":{"block":256,"grid":65535,"kind":"elementwise"}},
+ {"count":1,"first":14,"plan":{"body":"single","kind":"gemm_splitk","partials":[3072],"reduce":[1,256],"slices":1}},
+ {"count":1,"first":15,"plan":{"block":256,"grid":65535,"kind":"elementwise"}},
+ {"count":2,"first":16,"plan":{"kind":"layernorm_row","lanes":32,"mean_order":"shifted","steps":24,"warps":2}},
+ {"count":1,"first":18,"plan":{"body":"single","kind":"gemm_splitk","partials":[12288],"reduce":[1,256],"slices":1}},
+ {"count":1,"first":19,"plan":{"block":256,"grid":65535,"kind":"elementwise"}},
+ {"count":1,"first":20,"plan":{"block":256,"grid":65535,"kind":"elementwise"}},
+ {"count":2,"first":21,"plan":{"block":256,"grid":65535,"kind":"elementwise"}},
+ {"count":2,"first":23,"plan":{"block":256,"grid":65535,"kind":"elementwise"}},
+ {"count":2,"first":25,"plan":{"block":256,"grid":65535,"kind":"elementwise"}},
+ {"count":1,"first":27,"plan":{"block":512,"grid":128,"kind":"gemm_rne"}},
+ {"count":1,"first":28,"plan":{"block":256,"grid":65535,"kind":"elementwise"}}
+ ]
+}

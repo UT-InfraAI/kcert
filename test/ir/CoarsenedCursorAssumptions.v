@@ -1,0 +1,30 @@
+Require Import Kcert.Analyses.scheduling.WorkgroupMemberCursor.
+Print Assumptions Kcert.Analyses.scheduling.WorkgroupMemberCursor.workgroup_member_cursor.
+Print Assumptions Kcert.Analyses.scheduling.WorkgroupMemberCursor.workgroup_member_cursor_ready.
+Print Assumptions Kcert.Analyses.scheduling.WorkgroupMemberCursor.workgroup_member_cursor_delay.
+Print Assumptions Kcert.Analyses.scheduling.WorkgroupMemberCursor.workgroup_member_cursor_delay_run.
+Print Assumptions Kcert.Analyses.scheduling.WorkgroupMemberCursor.workgroup_member_cursor_delay_collective.
+Print Assumptions Kcert.Analyses.scheduling.WorkgroupMemberCursor.workgroup_member_cursor_body_collective.
+
+Require Import Kcert.Analyses.coarsen.CoarsenedMemberCursor.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedMemberCursor.coarsened_pre_cursor_entry.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedMemberCursor.coarsened_post_cursor_entry.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedMemberCursor.workgroup_scoped_void_boundary.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedMemberCursor.coarsened_pre_cursor_boundary.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedMemberCursor.admitted_member_barrier_arrival.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedMemberCursor.coarsened_pre_cursor_close.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedMemberCursor.coarsened_post_cursor_boundary.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedMemberCursor.admitted_member_void_return.
+
+Require Import Kcert.Analyses.coarsen.CoarsenedCursorFrontier.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedCursorFrontier.coarsened_member_boundary_access.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedCursorFrontier.coarsened_cell_frontier_cursor.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedCursorFrontier.traced_advance_silent_access.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedCursorFrontier.coarsened_cursor_cell_reflection.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedCursorFrontier.coarsened_ordered_pool_contexts.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedCursorFrontier.coarsened_cursor_pool_reflection.
+Print Assumptions Kcert.Analyses.coarsen.CoarsenedCursorFrontier.coarsened_cursor_pool_nonconflicting.
+
+Require Import Kcert.Forms.coarsen_participants.CoarsenedCursorUpdate.
+Print Assumptions Kcert.Forms.coarsen_participants.CoarsenedCursorUpdate.coarsened_grouped_cursor_delay.
+Print Assumptions Kcert.Forms.coarsen_participants.CoarsenedCursorUpdate.coarsened_grouped_cursor_body.

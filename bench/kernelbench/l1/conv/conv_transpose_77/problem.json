@@ -1,0 +1,341 @@
+{
+  "schema": "kcert.kernelbench-problem/v1",
+  "problem_id": "kernelbench/level1/77_conv_transposed_3D_square_input_square_kernel___padded____dilated____strided__",
+  "upstream": {
+    "repository": "https://github.com/ScalingIntelligence/KernelBench",
+    "commit": "423217d9fda91e0c2d67e4a43bf62f96f6d104f1",
+    "source_path": "KernelBench/level1/77_conv_transposed_3D_square_input_square_kernel___padded____dilated____strided__.py",
+    "source_sha256": "a16f0026c2249c9f6e3a151fbf3b42db29dd17640a0ef9f001cbd1d09d5f9444",
+    "license": "MIT",
+    "license_sha256": "fb5917dd8e4476fa75e89ef6f03dccf07d4859636bc23c7db50e6c0413887b9e",
+    "evaluator_path": "src/kernelbench/eval.py",
+    "evaluator_sha256": "b42ce1268ec64ee7274db307ab98945c1e868792b54689554014b28c41787ee6",
+    "evaluator_copy": "../kernelbench_conv_standard/upstream/eval.py"
+  },
+  "benchmark": {
+    "dtype": "float32",
+    "module": "nn.ConvTranspose3d(32, 64, (3, 3, 3), stride=2, padding=1, dilation=2, bias=False) (output_padding 0, groups 1)",
+    "module_repr": "ConvTranspose3d(32, 64, kernel_size=(3, 3, 3), stride=(2, 2, 2), padding=(1, 1, 1), dilation=(2, 2, 2), bias=False)",
+    "init_inputs": [
+      32,
+      64,
+      3,
+      2,
+      1,
+      2
+    ],
+    "configuration": {
+      "in_channels": 32,
+      "out_channels": 64,
+      "kernel": [
+        3,
+        3,
+        3
+      ],
+      "stride": [
+        2,
+        2,
+        2
+      ],
+      "padding": [
+        1,
+        1,
+        1
+      ],
+      "output_padding": [
+        0,
+        0,
+        0
+      ],
+      "dilation": [
+        2,
+        2,
+        2
+      ],
+      "groups": 1,
+      "bias": false,
+      "padding_mode": "zeros"
+    },
+    "input_shape": [
+      16,
+      32,
+      16,
+      32,
+      32
+    ],
+    "weight_shape": [
+      32,
+      64,
+      3,
+      3,
+      3
+    ],
+    "bias_shape": null,
+    "output_shape": [
+      16,
+      64,
+      33,
+      65,
+      65
+    ],
+    "input_distribution": "torch.rand (uniform [0,1))",
+    "weight_state": {
+      "initialization": "default ConvTranspose3d initialization on the CPU after eval.set_seed(42); then moved to the device; passed to the source as a runtime input in the original [IC, OC/G, K...] layout",
+      "weight": {
+        "shape": [
+          32,
+          64,
+          3,
+          3,
+          3
+        ],
+        "dtype": "torch.float32",
+        "bytes": 221184,
+        "sha256": "f271616991294022eeba2a2d2b10af0abdc8ae46c99a398d05393ddfcabded8c"
+      },
+      "bias": null
+    },
+    "input_bytes": 33554432,
+    "output_bytes": 571084800,
+    "fma_count": 13318750208,
+    "terms_per_output": 864,
+    "pinned_precision_modes": {
+      "evaluator_sets": "nothing: no allow_tf32, cudnn.benchmark, cudnn.deterministic or float32 matmul precision setting anywhere in KernelBench 423217d9",
+      "recorded_on": "CPU, torch 2.11.0+cu128 / cuDNN 91900",
+      "torch.backends.cudnn.allow_tf32": true,
+      "torch.backends.cudnn.conv.fp32_precision": "tf32",
+      "torch.backends.cuda.matmul.allow_tf32": false,
+      "torch.backends.cudnn.benchmark": false,
+      "torch.backends.cudnn.deterministic": false
+    },
+    "reference_kernels": {
+      "evidence": "../kernelbench_conv_transpose_common/evidence/reference-kernels.json",
+      "class": "tf32",
+      "compile_tf32_allowed": {
+        "class": "TF32 tensor core",
+        "convolution_kernels": [
+          "void xmma__5x_cudnn::implicit_gemm::strided_dgrad_indexed::kernel_helper_stage_0<xmma__5x_cudnn::implicit_gemm::strided_dgrad_indexed::Params_pre_hopper>(xmma__5x_cudnn::implicit_gemm::strided_dgrad_indexed::Params_pre_hopper)",
+          "void xmma__5x_cudnn::implicit_gemm::strided_dgrad_indexed::kernel_helper_stage_1<xmma__5x_cudnn::implicit_gemm::strided_dgrad_indexed::Params_pre_hopper>(xmma__5x_cudnn::implicit_gemm::strided_dgrad_indexed::Params_pre_hopper)",
+          "void xmma__5x_cudnn::implicit_gemm::strided_dgrad_indexed::kernel_helper_stage_2<xmma__5x_cudnn::implicit_gemm::strided_dgrad_indexed::Params_pre_hopper>(xmma__5x_cudnn::implicit_gemm::strided_dgrad_indexed::Params_pre_hopper, int)",
+          "void xmma__5x_cudnn::implicit_gemm::strided_dgrad_indexed::kernel_helper_stage_3<xmma__5x_cudnn::implicit_gemm::strided_dgrad_indexed::Params_pre_hopper>(xmma__5x_cudnn::implicit_gemm::strided_dgrad_indexed::Params_pre_hopper, int)",
+          "sm80_xmma_dgrad_implicit_gemm_indexed_tf32f32_tf32f32_f32_nhwckrsc_nhwc_tilesize256x64x32_stage3_warpsize4x2x1_g1_tensor16x8x8_strided_execute_kernel__5x_cudnn"
+        ],
+        "median_ms": [
+          6.1704,
+          2.2709
+        ],
+        "allclose_violations_vs_pinned_eager": 0
+      },
+      "compile_tf32_off": {
+        "class": "FP32 (no TF32 marker)",
+        "convolution_kernels": [
+          "void cudnn::engines_precompiled::setTensor5d_kernel<float, float, 8, 8, 8>(cudnnTensorStruct, float*, float)",
+          "void convolveNd_dgrad_float_engine<float, 3, 128, 6, 8, 3, 3, 5, false>(int, int, int, float const*, int, float const*, int, float*, kernel_gradNd_params, unsigned long long, int, unsigned long long, int, float, int)"
+        ],
+        "median_ms": [
+          8.9851,
+          9.0183
+        ],
+        "allclose_violations_vs_pinned_eager": 1154169
+      },
+      "eager_tf32_allowed": {
+        "class": "TF32 tensor core",
+        "convolution_kernels": [
+          "void xmma__5x_cudnn::implicit_gemm::strided_dgrad_indexed::kernel_helper_stage_0<xmma__5x_cudnn::implicit_gemm::strided_dgrad_indexed::Params_pre_hopper>(xmma__5x_cudnn::implicit_gemm::strided_dgrad_indexed::Params_pre_hopper)",
+          "void xmma__5x_cudnn::implicit_gemm::strided_dgrad_indexed::kernel_helper_stage_1<xmma__5x_cudnn::implicit_gemm::strided_dgrad_indexed::Params_pre_hopper>(xmma__5x_cudnn::implicit_gemm::strided_dgrad_indexed::Params_pre_hopper)",
+          "void xmma__5x_cudnn::implicit_gemm::strided_dgrad_indexed::kernel_helper_stage_2<xmma__5x_cudnn::implicit_gemm::strided_dgrad_indexed::Params_pre_hopper>(xmma__5x_cudnn::implicit_gemm::strided_dgrad_indexed::Params_pre_hopper, int)",
+          "void xmma__5x_cudnn::implicit_gemm::strided_dgrad_indexed::kernel_helper_stage_3<xmma__5x_cudnn::implicit_gemm::strided_dgrad_indexed::Params_pre_hopper>(xmma__5x_cudnn::implicit_gemm::strided_dgrad_indexed::Params_pre_hopper, int)",
+          "sm80_xmma_dgrad_implicit_gemm_indexed_tf32f32_tf32f32_f32_nhwckrsc_nhwc_tilesize256x64x32_stage3_warpsize4x2x1_g1_tensor16x8x8_strided_execute_kernel__5x_cudnn"
+        ],
+        "median_ms": [
+          2.0183,
+          1.9942
+        ],
+        "allclose_violations_vs_pinned_eager": 0
+      },
+      "eager_tf32_off": {
+        "class": "FP32 (no TF32 marker)",
+        "convolution_kernels": [
+          "void cudnn::engines_precompiled::setTensor5d_kernel<float, float, 8, 8, 8>(cudnnTensorStruct, float*, float)",
+          "void convolveNd_dgrad_float_engine<float, 3, 128, 6, 8, 3, 3, 5, false>(int, int, int, float const*, int, float const*, int, float*, kernel_gradNd_params, unsigned long long, int, unsigned long long, int, float, int)"
+        ],
+        "median_ms": [
+          8.7556,
+          8.7515
+        ],
+        "allclose_violations_vs_pinned_eager": 1154166
+      }
+    }
+  },
+  "numerical_contract": {
+    "tf32_source": "per output, a +0 FP32 accumulator updated by 864 single-rounding FP32 FMAs acc = fma(rna(w[ic, oc mod OCg, K-1-k']), rna(x[b, ic, (o + k'*d - P)/s]), acc), ic within the group outer and the flipped taps k' row-major inside, P = d*(K-1)-p = [3, 3, 3]; absent terms (not a non-negative multiple of s below s*L) skipped with select; rna is tf32-rna/v1 spelled as integer operations",
+    "strict_source": "the same chain without operand rounding (workload.source(g, rounded=False))",
+    "relation_for_this_problem": "tf32_source (cuDNN picks TF32 tensor-core kernels)",
+    "policy": "a100-tf32-mma/v1",
+    "upstream_criterion": {
+      "rtol": 0.0001,
+      "atol": 0.0001,
+      "equal_nan": false
+    },
+    "criterion_viability": {
+      "evidence": "../kernelbench_conv_transpose_common/evidence/viability.json",
+      "violations": {
+        "tf32_source": 0,
+        "strict_fp32": 1154190
+      },
+      "elements": 142771200
+    },
+    "boundary": "No universal PyTorch implementation equivalence is claimed; finite comparisons are separate from the KDSL refinement proof."
+  },
+  "formal_scope": {
+    "small_source_capacities": [
+      {
+        "rows": 4,
+        "out_channels": 2,
+        "in_channels": 2,
+        "spatial": [
+          2,
+          2,
+          2
+        ],
+        "kernel": [
+          3,
+          3,
+          3
+        ],
+        "stride": [
+          2,
+          2,
+          2
+        ],
+        "padding": [
+          1,
+          1,
+          1
+        ],
+        "output_padding": [
+          0,
+          0,
+          0
+        ],
+        "dilation": [
+          2,
+          2,
+          2
+        ],
+        "groups": 1,
+        "output": [
+          5,
+          5,
+          5
+        ]
+      },
+      {
+        "rows": 6,
+        "out_channels": 3,
+        "in_channels": 3,
+        "spatial": [
+          2,
+          2,
+          3
+        ],
+        "kernel": [
+          3,
+          3,
+          3
+        ],
+        "stride": [
+          2,
+          2,
+          2
+        ],
+        "padding": [
+          1,
+          1,
+          1
+        ],
+        "output_padding": [
+          0,
+          0,
+          0
+        ],
+        "dilation": [
+          2,
+          2,
+          2
+        ],
+        "groups": 1,
+        "output": [
+          5,
+          5,
+          7
+        ]
+      }
+    ],
+    "fixture": "source-tf32.mlir (the first capacity)",
+    "full_fixture_generator": "bench/problems/kernelbench_conv_transpose_common/workload.py (ConvTranspose.original)",
+    "contract": "contract.json",
+    "witness": "witness.json",
+    "kernel_specific_production_proofs": false
+  },
+  "tf32_mma": {
+    "pass": "contraction.tf32_mma/v1 [323]",
+    "outcome": "mapped (phase plan, #442)",
+    "evidence": "evidence/tf32-original.json",
+    "refused_on_main_8f0357f8_by": [
+      "transposed-weight-address",
+      "padding",
+      "dilation",
+      "stride"
+    ],
+    "ceiling_proxy": null,
+    "live_phase_pipeline": {
+      "evidence": "evidence/tf32-livephase-original.json",
+      "stages": [
+        [
+          {
+            "name": "loop.parallelize",
+            "sites": [
+              12
+            ],
+            "integers": [
+              216,
+              256
+            ]
+          }
+        ],
+        [
+          {
+            "name": "contraction.tf32_mma",
+            "sites": [],
+            "integers": [
+              216
+            ]
+          }
+        ],
+        [
+          {
+            "name": "loop.parallelize",
+            "sites": [
+              16
+            ],
+            "integers": [
+              3456,
+              256
+            ]
+          }
+        ]
+      ],
+      "relations": [
+        "bitwise/v1",
+        "tf32-conv-output-budget/v1",
+        "bitwise/v1"
+      ]
+    }
+  },
+  "label": {
+    "label": "win 1.63x",
+    "summary": "seed 20261026: KDSL pipeline 1.10 ms, eager 1.80, compile 1.87; seed 20261027: KDSL pipeline 1.11 ms, eager 1.81, compile 1.93"
+  },
+  "starting_revision": "8f0357f86ee3fbd8fa2b41e64e9cbdbac8d37a55"
+}

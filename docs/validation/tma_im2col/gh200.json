@@ -1,0 +1,78 @@
+{
+ "device": "NVIDIA GH200 120GB",
+ "uuid": "6c024ad7-2dbd-a090-d9a2-51ba855350ed",
+ "cubin_sha256": "b9e23b0a5f5025c7c45f55498b4c0f5e06e69659f4407226324d41daceb6cf2c",
+ "runner_sha256": "bfe0c562e3c1cacfc996cf424004184b68a0d3704c4fbfb3c2de9af7d9ba3f2b",
+ "groups": {
+  "production": {
+   "maps": 16,
+   "rank4": 11,
+   "rank5": 5,
+   "loads": 8192,
+   "words": 57671680,
+   "fill_words": 20290624,
+   "not_completed": 0,
+   "bytes_left_over": 0,
+   "wrong_words": 0,
+   "wrong_loads": 0,
+   "written_outside_box": 0,
+   "plus16_loads": 8192,
+   "plus16_completed": 0,
+   "wrong_model": {
+    "linear": 6565,
+    "wrap_in_image": 3255,
+    "h_first": 6740,
+    "no_offsets": 5856,
+    "clamped": 5112
+   }
+  },
+  "random": {
+   "maps": 1500,
+   "rank4": 761,
+   "rank5": 739,
+   "loads": 96000,
+   "words": 474472448,
+   "fill_words": 447089536,
+   "not_completed": 0,
+   "bytes_left_over": 0,
+   "wrong_words": 0,
+   "wrong_loads": 0,
+   "written_outside_box": 0,
+   "plus16_loads": 12032,
+   "plus16_completed": 0,
+   "wrong_model": {
+    "linear": 13564,
+    "wrap_in_image": 9560,
+    "h_first": 17238,
+    "no_offsets": 26011,
+    "clamped": 93692
+   }
+  },
+  "strided_outside_premise": {
+   "maps": 13,
+   "rank4": 13,
+   "rank5": 0,
+   "loads": 6656,
+   "words": 13631488,
+   "fill_words": 3380000,
+   "not_completed": 0,
+   "bytes_left_over": 0,
+   "wrong_words": 0,
+   "wrong_loads": 0,
+   "written_outside_box": 0,
+   "plus16_loads": 6656,
+   "plus16_completed": 0,
+   "wrong_model": {
+    "linear": 5762,
+    "wrap_in_image": 2893,
+    "h_first": 5882,
+    "no_offsets": 4198,
+    "clamped": 2214
+   }
+  }
+ },
+ "failures": [],
+ "trapped": [],
+ "encode_refused": [],
+ "seconds": 246.7
+}

@@ -1,0 +1,51 @@
+{
+  "buffers": [
+    {
+      "alignment": 16,
+      "argument": 0,
+      "role": "input"
+    },
+    {
+      "alignment": 16,
+      "argument": 1,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 2,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 3,
+      "role": "output"
+    }
+  ],
+  "scalars": [
+    {
+      "argument": 4,
+      "lower": 0,
+      "upper": 8192
+    },
+    {
+      "argument": 5,
+      "lower": 0,
+      "upper": 4194304
+    }
+  ],
+  "schema": "kcert.program-contract/v1",
+  "separations": [
+    [
+      0,
+      3
+    ],
+    [
+      1,
+      3
+    ],
+    [
+      2,
+      3
+    ]
+  ]
+}

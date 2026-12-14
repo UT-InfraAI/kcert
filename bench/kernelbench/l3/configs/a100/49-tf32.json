@@ -1,0 +1,136 @@
+{
+ "n": 49,
+ "name": "Mamba2ReturnFinalState",
+ "track": "tf32",
+ "window": "i1473",
+ "source": "kdv:issue-1473/beam/k49s/beam.json",
+ "compiler": {
+  "label": "main-ae0285323",
+  "sha256": "83d85a0b8ba708790a9337f5075dac52d982ba03c9e21ff40d4a0ca5518f99a0"
+ },
+ "env": {
+  "KDSL_L3_INLINE": "1"
+ },
+ "decision": "win",
+ "model_tier": "fp64",
+ "ratios": {
+  "1907": {
+   "graphs": 1.1849,
+   "events": 1.3031,
+   "host": 1.2921
+  },
+  "1234": {
+   "graphs": 1.1846,
+   "events": 1.2957,
+   "host": 1.2808
+  }
+ },
+ "medians_ms": {
+  "1907": {
+   "graphs": {
+    "kdsl": 2.779648,
+    "eager": 11.244032,
+    "eager_tf32": 10.1248,
+    "compile": 3.293696
+   },
+   "events": {
+    "kdsl": 2.829312,
+    "eager": 11.503616,
+    "eager_tf32": 10.40896,
+    "compile": 3.686912
+   },
+   "host": {
+    "kdsl": 2.865639,
+    "eager": 11.478083,
+    "eager_tf32": 10.411541,
+    "compile": 3.702741
+   }
+  },
+  "1234": {
+   "graphs": {
+    "kdsl": 2.7904,
+    "eager": 11.298304,
+    "eager_tf32": 10.163712,
+    "compile": 3.305472
+   },
+   "events": {
+    "kdsl": 2.8416,
+    "eager": 11.5328,
+    "eager_tf32": 10.403328,
+    "compile": 3.681792
+   },
+   "host": {
+    "kdsl": 2.878688,
+    "eager": 11.519999,
+    "eager_tf32": 10.415056,
+    "compile": 3.687164
+   }
+  }
+ },
+ "errors": [
+  {
+   "seed": 1907,
+   "guards_intact": true,
+   "class": {
+    "eager_tf32": 686207.97498
+   },
+   "fp64": 23174.39797,
+   "state_class": {
+    "eager_tf32": 0.0
+   },
+   "fp32_vs_fp64": 12776.549652,
+   "eager_tf32_vs_fp64": 21695056.187868,
+   "state_fp64": 0.0,
+   "state_fp32_vs_fp64": 0.0,
+   "state_eager_tf32_vs_fp64": 0.0,
+   "premise_check": {
+    "premise": "none: no premised stage",
+    "stage_inputs_checked": 0,
+    "words_checked": 0,
+    "violations": 0,
+    "flagged_views": 0,
+    "flags_set": 0,
+    "max_abs": 0.0
+   }
+  },
+  {
+   "seed": 1234,
+   "guards_intact": true,
+   "class": {
+    "eager_tf32": 2778203.575096
+   },
+   "fp64": 18510.620989,
+   "state_class": {
+    "eager_tf32": 0.0
+   },
+   "fp32_vs_fp64": 18398.086665,
+   "eager_tf32_vs_fp64": 3862391.159871,
+   "state_fp64": 0.0,
+   "state_fp32_vs_fp64": 0.0,
+   "state_eager_tf32_vs_fp64": 0.0,
+   "premise_check": {
+    "premise": "none: no premised stage",
+    "stage_inputs_checked": 0,
+    "words_checked": 0,
+    "violations": 0,
+    "flagged_views": 0,
+    "flags_set": 0,
+    "max_abs": 0.0
+   }
+  }
+ ],
+ "groups": [
+ {"count":1,"first":0,"plan":{"chunks":2,"kind":"scan","map":"staged","rows":8}},
+ {"count":2,"first":1,"plan":{"kind":"inline","plans":[{"block":1024,"grid":2048,"kind":"elementwise"},{"block":512,"grid":432,"kind":"elementwise"}],"producers":[1]}},
+ {"count":2,"first":3,"plan":{"kind":"inline","plans":[{"block":256,"grid":65535,"kind":"elementwise"},{"block":1024,"grid":864,"kind":"elementwise"}],"producers":[3]}},
+ {"count":1,"first":5,"plan":{"block":256,"grid":65535,"kind":"elementwise"}},
+ {"count":1,"first":6,"plan":{"kind":"bmm_tiles","tile":[64,16,16,32,16,8,2]}},
+ {"count":1,"first":7,"plan":{"block":512,"kind":"misc"}},
+ {"count":1,"first":8,"plan":{"block":256,"grid":65535,"kind":"cat","mode":"gather"}},
+ {"count":1,"first":9,"plan":{"block":256,"kind":"misc"}},
+ {"count":1,"first":10,"plan":{"block":128,"kind":"misc"}},
+ {"count":6,"first":11,"plan":{"kind":"inline","plans":[{"block":512,"grid":432,"kind":"elementwise"},{"block":128,"kind":"misc"},{"block":128,"kind":"misc"},{"block":128,"kind":"misc"},{"block":256,"grid":864,"kind":"elementwise"},{"block":128,"grid":1728,"kind":"elementwise"}],"producers":[11,15]}},
+ {"count":1,"first":17,"plan":{"block":256,"grid":65535,"kind":"elementwise"}},
+ {"count":1,"first":18,"plan":{"block":128,"kind":"bmm_folds"}}
+ ]
+}

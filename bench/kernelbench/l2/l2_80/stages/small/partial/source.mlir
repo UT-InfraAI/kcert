@@ -1,0 +1,34 @@
+module attributes {gpu.container_module} {
+  gpu.module @device {
+    gpu.func @partial(%gemm: memref<512xf32>, %bias: memref<32xf32>, %partial: memref<128xf32>, %outer: index) kernel {
+      %zero = arith.constant 0 : index
+      %one = arith.constant 1 : index
+      %c32 = arith.constant 32 : index
+      %c8 = arith.constant 8 : index
+      %c4 = arith.constant 4 : index
+      %fff800000 = arith.constant 0xFF800000 : f32
+      scf.for %o = %zero to %outer step %one {
+        %base = arith.muli %o, %c32 : index
+        %out_base = arith.muli %o, %c8 : index
+        scf.for %j = %zero to %c8 step %one {
+          %jq = arith.muli %j, %one : index
+          %first = arith.addi %base, %jq : index
+          %total = scf.for %k = %zero to %c4 step %one iter_args(%acc = %fff800000) -> (f32) {
+            %kq = arith.muli %k, %c8 : index
+            %element = arith.addi %first, %kq : index
+            %w1 = memref.load %gemm[%element] : memref<512xf32>
+            %col2 = arith.remui %element, %c32 : index
+            %w3 = memref.load %bias[%col2] : memref<32xf32>
+            %v4 = arith.addf %w1, %w3 : f32
+            %keep = arith.cmpf ole, %v4, %acc : f32
+            %next = arith.select %keep, %acc, %v4 : f32
+            scf.yield %next : f32
+          }
+          %out_index = arith.addi %out_base, %j : index
+          memref.store %total, %partial[%out_index] : memref<128xf32>
+        }
+      }
+      gpu.return
+    }
+  }
+}

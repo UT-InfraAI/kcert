@@ -1,0 +1,68 @@
+{
+  "schema": "kcert.kernelbench-problem/v1",
+  "problem_id": "kernelbench/level1/37_FrobeniusNorm_",
+  "upstream": {
+    "repository": "https://github.com/ScalingIntelligence/KernelBench",
+    "commit": "423217d9fda91e0c2d67e4a43bf62f96f6d104f1",
+    "source_path": "KernelBench/level1/37_FrobeniusNorm_.py",
+    "source_sha256": "cf45f93a2a75102fdcc78a77833cbf6a2f40080fec5c7437ff1471b4092360ba",
+    "license": "MIT",
+    "license_sha256": "fb5917dd8e4476fa75e89ef6f03dccf07d4859636bc23c7db50e6c0413887b9e",
+    "evaluator_path": "src/kernelbench/eval.py",
+    "evaluator_sha256": "b42ce1268ec64ee7274db307ab98945c1e868792b54689554014b28c41787ee6"
+  },
+  "benchmark": {
+    "dtype": "float32",
+    "input_shape": [
+      112,
+      64,
+      512,
+      512
+    ],
+    "output_shape": [
+      112,
+      64,
+      512,
+      512
+    ],
+    "inputs": "x = torch.rand(112, 64, 512, 512)",
+    "operator": "x / torch.norm(x, p='fro')",
+    "input_bytes": 7516192768,
+    "output_bytes": 7516192768
+  },
+  "numerical_contract": {
+    "source": "fixed five-stage FP32 chain over the flat input viewed as [57344, 32768]: 224 x 8192 zero-initialized folds of 1024 squares (256 rows, then 4 adjacent columns), 8192 increasing-row folds of 224 partials, 128 folds of 64 sums, one increasing fold of 128 sums followed by one strict FP32 sqrt, then one correctly rounded FP32 division x[i] / norm per element",
+    "term": "x * x: one rounded multiplication per element",
+    "source_bound": "every term is nonnegative, so without overflow the tree sum differs from the exact sum of the same rounded terms by at most gamma_1436 = 1436u/(1-1436u) < 8.56e-05 relative (u = 2^-24): 1023 + 223 + 63 + 127 rounded additions on every leaf-to-root path. With the rounded squares, the sqrt and the final division, every finite normal output has relative error below (1+u)^2 sqrt((1+u)(1+gamma)) - 1 < 4.5e-5 against x / ||x||_F",
+    "upstream_criterion": {
+      "rtol": 0.0001,
+      "atol": 0.0001,
+      "equal_nan": false
+    },
+    "boundary": "The upstream operator does not specify a CUDA reduction tree. KDSL proves each stage exact against its own source; finite comparison to the actual pinned Model is separate evidence."
+  },
+  "formal_scope": {
+    "small_tree": [
+      2,
+      4,
+      8,
+      4,
+      [
+        2
+      ]
+    ],
+    "original_tree": [
+      224,
+      256,
+      32768,
+      4,
+      [
+        8192,
+        128
+      ]
+    ],
+    "stage_generator": "workload.stages",
+    "kernel_specific_production_proofs": false
+  },
+  "starting_revision": "a7808788"
+}

@@ -1,0 +1,35 @@
+"""KCert pass schedule for l2_activation_conv_p4 (a100@v0, p4)."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from kcert import Session
+
+HERE = Path(__file__).resolve().parent
+TARGET = 'a100@v0'
+ALLOWED_POLICIES = ('a100-tf32-mma/v1', 'exact')
+
+
+def apply(session: Session) -> Session:
+    """Apply the KCert optimization pass schedule."""
+    session = session.lower('transpose', 'contraction.ordered_fp32_conv', at=[], integers=[128, 32768])
+    session = session.lower('weight', 'loop.parallelize', at=[5], integers=[288, 256])
+    session = session.lower('conv', 'contraction.tf32_mma', at=[], integers=[431], policy='a100-tf32-mma/v1')
+    session = session.lower('activation', 'loop.parallelize', at=[9], integers=[65535, 256])
+    session = session.lower('activation', 'loop.vectorize', at=[16], integers=[4])
+    return session
+
+
+def run(*, executable: Path | str | None = None, device: str = "kcert-materialize") -> Session:
+    """Admit `source.mlir` + `contract.json` and apply the pass schedule."""
+    contract = json.loads((HERE / "contract.json").read_text(encoding="utf-8"))
+    kwargs = {"target": TARGET, "allowed_policies": ALLOWED_POLICIES, "device": device}
+    if executable is not None:
+        kwargs["executable"] = executable
+    session = Session(HERE / "source.mlir", contract, **kwargs)
+    return apply(session)
+
+
+if __name__ == "__main__":
+    print(run().mlir())

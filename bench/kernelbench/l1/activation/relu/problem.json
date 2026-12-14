@@ -1,0 +1,63 @@
+{
+  "schema": "kcert.kernelbench-problem/v1",
+  "problem_id": "kernelbench/level1/19_ReLU",
+  "upstream": {
+    "repository": "https://github.com/ScalingIntelligence/KernelBench",
+    "commit": "423217d9fda91e0c2d67e4a43bf62f96f6d104f1",
+    "source_path": "KernelBench/level1/19_ReLU.py",
+    "source_sha256": "cbbfc9409662168ee7a5d3e7f7a59bf56e0faf9d763197e7f6a41fb5942dd63a",
+    "license": "MIT",
+    "license_sha256": "fb5917dd8e4476fa75e89ef6f03dccf07d4859636bc23c7db50e6c0413887b9e"
+  },
+  "benchmark": {
+    "dtype": "float32",
+    "shape": [
+      4096,
+      393216
+    ],
+    "elements": 1610612736,
+    "generator": "torch.rand",
+    "input_bytes": 6442450944,
+    "output_bytes": 6442450944
+  },
+  "experiment_contract": {
+    "input": "contiguous FP32 CUDA tensor with 1 <= N <= 1610612736",
+    "output": "fresh contiguous FP32 CUDA tensor with identical shape",
+    "aliasing": "input and output byte ranges do not overlap",
+    "numerical_policy": "exact raw-bit equality",
+    "operation": "ordered x <= +0 ? +0 : x",
+    "framing": "input bytes and output bytes outside the active interval remain exact",
+    "target": "NVIDIA A100, sm_80",
+    "fast_math": false,
+    "flush_to_zero": false
+  },
+  "formal_scope": {
+    "scalar_refinement": "Specification.v",
+    "tiled_coverage_and_unique_ownership": "Plans.v",
+    "source_family_certificate": "Family.v",
+    "registered_passes": "core/ReluShared.v",
+    "public_replay": "core/ReluModel.v",
+    "native_acceptance": "Acceptance.v (conditional external conformance)"
+  },
+  "reference_mlir": "source.mlir",
+  "artifact_directory": "outputs/kernelbench_relu/<run-id>",
+  "compiler_contract": {
+    "input": "contiguous FP32 CUDA tensor with exact shape [4096,393216]",
+    "elements": 1610612736,
+    "storage": "aligned disjoint 64-bit address ranges; canonical mapping per allocation",
+    "output": "initialized valid byte extent of at least 6442450944 bytes",
+    "numerical_policy": "exact raw-bit equality including all NaN encodings",
+    "framing": "preserve input and all output tail bytes",
+    "source": "Normalized.v",
+    "configurations": 9,
+    "forms": [
+      "block128",
+      "block256",
+      "block512",
+      "coarsen1",
+      "coarsen4",
+      "coarsen8"
+    ],
+    "backend": "runtime/backend/mlir_nvvm.py"
+  }
+}

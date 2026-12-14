@@ -1,0 +1,8 @@
+Require Import Kcert.Analyses.prefix.StructuredPrefixThreads.
+Print Assumptions Kcert.Analyses.prefix.StructuredPrefixThreads.actual_instruction_thread_execution.
+Print Assumptions Kcert.Analyses.prefix.StructuredPrefixThreads.actual_prefix_thread_execution.
+Print Assumptions Kcert.Analyses.prefix.StructuredPrefixThreads.mapped_participant_calls_thread_execution.
+Print Assumptions Kcert.Analyses.prefix.StructuredPrefixThreads.terminal_thread_steps_prefix_complete.
+Print Assumptions Kcert.Analyses.prefix.StructuredPrefixThreads.terminal_thread_execution_prefix_complete.
+Print Assumptions Kcert.Analyses.prefix.StructuredPrefixThreads.terminal_thread_execution_prefix_enabled.
+Print Assumptions Kcert.Analyses.prefix.StructuredPrefixThreads.barrier_control_ordinary_terminal.

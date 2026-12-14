@@ -1,0 +1,63 @@
+{
+  "schema": "kcert.kernelbench-problem/v1",
+  "problem_id": "kernelbench/level1/34_InstanceNorm",
+  "upstream": {
+    "repository": "https://github.com/ScalingIntelligence/KernelBench",
+    "commit": "423217d9fda91e0c2d67e4a43bf62f96f6d104f1",
+    "source_path": "KernelBench/level1/34_InstanceNorm.py",
+    "source_sha256": "2e0d8b3c14a731ba9051a7487949e6bcb52e36eee6b707499cdc670332aedcad",
+    "license": "MIT",
+    "license_sha256": "fb5917dd8e4476fa75e89ef6f03dccf07d4859636bc23c7db50e6c0413887b9e",
+    "evaluator_path": "src/kernelbench/eval.py",
+    "evaluator_sha256": "b42ce1268ec64ee7274db307ab98945c1e868792b54689554014b28c41787ee6"
+  },
+  "benchmark": {
+    "dtype": "float32",
+    "input_shape": [
+      112,
+      64,
+      512,
+      512
+    ],
+    "output_shape": [
+      112,
+      64,
+      512,
+      512
+    ],
+    "operator": "nn.InstanceNorm2d(64): affine=False, track_running_stats=False, eps=1e-5, biased variance over each (n, c) plane of 262144 elements",
+    "inputs": "x = torch.rand(112, 64, 512, 512)",
+    "input_bytes": 7516192768,
+    "output_bytes": 7516192768
+  },
+  "numerical_contract": {
+    "source": "one-pass shifted-data moments with shift k_p = x[p, 0]; plane viewed as [64, 4096] with 1024 packets of 4 adjacent columns: zero-initialized two-carry folds of d = x - k_p and d*d over 64 rows then 4 lanes; 1024 partials per plane folded as [32, 32] by increasing row; one increasing fold of 32 values; m1 = t1/D, var = max(t2/D - m1*m1, +0), mean = k_p + m1, denom = sqrt(var + eps); y = (x - mean) / denom with one correctly rounded FP32 division",
+    "algorithm": "shifted-data (assumed-mean) moments, not Welford and not the mean-then-centered two-pass; see README for the source-bound error and its checked per-plane premise",
+    "path_additions": 317,
+    "upstream_criterion": {
+      "rtol": 0.0001,
+      "atol": 0.0001,
+      "equal_nan": false
+    },
+    "boundary": "PyTorch does not specify its CUDA reduction order (it uses Welford updates). KDSL proves each stage exact against its own source; agreement with the actual pinned Model is a separate finite measurement."
+  },
+  "formal_scope": {
+    "small_tree": [
+      3,
+      4,
+      8,
+      4,
+      2
+    ],
+    "original_tree": [
+      7168,
+      64,
+      4096,
+      4,
+      32
+    ],
+    "pipeline": "runtime.compiler.pipeline.SourcePipeline over four exact sessions",
+    "stage_generator": "workload.sources",
+    "kernel_specific_production_proofs": false
+  }
+}

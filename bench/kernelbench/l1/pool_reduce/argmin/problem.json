@@ -1,0 +1,42 @@
+{
+  "schema": "kcert.kernelbench-problem/v1",
+  "problem_id": "kernelbench/level1/52_Argmin_over_a_dimension",
+  "issue": "https://github.com/ut-infraai/kcert/issues/554",
+  "upstream": {
+    "repository": "https://github.com/ScalingIntelligence/KernelBench",
+    "commit": "423217d9fda91e0c2d67e4a43bf62f96f6d104f1",
+    "source_path": "KernelBench/level1/52_Argmin_over_a_dimension.py",
+    "source_sha256": "e1764caddce33679126f225b4da455a95978be85ccf79a372e3ef549ee35ba8f",
+    "license": "MIT",
+    "license_sha256": "fb5917dd8e4476fa75e89ef6f03dccf07d4859636bc23c7db50e6c0413887b9e"
+  },
+  "benchmark": {
+    "dtype": "float32",
+    "shape": [
+      128,
+      4096,
+      4095
+    ],
+    "reduction_dimension": 1,
+    "output_dtype": "int64",
+    "output_shape": [
+      128,
+      4095
+    ],
+    "input_elements": 2146959360,
+    "operation": "output[b,c] = first argmin(input[b,:,c])"
+  },
+  "formal_scope": {
+    "source": "source.mlir",
+    "source_capacity": [
+      2,
+      4,
+      5
+    ],
+    "kernel_specific_production_proofs": false,
+    "comparison_order": "Increasing row index; retain the first equal minimum and first NaN index",
+    "numerical_policy": "exact",
+    "template": "bench/problems/kernelbench_argmax (issue #122): same source structure, passes and caller contract, with the comparison mirrored"
+  },
+  "testing_host": "<user>@a100-host"
+}

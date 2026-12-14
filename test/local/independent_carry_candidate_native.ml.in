@@ -1,0 +1,60 @@
+(* Private finite-check diagnostic. No kernel execution or emission. *)
+let read_json path =
+  let channel=open_in_bin path in
+  let text=really_input_string channel (in_channel_length channel) in
+  close_in channel;Json.parse text
+let checked name thunk =
+  let start=Sys.time () in Printf.printf "checking %s\n%!" name;
+  match thunk () with
+  | Some value -> Printf.printf "accepted %s cpu_seconds=%.3f\n%!" name (Sys.time ()-.start);value
+  | None -> Printf.eprintf "refused %s cpu_seconds=%.3f\n%!" name (Sys.time ()-.start);exit 2
+let () =
+  if Array.length Sys.argv<>11 then failwith "normalized.json contract.json witness.json K N group shift path0 path1 path2";
+  let source,selector,signature=source_of_json(read_json Sys.argv.(1)) in
+  let schema=contract_of_json(read_json Sys.argv.(2)) in
+  let values,entries,evidence=caller_of_json signature(read_json Sys.argv.(3)) in
+  let k=int_of_string Sys.argv.(4) and columns=int_of_string Sys.argv.(5) in
+  let group=nat(int_of_string Sys.argv.(6)) and shift=nat(int_of_string Sys.argv.(7)) in
+  let path=List.init 3 (fun index->nat(int_of_string Sys.argv.(8+index))) in
+  let target=K.a100_floating_default_target(coq_string "private-carry-candidate-check") in
+  let K.ExistT(session,_) = checked "actual source intake" (fun ()->K.source_api_intake_evidence target source selector schema values entries evidence) in
+  let bound=K.normalized_rewrite_fresh_base signature in
+  let site=checked "actual source site" (fun ()->K.certify_independent_carry_source target session bound (zi 1)(zi columns)) in
+  let candidate=checked "normalized proposal" (fun ()->K.carry_source (zi(k/32))(zi columns)(zi 1)group shift path source) in
+  let package=checked "unified finite candidate" (fun ()->K.certify_independent_carry_candidate target session bound (zi 1)(zi columns)site candidate) in
+  let names=checked "source-derived runtime names" (fun ()->K.certify_independent_runtime_names target session bound (zi 1)(zi columns)site candidate package) in
+  let _entry=checked "actual leader reduction entry" (fun ()->K.certify_independent_reduction_entry target session bound (zi 1)(zi columns)site candidate package names) in
+  (match K.certify_independent_tail_observer target session bound (zi 1)(zi columns)site package.K.independent_candidate_tail_facts with
+  | Some _ -> Printf.printf "accepted actual static-tail observer\n%!"
+  | None ->
+      let fact facts id = match K.admission_lookup facts id with
+        | Some(K.AdmissionIndex(lo,hi)) -> Printf.sprintf "index[%Ld,%Ld)" (native_z lo)(native_z hi)
+        | Some _ -> "typed" | None -> "absent" in
+      let rec locate index facts = function
+        | [] -> Printf.eprintf "tail result check refused\n%!"
+        | instruction::following ->
+            match K.certify_contextual_value_instruction (K.source_contract_index target)K.serial_launch_shape facts instruction with
+            | Some next -> locate (index+1) next.K.contextual_instruction_next following
+            | None ->
+                Printf.eprintf "tail prefix refused instruction=%d\n%!" index;
+                (match instruction with
+                 | K.LoadInstruction(result,view,indices) -> Printf.eprintf "load result=%d view=%d indices=%s\n%!"
+                     (native_nat result)(native_nat view)(String.concat "," (List.map (fun id->string_of_int(native_nat id)^":"^fact facts id)indices))
+                 | K.ScalarInstruction(result,_,operands) -> Printf.eprintf "scalar result=%d operands=%s\n%!"
+                     (native_nat result)(String.concat "," (List.map (fun id->string_of_int(native_nat id)^":"^fact facts id)operands))
+                 | _ -> Printf.eprintf "structured or floating instruction\n%!") in
+      locate 0 package.K.independent_candidate_tail_facts site.K.carry_site_column.K.proposed_carry_column.K.carry_column_tail;
+      exit 2);
+  let refusal name groups proposal_columns proposal_group proposal_shift =
+    Printf.printf "checking refusal %s\n%!" name;
+    match K.carry_source (zi groups)(zi proposal_columns)(zi 1)proposal_group proposal_shift path source with
+    | None -> Printf.printf "refused %s at proposal\n%!" name
+    | Some wrong ->
+        match K.certify_independent_carry_candidate target session bound (zi 1)(zi columns)site wrong with
+        | None -> Printf.printf "refused %s\n%!" name
+        | Some _ -> Printf.eprintf "incorrectly accepted %s\n%!" name;exit 3 in
+  refusal "one missing K group" (k/32-1) columns group shift;
+  refusal "one extra K group" (k/32+1) columns group shift;
+  refusal "wrong output columns" (k/32)(columns+1)group shift;
+  refusal "wrong group capture" (k/32)columns shift shift;
+  Printf.printf "finite package accepted; complete execution refinement and performance remain unestablished\n%!"

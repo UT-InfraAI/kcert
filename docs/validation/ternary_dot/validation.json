@@ -1,0 +1,377 @@
+{
+  "schema": "kdsl.ternary-dot-validation/v1",
+  "date": "2026-10-23",
+  "pass": "integer.ternary_dot16/v1",
+  "scope": "Guarded packed dot with serial K accumulation; subgroup reduction is not implemented.",
+  "native_correspondence": "Conditional on the existing parsing, printing, pinned compiler, ABI, and hardware premises.",
+  "proof_sources_sha256": {
+    "analyses/int4/NormalizedInt4Validation.v": "2f371e2adcf7fcec1bed5668e51a530267ce753f63b25a7ec9ce7247b2534d6b",
+    "analyses/integer/PackedTernaryDot.v": "f3b5de6fcb09cdb5ba47436310f7f80f73ecadc64f19afcdbc7c32bb634de38f",
+    "analyses/integer/PackedTernaryWord.v": "a99faa216e40ec8ad11a20dcd56f675fe5792688619aa66bd980254567ca5d5c",
+    "analyses/integer/TernaryDotExecution.v": "8e67fe95c69053b2b64cb2e9e1259b44d03faab60cbefd970761255d0cc8bc54",
+    "analyses/integer/TernaryPacketBytes.v": "a36522721cc9186190b0978fe0ff620a2b368da142913195250fab2772bb32a1",
+    "analyses/rewrite/NormalizedMacroFreshening.v": "d21930ecab73867c4d5f4d24be5ce0491fff2e0b3fa8d449666b52110a47c75a",
+    "core/OwnedTernaryDotRule.v": "0ec7580a2afa278a6d9a722ec2d862216d30ed5cec04876cddd66f354fd62ff7",
+    "core/StrictPassCatalog.v": "eb6e9d1c23268e0585850fc742999608b80c9ab30a4c7f6f323e05b85061a50d",
+    "emit/NormalizedPrinter.v": "d0edaff53cd550302ba59e26139a5be52a09e147ffc39581efa805c6f1cca39c",
+    "forms/integer_ternary_dot/Extension.v": "072749fb2c0945bb09f1de58d6255a2e6762e5e19fb5db2cffb700efd57b7441",
+    "forms/integer_ternary_dot/Rewrite.v": "ac3069cea0d65153ab958ed496928d0dc05431e15146e9feb988798e35234a99",
+    "framework/LaunchedDecodedStep.v": "76935f75fd5a066964f38dd69f943577a972fc873f7933d457db59118f376ba8",
+    "spec/ir/NormalizedMacro.v": "e31b0b17f644788a7b5eea701839baf2e7fe10db7a6cb8a4969f7d3e5c6352d5",
+    "spec/ir/NormalizedTernaryDot.v": "d72dd27c8b2275e1571533d60df52e001a3aa905a28aa3d55a9909a0aab63dd6"
+  },
+  "proof": {
+    "new_closed_results": 110,
+    "full_strict_closed_results_before_bonsai_integration": 11902,
+    "additional_bonsai_closed_results": 25,
+    "supplemental_closed_results": 10,
+    "reviewed_numerical_results": 452,
+    "new_axioms": 0,
+    "implementation_proof_sources_unchanged_by_bonsai_integration": true
+  },
+  "tests": {
+    "packed_compiler_api": 5,
+    "existing_bitnet_compiler_api": 3,
+    "independent_cpu_reference": 6,
+    "admitted_and_fresh_replayed_shapes": [
+      [
+        16,
+        32
+      ],
+      [
+        2560,
+        2560
+      ],
+      [
+        3840,
+        2560
+      ],
+      [
+        13824,
+        2560
+      ],
+      [
+        2560,
+        6912
+      ],
+      [
+        3200,
+        3200
+      ],
+      [
+        4800,
+        3200
+      ],
+      [
+        20480,
+        3200
+      ],
+      [
+        3200,
+        10240
+      ]
+    ]
+  },
+  "native": {
+    "compiler_source_identity": "965d2024e1c330ffc6e47543b396afa56d4535209f998acf904c136b4c9fb10a",
+    "compiler_executable_sha256": "caad083ab5cd65c95fc74c290af5fb457ea9337cd17c5339997301c4be0fb657",
+    "exact_allocation_and_guard_cases": 64,
+    "fixture_variants": [
+      "bias-fallback",
+      "fp32",
+      "integer-intermediate",
+      "mapped-first"
+    ],
+    "pointer_residues": [
+      0,
+      4
+    ],
+    "data_cases": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "active_groups": [
+      0,
+      1
+    ],
+    "production": [
+      {
+        "shape": [
+          2560,
+          2560
+        ],
+        "seed": 199,
+        "bit_exact_outputs": 7680,
+        "guard_bytes_per_kernel": 16,
+        "launch": {
+          "grid": [
+            160,
+            1,
+            1
+          ],
+          "block": [
+            32,
+            1,
+            1
+          ]
+        },
+        "build_receipt_sha256": "02b07087a3d51da1102e1441e0f95e89ed31af0cc4feb9c57518ec34473aeab5"
+      },
+      {
+        "shape": [
+          3840,
+          2560
+        ],
+        "seed": 199,
+        "bit_exact_outputs": 11520,
+        "guard_bytes_per_kernel": 16,
+        "launch": {
+          "grid": [
+            240,
+            1,
+            1
+          ],
+          "block": [
+            32,
+            1,
+            1
+          ]
+        },
+        "build_receipt_sha256": "2c5080858f86443b4dec2ab0b36280ff9257fcd58b41baa6925c3e97d53ceea6"
+      },
+      {
+        "shape": [
+          13824,
+          2560
+        ],
+        "seed": 199,
+        "bit_exact_outputs": 41472,
+        "guard_bytes_per_kernel": 16,
+        "launch": {
+          "grid": [
+            864,
+            1,
+            1
+          ],
+          "block": [
+            32,
+            1,
+            1
+          ]
+        },
+        "build_receipt_sha256": "068d3d0218e152188ef2908b3acde0fafa33334ed32db335959bc4366b9b9e62"
+      },
+      {
+        "shape": [
+          2560,
+          6912
+        ],
+        "seed": 199,
+        "bit_exact_outputs": 7680,
+        "guard_bytes_per_kernel": 16,
+        "launch": {
+          "grid": [
+            160,
+            1,
+            1
+          ],
+          "block": [
+            32,
+            1,
+            1
+          ]
+        },
+        "build_receipt_sha256": "dc1da4e34f2c54058cc19d6cb4711728fc75e2b08187a4579af96baaea9bfb93"
+      },
+      {
+        "shape": [
+          3200,
+          3200
+        ],
+        "seed": 199,
+        "bit_exact_outputs": 9600,
+        "guard_bytes_per_kernel": 16,
+        "launch": {
+          "grid": [
+            200,
+            1,
+            1
+          ],
+          "block": [
+            32,
+            1,
+            1
+          ]
+        },
+        "build_receipt_sha256": "9b8f0d5751390cca8de24f177e55999427936d123e37758da700716d05c54a72"
+      },
+      {
+        "shape": [
+          4800,
+          3200
+        ],
+        "seed": 199,
+        "bit_exact_outputs": 14400,
+        "guard_bytes_per_kernel": 16,
+        "launch": {
+          "grid": [
+            300,
+            1,
+            1
+          ],
+          "block": [
+            32,
+            1,
+            1
+          ]
+        },
+        "build_receipt_sha256": "1faf78bfc2e1003a0e30d5c0f7aaf2215c4bfdbbca4080d5d13759dae6dc2e32"
+      },
+      {
+        "shape": [
+          20480,
+          3200
+        ],
+        "seed": 199,
+        "bit_exact_outputs": 61440,
+        "guard_bytes_per_kernel": 16,
+        "launch": {
+          "grid": [
+            1280,
+            1,
+            1
+          ],
+          "block": [
+            32,
+            1,
+            1
+          ]
+        },
+        "build_receipt_sha256": "6ced36f3aeeaeb5879d6ec25d2edccafbb1dd1e3702d6090affd5273024825c7"
+      },
+      {
+        "shape": [
+          3200,
+          10240
+        ],
+        "seed": 199,
+        "bit_exact_outputs": 9600,
+        "guard_bytes_per_kernel": 16,
+        "launch": {
+          "grid": [
+            200,
+            1,
+            1
+          ],
+          "block": [
+            32,
+            1,
+            1
+          ]
+        },
+        "build_receipt_sha256": "29630a72773f949dd23fce39ec0a05d316429e3ffc7095a01a460477c4922bf1"
+      }
+    ],
+    "assembly": {
+      "fixture": {
+        "sha256": "7144959ebffb4b9726cb336f32ef3d9e6c71fc9013a14da68c8adc8002a06d5f",
+        "wide_load_instructions": 1,
+        "signed_dot_instructions": 4
+      },
+      "production": {
+        "sha256": "bb81102c44b9137714521b0dad648d8e743e9a93fb838ab440babb631efa6585",
+        "wide_load_instructions": 10,
+        "signed_dot_instructions": 40
+      }
+    }
+  },
+  "timing": {
+    "scope": "One shape; no whole-suite speedup claim. Both runs refused competing GPU compute processes.",
+    "shape": [
+      2560,
+      2560
+    ],
+    "seed": 731,
+    "iterations_per_sample": 200,
+    "warmups": 50,
+    "rounds": 5,
+    "packed": {
+      "median_us": {
+        "kdsl": 11.75552,
+        "microsoft": 5.46304,
+        "v2": 5.65248
+      },
+      "samples_us": {
+        "kdsl": [
+          11.760639,
+          11.760639,
+          11.75552,
+          11.74016,
+          11.745279
+        ],
+        "microsoft": [
+          5.46816,
+          5.46304,
+          5.46304,
+          5.46816,
+          5.44768
+        ],
+        "v2": [
+          5.65248,
+          5.65248,
+          5.6576,
+          5.65248,
+          5.64224
+        ]
+      },
+      "build_receipt_sha256": "db3eea7053375ef404035f183691e9347c8a15216e53a7d873b32f509d930a85"
+    },
+    "scalar": {
+      "median_us": {
+        "kdsl": 23.690239,
+        "microsoft": 5.52448,
+        "v2": 5.79072
+      },
+      "samples_us": {
+        "kdsl": [
+          23.690239,
+          23.695358,
+          23.695358,
+          23.690239,
+          23.690239
+        ],
+        "microsoft": [
+          5.5296,
+          5.52448,
+          5.52448,
+          5.52448,
+          5.52448
+        ],
+        "v2": [
+          5.79584,
+          5.79584,
+          5.79072,
+          5.78048,
+          5.79072
+        ]
+      },
+      "build_receipt_sha256": "4f3a91498a2d6012d6d35811cf28238e236188a9992a08a9b55c09d5a8b5c936"
+    },
+    "speedup_over_scalar": 2.015243817372604,
+    "ratio_to_better_reference": 2.1518275538894094
+  },
+  "integration": {
+    "base": "9835aefc2f541153f6df13755970a80c34876d92",
+    "compiler_core_unchanged": true,
+    "extracted_core_sha256": "f1e8e7de97ddb102711f2f1cd1702630e1ddd0748fec7d15130aa7d5f565183a",
+    "extracted_interface_sha256": "045e25823be6847400bb03b8eb348e1b81ef271b39365611356a607b2a2631bc",
+    "full_proof_build_after_integration": true,
+    "new_main_assumption_results_closed": 25,
+    "fresh_replayed_shapes": 9,
+    "emission_identical_for_all_replayed_shapes": true,
+    "compiler_source_identity": "b83a07bd4a5af6c7072455449f70e58c984c1038881d08d6b7ec831dff0fa61a",
+    "compiler_executable_sha256": "a08a86fa1a583c89fad4e31225b4dd5145f41885abd7f5d51793fe21ae536d08"
+  }
+}

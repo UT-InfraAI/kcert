@@ -1,0 +1,119 @@
+{
+ "n": 37,
+ "name": "LSTMCn",
+ "track": "tf32",
+ "class": "tf32",
+ "window": "tsweep/l3",
+ "source": "tsweep/l3/37/beam.json",
+ "compiler": {
+  "executable_sha256": "03f5cfdd372f8acf37723445e864f374df7fbbab01dcf55196d04ee24b60bee9",
+  "profile": "h100@v0"
+ },
+ "code": "11b710e3b-main",
+ "decision": "win",
+ "model_tier": "tight",
+ "ratios": {
+  "1907": {
+   "events": 2.0638,
+   "graphs": 1.1073,
+   "host": 2.0636
+  },
+  "1234": {
+   "events": 2.0639,
+   "graphs": 1.106,
+   "host": 2.0595
+  }
+ },
+ "medians_ms": {
+  "1907": {
+   "events": {
+    "kdsl": 7.288912,
+    "eager": 15.043072,
+    "eager_tf32": 15.053808
+   },
+   "graphs": {
+    "kdsl": 7.278848,
+    "eager": 8.06536,
+    "eager_tf32": 8.060144
+   },
+   "host": {
+    "kdsl": 7.295456,
+    "eager": 15.054744,
+    "eager_tf32": 15.075064
+   }
+  },
+  "1234": {
+   "events": {
+    "kdsl": 7.293744,
+    "eager": 15.053456,
+    "eager_tf32": 15.088768
+   },
+   "graphs": {
+    "kdsl": 7.284464,
+    "eager": 8.056384,
+    "eager_tf32": 8.07072
+   },
+   "host": {
+    "kdsl": 7.307593,
+    "eager": 15.050256,
+    "eager_tf32": 15.069648
+   }
+  }
+ },
+ "errors": [
+  {
+   "seed": 1907,
+   "guards_intact": true,
+   "class": {
+    "eager_tf32": 1.539207
+   },
+   "state_class": {
+    "eager_tf32": 0.0
+   },
+   "fp64": 0.001601,
+   "state_fp64": 0.0,
+   "fp32_vs_fp64": 0.001212,
+   "state_fp32_vs_fp64": 0.0,
+   "eager_tf32_vs_fp64": 1.539059,
+   "state_eager_tf32_vs_fp64": 0.0
+  },
+  {
+   "seed": 1234,
+   "guards_intact": true,
+   "class": {
+    "eager_tf32": 1.543578
+   },
+   "state_class": {
+    "eager_tf32": 0.0
+   },
+   "fp64": 0.001269,
+   "state_fp64": 0.0,
+   "fp32_vs_fp64": 0.001135,
+   "state_fp32_vs_fp64": 0.0,
+   "eager_tf32_vs_fp64": 1.543137,
+   "state_eager_tf32_vs_fp64": 0.0
+  }
+ ],
+ "arithmetic": [
+  "fp32"
+ ],
+ "run": {
+  "env": {},
+  "beam_py": "beam.py --problem 37 --tracks tf32 --strict-from <path> --class-references --rounds 0"
+ },
+ "rewrites": {
+  "hoisted": 6,
+  "counters": 0,
+  "concat_recurrences": 0,
+  "dead": 521
+ },
+ "groups": [
+ {"count":3586,"first":0,"plan":{"groups":10,"kind":"persistent_rnn","projection":{"kind":"gemm_tiles","tile":[64,32,16,32,32,4,1]},"slices":2,"threads":256,"units":2}},
+ {"count":3586,"first":3586,"plan":{"groups":10,"kind":"persistent_rnn","projection":{"kind":"gemm_tiles","tile":[128,64,16,32,32,4,2]},"slices":2,"threads":256,"units":2}},
+ {"count":3586,"first":7172,"plan":{"groups":10,"kind":"persistent_rnn","projection":{"kind":"gemm_tiles","tile":[128,64,16,32,32,4,2]},"slices":2,"threads":256,"units":2}},
+ {"count":3586,"first":10758,"plan":{"groups":10,"kind":"persistent_rnn","projection":{"kind":"gemm_tiles","tile":[128,64,16,32,32,4,2]},"slices":2,"threads":256,"units":2}},
+ {"count":3586,"first":14344,"plan":{"groups":10,"kind":"persistent_rnn","projection":{"kind":"gemm_tiles","tile":[128,64,16,32,32,4,2]},"slices":2,"threads":256,"units":2}},
+ {"count":3583,"first":17930,"plan":{"groups":10,"kind":"persistent_rnn","projection":{"kind":"gemm_tiles","tile":[128,64,16,32,32,4,2]},"slices":2,"threads":256,"units":2}},
+ {"count":1,"first":21513,"plan":{"block":128,"grid":120,"kind":"cat","mode":"gather"}}
+ ]
+}

@@ -1,0 +1,1208 @@
+{
+ "vista_job": 1192729,
+ "architecture": "sm_90a",
+ "instruction_family": "wgmma.mma_async.sync.aligned.m64n8k32.f32.{e4m3,e5m2}.{e4m3,e5m2}",
+ "constants": {
+  "denominator": "2^13",
+  "rounding_allowances": 34,
+  "flush_noise": "2^23",
+  "units": "2^-149"
+ },
+ "check": {
+  "e4m3/seed1549": {
+   "device": "NVIDIA GH200 120GB",
+   "instruction": "wgmma.mma_async.sync.aligned.m64n8k32.f32.e4m3.e4m3",
+   "repeats": 4,
+   "tiles": 321,
+   "guarded_results": 164352,
+   "excluded_results": 0,
+   "failures": 0,
+   "first_failure": null,
+   "coverage": {
+    "subnormal": {
+     "guarded_results": 30720,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "uniform": {
+     "guarded_results": 100352,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "mixed_exponents": {
+     "guarded_results": 8192,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "catastrophic_cancellation": {
+     "guarded_results": 16384,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "precision_ladder": {
+     "guarded_results": 7680,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "truncation_pileup": {
+     "guarded_results": 1024,
+     "excluded_results": 0,
+     "failures": 0
+    }
+   },
+   "source_sha256": "4cf622873f39fb30847cf94be3905c882d541432f11d8d52dd06f4584ae6e857",
+   "checker_sha256": "dbc0f67f8da266aa626284584b4d84c116297e7e5a38675e6fced7e6f3fce167",
+   "library_sha256": "968c0de3e13269ebb19d9c8cbacd94706b1449a3aefa954a77d2af2c1b641e8a"
+  },
+  "e4m3/seed1550": {
+   "device": "NVIDIA GH200 120GB",
+   "instruction": "wgmma.mma_async.sync.aligned.m64n8k32.f32.e4m3.e4m3",
+   "repeats": 4,
+   "tiles": 321,
+   "guarded_results": 164352,
+   "excluded_results": 0,
+   "failures": 0,
+   "first_failure": null,
+   "coverage": {
+    "subnormal": {
+     "guarded_results": 30720,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "uniform": {
+     "guarded_results": 100352,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "mixed_exponents": {
+     "guarded_results": 8192,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "catastrophic_cancellation": {
+     "guarded_results": 16384,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "precision_ladder": {
+     "guarded_results": 7680,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "truncation_pileup": {
+     "guarded_results": 1024,
+     "excluded_results": 0,
+     "failures": 0
+    }
+   },
+   "source_sha256": "4cf622873f39fb30847cf94be3905c882d541432f11d8d52dd06f4584ae6e857",
+   "checker_sha256": "dbc0f67f8da266aa626284584b4d84c116297e7e5a38675e6fced7e6f3fce167",
+   "library_sha256": "968c0de3e13269ebb19d9c8cbacd94706b1449a3aefa954a77d2af2c1b641e8a"
+  },
+  "e4m3/seed1551": {
+   "device": "NVIDIA GH200 120GB",
+   "instruction": "wgmma.mma_async.sync.aligned.m64n8k32.f32.e4m3.e4m3",
+   "repeats": 4,
+   "tiles": 321,
+   "guarded_results": 164352,
+   "excluded_results": 0,
+   "failures": 0,
+   "first_failure": null,
+   "coverage": {
+    "subnormal": {
+     "guarded_results": 30720,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "uniform": {
+     "guarded_results": 100352,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "mixed_exponents": {
+     "guarded_results": 8192,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "catastrophic_cancellation": {
+     "guarded_results": 16384,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "precision_ladder": {
+     "guarded_results": 7680,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "truncation_pileup": {
+     "guarded_results": 1024,
+     "excluded_results": 0,
+     "failures": 0
+    }
+   },
+   "source_sha256": "4cf622873f39fb30847cf94be3905c882d541432f11d8d52dd06f4584ae6e857",
+   "checker_sha256": "dbc0f67f8da266aa626284584b4d84c116297e7e5a38675e6fced7e6f3fce167",
+   "library_sha256": "968c0de3e13269ebb19d9c8cbacd94706b1449a3aefa954a77d2af2c1b641e8a"
+  },
+  "e4m3/seed1552": {
+   "device": "NVIDIA GH200 120GB",
+   "instruction": "wgmma.mma_async.sync.aligned.m64n8k32.f32.e4m3.e4m3",
+   "repeats": 4,
+   "tiles": 321,
+   "guarded_results": 164352,
+   "excluded_results": 0,
+   "failures": 0,
+   "first_failure": null,
+   "coverage": {
+    "subnormal": {
+     "guarded_results": 30720,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "uniform": {
+     "guarded_results": 100352,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "mixed_exponents": {
+     "guarded_results": 8192,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "catastrophic_cancellation": {
+     "guarded_results": 16384,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "precision_ladder": {
+     "guarded_results": 7680,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "truncation_pileup": {
+     "guarded_results": 1024,
+     "excluded_results": 0,
+     "failures": 0
+    }
+   },
+   "source_sha256": "4cf622873f39fb30847cf94be3905c882d541432f11d8d52dd06f4584ae6e857",
+   "checker_sha256": "dbc0f67f8da266aa626284584b4d84c116297e7e5a38675e6fced7e6f3fce167",
+   "library_sha256": "968c0de3e13269ebb19d9c8cbacd94706b1449a3aefa954a77d2af2c1b641e8a"
+  },
+  "e4m3xe5m2/seed1549": {
+   "device": "NVIDIA GH200 120GB",
+   "instruction": "wgmma.mma_async.sync.aligned.m64n8k32.f32.e4m3.e5m2",
+   "repeats": 4,
+   "tiles": 321,
+   "guarded_results": 164352,
+   "excluded_results": 0,
+   "failures": 0,
+   "first_failure": null,
+   "coverage": {
+    "subnormal": {
+     "guarded_results": 30720,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "uniform": {
+     "guarded_results": 100352,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "mixed_exponents": {
+     "guarded_results": 8192,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "catastrophic_cancellation": {
+     "guarded_results": 16384,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "precision_ladder": {
+     "guarded_results": 7680,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "truncation_pileup": {
+     "guarded_results": 1024,
+     "excluded_results": 0,
+     "failures": 0
+    }
+   },
+   "source_sha256": "4cf622873f39fb30847cf94be3905c882d541432f11d8d52dd06f4584ae6e857",
+   "checker_sha256": "dbc0f67f8da266aa626284584b4d84c116297e7e5a38675e6fced7e6f3fce167",
+   "library_sha256": "968c0de3e13269ebb19d9c8cbacd94706b1449a3aefa954a77d2af2c1b641e8a"
+  },
+  "e4m3xe5m2/seed1550": {
+   "device": "NVIDIA GH200 120GB",
+   "instruction": "wgmma.mma_async.sync.aligned.m64n8k32.f32.e4m3.e5m2",
+   "repeats": 4,
+   "tiles": 321,
+   "guarded_results": 164352,
+   "excluded_results": 0,
+   "failures": 0,
+   "first_failure": null,
+   "coverage": {
+    "subnormal": {
+     "guarded_results": 30720,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "uniform": {
+     "guarded_results": 100352,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "mixed_exponents": {
+     "guarded_results": 8192,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "catastrophic_cancellation": {
+     "guarded_results": 16384,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "precision_ladder": {
+     "guarded_results": 7680,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "truncation_pileup": {
+     "guarded_results": 1024,
+     "excluded_results": 0,
+     "failures": 0
+    }
+   },
+   "source_sha256": "4cf622873f39fb30847cf94be3905c882d541432f11d8d52dd06f4584ae6e857",
+   "checker_sha256": "dbc0f67f8da266aa626284584b4d84c116297e7e5a38675e6fced7e6f3fce167",
+   "library_sha256": "968c0de3e13269ebb19d9c8cbacd94706b1449a3aefa954a77d2af2c1b641e8a"
+  },
+  "e4m3xe5m2/seed1551": {
+   "device": "NVIDIA GH200 120GB",
+   "instruction": "wgmma.mma_async.sync.aligned.m64n8k32.f32.e4m3.e5m2",
+   "repeats": 4,
+   "tiles": 321,
+   "guarded_results": 164352,
+   "excluded_results": 0,
+   "failures": 0,
+   "first_failure": null,
+   "coverage": {
+    "subnormal": {
+     "guarded_results": 30720,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "uniform": {
+     "guarded_results": 100352,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "mixed_exponents": {
+     "guarded_results": 8192,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "catastrophic_cancellation": {
+     "guarded_results": 16384,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "precision_ladder": {
+     "guarded_results": 7680,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "truncation_pileup": {
+     "guarded_results": 1024,
+     "excluded_results": 0,
+     "failures": 0
+    }
+   },
+   "source_sha256": "4cf622873f39fb30847cf94be3905c882d541432f11d8d52dd06f4584ae6e857",
+   "checker_sha256": "dbc0f67f8da266aa626284584b4d84c116297e7e5a38675e6fced7e6f3fce167",
+   "library_sha256": "968c0de3e13269ebb19d9c8cbacd94706b1449a3aefa954a77d2af2c1b641e8a"
+  },
+  "e4m3xe5m2/seed1552": {
+   "device": "NVIDIA GH200 120GB",
+   "instruction": "wgmma.mma_async.sync.aligned.m64n8k32.f32.e4m3.e5m2",
+   "repeats": 4,
+   "tiles": 321,
+   "guarded_results": 164352,
+   "excluded_results": 0,
+   "failures": 0,
+   "first_failure": null,
+   "coverage": {
+    "subnormal": {
+     "guarded_results": 30720,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "uniform": {
+     "guarded_results": 100352,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "mixed_exponents": {
+     "guarded_results": 8192,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "catastrophic_cancellation": {
+     "guarded_results": 16384,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "precision_ladder": {
+     "guarded_results": 7680,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "truncation_pileup": {
+     "guarded_results": 1024,
+     "excluded_results": 0,
+     "failures": 0
+    }
+   },
+   "source_sha256": "4cf622873f39fb30847cf94be3905c882d541432f11d8d52dd06f4584ae6e857",
+   "checker_sha256": "dbc0f67f8da266aa626284584b4d84c116297e7e5a38675e6fced7e6f3fce167",
+   "library_sha256": "968c0de3e13269ebb19d9c8cbacd94706b1449a3aefa954a77d2af2c1b641e8a"
+  },
+  "e5m2/seed1549": {
+   "device": "NVIDIA GH200 120GB",
+   "instruction": "wgmma.mma_async.sync.aligned.m64n8k32.f32.e5m2.e5m2",
+   "repeats": 4,
+   "tiles": 369,
+   "guarded_results": 188928,
+   "excluded_results": 0,
+   "failures": 0,
+   "first_failure": null,
+   "coverage": {
+    "subnormal": {
+     "guarded_results": 30720,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "uniform": {
+     "guarded_results": 100352,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "mixed_exponents": {
+     "guarded_results": 8192,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "catastrophic_cancellation": {
+     "guarded_results": 32768,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "precision_ladder": {
+     "guarded_results": 15872,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "truncation_pileup": {
+     "guarded_results": 1024,
+     "excluded_results": 0,
+     "failures": 0
+    }
+   },
+   "source_sha256": "4cf622873f39fb30847cf94be3905c882d541432f11d8d52dd06f4584ae6e857",
+   "checker_sha256": "dbc0f67f8da266aa626284584b4d84c116297e7e5a38675e6fced7e6f3fce167",
+   "library_sha256": "968c0de3e13269ebb19d9c8cbacd94706b1449a3aefa954a77d2af2c1b641e8a"
+  },
+  "e5m2/seed1550": {
+   "device": "NVIDIA GH200 120GB",
+   "instruction": "wgmma.mma_async.sync.aligned.m64n8k32.f32.e5m2.e5m2",
+   "repeats": 4,
+   "tiles": 369,
+   "guarded_results": 188928,
+   "excluded_results": 0,
+   "failures": 0,
+   "first_failure": null,
+   "coverage": {
+    "subnormal": {
+     "guarded_results": 30720,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "uniform": {
+     "guarded_results": 100352,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "mixed_exponents": {
+     "guarded_results": 8192,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "catastrophic_cancellation": {
+     "guarded_results": 32768,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "precision_ladder": {
+     "guarded_results": 15872,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "truncation_pileup": {
+     "guarded_results": 1024,
+     "excluded_results": 0,
+     "failures": 0
+    }
+   },
+   "source_sha256": "4cf622873f39fb30847cf94be3905c882d541432f11d8d52dd06f4584ae6e857",
+   "checker_sha256": "dbc0f67f8da266aa626284584b4d84c116297e7e5a38675e6fced7e6f3fce167",
+   "library_sha256": "968c0de3e13269ebb19d9c8cbacd94706b1449a3aefa954a77d2af2c1b641e8a"
+  },
+  "e5m2/seed1551": {
+   "device": "NVIDIA GH200 120GB",
+   "instruction": "wgmma.mma_async.sync.aligned.m64n8k32.f32.e5m2.e5m2",
+   "repeats": 4,
+   "tiles": 369,
+   "guarded_results": 188928,
+   "excluded_results": 0,
+   "failures": 0,
+   "first_failure": null,
+   "coverage": {
+    "subnormal": {
+     "guarded_results": 30720,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "uniform": {
+     "guarded_results": 100352,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "mixed_exponents": {
+     "guarded_results": 8192,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "catastrophic_cancellation": {
+     "guarded_results": 32768,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "precision_ladder": {
+     "guarded_results": 15872,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "truncation_pileup": {
+     "guarded_results": 1024,
+     "excluded_results": 0,
+     "failures": 0
+    }
+   },
+   "source_sha256": "4cf622873f39fb30847cf94be3905c882d541432f11d8d52dd06f4584ae6e857",
+   "checker_sha256": "dbc0f67f8da266aa626284584b4d84c116297e7e5a38675e6fced7e6f3fce167",
+   "library_sha256": "968c0de3e13269ebb19d9c8cbacd94706b1449a3aefa954a77d2af2c1b641e8a"
+  },
+  "e5m2/seed1552": {
+   "device": "NVIDIA GH200 120GB",
+   "instruction": "wgmma.mma_async.sync.aligned.m64n8k32.f32.e5m2.e5m2",
+   "repeats": 4,
+   "tiles": 369,
+   "guarded_results": 188928,
+   "excluded_results": 0,
+   "failures": 0,
+   "first_failure": null,
+   "coverage": {
+    "subnormal": {
+     "guarded_results": 30720,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "uniform": {
+     "guarded_results": 100352,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "mixed_exponents": {
+     "guarded_results": 8192,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "catastrophic_cancellation": {
+     "guarded_results": 32768,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "precision_ladder": {
+     "guarded_results": 15872,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "truncation_pileup": {
+     "guarded_results": 1024,
+     "excluded_results": 0,
+     "failures": 0
+    }
+   },
+   "source_sha256": "4cf622873f39fb30847cf94be3905c882d541432f11d8d52dd06f4584ae6e857",
+   "checker_sha256": "dbc0f67f8da266aa626284584b4d84c116297e7e5a38675e6fced7e6f3fce167",
+   "library_sha256": "968c0de3e13269ebb19d9c8cbacd94706b1449a3aefa954a77d2af2c1b641e8a"
+  },
+  "e5m2xe4m3/seed1549": {
+   "device": "NVIDIA GH200 120GB",
+   "instruction": "wgmma.mma_async.sync.aligned.m64n8k32.f32.e5m2.e4m3",
+   "repeats": 4,
+   "tiles": 337,
+   "guarded_results": 172544,
+   "excluded_results": 0,
+   "failures": 0,
+   "first_failure": null,
+   "coverage": {
+    "subnormal": {
+     "guarded_results": 30720,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "uniform": {
+     "guarded_results": 100352,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "mixed_exponents": {
+     "guarded_results": 8192,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "catastrophic_cancellation": {
+     "guarded_results": 16384,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "precision_ladder": {
+     "guarded_results": 15872,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "truncation_pileup": {
+     "guarded_results": 1024,
+     "excluded_results": 0,
+     "failures": 0
+    }
+   },
+   "source_sha256": "4cf622873f39fb30847cf94be3905c882d541432f11d8d52dd06f4584ae6e857",
+   "checker_sha256": "dbc0f67f8da266aa626284584b4d84c116297e7e5a38675e6fced7e6f3fce167",
+   "library_sha256": "968c0de3e13269ebb19d9c8cbacd94706b1449a3aefa954a77d2af2c1b641e8a"
+  },
+  "e5m2xe4m3/seed1550": {
+   "device": "NVIDIA GH200 120GB",
+   "instruction": "wgmma.mma_async.sync.aligned.m64n8k32.f32.e5m2.e4m3",
+   "repeats": 4,
+   "tiles": 337,
+   "guarded_results": 172544,
+   "excluded_results": 0,
+   "failures": 0,
+   "first_failure": null,
+   "coverage": {
+    "subnormal": {
+     "guarded_results": 30720,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "uniform": {
+     "guarded_results": 100352,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "mixed_exponents": {
+     "guarded_results": 8192,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "catastrophic_cancellation": {
+     "guarded_results": 16384,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "precision_ladder": {
+     "guarded_results": 15872,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "truncation_pileup": {
+     "guarded_results": 1024,
+     "excluded_results": 0,
+     "failures": 0
+    }
+   },
+   "source_sha256": "4cf622873f39fb30847cf94be3905c882d541432f11d8d52dd06f4584ae6e857",
+   "checker_sha256": "dbc0f67f8da266aa626284584b4d84c116297e7e5a38675e6fced7e6f3fce167",
+   "library_sha256": "968c0de3e13269ebb19d9c8cbacd94706b1449a3aefa954a77d2af2c1b641e8a"
+  },
+  "e5m2xe4m3/seed1551": {
+   "device": "NVIDIA GH200 120GB",
+   "instruction": "wgmma.mma_async.sync.aligned.m64n8k32.f32.e5m2.e4m3",
+   "repeats": 4,
+   "tiles": 337,
+   "guarded_results": 172544,
+   "excluded_results": 0,
+   "failures": 0,
+   "first_failure": null,
+   "coverage": {
+    "subnormal": {
+     "guarded_results": 30720,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "uniform": {
+     "guarded_results": 100352,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "mixed_exponents": {
+     "guarded_results": 8192,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "catastrophic_cancellation": {
+     "guarded_results": 16384,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "precision_ladder": {
+     "guarded_results": 15872,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "truncation_pileup": {
+     "guarded_results": 1024,
+     "excluded_results": 0,
+     "failures": 0
+    }
+   },
+   "source_sha256": "4cf622873f39fb30847cf94be3905c882d541432f11d8d52dd06f4584ae6e857",
+   "checker_sha256": "dbc0f67f8da266aa626284584b4d84c116297e7e5a38675e6fced7e6f3fce167",
+   "library_sha256": "968c0de3e13269ebb19d9c8cbacd94706b1449a3aefa954a77d2af2c1b641e8a"
+  },
+  "e5m2xe4m3/seed1552": {
+   "device": "NVIDIA GH200 120GB",
+   "instruction": "wgmma.mma_async.sync.aligned.m64n8k32.f32.e5m2.e4m3",
+   "repeats": 4,
+   "tiles": 337,
+   "guarded_results": 172544,
+   "excluded_results": 0,
+   "failures": 0,
+   "first_failure": null,
+   "coverage": {
+    "subnormal": {
+     "guarded_results": 30720,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "uniform": {
+     "guarded_results": 100352,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "mixed_exponents": {
+     "guarded_results": 8192,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "catastrophic_cancellation": {
+     "guarded_results": 16384,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "precision_ladder": {
+     "guarded_results": 15872,
+     "excluded_results": 0,
+     "failures": 0
+    },
+    "truncation_pileup": {
+     "guarded_results": 1024,
+     "excluded_results": 0,
+     "failures": 0
+    }
+   },
+   "source_sha256": "4cf622873f39fb30847cf94be3905c882d541432f11d8d52dd06f4584ae6e857",
+   "checker_sha256": "dbc0f67f8da266aa626284584b4d84c116297e7e5a38675e6fced7e6f3fce167",
+   "library_sha256": "968c0de3e13269ebb19d9c8cbacd94706b1449a3aefa954a77d2af2c1b641e8a"
+  }
+ },
+ "measurement": {
+  "e4m3/seed1549": {
+   "tiles": 321,
+   "families": {
+    "subnormal": {
+     "results": 30720,
+     "inexact": 15357,
+     "toward_zero": 10116,
+     "away_from_zero": 5241,
+     "max_error_over_norm": "7.859990e-04",
+     "max_error_over_norm_log2": -11
+    },
+    "uniform": {
+     "results": 100352,
+     "inexact": 50169,
+     "toward_zero": 32863,
+     "away_from_zero": 17306,
+     "max_error_over_norm": "1.008277e-03",
+     "max_error_over_norm_log2": -10
+    },
+    "mixed_exponents": {
+     "results": 8192,
+     "inexact": 8192,
+     "toward_zero": 4839,
+     "away_from_zero": 3353,
+     "max_error_over_norm": "4.664370e-04",
+     "max_error_over_norm_log2": -11
+    },
+    "catastrophic_cancellation": {
+     "results": 16384,
+     "inexact": 14173,
+     "toward_zero": 14173,
+     "away_from_zero": 0,
+     "max_error_over_norm": "5.182767e-05",
+     "max_error_over_norm_log2": -15
+    },
+    "precision_ladder": {
+     "results": 7680,
+     "inexact": 128,
+     "toward_zero": 64,
+     "away_from_zero": 64,
+     "max_error_over_norm": "6.103143e-05",
+     "max_error_over_norm_log2": -14
+    },
+    "truncation_pileup": {
+     "results": 1024,
+     "inexact": 568,
+     "toward_zero": 284,
+     "away_from_zero": 284,
+     "max_error_over_norm": "3.300230e-03",
+     "max_error_over_norm_log2": -9
+    }
+   },
+   "checker_sha256": "dbc0f67f8da266aa626284584b4d84c116297e7e5a38675e6fced7e6f3fce167"
+  },
+  "e4m3/seed1550": {
+   "tiles": 321,
+   "families": {
+    "subnormal": {
+     "results": 30720,
+     "inexact": 15360,
+     "toward_zero": 10143,
+     "away_from_zero": 5217,
+     "max_error_over_norm": "9.277434e-04",
+     "max_error_over_norm_log2": -10
+    },
+    "uniform": {
+     "results": 100352,
+     "inexact": 50174,
+     "toward_zero": 33096,
+     "away_from_zero": 17078,
+     "max_error_over_norm": "1.072610e-03",
+     "max_error_over_norm_log2": -10
+    },
+    "mixed_exponents": {
+     "results": 8192,
+     "inexact": 8192,
+     "toward_zero": 4963,
+     "away_from_zero": 3229,
+     "max_error_over_norm": "4.843567e-04",
+     "max_error_over_norm_log2": -11
+    },
+    "catastrophic_cancellation": {
+     "results": 16384,
+     "inexact": 14376,
+     "toward_zero": 14376,
+     "away_from_zero": 0,
+     "max_error_over_norm": "5.383687e-05",
+     "max_error_over_norm_log2": -14
+    },
+    "precision_ladder": {
+     "results": 7680,
+     "inexact": 128,
+     "toward_zero": 64,
+     "away_from_zero": 64,
+     "max_error_over_norm": "6.103143e-05",
+     "max_error_over_norm_log2": -14
+    },
+    "truncation_pileup": {
+     "results": 1024,
+     "inexact": 568,
+     "toward_zero": 284,
+     "away_from_zero": 284,
+     "max_error_over_norm": "3.300230e-03",
+     "max_error_over_norm_log2": -9
+    }
+   },
+   "checker_sha256": "dbc0f67f8da266aa626284584b4d84c116297e7e5a38675e6fced7e6f3fce167"
+  },
+  "e4m3xe5m2/seed1549": {
+   "tiles": 321,
+   "families": {
+    "subnormal": {
+     "results": 30720,
+     "inexact": 15359,
+     "toward_zero": 10427,
+     "away_from_zero": 4932,
+     "max_error_over_norm": "7.441070e-04",
+     "max_error_over_norm_log2": -11
+    },
+    "uniform": {
+     "results": 100352,
+     "inexact": 50168,
+     "toward_zero": 33230,
+     "away_from_zero": 16938,
+     "max_error_over_norm": "1.508504e-03",
+     "max_error_over_norm_log2": -10
+    },
+    "mixed_exponents": {
+     "results": 8192,
+     "inexact": 8192,
+     "toward_zero": 5021,
+     "away_from_zero": 3171,
+     "max_error_over_norm": "4.249904e-04",
+     "max_error_over_norm_log2": -11
+    },
+    "catastrophic_cancellation": {
+     "results": 16384,
+     "inexact": 14695,
+     "toward_zero": 14695,
+     "away_from_zero": 0,
+     "max_error_over_norm": "9.200488e-06",
+     "max_error_over_norm_log2": -16
+    },
+    "precision_ladder": {
+     "results": 7680,
+     "inexact": 2688,
+     "toward_zero": 1344,
+     "away_from_zero": 1344,
+     "max_error_over_norm": "1.144278e-04",
+     "max_error_over_norm_log2": -14
+    },
+    "truncation_pileup": {
+     "results": 1024,
+     "inexact": 568,
+     "toward_zero": 284,
+     "away_from_zero": 284,
+     "max_error_over_norm": "3.300230e-03",
+     "max_error_over_norm_log2": -9
+    }
+   },
+   "checker_sha256": "dbc0f67f8da266aa626284584b4d84c116297e7e5a38675e6fced7e6f3fce167"
+  },
+  "e4m3xe5m2/seed1550": {
+   "tiles": 321,
+   "families": {
+    "subnormal": {
+     "results": 30720,
+     "inexact": 15358,
+     "toward_zero": 10451,
+     "away_from_zero": 4907,
+     "max_error_over_norm": "1.037925e-03",
+     "max_error_over_norm_log2": -10
+    },
+    "uniform": {
+     "results": 100352,
+     "inexact": 50171,
+     "toward_zero": 33386,
+     "away_from_zero": 16785,
+     "max_error_over_norm": "1.274474e-03",
+     "max_error_over_norm_log2": -10
+    },
+    "mixed_exponents": {
+     "results": 8192,
+     "inexact": 8192,
+     "toward_zero": 5059,
+     "away_from_zero": 3133,
+     "max_error_over_norm": "4.675845e-04",
+     "max_error_over_norm_log2": -11
+    },
+    "catastrophic_cancellation": {
+     "results": 16384,
+     "inexact": 14869,
+     "toward_zero": 14869,
+     "away_from_zero": 0,
+     "max_error_over_norm": "1.911879e-05",
+     "max_error_over_norm_log2": -15
+    },
+    "precision_ladder": {
+     "results": 7680,
+     "inexact": 2688,
+     "toward_zero": 1344,
+     "away_from_zero": 1344,
+     "max_error_over_norm": "1.144278e-04",
+     "max_error_over_norm_log2": -14
+    },
+    "truncation_pileup": {
+     "results": 1024,
+     "inexact": 568,
+     "toward_zero": 284,
+     "away_from_zero": 284,
+     "max_error_over_norm": "3.300230e-03",
+     "max_error_over_norm_log2": -9
+    }
+   },
+   "checker_sha256": "dbc0f67f8da266aa626284584b4d84c116297e7e5a38675e6fced7e6f3fce167"
+  },
+  "e5m2/seed1549": {
+   "tiles": 369,
+   "families": {
+    "subnormal": {
+     "results": 30720,
+     "inexact": 15359,
+     "toward_zero": 10891,
+     "away_from_zero": 4468,
+     "max_error_over_norm": "7.846686e-04",
+     "max_error_over_norm_log2": -11
+    },
+    "uniform": {
+     "results": 100352,
+     "inexact": 50173,
+     "toward_zero": 33123,
+     "away_from_zero": 17050,
+     "max_error_over_norm": "1.115309e-03",
+     "max_error_over_norm_log2": -10
+    },
+    "mixed_exponents": {
+     "results": 8192,
+     "inexact": 8192,
+     "toward_zero": 4947,
+     "away_from_zero": 3245,
+     "max_error_over_norm": "2.673408e-04",
+     "max_error_over_norm_log2": -12
+    },
+    "catastrophic_cancellation": {
+     "results": 32768,
+     "inexact": 24577,
+     "toward_zero": 24577,
+     "away_from_zero": 0,
+     "max_error_over_norm": "1.301943e-06",
+     "max_error_over_norm_log2": -19
+    },
+    "precision_ladder": {
+     "results": 15872,
+     "inexact": 5376,
+     "toward_zero": 2688,
+     "away_from_zero": 2688,
+     "max_error_over_norm": "1.068001e-04",
+     "max_error_over_norm_log2": -14
+    },
+    "truncation_pileup": {
+     "results": 1024,
+     "inexact": 520,
+     "toward_zero": 260,
+     "away_from_zero": 260,
+     "max_error_over_norm": "3.300230e-03",
+     "max_error_over_norm_log2": -9
+    }
+   },
+   "checker_sha256": "dbc0f67f8da266aa626284584b4d84c116297e7e5a38675e6fced7e6f3fce167"
+  },
+  "e5m2/seed1550": {
+   "tiles": 369,
+   "families": {
+    "subnormal": {
+     "results": 30720,
+     "inexact": 15360,
+     "toward_zero": 10968,
+     "away_from_zero": 4392,
+     "max_error_over_norm": "7.616806e-04",
+     "max_error_over_norm_log2": -10
+    },
+    "uniform": {
+     "results": 100352,
+     "inexact": 50173,
+     "toward_zero": 33325,
+     "away_from_zero": 16848,
+     "max_error_over_norm": "1.117719e-03",
+     "max_error_over_norm_log2": -10
+    },
+    "mixed_exponents": {
+     "results": 8192,
+     "inexact": 8192,
+     "toward_zero": 4915,
+     "away_from_zero": 3277,
+     "max_error_over_norm": "5.384472e-04",
+     "max_error_over_norm_log2": -11
+    },
+    "catastrophic_cancellation": {
+     "results": 32768,
+     "inexact": 25076,
+     "toward_zero": 25076,
+     "away_from_zero": 0,
+     "max_error_over_norm": "1.235097e-06",
+     "max_error_over_norm_log2": -20
+    },
+    "precision_ladder": {
+     "results": 15872,
+     "inexact": 5376,
+     "toward_zero": 2688,
+     "away_from_zero": 2688,
+     "max_error_over_norm": "1.068001e-04",
+     "max_error_over_norm_log2": -14
+    },
+    "truncation_pileup": {
+     "results": 1024,
+     "inexact": 520,
+     "toward_zero": 260,
+     "away_from_zero": 260,
+     "max_error_over_norm": "3.300230e-03",
+     "max_error_over_norm_log2": -9
+    }
+   },
+   "checker_sha256": "dbc0f67f8da266aa626284584b4d84c116297e7e5a38675e6fced7e6f3fce167"
+  },
+  "e5m2xe4m3/seed1549": {
+   "tiles": 337,
+   "families": {
+    "subnormal": {
+     "results": 30720,
+     "inexact": 15359,
+     "toward_zero": 10464,
+     "away_from_zero": 4895,
+     "max_error_over_norm": "9.141753e-04",
+     "max_error_over_norm_log2": -10
+    },
+    "uniform": {
+     "results": 100352,
+     "inexact": 50173,
+     "toward_zero": 33236,
+     "away_from_zero": 16937,
+     "max_error_over_norm": "9.552842e-04",
+     "max_error_over_norm_log2": -10
+    },
+    "mixed_exponents": {
+     "results": 8192,
+     "inexact": 8192,
+     "toward_zero": 4898,
+     "away_from_zero": 3294,
+     "max_error_over_norm": "3.958123e-04",
+     "max_error_over_norm_log2": -11
+    },
+    "catastrophic_cancellation": {
+     "results": 16384,
+     "inexact": 14920,
+     "toward_zero": 14920,
+     "away_from_zero": 0,
+     "max_error_over_norm": "1.679391e-05",
+     "max_error_over_norm_log2": -16
+    },
+    "precision_ladder": {
+     "results": 15872,
+     "inexact": 2432,
+     "toward_zero": 1216,
+     "away_from_zero": 1216,
+     "max_error_over_norm": "1.068001e-04",
+     "max_error_over_norm_log2": -14
+    },
+    "truncation_pileup": {
+     "results": 1024,
+     "inexact": 520,
+     "toward_zero": 260,
+     "away_from_zero": 260,
+     "max_error_over_norm": "3.300230e-03",
+     "max_error_over_norm_log2": -9
+    }
+   },
+   "checker_sha256": "dbc0f67f8da266aa626284584b4d84c116297e7e5a38675e6fced7e6f3fce167"
+  },
+  "e5m2xe4m3/seed1550": {
+   "tiles": 337,
+   "families": {
+    "subnormal": {
+     "results": 30720,
+     "inexact": 15358,
+     "toward_zero": 10444,
+     "away_from_zero": 4914,
+     "max_error_over_norm": "7.302236e-04",
+     "max_error_over_norm_log2": -11
+    },
+    "uniform": {
+     "results": 100352,
+     "inexact": 50174,
+     "toward_zero": 33392,
+     "away_from_zero": 16782,
+     "max_error_over_norm": "1.068255e-03",
+     "max_error_over_norm_log2": -10
+    },
+    "mixed_exponents": {
+     "results": 8192,
+     "inexact": 8192,
+     "toward_zero": 4898,
+     "away_from_zero": 3294,
+     "max_error_over_norm": "4.847881e-04",
+     "max_error_over_norm_log2": -11
+    },
+    "catastrophic_cancellation": {
+     "results": 16384,
+     "inexact": 14952,
+     "toward_zero": 14952,
+     "away_from_zero": 0,
+     "max_error_over_norm": "1.389118e-05",
+     "max_error_over_norm_log2": -16
+    },
+    "precision_ladder": {
+     "results": 15872,
+     "inexact": 2432,
+     "toward_zero": 1216,
+     "away_from_zero": 1216,
+     "max_error_over_norm": "1.068001e-04",
+     "max_error_over_norm_log2": -14
+    },
+    "truncation_pileup": {
+     "results": 1024,
+     "inexact": 520,
+     "toward_zero": 260,
+     "away_from_zero": 260,
+     "max_error_over_norm": "3.300230e-03",
+     "max_error_over_norm_log2": -9
+    }
+   },
+   "checker_sha256": "dbc0f67f8da266aa626284584b4d84c116297e7e5a38675e6fced7e6f3fce167"
+  }
+ },
+ "tight_control": {
+  "e4m3": {
+   "constants": {
+    "denominator": "2^14",
+    "rounding_allowances": 34,
+    "flush_noise": "2^23"
+   },
+   "guarded_results": 164352,
+   "failures": 296,
+   "failures_by_family": {
+    "subnormal": 0,
+    "uniform": 0,
+    "mixed_exponents": 0,
+    "catastrophic_cancellation": 0,
+    "precision_ladder": 0,
+    "truncation_pileup": 296
+   }
+  },
+  "e5m2": {
+   "constants": {
+    "denominator": "2^14",
+    "rounding_allowances": 34,
+    "flush_noise": "2^23"
+   },
+   "guarded_results": 188928,
+   "failures": 72,
+   "failures_by_family": {
+    "subnormal": 0,
+    "uniform": 0,
+    "mixed_exponents": 0,
+    "catastrophic_cancellation": 0,
+    "precision_ladder": 0,
+    "truncation_pileup": 72
+   }
+  }
+ },
+ "check_totals": {
+  "runs": 16,
+  "guarded_results": 2760704,
+  "failures": 0
+ }
+}

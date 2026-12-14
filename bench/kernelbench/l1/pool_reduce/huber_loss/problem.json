@@ -1,0 +1,64 @@
+{
+  "schema": "kcert.kernelbench-problem/v1",
+  "problem_id": "kernelbench/level1/96_HuberLoss",
+  "upstream": {
+    "repository": "https://github.com/ScalingIntelligence/KernelBench",
+    "commit": "423217d9fda91e0c2d67e4a43bf62f96f6d104f1",
+    "source_path": "KernelBench/level1/96_HuberLoss.py",
+    "source_sha256": "51a7c78a527206ba8da2b24cbbfd3c8a043146a9d690d4304c5e95a199425747",
+    "license": "MIT",
+    "license_sha256": "fb5917dd8e4476fa75e89ef6f03dccf07d4859636bc23c7db50e6c0413887b9e",
+    "evaluator_path": "src/kernelbench/eval.py",
+    "evaluator_sha256": "b42ce1268ec64ee7274db307ab98945c1e868792b54689554014b28c41787ee6"
+  },
+  "benchmark": {
+    "dtype": "float32",
+    "predictions_shape": [
+      32768,
+      32768
+    ],
+    "targets_shape": [
+      32768,
+      32768
+    ],
+    "inputs": "predictions = rand * scale with one scalar scale = rand(()); targets = rand",
+    "output_shape": [],
+    "operator": "torch.nn.functional.smooth_l1_loss(predictions, targets) (beta = 1.0, mean reduction)",
+    "input_bytes": 8589934592
+  },
+  "numerical_contract": {
+    "source": "fixed four-stage FP32 tree (the #268 hinge-loss tree): 128 x 8192 zero-initialized folds of 1024 Huber terms (256 rows, then 4 adjacent columns), 8192 increasing-row folds of 128 partials, 128 folds of 64 sums, one increasing fold of 128 sums, one correctly rounded FP32 division by 2^30",
+    "term": "PyTorch CUDA smooth_l1: z = |p - t|; z < beta ? 0.5 * z * z / beta : z - 0.5 * beta, beta = 1. Source: d = p + t * (-1); z = d <= +0 ? d * (-1) : d; beta > z ? ((0.5 * z) * z) / beta : z + (-0.5). Each operation is one nearest-even FP32 operation in PyTorch order; the negations are exact, so d is the rounded p - t and z + (-0.5) the rounded z - 0.5 for every non-NaN result; NaN propagates. Public intake refuses arith.subf, so the source spells each subtraction as addition of the negation",
+    "source_bound": "every term is nonnegative (z - 0.5 >= 0.5 on the linear branch), so without overflow the tree sum differs from the exact sum of the same rounded terms by at most gamma_1340 = 1340u/(1-1340u) < 7.99e-5 relative (u = 2^-24): 1023 + 127 + 63 + 127 rounded additions on every leaf-to-root path; division by 2^30 is exact unless the result is subnormal",
+    "upstream_criterion": {
+      "rtol": 0.0001,
+      "atol": 0.0001,
+      "equal_nan": false
+    },
+    "boundary": "The upstream operator does not specify a CUDA reduction tree. KDSL proves each stage exact against its own source; finite comparison to the actual pinned Model is separate evidence."
+  },
+  "formal_scope": {
+    "small_tree": [
+      2,
+      4,
+      8,
+      4,
+      [
+        2
+      ]
+    ],
+    "original_tree": [
+      128,
+      256,
+      32768,
+      4,
+      [
+        8192,
+        128
+      ]
+    ],
+    "stage_generator": "workload.stages",
+    "kernel_specific_production_proofs": false
+  },
+  "starting_revision": "ab752a87"
+}

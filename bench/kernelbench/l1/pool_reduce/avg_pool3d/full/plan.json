@@ -1,0 +1,6 @@
+{
+  "passes": [
+    {"name": "loop.unroll_hint", "sites": [24, 2, 0], "integers": [27], "strings": []},
+    {"name": "loop.map_output_folds_tiled", "sites": [24], "integers": [512, 512, 16], "strings": ["static_launch"]}
+  ]
+}

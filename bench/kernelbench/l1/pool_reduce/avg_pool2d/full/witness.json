@@ -1,0 +1,138 @@
+{
+  "arguments": [
+    {
+      "allocation": 0,
+      "extent": 4294967296
+    },
+    {
+      "allocation": 1,
+      "extent": 35426304
+    },
+    {
+      "integer": 0
+    }
+  ],
+  "allocations": [
+    {
+      "identity": 0,
+      "base": 68719476736,
+      "virtual_base": 68719476736,
+      "size": 17179869216,
+      "live": true,
+      "readable": true,
+      "writable": false,
+      "buffer": {
+        "kind": "segments",
+        "segments": [
+          {
+            "size": 17179869184,
+            "buffer": {
+              "kind": "pattern",
+              "bytes": [
+                0
+              ]
+            }
+          },
+          {
+            "size": 32,
+            "buffer": {
+              "kind": "pattern",
+              "bytes": [
+                208
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "identity": 1,
+      "base": 137438953472,
+      "virtual_base": 137438953472,
+      "size": 141705248,
+      "live": true,
+      "readable": false,
+      "writable": true,
+      "buffer": {
+        "kind": "segments",
+        "segments": [
+          {
+            "size": 141705216,
+            "buffer": {
+              "kind": "pattern",
+              "bytes": [
+                165
+              ]
+            }
+          },
+          {
+            "size": 32,
+            "buffer": {
+              "kind": "pattern",
+              "bytes": [
+                209
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "identity": 2,
+      "base": 206158430208,
+      "virtual_base": 206158430208,
+      "size": 19,
+      "live": true,
+      "readable": true,
+      "writable": false,
+      "bytes": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18
+      ]
+    }
+  ],
+  "windows": [
+    {
+      "identity": 0,
+      "start": 0,
+      "count": 32
+    },
+    {
+      "identity": 0,
+      "start": 17179869184,
+      "count": 32
+    },
+    {
+      "identity": 1,
+      "start": 0,
+      "count": 32
+    },
+    {
+      "identity": 1,
+      "start": 141705216,
+      "count": 32
+    },
+    {
+      "identity": 2,
+      "start": 0,
+      "count": 19
+    }
+  ]
+}

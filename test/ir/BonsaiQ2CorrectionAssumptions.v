@@ -1,0 +1,12 @@
+Require Import Kcert.Analyses.integer.BonsaiQ2Correction.
+Print Assumptions Kcert.Analyses.integer.BonsaiQ2Correction.q2_unsigned_codes.
+Print Assumptions Kcert.Analyses.integer.BonsaiQ2Correction.q2_unsigned_codes_check.
+Print Assumptions Kcert.Analyses.integer.BonsaiQ2Correction.q2_unsigned_codes_checked.
+Print Assumptions Kcert.Analyses.integer.BonsaiQ2Correction.q2_unsigned_byte.
+Print Assumptions Kcert.Analyses.integer.BonsaiQ2Correction.q2_bias_terms.
+Print Assumptions Kcert.Analyses.integer.BonsaiQ2Correction.q2_dp4a_bias_correction.
+Require Import Kcert.Analyses.integer.BonsaiQ2Deferred.
+Print Assumptions Kcert.Analyses.integer.BonsaiQ2Deferred.q2_dp4a_deferred_step.
+Print Assumptions Kcert.Analyses.integer.BonsaiQ2Deferred.q2_deferred_fold.
+Print Assumptions Kcert.Analyses.integer.BonsaiQ2Deferred.q2_decoded_fold.
+Print Assumptions Kcert.Analyses.integer.BonsaiQ2Deferred.q2_deferred_fold_correct.

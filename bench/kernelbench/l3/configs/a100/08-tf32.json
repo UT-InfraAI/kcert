@@ -1,0 +1,133 @@
+{
+ "n": 8,
+ "name": "ResNetBasicBlock",
+ "track": "tf32",
+ "window": "xgpu-a100",
+ "source": "kdv:xgpu-wave0/pairs20/op-08/beam.json",
+ "compiler": {
+  "label": "main-04697f77c",
+  "sha256": "b6c2422caba2cc4bc91ec7d80d2c131d0b6af93bad67f5ecfdd1bdf337f38468"
+ },
+ "env": {
+  "KDSL_L3_RESIDUAL_ONEPASS": "1"
+ },
+ "decision": "win",
+ "model_tier": "loose",
+ "ratios": {
+  "1907": {
+   "graphs": 1.1136,
+   "events": 1.3961,
+   "host": 1.354
+  },
+  "1234": {
+   "graphs": 1.1167,
+   "events": 1.3987,
+   "host": 1.3423
+  }
+ },
+ "medians_ms": {
+  "1907": {
+   "graphs": {
+    "kdsl": 1.33376,
+    "eager": 3.026944,
+    "eager_tf32": 3.023872,
+    "compile": 1.485312
+   },
+   "events": {
+    "kdsl": 1.375232,
+    "eager": 3.112448,
+    "eager_tf32": 3.148288,
+    "compile": 1.92
+   },
+   "host": {
+    "kdsl": 1.400612,
+    "eager": 3.109839,
+    "eager_tf32": 3.132896,
+    "compile": 1.896438
+   }
+  },
+  "1234": {
+   "graphs": {
+    "kdsl": 1.333248,
+    "eager": 3.026432,
+    "eager_tf32": 3.024896,
+    "compile": 1.488896
+   },
+   "events": {
+    "kdsl": 1.375232,
+    "eager": 3.121664,
+    "eager_tf32": 3.145216,
+    "compile": 1.923584
+   },
+   "host": {
+    "kdsl": 1.396921,
+    "eager": 3.09975,
+    "eager_tf32": 3.122981,
+    "compile": 1.875083
+   }
+  }
+ },
+ "errors": [
+  {
+   "seed": 1907,
+   "guards_intact": true,
+   "class": {
+    "eager_tf32": 29.571802
+   },
+   "fp64": 30.416867,
+   "state_class": {
+    "eager_tf32": 0.136921
+   },
+   "fp32_vs_fp64": 0.022728,
+   "eager_tf32_vs_fp64": 17.515356,
+   "state_fp64": 0.147317,
+   "state_fp32_vs_fp64": 0.000279,
+   "state_eager_tf32_vs_fp64": 0.1475,
+   "premise_check": {
+    "premise": "(|x| < 2^54, no-subnormal), declared per stage",
+    "stage_inputs_checked": 4,
+    "words_checked": 33656512,
+    "violations": 0,
+    "flagged_views": 0,
+    "flags_set": 0,
+    "max_abs": 5.167616844177246
+   }
+  },
+  {
+   "seed": 1234,
+   "guards_intact": true,
+   "class": {
+    "eager_tf32": 31.836751
+   },
+   "fp64": 30.23377,
+   "state_class": {
+    "eager_tf32": 0.136875
+   },
+   "fp32_vs_fp64": 0.022402,
+   "eager_tf32_vs_fp64": 16.662556,
+   "state_fp64": 0.145989,
+   "state_fp32_vs_fp64": 0.000279,
+   "state_eager_tf32_vs_fp64": 0.147344,
+   "premise_check": {
+    "premise": "(|x| < 2^54, no-subnormal), declared per stage",
+    "stage_inputs_checked": 4,
+    "words_checked": 33656512,
+    "violations": 0,
+    "flagged_views": 0,
+    "flags_set": 0,
+    "max_abs": 5.224271774291992
+   }
+  }
+ ],
+ "groups": [
+ {"count":1,"first":0,"plan":{"block":256,"chunk":64,"grid":3456,"kind":"conv_tf32","pass":"contraction.tf32_window_narrow"}},
+ {"count":1,"first":1,"plan":{"block":128,"grid":1728,"kind":"elementwise"}},
+ {"count":1,"first":2,"plan":{"base":[256,"two_pass","contiguous"],"block":32,"chunking":"strided4","fused_update":true,"kind":"bn_stats","map":"tiled","moments":"shifted","reduce_unroll":0,"split":512,"unroll":4}},
+ {"count":2,"first":3,"plan":{"block":1024,"grid":3456,"kind":"bn_apply","vector":true}},
+ {"count":1,"first":5,"plan":{"block":256,"chunk":64,"grid":216,"kind":"conv_tf32","pass":"contraction.tf32_window_narrow"}},
+ {"count":1,"first":6,"plan":{"base":[256,"two_pass","contiguous"],"block":32,"chunking":"strided4","kind":"bn_stats","map":"tiled","moments":"shifted","reduce_unroll":0,"split":512,"unroll":4}},
+ {"count":1,"first":7,"plan":{"block":256,"kind":"conv_direct","tile":[8,64,8,8,64,2,1]}},
+ {"count":1,"first":8,"plan":{"base":[256,"two_pass","contiguous"],"block":32,"chunking":"strided4","fused_update":true,"kind":"bn_stats","map":"tiled","moments":"shifted","reduce_unroll":0,"split":512,"unroll":4}},
+ {"count":4,"first":9,"plan":{"counts":[1,3],"kind":"inline","plans":[{"block":512,"grid":15680,"kind":"bn_apply","vector":true},{"block":512,"grid":15680,"kind":"bn_apply","vector":true}],"producers":[9]}}
+ ]
+}

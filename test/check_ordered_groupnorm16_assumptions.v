@@ -1,0 +1,9 @@
+Require Import Kcert.Core.WgmmaOrderedGroupNorm16.
+Print Assumptions Kcert.Core.WgmmaOrderedGroupNorm16.gn16_cached_words_match_source.
+Print Assumptions Kcert.Core.WgmmaOrderedGroupNorm16.gn16_retained_word_matches_source.
+Print Assumptions Kcert.Core.WgmmaOrderedGroupNorm16.gn16_quad_address_aligned.
+Print Assumptions Kcert.Core.WgmmaOrderedGroupNorm16.gn16_quad_stays_in_group.
+Print Assumptions Kcert.Core.WgmmaOrderedGroupNorm16.gn16_group_owners_do_not_share_words.
+Print Assumptions Kcert.Core.WgmmaOrderedGroupNorm16.gn16_caller_activity.
+Print Assumptions Kcert.Core.WgmmaOrderedGroupNorm16.gn16_stats_words_match_source.
+Print Assumptions Kcert.Core.WgmmaOrderedGroupNorm16.gn16_stats_caller_activity.

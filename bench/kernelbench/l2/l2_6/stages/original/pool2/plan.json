@@ -1,0 +1,28 @@
+[
+ [
+  "loop.unroll_hint",
+  [
+   16,
+   3,
+   0
+  ],
+  [
+   8
+  ],
+  []
+ ],
+ [
+  "loop.map_output_folds_tiled",
+  [
+   16
+  ],
+  [
+   2048,
+   128,
+   2
+  ],
+  [
+   "static_launch"
+  ]
+ ]
+]

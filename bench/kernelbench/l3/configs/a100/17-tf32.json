@@ -1,0 +1,136 @@
+{
+ "n": 17,
+ "name": "SqueezeNetFireModule",
+ "track": "tf32",
+ "window": "i1366",
+ "source": "kdv:issue-1366/after/17/beam.json",
+ "compiler": {
+  "label": "main-8d0155a0",
+  "sha256": "2238c0740795feac7b573a92ee562a36e7cc8e010a6e0e58abcb34cb8c37761e"
+ },
+ "env": {},
+ "decision": "win",
+ "model_tier": "loose",
+ "ratios": {
+  "1907": {
+   "graphs": 1.1246,
+   "events": 1.0809,
+   "host": 1.0877
+  },
+  "1234": {
+   "graphs": 1.1178,
+   "events": 1.0746,
+   "host": 1.0831
+  }
+ },
+ "medians_ms": {
+  "1907": {
+   "graphs": {
+    "kdsl": 9.36704,
+    "eager": 24.909312,
+    "eager_tf32": 24.920064,
+    "compile": 10.672128,
+    "kdsl_paired": {
+     "eager": 9.265152,
+     "eager_tf32": 9.296896,
+     "compile": 9.48992
+    }
+   },
+   "events": {
+    "kdsl": 10.116096,
+    "eager": 25.079808,
+    "eager_tf32": 25.129984,
+    "compile": 11.173888,
+    "kdsl_paired": {
+     "eager": 10.027008,
+     "eager_tf32": 10.0608,
+     "compile": 10.337792
+    }
+   },
+   "host": {
+    "kdsl": 10.088699,
+    "eager": 25.082684,
+    "eager_tf32": 25.174097,
+    "compile": 11.075503,
+    "kdsl_paired": {
+     "eager": 10.006449,
+     "eager_tf32": 10.072622,
+     "compile": 10.182498
+    }
+   }
+  },
+  "1234": {
+   "graphs": {
+    "kdsl": 9.41056,
+    "eager": 24.928767,
+    "eager_tf32": 24.923137,
+    "compile": 10.69056,
+    "kdsl_paired": {
+     "eager": 9.352192,
+     "eager_tf32": 9.3312,
+     "compile": 9.56416
+    }
+   },
+   "events": {
+    "kdsl": 10.139648,
+    "eager": 25.107968,
+    "eager_tf32": 25.191423,
+    "compile": 11.1232,
+    "kdsl_paired": {
+     "eager": 10.064384,
+     "eager_tf32": 10.097152,
+     "compile": 10.351104
+    }
+   },
+   "host": {
+    "kdsl": 10.143521,
+    "eager": 25.087277,
+    "eager_tf32": 25.21484,
+    "compile": 11.109954,
+    "kdsl_paired": {
+     "eager": 10.07479,
+     "eager_tf32": 10.126001,
+     "compile": 10.257653
+    }
+   }
+  }
+ },
+ "errors": [
+  {
+   "seed": 1907,
+   "guards_intact": true,
+   "class": {
+    "eager_tf32": 3.430379
+   },
+   "fp64": 3.430071,
+   "state_class": {
+    "eager_tf32": 0.0
+   },
+   "fp32_vs_fp64": 0.00133,
+   "eager_tf32_vs_fp64": 0.001327,
+   "state_fp64": 0.0,
+   "state_fp32_vs_fp64": 0.0,
+   "state_eager_tf32_vs_fp64": 0.0
+  },
+  {
+   "seed": 1234,
+   "guards_intact": true,
+   "class": {
+    "eager_tf32": 3.288714
+   },
+   "fp64": 3.288216,
+   "state_class": {
+    "eager_tf32": 0.0
+   },
+   "fp32_vs_fp64": 0.001302,
+   "eager_tf32_vs_fp64": 0.001357,
+   "state_fp64": 0.0,
+   "state_fp32_vs_fp64": 0.0,
+   "state_eager_tf32_vs_fp64": 0.0
+  }
+ ],
+ "groups": [
+ {"count":2,"first":0,"plan":{"block":256,"grid":1728,"kind":"conv_folds"}},
+ {"count":5,"first":2,"plan":{"branches":[{"block":256,"kind":"conv_direct","tile":[16,32,8,16,32,4,1]},{"block":512,"chunk":64,"grid":864,"kind":"conv_tf32","pass":"contraction.tf32_mma"}],"kind":"cat_slots"}}
+ ]
+}

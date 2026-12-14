@@ -1,0 +1,8 @@
+From Kcert.Emit Require Import NormalizedPrinter.
+Print Assumptions Kcert.Emit.NormalizedPrinter.normalized_tuple_if_shapeb.
+Print Assumptions Kcert.Emit.NormalizedPrinter.normalized_value_if_shapeb.
+Print Assumptions Kcert.Emit.NormalizedPrinter.normalized_tuple_if_shape_sound.
+Print Assumptions Kcert.Emit.NormalizedPrinter.normalized_tuple_if_decoded_ids.
+Print Assumptions Kcert.Emit.NormalizedPrinter.normalized_print_tuple_if.
+Print Assumptions Kcert.Emit.NormalizedPrinter.normalized_tuple_if_print_shape.
+Print Assumptions Kcert.Emit.NormalizedPrinter.normalized_print_value_if.

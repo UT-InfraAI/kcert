@@ -1,0 +1,121 @@
+{
+ "n": 6,
+ "name": "GoogleNetInceptionModule",
+ "track": "tf32",
+ "class": "tf32",
+ "window": "i1426/l3",
+ "source": "i1426/l3/6/beam.json",
+ "compiler": {
+  "executable_sha256": "825936fe43fe42866857a162ae11e9cffd4d4870331b97f7901696466b7bbf54",
+  "profile": "h100@v0"
+ },
+ "code": "c9b0e36ff-main+2a99725b7",
+ "decision": "below",
+ "model_tier": "tight",
+ "ratios": {
+  "1907": {
+   "events": 0.6862,
+   "graphs": 0.679,
+   "host": 0.6848
+  },
+  "1234": {
+   "events": 0.6862,
+   "graphs": 0.6787,
+   "host": 0.6848
+  }
+ },
+ "medians_ms": {
+  "1907": {
+   "events": {
+    "kdsl": 6.746432,
+    "eager": 8.464816,
+    "eager_tf32": 8.478288,
+    "compile": 4.62944
+   },
+   "graphs": {
+    "kdsl": 6.618064,
+    "eager": 8.384768,
+    "eager_tf32": 8.385888,
+    "compile": 4.493664
+   },
+   "host": {
+    "kdsl": 6.758674,
+    "eager": 8.473893,
+    "eager_tf32": 8.482309,
+    "compile": 4.628384
+   }
+  },
+  "1234": {
+   "events": {
+    "kdsl": 6.745616,
+    "eager": 8.46368,
+    "eager_tf32": 8.474656,
+    "compile": 4.629104
+   },
+   "graphs": {
+    "kdsl": 6.619584,
+    "eager": 8.382912,
+    "eager_tf32": 8.381296,
+    "compile": 4.492928
+   },
+   "host": {
+    "kdsl": 6.762417,
+    "eager": 8.474405,
+    "eager_tf32": 8.481605,
+    "compile": 4.6312
+   }
+  }
+ },
+ "errors": [
+  {
+   "seed": 1907,
+   "guards_intact": true,
+   "class": {
+    "eager_tf32": 0.842713
+   },
+   "state_class": {
+    "eager_tf32": 0.0
+   },
+   "fp64": 6.090567,
+   "state_fp64": 0.0,
+   "fp32_vs_fp64": 0.011712,
+   "state_fp32_vs_fp64": 0.0,
+   "eager_tf32_vs_fp64": 6.090567,
+   "state_eager_tf32_vs_fp64": 0.0
+  },
+  {
+   "seed": 1234,
+   "guards_intact": true,
+   "class": {
+    "eager_tf32": 0.811763
+   },
+   "state_class": {
+    "eager_tf32": 0.0
+   },
+   "fp64": 6.022791,
+   "state_fp64": 0.0,
+   "fp32_vs_fp64": 0.012274,
+   "state_fp32_vs_fp64": 0.0,
+   "eager_tf32_vs_fp64": 6.022791,
+   "state_eager_tf32_vs_fp64": 0.0
+  }
+ ],
+ "arithmetic": [
+  "tf32"
+ ],
+ "run": {
+  "env": {
+   "KDSL_L3_WGMMA": "1"
+  },
+  "beam_py": "beam.py --problem 6 --tracks tf32 --strict-from <path> --class-references --rounds 3 --budget-minutes 30"
+ },
+ "rewrites": {
+  "hoisted": 0,
+  "counters": 0,
+  "concat_recurrences": 0,
+  "dead": 0
+ },
+ "groups": [
+ {"count":8,"first":0,"plan":{"branches":[{"block":256,"fold":true,"grid":7840,"kind":"conv_1x1_tf32"},{"block":256,"chunk":192,"grid":864,"kind":"conv_tf32","pass":"contraction.tf32_window_prerounded"},{"block":256,"chunk":48,"grid":216,"kind":"conv_tf32","pass":"contraction.tf32_window_prerounded"},{"block":256,"chunk":64,"grid":864,"kind":"conv_tf32","pass":"contraction.tf32_mma"}],"kind":"cat_slots","modes":["copy","pitched","copy","copy"],"others":[{"block":256,"fold":true,"grid":3920,"kind":"conv_1x1_tf32","pad":true},{"batch":"all","block":256,"kind":"conv_grouped_gemm","tile":[16,64,8,16,64,2,1]},{"block":512,"groups":216,"kind":"pool","launch":"static_launch","layout":"plane","map":"tiled","narrow":true,"omax":true,"out_unroll":2,"tiles":49,"unroll":0}]}}
+ ]
+}

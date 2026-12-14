@@ -1,0 +1,48 @@
+{
+  "schema": "kcert.kernelbench-problem/v1",
+  "problem_id": "kernelbench/level1/36_RMSNorm_",
+  "upstream": {
+    "repository": "https://github.com/ScalingIntelligence/KernelBench",
+    "commit": "423217d9fda91e0c2d67e4a43bf62f96f6d104f1",
+    "source_path": "KernelBench/level1/36_RMSNorm_.py",
+    "source_sha256": "8f6ee1b9ee212f3cee1069eff2b7935482713c99596b1024801868065e5a2b1d",
+    "license": "MIT",
+    "license_sha256": "fb5917dd8e4476fa75e89ef6f03dccf07d4859636bc23c7db50e6c0413887b9e",
+    "evaluator_path": "src/kernelbench/eval.py",
+    "evaluator_sha256": "b42ce1268ec64ee7274db307ab98945c1e868792b54689554014b28c41787ee6"
+  },
+  "benchmark": {
+    "dtype": "float32",
+    "shape": [
+      112,
+      64,
+      512,
+      512
+    ],
+    "reduction_dimension": 1,
+    "eps": 1e-05,
+    "eps_fp32_bits": "0x3727C5AC",
+    "input_bytes": 7516192768,
+    "output_bytes": 7516192768
+  },
+  "numerical_contract": {
+    "source": "per (batch, position): zero-initialized FP32 sum of x*x in increasing feature order; one strict FP32 division by the feature count, one FP32 addition of fp32(1e-5), one strict nearest-even FP32 sqrt; then one strict FP32 division of every feature value; no reassociation, reciprocal substitution or fast-math",
+    "upstream_criterion": {
+      "rtol": 0.0001,
+      "atol": 0.0001,
+      "equal_nan": false
+    },
+    "boundary": "PyTorch does not specify its CUDA reduction tree. Finite comparison to the actual pinned Model is separate from the KDSL exact source-refinement proof; no universal PyTorch equivalence is claimed."
+  },
+  "formal_scope": {
+    "small_source_capacity": [
+      2,
+      4,
+      5
+    ],
+    "full_fixture_generator": "workload.fixture",
+    "source": "source.mlir",
+    "contract": "contract.json",
+    "kernel_specific_production_proofs": false
+  }
+}

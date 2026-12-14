@@ -1,0 +1,32 @@
+module attributes {gpu.container_module} {
+  gpu.module @device {
+    gpu.func @kernelbench_irregular_matmul(%a: memref<10xf32>,
+        %b: memref<15xf32>, %c: memref<6xf32>,
+        %active_m: index, %active_n: index, %active_k: index) kernel
+        attributes {known_grid_size = array<i32: 1, 1, 1>, known_block_size = array<i32: 1, 1, 1>} {
+      %zero = arith.constant 0 : index
+      %one = arith.constant 1 : index
+      %k = arith.constant 5 : index
+      %n = arith.constant 3 : index
+      %initial = arith.constant 0.0 : f32
+      scf.for %row = %zero to %active_m step %one {
+        %a_base = arith.muli %row, %k : index
+        %c_base = arith.muli %row, %n : index
+        scf.for %column = %zero to %n step %one {
+          %dot = scf.for %inner = %zero to %active_k step %one iter_args(%carry = %initial) -> (f32) {
+            %a_index = arith.addi %a_base, %inner : index
+            %b_base = arith.muli %inner, %n : index
+            %b_index = arith.addi %b_base, %column : index
+            %av = memref.load %a[%a_index] : memref<10xf32>
+            %bv = memref.load %b[%b_index] : memref<15xf32>
+            %next = math.fma %av, %bv, %carry : f32
+            scf.yield %next : f32
+          }
+          %c_index = arith.addi %c_base, %column : index
+          memref.store %dot, %c[%c_index] : memref<6xf32>
+        }
+      }
+      gpu.return
+    }
+  }
+}

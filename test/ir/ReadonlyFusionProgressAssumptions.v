@@ -1,0 +1,93 @@
+
+From Kcert.Analyses Require Import scheduling.InferredThreadReplay.
+Print Assumptions Kcert.Analyses.scheduling.InferredThreadReplay.parameter_environments_agree_on_reads.
+Print Assumptions Kcert.Analyses.scheduling.InferredThreadReplay.fixed_views_agreement_under_equal_bindings.
+Print Assumptions Kcert.Analyses.scheduling.InferredThreadReplay.read_event_one_allocation.
+Print Assumptions Kcert.Analyses.scheduling.InferredThreadReplay.structured_part_inferred_read_views.
+Print Assumptions Kcert.Analyses.scheduling.InferredThreadReplay.inferred_thread_read_observation.
+Print Assumptions Kcert.Analyses.scheduling.InferredThreadReplay.inferred_thread_step_replay.
+Print Assumptions Kcert.Analyses.scheduling.InferredThreadReplay.inferred_thread_step_frames.
+
+From Kcert.Analyses Require Import prefix.InferredPrefixCursor.
+Print Assumptions Kcert.Analyses.prefix.InferredPrefixCursor.thread_step_checked_context.
+Print Assumptions Kcert.Analyses.prefix.InferredPrefixCursor.noninternal_step_finishes.
+Print Assumptions Kcert.Analyses.prefix.InferredPrefixCursor.inferred_prefix_memory.
+Print Assumptions Kcert.Analyses.prefix.InferredPrefixCursor.inferred_prefix_cursor.
+Print Assumptions Kcert.Analyses.prefix.InferredPrefixCursor.inferred_prefix_cursor_initial.
+Print Assumptions Kcert.Analyses.prefix.InferredPrefixCursor.inferred_prefix_cursor_zero.
+Print Assumptions Kcert.Analyses.prefix.InferredPrefixCursor.inferred_prefix_cursor_step.
+Print Assumptions Kcert.Analyses.prefix.InferredPrefixCursor.inferred_prefix_cursor_enabled.
+Print Assumptions Kcert.Analyses.prefix.InferredPrefixCursor.inferred_prefix_cursor_follows_actual_step.
+Print Assumptions Kcert.Analyses.prefix.InferredPrefixCursor.inferred_prefix_cursor_follows_actual_prefix.
+Print Assumptions Kcert.Analyses.prefix.InferredPrefixCursor.inferred_prefix_cursor_boundary.
+Print Assumptions Kcert.Analyses.prefix.InferredPrefixCursor.inferred_prefix_cursor_complete.
+Print Assumptions Kcert.Analyses.prefix.InferredPrefixCursor.inferred_prefix_cursor_complete_in_fragment.
+Print Assumptions Kcert.Analyses.prefix.InferredPrefixCursor.inferred_prefix_cursor_fragment_enabled.
+Print Assumptions Kcert.Analyses.prefix.InferredPrefixCursor.InferredPrefixCursor.
+
+From Kcert.Analyses Require Import execution.PendingWriteFrame.
+Print Assumptions Kcert.Analyses.execution.PendingWriteFrame.pending_write_frame.
+Print Assumptions Kcert.Analyses.execution.PendingWriteFrame.pending_write_frame_refl.
+Print Assumptions Kcert.Analyses.execution.PendingWriteFrame.pending_write_frame_empty.
+Print Assumptions Kcert.Analyses.execution.PendingWriteFrame.pending_write_frame_headers.
+Print Assumptions Kcert.Analyses.execution.PendingWriteFrame.reference_trace_pull_memory_event.
+Print Assumptions Kcert.Analyses.execution.PendingWriteFrame.reference_memory_event_unique.
+Print Assumptions Kcert.Analyses.execution.PendingWriteFrame.pending_write_frame_discharge.
+Print Assumptions Kcert.Analyses.execution.PendingWriteFrame.pending_write_frame_step.
+Print Assumptions Kcert.Analyses.execution.PendingWriteFrame.reference_trace_reflects_read.
+Print Assumptions Kcert.Analyses.execution.PendingWriteFrame.pending_write_frame_read.
+Print Assumptions Kcert.Analyses.execution.PendingWriteFrame.collective_memory_reference_event.
+Print Assumptions Kcert.Analyses.execution.PendingWriteFrame.pending_write_frame_collective_replay.
+Print Assumptions Kcert.Analyses.execution.PendingWriteFrame.pending_access_independentb.
+Print Assumptions Kcert.Analyses.execution.PendingWriteFrame.pending_access_independentb_spec.
+
+From Kcert.Test.ir Require Import InferredPrefixCursorRegression.
+Print Assumptions Kcert.Test.ir.InferredPrefixCursorRegression.cursor_origin.
+Print Assumptions Kcert.Test.ir.InferredPrefixCursorRegression.cursor_root.
+Print Assumptions Kcert.Test.ir.InferredPrefixCursorRegression.cursor_start.
+Print Assumptions Kcert.Test.ir.InferredPrefixCursorRegression.cursor_end.
+Print Assumptions Kcert.Test.ir.InferredPrefixCursorRegression.cursor_finish_memory.
+Print Assumptions Kcert.Test.ir.InferredPrefixCursorRegression.cursor_parameters.
+Print Assumptions Kcert.Test.ir.InferredPrefixCursorRegression.cursor_initial_environment.
+Print Assumptions Kcert.Test.ir.InferredPrefixCursorRegression.actual_fused_phase_completes_with_input_and_output_parameters.
+Print Assumptions Kcert.Test.ir.InferredPrefixCursorRegression.cursor_actual_prefix.
+Print Assumptions Kcert.Test.ir.InferredPrefixCursorRegression.cursor_finite_checks.
+Print Assumptions Kcert.Test.ir.InferredPrefixCursorRegression.complete_prefix_supplies_the_shared_cursor.
+Print Assumptions Kcert.Test.ir.InferredPrefixCursorRegression.suspended_run.
+Print Assumptions Kcert.Test.ir.InferredPrefixCursorRegression.suspended_control.
+Print Assumptions Kcert.Test.ir.InferredPrefixCursorRegression.suspended_memory.
+Print Assumptions Kcert.Test.ir.InferredPrefixCursorRegression.actual_thirty_step_prefix_is_suspended_inside_the_fused_phase.
+Print Assumptions Kcert.Test.ir.InferredPrefixCursorRegression.cursor_peer_memory.
+Print Assumptions Kcert.Test.ir.InferredPrefixCursorRegression.actual_fused_prefix_has_sixty_seven_steps.
+Print Assumptions Kcert.Test.ir.InferredPrefixCursorRegression.suspended_cursor.
+Print Assumptions Kcert.Test.ir.InferredPrefixCursorRegression.suspended_reduction_completes_after_peer_output_and_scratch_writes.
+Print Assumptions Kcert.Test.ir.InferredPrefixCursorRegression.suspended_reduction_completes_in_an_actual_outer_continuation.
+
+From Kcert.Test.ir Require Import PendingWriteFrameRegression.
+Print Assumptions Kcert.Test.ir.PendingWriteFrameRegression.left_event.
+Print Assumptions Kcert.Test.ir.PendingWriteFrameRegression.right_event.
+Print Assumptions Kcert.Test.ir.PendingWriteFrameRegression.pending_pair.
+Print Assumptions Kcert.Test.ir.PendingWriteFrameRegression.write_left.
+Print Assumptions Kcert.Test.ir.PendingWriteFrameRegression.write_right.
+Print Assumptions Kcert.Test.ir.PendingWriteFrameRegression.stored_memory.
+Print Assumptions Kcert.Test.ir.PendingWriteFrameRegression.left_memory.
+Print Assumptions Kcert.Test.ir.PendingWriteFrameRegression.pair_memory.
+Print Assumptions Kcert.Test.ir.PendingWriteFrameRegression.right_memory.
+Print Assumptions Kcert.Test.ir.PendingWriteFrameRegression.reversed_memory.
+Print Assumptions Kcert.Test.ir.PendingWriteFrameRegression.actual_left_event.
+Print Assumptions Kcert.Test.ir.PendingWriteFrameRegression.actual_right_event.
+Print Assumptions Kcert.Test.ir.PendingWriteFrameRegression.actual_right_after_left.
+Print Assumptions Kcert.Test.ir.PendingWriteFrameRegression.actual_left_after_right.
+Print Assumptions Kcert.Test.ir.PendingWriteFrameRegression.actual_pending_pair.
+Print Assumptions Kcert.Test.ir.PendingWriteFrameRegression.pending_stores_have_disjoint_byte_ranges.
+Print Assumptions Kcert.Test.ir.PendingWriteFrameRegression.delayed_pair_retains_all_headers.
+Print Assumptions Kcert.Test.ir.PendingWriteFrameRegression.the_second_store_can_discharge_first.
+Print Assumptions Kcert.Test.ir.PendingWriteFrameRegression.completing_the_remaining_store_restores_whole_memory_equivalence.
+Print Assumptions Kcert.Test.ir.PendingWriteFrameRegression.overlapping_reads_cannot_cross_a_pending_publication.
+Print Assumptions Kcert.Test.ir.PendingWriteFrameRegression.input_event.
+Print Assumptions Kcert.Test.ir.PendingWriteFrameRegression.input_reads_are_independent_of_all_pending_scratch.
+Print Assumptions Kcert.Test.ir.PendingWriteFrameRegression.physical_input_thread.
+Print Assumptions Kcert.Test.ir.PendingWriteFrameRegression.ahead_input_step.
+Print Assumptions Kcert.Test.ir.PendingWriteFrameRegression.ahead_input_thread.
+Print Assumptions Kcert.Test.ir.PendingWriteFrameRegression.actual_later_phase_load_completes.
+Print Assumptions Kcert.Test.ir.PendingWriteFrameRegression.later_phase_load_replays_with_identical_control_and_observation.

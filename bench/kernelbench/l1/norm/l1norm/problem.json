@@ -1,0 +1,47 @@
+{
+  "schema": "kcert.kernelbench-problem/v1",
+  "problem_id": "kernelbench/level1/38_L1Norm_",
+  "upstream": {
+    "repository": "https://github.com/ScalingIntelligence/KernelBench",
+    "commit": "423217d9fda91e0c2d67e4a43bf62f96f6d104f1",
+    "source_path": "KernelBench/level1/38_L1Norm_.py",
+    "source_sha256": "02d29f98ba28001a4274fe713bf0b985ffc088aef1e83581ad11e4dbe239dfda",
+    "license": "MIT",
+    "license_sha256": "fb5917dd8e4476fa75e89ef6f03dccf07d4859636bc23c7db50e6c0413887b9e",
+    "evaluator_path": "src/kernelbench/eval.py",
+    "evaluator_sha256": "b42ce1268ec64ee7274db307ab98945c1e868792b54689554014b28c41787ee6"
+  },
+  "benchmark": {
+    "dtype": "float32",
+    "shape": [
+      32768,
+      65535
+    ],
+    "reduction_dimension": 1,
+    "keepdim": true,
+    "operator": "x / torch.mean(torch.abs(x), dim=1, keepdim=True)",
+    "input_bytes": 8589803520,
+    "output_bytes": 8589803520,
+    "input_distribution": "torch.rand: independent uniform FP32 [0,1)"
+  },
+  "numerical_contract": {
+    "source": "row block [257,255]; increasing-fold FP32 magnitude sums per column, increasing-column FP32 sum of the partials, one FP32 division by 65535, then one FP32 division per element; +0 initial carries; no reassociation or fast math",
+    "upstream_criterion": {
+      "rtol": 0.0001,
+      "atol": 0.0001,
+      "equal_nan": false
+    },
+    "boundary": "PyTorch does not specify its CUDA reduction tree. Finite comparison with the actual pinned Model is separate from the exact KDSL source-refinement proofs; no universal equivalence to every PyTorch reduction order is claimed."
+  },
+  "formal_scope": {
+    "small_source_capacity": [
+      3,
+      4,
+      5
+    ],
+    "full_fixture_generator": "workload.sources",
+    "pipeline": "runtime.compiler.pipeline.SourcePipeline over three exact sessions",
+    "kernel_specific_production_proofs": false
+  },
+  "starting_revision": "56af9fe77d77508f1bc65398b0af0a6eda5c4cd8"
+}

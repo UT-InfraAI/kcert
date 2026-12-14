@@ -1,0 +1,4 @@
+# Optional dependencies for the `examples/agents/` optimization harness.
+anthropic>=0.40.0
+boto3>=1.34.0
+torch>=2.1.0

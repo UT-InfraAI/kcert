@@ -1,0 +1,4 @@
+make -f Makefile.coq
+make[1]: Entering directory '<workspace>/kdsl-awq-proof-resume/production'
+make[2]: Nothing to be done for 'real-all'.
+make[1]: Leaving directory '<workspace>/kdsl-awq-proof-resume/production'

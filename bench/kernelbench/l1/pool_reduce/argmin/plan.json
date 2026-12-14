@@ -1,0 +1,15 @@
+{
+  "problem": "kernelbench/level1/52_Argmin_over_a_dimension",
+  "source_shape": [128, 4096, 4095],
+  "source_fixture": "study.full_fixture(4096): fixture(FULL, compact=True) with 4096-byte allocation guards",
+  "source_sha256": "8ec8fd3e86332f3996efed390bb91edce6bb2359d5682df404cbb3c934b4147b",
+  "passes": [
+    {"name": "loop.unroll_hint", "version": 1, "sites": [7, 2, 2], "integers": [64]},
+    {"name": "loop.map_output_folds_tiled", "version": 1, "sites": [7], "integers": [128, 256, 16]}
+  ],
+  "expected_launch": {"grid_dim": [2048, 1, 1], "block_dim": [256, 1, 1]},
+  "resources": {"reg_count": 32, "stack_bytes": 0, "static_smem_bytes": 0, "local_bytes": 0},
+  "numerical_policy": "exact",
+  "study_plan": "u64",
+  "template": "The selected plan of the Argmax package (bench/problems/kernelbench_argmax/optimizations/output_folds/plan.json), unchanged"
+}

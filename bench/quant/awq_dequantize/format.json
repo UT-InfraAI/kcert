@@ -1,0 +1,55 @@
+{
+  "schema": "kcert.awq-format/v1",
+  "status": "intake-pending",
+  "shape": {
+    "K": 256,
+    "N": 8,
+    "group_size": 128
+  },
+  "qweight": {
+    "shape": [
+      256,
+      1
+    ],
+    "storage": "i32"
+  },
+  "qzeros": {
+    "shape": [
+      2,
+      1
+    ],
+    "storage": "i32",
+    "encoding": "direct unsigned zero point, without offset"
+  },
+  "scales": {
+    "shape": [
+      2,
+      8
+    ],
+    "storage": "f16"
+  },
+  "output": {
+    "shape": [
+      256,
+      8
+    ],
+    "storage": "f16"
+  },
+  "logical_lane_to_nibble": [
+    0,
+    4,
+    1,
+    5,
+    2,
+    6,
+    3,
+    7
+  ],
+  "rounding": "integer difference converted exactly; nearest-even multiplication in output format; empty fast-math flags",
+  "reference": {
+    "repository": "https://github.com/vllm-project/vllm",
+    "revision": "93d2cab35e8ae66bbaa1dea1c077986d5a79eb80",
+    "path": "vllm/model_executor/layers/quantization/awq_triton.py",
+    "sha256": "7d11fdad7e630d2a90b5d99cad7c31b4fb501222b14d474f900266b6f5bfce78"
+  }
+}

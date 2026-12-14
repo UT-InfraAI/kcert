@@ -1,0 +1,98 @@
+# Build platform wheels bundling the compiled native `source_core` checker.
+# Triggered via manual workflow_dispatch.
+name: release-wheels
+
+on:
+  workflow_dispatch:
+
+env:
+  # Required for actions/checkout on SHA-256 Git repositories.
+  GIT_DEFAULT_HASH: sha256
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux-wheel:
+    name: Build Linux wheel (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+            platform_tag: manylinux_2_39_x86_64
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+            platform_tag: manylinux_2_39_aarch64
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Install system prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential curl xz-utils unzip pkg-config libgmp-dev bubblewrap
+
+      - name: Install pinned Rocq/OCaml proof toolchain
+        env:
+          KCERT_TOOLCHAIN_ROOT: ${{ runner.temp }}/kcert-toolchains
+          KCERT_JOBS: 4
+        run: |
+          bash scripts/install_toolchain.sh proof
+
+      - name: Build proofs, run audit, and compile sealed native source_core
+        env:
+          KCERT_TOOLCHAIN_ROOT: ${{ runner.temp }}/kcert-toolchains
+        run: |
+          export OPAMROOT="$KCERT_TOOLCHAIN_ROOT/opam"
+          eval "$("$KCERT_TOOLCHAIN_ROOT/bin/opam" env --switch=kcert --set-switch --shell=sh)"
+          python3 -B scripts/merge_gate.py --with-freeze --jobs 4
+
+      - name: Build platform wheel bundling source_core
+        run: |
+          python3 -m pip install --upgrade pip wheel setuptools
+          python3 scripts/build_wheel.py \
+            --source-core outputs/public-native/source_core \
+            --platform-tag "${{ matrix.platform_tag }}" \
+            --out-dir dist
+
+      - name: Smoke-test installed wheel outside repository checkout
+        run: |
+          python3 -m venv "${{ runner.temp }}/wheel-venv"
+          "${{ runner.temp }}/wheel-venv/bin/pip" install --no-deps dist/kcert-*.whl numpy
+          cd "${{ runner.temp }}"
+          "${{ runner.temp }}/wheel-venv/bin/python" -c "
+          import kcert, kcert.doctor as doc, runtime.toolchain as tc
+          p, src = doc.default_checker()
+          assert src == 'wheel:kcert/_bin', (p, src)
+          assert p.is_file(), p
+          assert tc.PINS.is_file(), tc.PINS
+          assert doc.default_pins().is_file(), doc.default_pins()
+          print('Bundled source_core and pins verified:', p, src, tc.PINS)
+          "
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kcert-wheel-${{ matrix.arch }}
+          path: dist/
+
+  publish-release:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build-linux-wheel
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist-all
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist-all/*

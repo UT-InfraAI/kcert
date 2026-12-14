@@ -1,0 +1,76 @@
+{
+  "schema": "kcert.kernelbench-problem/v1",
+  "problem_id": "kernelbench/level1/99_TripletMarginLoss",
+  "upstream": {
+    "repository": "https://github.com/ScalingIntelligence/KernelBench",
+    "commit": "423217d9fda91e0c2d67e4a43bf62f96f6d104f1",
+    "source_path": "KernelBench/level1/99_TripletMarginLoss.py",
+    "source_sha256": "07fce40303b9ba5fdc3e5b6ae61c35ed47ac291e9e0f4e62c21a8ba2763cea0c",
+    "license": "MIT",
+    "license_sha256": "fb5917dd8e4476fa75e89ef6f03dccf07d4859636bc23c7db50e6c0413887b9e",
+    "evaluator_path": "src/kernelbench/eval.py",
+    "evaluator_sha256": "b42ce1268ec64ee7274db307ab98945c1e868792b54689554014b28c41787ee6"
+  },
+  "benchmark": {
+    "dtype": "float32",
+    "anchor_shape": [
+      32768,
+      8192
+    ],
+    "positive_shape": [
+      32768,
+      8192
+    ],
+    "negative_shape": [
+      32768,
+      8192
+    ],
+    "inputs": "anchor = rand * scale with one scalar scale = rand(()); positive = rand; negative = rand",
+    "output_shape": [],
+    "operator": "torch.nn.TripletMarginLoss(margin=1.0)(anchor, positive, negative)",
+    "pytorch_formula": "mean(clamp_min(margin + d(a, p) - d(a, n), 0)), d(x, y) = vector_norm(x - y + eps, 2, -1), eps = 1e-6 (float32 0x358637BD)",
+    "input_bytes": 3221225472
+  },
+  "numerical_contract": {
+    "source": "fixed 5-stage FP32 chain: 32768 x 16 zero-initialized two-carry folds of 512 squared terms per distance (128 steps of 4 adjacent columns, owner stride 64 columns); per row two increasing folds of 16 partials, two sqrt.rn roots, (1 + d_pos) + d_neg*(-1) and clamp_min(., 0); 1024 increasing-row folds of 32, 32 increasing-row folds of 32 values; one increasing fold of 32 sums and one correctly rounded FP32 division by 32768",
+    "term": "t = (a + y*(-1)) + eps, t*t: an exact negation, two rounded additions and one rounded multiplication; bitwise equal to the rounded ((a - y) + eps)^2 that PyTorch defines for every non-NaN result; NaN propagates. Public intake refuses arith.subf, so the source spells each subtraction as addition of the negation",
+    "clamp": "select(0 > g, +0, g): bitwise equal to clamp_min(g, 0) = (g < 0 ? 0 : g), including -0 and NaN",
+    "source_bound": "every squared term is nonnegative, so without overflow each row sum is within gamma_526 = 526u/(1-526u) relative of the exact sum of the same rounded terms (u = 2^-24), and each distance within gamma_526/2 + u after sqrt.rn. The loss subtracts two distances, so its absolute error is bounded by (d_pos + d_neg)(gamma_526/2 + u) plus two roundings, not by a relative bound: about 1.2e-3 in the worst case for distances near 37, above the evaluator tolerance. Losses are nonnegative, so the mean path adds at most gamma_93 relative (93 rounded additions); division by 2^15 is exact unless subnormal. Meeting the criterion is a finite measurement (#243), as for PyTorch itself",
+    "row_sum_rounded_additions": 526,
+    "mean_rounded_additions": 93,
+    "upstream_criterion": {
+      "rtol": 0.0001,
+      "atol": 0.0001,
+      "equal_nan": false
+    },
+    "boundary": "The upstream operator does not specify a CUDA reduction tree. KDSL proves each stage exact against its own source; finite comparison to the actual pinned Model is separate evidence."
+  },
+  "formal_scope": {
+    "small_tree": [
+      4,
+      32,
+      2,
+      4,
+      2,
+      2,
+      [
+        2
+      ]
+    ],
+    "original_tree": [
+      32768,
+      8192,
+      16,
+      4,
+      2,
+      128,
+      [
+        1024,
+        32
+      ]
+    ],
+    "stage_generator": "workload.stages",
+    "kernel_specific_production_proofs": false
+  },
+  "starting_revision": "f39ecd2c"
+}

@@ -1,0 +1,132 @@
+{
+ "n": 33,
+ "name": "VanillaRNN",
+ "track": "strict",
+ "class": "strict",
+ "window": "i1425/l3",
+ "source": "i1425/l3/33/beam.json",
+ "compiler": {
+  "executable_sha256": "09415afea69c728bc483bc1b58d37486d13056db8b0e8b5ace7acef372dae6f7",
+  "profile": "h100@v0"
+ },
+ "code": {
+  "main": "664346b09185440c50c6e0400aab031090b6b4eb",
+  "branch": "claude/gh200-gemm",
+  "branch_commit": "ab46915a6",
+  "tree": "repo93 (clean main 664346b09, hash-checked, fresh extraction) with the branch's l3-autotune plans.py, wgmma_rne.py and hopper_fp32.py layered on top (the only differing files)",
+  "runs_changed_files": [
+   "study/compiler_requests/l3-autotune/plans.py",
+   "study/compiler_requests/l3-autotune/wgmma_rne.py",
+   "study/compiler_requests/l3-autotune/hopper_fp32.py"
+  ],
+  "compiler_sha256": "09415afea69c728bc483bc1b58d37486d13056db8b0e8b5ace7acef372dae6f7",
+  "profile": "h100@v0",
+  "settings": "KDSL_L3_HOPPER_FP32=1 beam.py --tracks strict --class-references --start <the record configuration, configs/NN-strict.json> --rounds 3; #1 --budget-minutes 25; #2 --budget-minutes 35; #3 --budget-minutes 35; #33 --budget-minutes 30; same-window control (ctl/): the record configuration re-checked and confirmed, --start <it> --rounds 0, same hold, tree and compiler (the #1 and #33 controls ran with the branch's earlier commit b3be80cdc, whose moves differ but whose lowering of the record configurations is the same)",
+  "window": "GH200 cluster node, one hold, 2026-11-30 01:23-02:09 UTC; seeds 1907 and 1234"
+ },
+ "decision": "parity",
+ "model_tier": "tight",
+ "ratios": {
+  "1907": {
+   "events": 0.9821,
+   "graphs": 0.9715,
+   "host": 0.9822
+  },
+  "1234": {
+   "events": 0.9835,
+   "graphs": 0.9733,
+   "host": 0.9838
+  }
+ },
+ "medians_ms": {
+  "1907": {
+   "events": {
+    "kdsl": 7.042688,
+    "eager_fp32": 6.916528,
+    "compile_fp32": 6.94416
+   },
+   "graphs": {
+    "kdsl": 7.023888,
+    "eager_fp32": 6.837056,
+    "compile_fp32": 6.823952
+   },
+   "host": {
+    "kdsl": 7.047779,
+    "eager_fp32": 6.922275,
+    "compile_fp32": 6.943844
+   }
+  },
+  "1234": {
+   "events": {
+    "kdsl": 7.030768,
+    "eager_fp32": 6.915056,
+    "compile_fp32": 6.941808
+   },
+   "graphs": {
+    "kdsl": 7.017616,
+    "eager_fp32": 6.84048,
+    "compile_fp32": 6.830272
+   },
+   "host": {
+    "kdsl": 7.037826,
+    "eager_fp32": 6.923907,
+    "compile_fp32": 6.944067
+   }
+  }
+ },
+ "errors": [
+  {
+   "seed": 1907,
+   "guards_intact": true,
+   "class": {
+    "fp32": 0.030571,
+    "compile_fp32": 0.030571
+   },
+   "state_class": {
+    "fp32": 0.001164
+   },
+   "fp64": 0.030395,
+   "state_fp64": 0.064103,
+   "fp32_vs_fp64": 0.037604,
+   "state_fp32_vs_fp64": 0.063963,
+   "eager_tf32_vs_fp64": 3.441664,
+   "state_eager_tf32_vs_fp64": 4.389372
+  },
+  {
+   "seed": 1234,
+   "guards_intact": true,
+   "class": {
+    "fp32": 0.036746,
+    "compile_fp32": 0.036746
+   },
+   "state_class": {
+    "fp32": 0.00102
+   },
+   "fp64": 0.031795,
+   "state_fp64": 0.086006,
+   "fp32_vs_fp64": 0.049141,
+   "state_fp32_vs_fp64": 0.085884,
+   "eager_tf32_vs_fp64": 3.204174,
+   "state_eager_tf32_vs_fp64": 5.16591
+  }
+ ],
+ "run": {
+  "env": {
+   "KDSL_L3_HOPPER_FP32": "1"
+  },
+  "beam_py": "beam.py --tracks strict --class-references --start <the record configuration> --rounds 3 (#1425: the h100@v0 strict FP32 GEMM moves of l3-autotune/hopper_fp32.py) --budget-minutes 30"
+ },
+ "rewrites": {
+  "hoisted": 0,
+  "counters": 0,
+  "concat_recurrences": 0,
+  "dead": 0
+ },
+ "groups": [
+ {"count":1,"first":0,"plan":{"block":512,"grid":1728,"kind":"elementwise"}},
+ {"count":1,"first":1,"plan":{"block":256,"grid":6912,"kind":"cat","mode":"gather"}},
+ {"count":1,"first":2,"plan":{"kind":"gemm_tiles","tile":[128,128,16,32,64,4,2]}},
+ {"count":1,"first":3,"plan":{"block":256,"grid":1728,"kind":"elementwise"}},
+ {"count":1,"first":4,"plan":{"body":"fma","kind":"gemm_splitk","partials":[128,128,8,64,64,4,2],"reduce":[1,1024],"slices":2}}
+ ]
+}

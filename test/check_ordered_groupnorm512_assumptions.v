@@ -1,0 +1,3 @@
+Require Import Kcert.Core.WgmmaOrderedGroupNorm512.
+Print Assumptions Kcert.Core.WgmmaOrderedGroupNorm512.gn512_address_stays_in_group.
+Print Assumptions Kcert.Core.WgmmaOrderedGroupNorm512.gn512_cached_statistics_preserve_order.

@@ -1,0 +1,77 @@
+{
+  "schema": "kcert.kernelbench-problem/v1",
+  "problem_id": "kernelbench/level1/87_conv_pointwise_2D",
+  "upstream": {
+    "repository": "https://github.com/ScalingIntelligence/KernelBench",
+    "commit": "423217d9fda91e0c2d67e4a43bf62f96f6d104f1",
+    "source_path": "KernelBench/level1/87_conv_pointwise_2D.py",
+    "source_sha256": "5608fbde926998ce10992790b9c1b09a15481cbd005472b0ad54d70db41eb1d8",
+    "license": "MIT",
+    "license_sha256": "fb5917dd8e4476fa75e89ef6f03dccf07d4859636bc23c7db50e6c0413887b9e",
+    "evaluator_path": "src/kernelbench/eval.py",
+    "evaluator_sha256": "b42ce1268ec64ee7274db307ab98945c1e868792b54689554014b28c41787ee6"
+  },
+  "benchmark": {
+    "dtype": "float32",
+    "input_shape": [
+      16,
+      64,
+      1024,
+      1024
+    ],
+    "weight_shape": [
+      128,
+      64,
+      1,
+      1
+    ],
+    "output_shape": [
+      16,
+      128,
+      1024,
+      1024
+    ],
+    "module": "nn.Conv2d(64, 128, kernel_size=1, stride=1, padding=0, bias=False)",
+    "input_distribution": "torch.rand (uniform [0,1))",
+    "weight_state": "default nn.Conv2d initialization on the CPU after torch.manual_seed(42) and torch.cuda.manual_seed(42), as eval.set_seed(seed_num=42); then moved to the device",
+    "input_bytes": 4294967296,
+    "output_bytes": 8589934592,
+    "fma_count": 137438953472,
+    "pinned_precision_modes": {
+      "evaluator_sets": "nothing: no allow_tf32, cudnn.benchmark, cudnn.deterministic or float32 matmul precision setting anywhere in KernelBench 423217d9",
+      "torch.backends.cudnn.allow_tf32": true,
+      "torch.backends.cudnn.conv.fp32_precision": "tf32",
+      "torch.backends.cuda.matmul.allow_tf32": false,
+      "torch.backends.cudnn.benchmark": false,
+      "torch.backends.cudnn.deterministic": false,
+      "consequence": "eager cuDNN dispatches cutlass_80_tensorop_s1688gemm_256x64_16x4_nn_align4 (TF32 tensor cores, m16n8k8); warmed torch.compile wraps cutlass_80_tensorop_s1688gemm_128x128_16x5_tn_align4 in two Triton layout copies"
+    },
+    "secondary_precision_modes": {
+      "torch.backends.cudnn.allow_tf32": false,
+      "consequence": "cuDNN _5x_cudnn_ampere_scudnn_128x64_relu_interior_nn_v1 (FP32 SIMT)"
+    }
+  },
+  "numerical_contract": {
+    "source": "per output, a +0 FP32 accumulator updated by 64 single-rounding FP32 FMAs acc = fma(rna(w[oc,ic]), rna(x[b,ic,h,w]), acc) in increasing ic, rna = tf32-rna/v1",
+    "policy": "a100-tf32-mma/v1",
+    "upstream_criterion": {
+      "rtol": 0.0001,
+      "atol": 0.0001,
+      "equal_nan": false
+    },
+    "pytorch_correspondence": "Measured, not proved: under the pinned defaults the reference runs TF32 tensor cores; the strict FP32 result (TF32 off) fails the pinned criterion against it on 315,616,397 of 2,147,483,648 outputs (seed 42 input).",
+    "boundary": "source_api_tf32_mma_refinement bounds every native word against the TF32 source chain; no universal PyTorch equivalence is claimed."
+  },
+  "formal_scope": {
+    "small_source_capacity": {
+      "rows": 32,
+      "out_channels": 16,
+      "in_channels": 8,
+      "length": 70
+    },
+    "full_fixture_generator": "workload.original_fixture",
+    "source": "source.mlir",
+    "contract": "contract.json",
+    "kernel_specific_production_proofs": false
+  }
+}

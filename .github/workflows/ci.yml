@@ -1,0 +1,95 @@
+# CPU-only checks, triggered via manual workflow_dispatch. They need neither the
+# Rocq toolchain nor a GPU.
+#
+# The full proof gate (scripts/merge_gate.py: proof build, assumption audit,
+# native public compiler build) stays local, because it needs the pinned Rocq
+# and OCaml toolchain and the shared proof cache. See docs/TRUST_BOUNDARY.md.
+name: ci
+
+on:
+  workflow_dispatch:
+
+env:
+  # Required for actions/checkout on SHA-256 Git repositories.
+  GIT_DEFAULT_HASH: sha256
+
+permissions:
+  contents: read
+
+jobs:
+  policy:
+    name: Source policy checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - name: Protected paths match the manifest
+        run: python -B ci/check_protected_paths.py
+      - name: No Admitted or admit
+        run: python -B ci/check_admitted.py
+      - name: No new upward layer imports
+        run: python -B ci/check_layers.py
+      - name: Public repository hygiene
+        run: python -B ci/check_public_hygiene.py
+      - name: Extraction directives match the allow-list
+        run: python -B ci/check_extraction.py
+      - name: No axiom declarations
+        run: python -B ci/hardware_axioms.py --declarations-only
+      - name: kcert import isolation check
+        run: python -B -m unittest discover -s test/session -p 'test_import_isolation.py'
+
+  local-tests:
+    name: pytest test/local (CPU, no proof compiler, no torch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+          cache: pip
+          cache-dependency-path: .github/requirements-local.txt
+      - name: Install CPU Python packages
+        run: python -m pip install -r .github/requirements-local.txt
+      - name: Run local tests
+        env:
+          CUDA_VISIBLE_DEVICES: ""
+        # GPU tests skip themselves without a device. Only the three files in
+        # local-tests-torch import torch, so this job does not install it.
+        # Deselected:
+        # - test_shared_audit_cache publish test: it compiles with rocq/coqc.
+        run: >
+          python -B -m pytest -q -p no:cacheprovider test/local
+          --ignore test/local/test_l2_phase_order_trace.py
+          --ignore test/local/test_l3_eager_stage_kwargs.py
+          --ignore test/local/test_l3_premise_check.py
+          --deselect test/local/test_shared_audit_cache.py::SharedCacheTests::test_publish_is_explicit_and_exception_discards
+
+  local-tests-torch:
+    name: pytest test/local, torch tests (CPU)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+          cache: pip
+          cache-dependency-path: |
+            .github/requirements-local.txt
+            .github/requirements-torch.txt
+      - name: Install CPU Python packages
+        run: python -m pip install -r .github/requirements-local.txt -r .github/requirements-torch.txt
+      - name: Run torch tests
+        env:
+          CUDA_VISIBLE_DEVICES: ""
+        run: >
+          python -B -m pytest -q -p no:cacheprovider
+          test/local/test_l2_phase_order_trace.py
+          test/local/test_l3_eager_stage_kwargs.py
+          test/local/test_l3_premise_check.py

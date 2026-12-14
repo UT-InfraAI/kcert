@@ -1,0 +1,4703 @@
+{
+ "rule": "A100 Level 3 rule (MODEL_SWEEP.md): per seed and scope, faster same-class FP32 torch / KDSL; win > 1.00 everywhere, parity >= 0.95 everywhere, else below",
+ "seeds": [
+  1907,
+  1234
+ ],
+ "scopes": [
+  "events",
+  "graphs",
+  "host"
+ ],
+ "models": [
+  {
+   "n": 1,
+   "name": "MLP",
+   "decision": "win",
+   "ratios": {
+    "1907": {
+     "events": 1.0800139154343174,
+     "graphs": 1.066808171358899,
+     "host": 1.0772480560825621
+    },
+    "1234": {
+     "events": 1.0791765475522783,
+     "graphs": 1.067088467532903,
+     "host": 1.0780417851736979
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "events": {
+      "kdsl": 3.545583963394165,
+      "eager_fp32": 3.8292800188064575,
+      "compile_fp32": 3.882352113723755
+     },
+     "graphs": {
+      "kdsl": 3.5291519165039062,
+      "eager_fp32": 3.7659679651260376,
+      "compile_fp32": 3.764928102493286
+     },
+     "host": {
+      "kdsl": 3.560465,
+      "eager_fp32": 3.835504,
+      "compile_fp32": 3.881456
+     }
+    },
+    "1234": {
+     "events": {
+      "kdsl": 3.5456960201263428,
+      "eager_fp32": 3.8264319896698,
+      "compile_fp32": 3.8738880157470703
+     },
+     "graphs": {
+      "kdsl": 3.5251359939575195,
+      "eager_fp32": 3.7690399885177612,
+      "compile_fp32": 3.761631965637207
+     },
+     "host": {
+      "kdsl": 3.554993,
+      "eager_fp32": 3.832431,
+      "compile_fp32": 3.878831
+     }
+    }
+   },
+   "model_gate": true,
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "search_ms": 3.563392013311386,
+   "config_summary": "gemm_splitk x3",
+   "source": "vista-gh200/evidence/i1425/l3/1",
+   "compiler": {
+    "executable_sha256": "09415afea69c728bc483bc1b58d37486d13056db8b0e8b5ace7acef372dae6f7",
+    "profile": "h100@v0"
+   },
+   "search_budget_seconds": 1500.0,
+   "reason": null,
+   "code": {
+    "main": "664346b09185440c50c6e0400aab031090b6b4eb",
+    "branch": "claude/gh200-gemm",
+    "branch_commit": "ab46915a6",
+    "tree": "repo93 (clean main 664346b09, hash-checked, fresh extraction) with the branch's l3-autotune plans.py, wgmma_rne.py and hopper_fp32.py layered on top (the only differing files)",
+    "runs_changed_files": [
+     "study/compiler_requests/l3-autotune/plans.py",
+     "study/compiler_requests/l3-autotune/wgmma_rne.py",
+     "study/compiler_requests/l3-autotune/hopper_fp32.py"
+    ],
+    "compiler_sha256": "09415afea69c728bc483bc1b58d37486d13056db8b0e8b5ace7acef372dae6f7",
+    "profile": "h100@v0",
+    "settings": "KDSL_L3_HOPPER_FP32=1 beam.py --tracks strict --class-references --start <the record configuration, configs/NN-strict.json> --rounds 3; #1 --budget-minutes 25; #2 --budget-minutes 35; #3 --budget-minutes 35; #33 --budget-minutes 30; same-window control (ctl/): the record configuration re-checked and confirmed, --start <it> --rounds 0, same hold, tree and compiler (the #1 and #33 controls ran with the branch's earlier commit b3be80cdc, whose moves differ but whose lowering of the record configurations is the same)",
+    "window": "GH200 cluster node, one hold, 2026-11-30 01:23-02:09 UTC; seeds 1907 and 1234"
+   },
+   "premise_check": [
+    {
+     "seed": 1907,
+     "premise": "none: no premised stage",
+     "stage_inputs_checked": 0,
+     "words_checked": 0,
+     "violations": 0,
+     "flagged_views": 0,
+     "flags_set": 0,
+     "max_abs": 0.0
+    },
+    {
+     "seed": 1234,
+     "premise": "none: no premised stage",
+     "stage_inputs_checked": 0,
+     "words_checked": 0,
+     "violations": 0,
+     "flagged_views": 0,
+     "flags_set": 0,
+     "max_abs": 0.0
+    }
+   ],
+   "same_window_control": {
+    "about": "the standing record configuration re-checked and confirmed in the same window, tree and compiler (beam.py --start <it> --rounds 0)",
+    "source": "vista-gh200/evidence/i1425/ctl/1",
+    "decision": "parity",
+    "model_tier": "tight",
+    "min_ratio": 0.9552,
+    "config_summary": "gemm_splitk x1, gemm_tiles x2",
+    "candidate_over_control": {
+     "1907": {
+      "events": 1.1176,
+      "graphs": 1.1175,
+      "host": 1.1117
+     },
+     "1234": {
+      "events": 1.113,
+      "graphs": 1.1147,
+      "host": 1.113
+     }
+    },
+    "min": 1.1117
+   },
+   "superseded": {
+    "decision": "below",
+    "source": "vista-gh200/evidence/l3-gh200/1"
+   },
+   "config": {
+    "file": "configs/01-strict.json",
+    "sha256": "8dbb927f7f973cc6ef2d9bc37f7fd737c608923eeceef57fadcf71e6acf43287",
+    "groups": 3
+   }
+  },
+  {
+   "n": 2,
+   "name": "ShallowWideMLP",
+   "decision": "parity",
+   "ratios": {
+    "1907": {
+     "events": 0.9684148505393452,
+     "graphs": 0.9657551387701642,
+     "host": 0.9685381357447678
+    },
+    "1234": {
+     "events": 0.9708459585374708,
+     "graphs": 0.9661787910980556,
+     "host": 0.9700428834455083
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "events": {
+      "kdsl": 11.176400184631348,
+      "eager_fp32": 10.823391914367676,
+      "compile_fp32": 10.869584083557129
+     },
+     "graphs": {
+      "kdsl": 11.155904293060303,
+      "eager_fp32": 10.780240058898926,
+      "compile_fp32": 10.773871898651123
+     },
+     "host": {
+      "kdsl": 11.184048,
+      "eager_fp32": 10.832177,
+      "compile_fp32": 10.862481
+     }
+    },
+    "1234": {
+     "events": {
+      "kdsl": 11.165520191192627,
+      "eager_fp32": 10.84000015258789,
+      "compile_fp32": 10.867712020874023
+     },
+     "graphs": {
+      "kdsl": 11.14803171157837,
+      "eager_fp32": 10.779311656951904,
+      "compile_fp32": 10.770991802215576
+     },
+     "host": {
+      "kdsl": 11.175408,
+      "eager_fp32": 10.840625,
+      "compile_fp32": 10.873618
+     }
+    }
+   },
+   "model_gate": true,
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "search_ms": 11.158511996269226,
+   "config_summary": "gemm_splitk x3",
+   "source": "vista-gh200/evidence/i1425/l3/2",
+   "compiler": {
+    "executable_sha256": "09415afea69c728bc483bc1b58d37486d13056db8b0e8b5ace7acef372dae6f7",
+    "profile": "h100@v0"
+   },
+   "search_budget_seconds": 2100.0,
+   "reason": null,
+   "code": {
+    "main": "664346b09185440c50c6e0400aab031090b6b4eb",
+    "branch": "claude/gh200-gemm",
+    "branch_commit": "ab46915a6",
+    "tree": "repo93 (clean main 664346b09, hash-checked, fresh extraction) with the branch's l3-autotune plans.py, wgmma_rne.py and hopper_fp32.py layered on top (the only differing files)",
+    "runs_changed_files": [
+     "study/compiler_requests/l3-autotune/plans.py",
+     "study/compiler_requests/l3-autotune/wgmma_rne.py",
+     "study/compiler_requests/l3-autotune/hopper_fp32.py"
+    ],
+    "compiler_sha256": "09415afea69c728bc483bc1b58d37486d13056db8b0e8b5ace7acef372dae6f7",
+    "profile": "h100@v0",
+    "settings": "KDSL_L3_HOPPER_FP32=1 beam.py --tracks strict --class-references --start <the record configuration, configs/NN-strict.json> --rounds 3; #1 --budget-minutes 25; #2 --budget-minutes 35; #3 --budget-minutes 35; #33 --budget-minutes 30; same-window control (ctl/): the record configuration re-checked and confirmed, --start <it> --rounds 0, same hold, tree and compiler (the #1 and #33 controls ran with the branch's earlier commit b3be80cdc, whose moves differ but whose lowering of the record configurations is the same)",
+    "window": "GH200 cluster node, one hold, 2026-11-30 01:23-02:09 UTC; seeds 1907 and 1234"
+   },
+   "premise_check": [
+    {
+     "seed": 1907,
+     "premise": "none: no premised stage",
+     "stage_inputs_checked": 0,
+     "words_checked": 0,
+     "violations": 0,
+     "flagged_views": 0,
+     "flags_set": 0,
+     "max_abs": 0.0
+    },
+    {
+     "seed": 1234,
+     "premise": "none: no premised stage",
+     "stage_inputs_checked": 0,
+     "words_checked": 0,
+     "violations": 0,
+     "flagged_views": 0,
+     "flags_set": 0,
+     "max_abs": 0.0
+    }
+   ],
+   "same_window_control": {
+    "about": "the standing record configuration re-checked and confirmed in the same window, tree and compiler (beam.py --start <it> --rounds 0)",
+    "source": "vista-gh200/evidence/i1425/ctl/2",
+    "decision": "below",
+    "model_tier": "tight",
+    "min_ratio": 0.8741,
+    "config_summary": "gemm_tiles x3",
+    "candidate_over_control": {
+     "1907": {
+      "events": 1.1036,
+      "graphs": 1.1039,
+      "host": 1.104
+     },
+     "1234": {
+      "events": 1.1053,
+      "graphs": 1.1056,
+      "host": 1.1051
+     }
+    },
+    "min": 1.1036
+   },
+   "superseded": {
+    "decision": "below",
+    "source": "vista-gh200/evidence/l3-gh200/2"
+   },
+   "config": {
+    "file": "configs/02-strict.json",
+    "sha256": "2b5c9ba8dc6b33df29b8cb7ac3cea227460936b2390c472810e259ed649f2cc3",
+    "groups": 3
+   }
+  },
+  {
+   "n": 3,
+   "name": "DeepNarrowMLP",
+   "decision": "win",
+   "ratios": {
+    "1907": {
+     "events": 1.1102942840817382,
+     "graphs": 1.045086594799675,
+     "host": 1.1037714135203989
+    },
+    "1234": {
+     "events": 1.1114271500462238,
+     "graphs": 1.0455780587673298,
+     "host": 1.1070170464102578
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "events": {
+      "kdsl": 1.6431679725646973,
+      "eager_fp32": 1.8606399893760681,
+      "compile_fp32": 1.824400007724762
+     },
+     "graphs": {
+      "kdsl": 1.5990560054779053,
+      "eager_fp32": 1.7701760530471802,
+      "compile_fp32": 1.6711519956588745
+     },
+     "host": {
+      "kdsl": 1.655321,
+      "eager_fp32": 1.86332,
+      "compile_fp32": 1.827096
+     }
+    },
+    "1234": {
+     "events": {
+      "kdsl": 1.6538879871368408,
+      "eager_fp32": 1.871504008769989,
+      "compile_fp32": 1.8381760120391846
+     },
+     "graphs": {
+      "kdsl": 1.6077919602394104,
+      "eager_fp32": 1.7817440032958984,
+      "compile_fp32": 1.6810719966888428
+     },
+     "host": {
+      "kdsl": 1.664632,
+      "eager_fp32": 1.875128,
+      "compile_fp32": 1.842776
+     }
+    }
+   },
+   "model_gate": true,
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "search_ms": 1.675167990848422,
+   "config_summary": "gemm_splitk x16, gemm_tiles x1",
+   "source": "vista-gh200/evidence/i1425/l3/3",
+   "compiler": {
+    "executable_sha256": "09415afea69c728bc483bc1b58d37486d13056db8b0e8b5ace7acef372dae6f7",
+    "profile": "h100@v0"
+   },
+   "search_budget_seconds": 2100.0,
+   "reason": null,
+   "code": {
+    "main": "664346b09185440c50c6e0400aab031090b6b4eb",
+    "branch": "claude/gh200-gemm",
+    "branch_commit": "ab46915a6",
+    "tree": "repo93 (clean main 664346b09, hash-checked, fresh extraction) with the branch's l3-autotune plans.py, wgmma_rne.py and hopper_fp32.py layered on top (the only differing files)",
+    "runs_changed_files": [
+     "study/compiler_requests/l3-autotune/plans.py",
+     "study/compiler_requests/l3-autotune/wgmma_rne.py",
+     "study/compiler_requests/l3-autotune/hopper_fp32.py"
+    ],
+    "compiler_sha256": "09415afea69c728bc483bc1b58d37486d13056db8b0e8b5ace7acef372dae6f7",
+    "profile": "h100@v0",
+    "settings": "KDSL_L3_HOPPER_FP32=1 beam.py --tracks strict --class-references --start <the record configuration, configs/NN-strict.json> --rounds 3; #1 --budget-minutes 25; #2 --budget-minutes 35; #3 --budget-minutes 35; #33 --budget-minutes 30; same-window control (ctl/): the record configuration re-checked and confirmed, --start <it> --rounds 0, same hold, tree and compiler (the #1 and #33 controls ran with the branch's earlier commit b3be80cdc, whose moves differ but whose lowering of the record configurations is the same)",
+    "window": "GH200 cluster node, one hold, 2026-11-30 01:23-02:09 UTC; seeds 1907 and 1234"
+   },
+   "premise_check": [
+    {
+     "seed": 1907,
+     "premise": "none: no premised stage",
+     "stage_inputs_checked": 0,
+     "words_checked": 0,
+     "violations": 0,
+     "flagged_views": 0,
+     "flags_set": 0,
+     "max_abs": 0.0
+    },
+    {
+     "seed": 1234,
+     "premise": "none: no premised stage",
+     "stage_inputs_checked": 0,
+     "words_checked": 0,
+     "violations": 0,
+     "flagged_views": 0,
+     "flags_set": 0,
+     "max_abs": 0.0
+    }
+   ],
+   "same_window_control": {
+    "about": "the standing record configuration re-checked and confirmed in the same window, tree and compiler (beam.py --start <it> --rounds 0)",
+    "source": "vista-gh200/evidence/i1425/ctl/3",
+    "decision": "below",
+    "model_tier": "tight",
+    "min_ratio": 0.9063,
+    "config_summary": "gemm_tiles x17",
+    "candidate_over_control": {
+     "1907": {
+      "events": 1.1343,
+      "graphs": 1.1526,
+      "host": 1.1315
+     },
+     "1234": {
+      "events": 1.1273,
+      "graphs": 1.1459,
+      "host": 1.1263
+     }
+    },
+    "min": 1.1263
+   },
+   "superseded": {
+    "decision": "below",
+    "source": "vista-gh200/evidence/l3-gh200/3"
+   },
+   "config": {
+    "file": "configs/03-strict.json",
+    "sha256": "8469e1104a94ee4cdd2f34bab7eac38a02fa1c987e044186161134c2d8602a2e",
+    "groups": 17
+   }
+  },
+  {
+   "n": 4,
+   "name": "LeNet5",
+   "decision": "win",
+   "ratios": {
+    "1907": {
+     "events": 1.7553674100871468,
+     "graphs": 1.5643502148222672,
+     "host": 1.7146961570000347
+    },
+    "1234": {
+     "events": 1.756861085399203,
+     "graphs": 1.5649989347076347,
+     "host": 1.7207057644930128
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "events": {
+      "kdsl": 0.47620800137519836,
+      "eager_fp32": 0.8473759889602661,
+      "compile_fp32": 0.8359200060367584
+     },
+     "graphs": {
+      "kdsl": 0.4604800045490265,
+      "eager_fp32": 0.7910400032997131,
+      "compile_fp32": 0.7203519940376282
+     },
+     "host": {
+      "kdsl": 0.489019,
+      "eager_fp32": 0.849879,
+      "compile_fp32": 0.838519
+     }
+    },
+    "1234": {
+     "events": {
+      "kdsl": 0.4763040095567703,
+      "eager_fp32": 0.8476799726486206,
+      "compile_fp32": 0.8367999792098999
+     },
+     "graphs": {
+      "kdsl": 0.4585920125246048,
+      "eager_fp32": 0.7920159995555878,
+      "compile_fp32": 0.7176960110664368
+     },
+     "host": {
+      "kdsl": 0.489115,
+      "eager_fp32": 0.850295,
+      "compile_fp32": 0.841623
+     }
+    }
+   },
+   "model_gate": true,
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "search_ms": 0.48508800799027085,
+   "config_summary": "conv_direct x1, conv_folds x1, gemm_folds x1, gemm_tiles x2, pool x2",
+   "source": "vista-gh200/evidence/l3-gh200/4",
+   "reason": null,
+   "config": {
+    "file": "configs/04-strict.json",
+    "sha256": "84dfc53feca1e4268281ba72cb1ea506afb8af92385627761cbb340e30cd7b7e",
+    "groups": 7
+   }
+  },
+  {
+   "n": 5,
+   "name": "AlexNet",
+   "decision": "win",
+   "ratios": {
+    "1907": {
+     "events": 1.3804181195347665,
+     "graphs": 1.3781178022079617,
+     "host": 1.3800988936167826
+    },
+    "1234": {
+     "events": 1.3808269040448087,
+     "graphs": 1.3774668752517105,
+     "host": 1.3803754890153341
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "events": {
+      "kdsl": 34.22894477844238,
+      "eager_fp32": 47.9465446472168,
+      "compile_fp32": 47.2502555847168
+     },
+     "graphs": {
+      "kdsl": 34.16476631164551,
+      "eager_fp32": 47.84449577331543,
+      "compile_fp32": 47.083072662353516
+     },
+     "host": {
+      "kdsl": 34.238408,
+      "eager_fp32": 47.94483,
+      "compile_fp32": 47.252389
+     }
+    },
+    "1234": {
+     "events": {
+      "kdsl": 34.23001670837402,
+      "eager_fp32": 47.943599700927734,
+      "compile_fp32": 47.26572799682617
+     },
+     "graphs": {
+      "kdsl": 34.16526412963867,
+      "eager_fp32": 47.842607498168945,
+      "compile_fp32": 47.061519622802734
+     },
+     "host": {
+      "kdsl": 34.24228,
+      "eager_fp32": 47.943741,
+      "compile_fp32": 47.267204
+     }
+    }
+   },
+   "model_gate": true,
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "search_ms": 34.09022368118167,
+   "config_summary": "conv_fft x1, conv_s2d x1, conv_winograd_gemm x3, gemm_tiles x3, pool x3",
+   "source": "vista-gh200/evidence/l3-gh200/5",
+   "reason": null,
+   "config": {
+    "file": "configs/05-strict.json",
+    "sha256": "534127b5e1a8b745994cb837c2f5c3a6251dfc53564240c220bdb6866d96a921",
+    "groups": 11
+   }
+  },
+  {
+   "n": 6,
+   "name": "GoogleNetInceptionModule",
+   "decision": "win",
+   "ratios": {
+    "1907": {
+     "events": 1.5189287891605834,
+     "graphs": 1.5211174730558328,
+     "host": 1.518001201266363
+    },
+    "1234": {
+     "events": 1.5193278032601014,
+     "graphs": 1.5215451337025654,
+     "host": 1.518608886649885
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "events": {
+      "kdsl": 10.975903987884521,
+      "eager_fp32": 16.671616554260254,
+      "compile_fp32": 19.168784141540527
+     },
+     "graphs": {
+      "kdsl": 10.911935806274414,
+      "eager_fp32": 16.598336219787598,
+      "compile_fp32": 18.992719650268555
+     },
+     "host": {
+      "kdsl": 10.986739,
+      "eager_fp32": 16.677883,
+      "compile_fp32": 19.174627
+     }
+    },
+    "1234": {
+     "events": {
+      "kdsl": 10.971535682678223,
+      "eager_fp32": 16.66935920715332,
+      "compile_fp32": 19.17903995513916
+     },
+     "graphs": {
+      "kdsl": 10.908448219299316,
+      "eager_fp32": 16.59769630432129,
+      "compile_fp32": 18.994447708129883
+     },
+     "host": {
+      "kdsl": 10.983059,
+      "eager_fp32": 16.678971,
+      "compile_fp32": 19.186881
+     }
+    }
+   },
+   "model_gate": true,
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "search_ms": 10.910975873470306,
+   "config_summary": "cat x1, conv_direct x1, conv_grouped_gemm x4, conv_winograd x1, pool x1",
+   "source": "vista-gh200/evidence/l3-gh200/6",
+   "reason": null,
+   "config": {
+    "file": "configs/06-strict.json",
+    "sha256": "50afdb0d13e64e106c1f3509ac731c2992eff14d4cbbc080cbb0143cb1d5b8f5",
+    "groups": 8
+   }
+  },
+  {
+   "n": 7,
+   "name": "GoogleNetInceptionV1",
+   "decision": "win",
+   "ratios": {
+    "1907": {
+     "events": 1.9539356047101892,
+     "graphs": 1.4251161771482497,
+     "host": 1.9203169953005144
+    },
+    "1234": {
+     "events": 2.0161200625071243,
+     "graphs": 1.4269351766191436,
+     "host": 1.973637072425164
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "events": {
+      "kdsl": 2.2403359413146973,
+      "eager_fp32": 4.7122719287872314,
+      "compile_fp32": 4.377472162246704
+     },
+     "graphs": {
+      "kdsl": 2.030240058898926,
+      "eager_fp32": 3.0576800107955933,
+      "compile_fp32": 2.8933279514312744
+     },
+     "host": {
+      "kdsl": 2.261737,
+      "eager_fp32": 4.688944,
+      "compile_fp32": 4.343252
+     }
+    },
+    "1234": {
+     "events": {
+      "kdsl": 2.242176055908203,
+      "eager_fp32": 4.8123040199279785,
+      "compile_fp32": 4.520496129989624
+     },
+     "graphs": {
+      "kdsl": 2.026911973953247,
+      "eager_fp32": 3.0557440519332886,
+      "compile_fp32": 2.8922719955444336
+     },
+     "host": {
+      "kdsl": 2.263785,
+      "eager_fp32": 4.75704,
+      "compile_fp32": 4.46789
+     }
+    }
+   },
+   "model_gate": true,
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "search_ms": 2.5261600092053413,
+   "config_summary": "cat x9, conv_direct x11, conv_gemm x26, conv_grouped_gemm x10, conv_winograd_gemm x10, gemm_tiles x1, pool x14",
+   "source": "vista-gh200/evidence/l3-gh200/7",
+   "reason": null,
+   "config": {
+    "file": "configs/07-strict.json",
+    "sha256": "0b56e80abd9d6baa27a0288c872e19e26fbce79b0df68a8334b4a2fd2094ec46",
+    "groups": 81
+   }
+  },
+  {
+   "n": 8,
+   "name": "ResNetBasicBlock",
+   "decision": "win",
+   "ratios": {
+    "1907": {
+     "events": 1.3976825982771528,
+     "graphs": 1.315724362673612,
+     "host": 1.3880848129731056
+    },
+    "1234": {
+     "events": 1.4053988248210774,
+     "graphs": 1.3167847104096888,
+     "host": 1.394033726875311
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "events": {
+      "kdsl": 1.3919039964675903,
+      "eager_fp32": 2.244976043701172,
+      "compile_fp32": 1.9454399943351746
+     },
+     "graphs": {
+      "kdsl": 1.357487976551056,
+      "eager_fp32": 2.1805280447006226,
+      "compile_fp32": 1.786080002784729
+     },
+     "host": {
+      "kdsl": 1.403889,
+      "eager_fp32": 2.245225,
+      "compile_fp32": 1.948717
+     }
+    },
+    "1234": {
+     "events": {
+      "kdsl": 1.391696035861969,
+      "eager_fp32": 2.2455039024353027,
+      "compile_fp32": 1.9558879733085632
+     },
+     "graphs": {
+      "kdsl": 1.3555200099945068,
+      "eager_fp32": 2.1819519996643066,
+      "compile_fp32": 1.784928023815155
+     },
+     "host": {
+      "kdsl": 1.403154,
+      "eager_fp32": 2.249289,
+      "compile_fp32": 1.956044
+     }
+    }
+   },
+   "model_gate": true,
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "search_ms": 1.4154879776760936,
+   "config_summary": "bn_apply x3, bn_stats x3, conv_direct x2, conv_winograd x1, elementwise x2",
+   "source": "vista-gh200/evidence/l3-gh200/8",
+   "reason": null,
+   "config": {
+    "file": "configs/08-strict.json",
+    "sha256": "c089689a0420426913c3ea6f1292907cc54e02a9ff14068a4671025d2241cb4a",
+    "groups": 11
+   }
+  },
+  {
+   "n": 9,
+   "name": "ResNet18",
+   "decision": "win",
+   "ratios": {
+    "1907": {
+     "events": 2.557383267123858,
+     "graphs": 1.7708143222880501,
+     "host": 2.5300189721399264
+    },
+    "1234": {
+     "events": 2.62331781359537,
+     "graphs": 1.7692220777745693,
+     "host": 2.6057597798309415
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "events": {
+      "kdsl": 0.8413600027561188,
+      "eager_fp32": 2.9286400079727173,
+      "compile_fp32": 2.1516799926757812
+     },
+     "graphs": {
+      "kdsl": 0.7041280269622803,
+      "eager_fp32": 1.2563039660453796,
+      "compile_fp32": 1.2468799948692322
+     },
+     "host": {
+      "kdsl": 0.855992,
+      "eager_fp32": 2.908005,
+      "compile_fp32": 2.165676
+     }
+    },
+    "1234": {
+     "events": {
+      "kdsl": 0.8405600190162659,
+      "eager_fp32": 2.957311987876892,
+      "compile_fp32": 2.205056071281433
+     },
+     "graphs": {
+      "kdsl": 0.7039839923381805,
+      "eager_fp32": 1.2782240509986877,
+      "compile_fp32": 1.2455040216445923
+     },
+     "host": {
+      "kdsl": 0.854616,
+      "eager_fp32": 2.927205,
+      "compile_fp32": 2.226924
+     }
+    }
+   },
+   "model_gate": true,
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "search_ms": 1.1109119970351458,
+   "config_summary": "bn_apply x20, bn_stats x20, conv_gemm x7, conv_winograd_gemm x13, elementwise x1, gemm_padded x1, pool x2",
+   "source": "vista-gh200/evidence/l3-gh200/9",
+   "reason": null,
+   "config": {
+    "file": "configs/09-strict.json",
+    "sha256": "07b40c597b657d06ab34a7c0c95f94650c43407e3b2ac2aee93a9e7d79bb7f49",
+    "groups": 64
+   }
+  },
+  {
+   "n": 10,
+   "name": "ResNet101",
+   "decision": "win",
+   "ratios": {
+    "1907": {
+     "events": 1.5246710041350142,
+     "graphs": 1.2219103278595926,
+     "host": 1.4823617580946478
+    },
+    "1234": {
+     "events": 1.6592903819036262,
+     "graphs": 1.2238299240115829,
+     "host": 1.6174148255280023
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "events": {
+      "kdsl": 8.05350399017334,
+      "eager_fp32": 16.08020782470703,
+      "compile_fp32": 12.27894401550293
+     },
+     "graphs": {
+      "kdsl": 7.352880001068115,
+      "eager_fp32": 8.984560012817383,
+      "compile_fp32": 9.403392314910889
+     },
+     "host": {
+      "kdsl": 8.091396,
+      "eager_fp32": 15.955563,
+      "compile_fp32": 11.994376
+     }
+    },
+    "1234": {
+     "events": {
+      "kdsl": 8.067024230957031,
+      "eager_fp32": 17.07431983947754,
+      "compile_fp32": 13.385535717010498
+     },
+     "graphs": {
+      "kdsl": 7.352224111557007,
+      "eager_fp32": 8.99787187576294,
+      "compile_fp32": 9.406591892242432
+     },
+     "host": {
+      "kdsl": 8.095941,
+      "eager_fp32": 17.015362,
+      "compile_fp32": 13.094495
+     }
+    }
+   },
+   "model_gate": true,
+   "model_tier": "loose",
+   "model_tier_rule": "class",
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "search_ms": 9.76227195514366,
+   "config_summary": "bn_apply x104, bn_stats x104, conv_direct x53, conv_gemm x11, conv_grouped_gemm x9, conv_s2d x1, conv_winograd x3, conv_winograd_gemm x27, elementwise x34, gemm_tiles x1, pool x2",
+   "source": "vista-gh200/evidence/l3-gh200/10",
+   "reason": null,
+   "config": {
+    "file": "configs/10-strict.json",
+    "sha256": "e892e86c372637069c33baf97ae7f37caa57805f93d7d9fd253a5a177c0a98f7",
+    "groups": 349
+   }
+  },
+  {
+   "n": 11,
+   "name": "VGG16",
+   "decision": "win",
+   "ratios": {
+    "1907": {
+     "events": 2.0351540097965253,
+     "graphs": 2.0483291758426874,
+     "host": 2.031008696254289
+    },
+    "1234": {
+     "events": 2.0352829456435977,
+     "graphs": 2.0489534796977193,
+     "host": 2.031871019213271
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "events": {
+      "kdsl": 5.44483208656311,
+      "eager_fp32": 11.081071853637695,
+      "compile_fp32": 11.287024021148682
+     },
+     "graphs": {
+      "kdsl": 5.3549439907073975,
+      "eager_fp32": 10.968688011169434,
+      "compile_fp32": 11.042848110198975
+     },
+     "host": {
+      "kdsl": 5.459017,
+      "eager_fp32": 11.087311,
+      "compile_fp32": 11.28875
+     }
+    },
+    "1234": {
+     "events": {
+      "kdsl": 5.44489598274231,
+      "eager_fp32": 11.08190393447876,
+      "compile_fp32": 11.30247974395752
+     },
+     "graphs": {
+      "kdsl": 5.350063800811768,
+      "eager_fp32": 10.962031841278076,
+      "compile_fp32": 11.0348482131958
+     },
+     "host": {
+      "kdsl": 5.459976,
+      "eager_fp32": 11.093967,
+      "compile_fp32": 11.315245
+     }
+    }
+   },
+   "model_gate": true,
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "search_ms": 5.487119976896793,
+   "config_summary": "conv_direct x1, conv_winograd x2, conv_winograd_gemm x10, gemm_splitk_t x2, gemm_tiles x1, pool x5",
+   "source": "vista-gh200/evidence/l3-gh200/11",
+   "reason": null,
+   "config": {
+    "file": "configs/11-strict.json",
+    "sha256": "53b3be8c9b73c0e8f8af53286b671b31ac466d8b8c08b93c69ba17d5bc6b37ab",
+    "groups": 21
+   }
+  },
+  {
+   "n": 12,
+   "name": "VGG19",
+   "decision": "win",
+   "ratios": {
+    "1907": {
+     "events": 2.1496879012118537,
+     "graphs": 2.16794657872072,
+     "host": 2.1466908949430374
+    },
+    "1234": {
+     "events": 2.151012109021954,
+     "graphs": 2.1697371065038276,
+     "host": 2.1453539121168377
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "events": {
+      "kdsl": 6.5311360359191895,
+      "eager_fp32": 14.039904117584229,
+      "compile_fp32": 14.331007957458496
+     },
+     "graphs": {
+      "kdsl": 6.418992042541504,
+      "eager_fp32": 13.916031837463379,
+      "compile_fp32": 14.062064170837402
+     },
+     "host": {
+      "kdsl": 6.543869,
+      "eager_fp32": 14.047664,
+      "compile_fp32": 14.334508
+     }
+    },
+    "1234": {
+     "events": {
+      "kdsl": 6.5284318923950195,
+      "eager_fp32": 14.042736053466797,
+      "compile_fp32": 14.358751773834229
+     },
+     "graphs": {
+      "kdsl": 6.418960094451904,
+      "eager_fp32": 13.92745590209961,
+      "compile_fp32": 14.060751914978027
+     },
+     "host": {
+      "kdsl": 6.547261,
+      "eager_fp32": 14.046192,
+      "compile_fp32": 14.365035
+     }
+    }
+   },
+   "model_gate": true,
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "search_ms": 6.574816036969423,
+   "config_summary": "conv_direct x1, conv_winograd x2, conv_winograd_gemm x13, gemm_splitk_t x2, gemm_tiles x1, pool x5",
+   "source": "vista-gh200/evidence/l3-gh200/12",
+   "reason": null,
+   "config": {
+    "file": "configs/12-strict.json",
+    "sha256": "1103ff12787128d32ccd4a6d90d627c464c0fe1419b324b635920532fcb69235",
+    "groups": 24
+   }
+  },
+  {
+   "n": 13,
+   "name": "DenseNet121TransitionLayer",
+   "decision": "win",
+   "ratios": {
+    "1907": {
+     "events": 1.7472943050163487,
+     "graphs": 1.7233616645761367,
+     "host": 1.740320780850408
+    },
+    "1234": {
+     "events": 1.745476836146411,
+     "graphs": 1.7221604877547063,
+     "host": 1.7398738274260181
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "events": {
+      "kdsl": 3.211072087287903,
+      "eager_fp32": 8.851855754852295,
+      "compile_fp32": 5.610687971115112
+     },
+     "graphs": {
+      "kdsl": 3.193600058555603,
+      "eager_fp32": 8.7499680519104,
+      "compile_fp32": 5.503727912902832
+     },
+     "host": {
+      "kdsl": 3.224382,
+      "eager_fp32": 8.855905,
+      "compile_fp32": 5.611459
+     }
+    },
+    "1234": {
+     "events": {
+      "kdsl": 3.2128480672836304,
+      "eager_fp32": 8.835536003112793,
+      "compile_fp32": 5.607951879501343
+     },
+     "graphs": {
+      "kdsl": 3.1943039894104004,
+      "eager_fp32": 8.735488414764404,
+      "compile_fp32": 5.501104116439819
+     },
+     "host": {
+      "kdsl": 3.223997,
+      "eager_fp32": 8.838177,
+      "compile_fp32": 5.609348
+     }
+    }
+   },
+   "model_gate": true,
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "search_ms": 3.207311993930489,
+   "config_summary": "bn_apply x1, bn_stats x1, conv_grouped_gemm x1, elementwise x1, pool x1",
+   "source": "vista-gh200/evidence/l3-gh200/13",
+   "reason": null,
+   "config": {
+    "file": "configs/13-strict.json",
+    "sha256": "64b088e225d460a95e35df3401320010f4f531738ee968ed72190480f3b6de77",
+    "groups": 5
+   }
+  },
+  {
+   "n": 14,
+   "name": "DenseNet121DenseBlock",
+   "decision": "win",
+   "ratios": {
+    "1907": {
+     "events": 1.6260860091040499,
+     "graphs": 1.6116175401215587,
+     "host": 1.6206366475823537
+    },
+    "1234": {
+     "events": 1.6274281825369767,
+     "graphs": 1.61151038126108,
+     "host": 1.6235802484239505
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "events": {
+      "kdsl": 5.949904203414917,
+      "eager_fp32": 11.701648235321045,
+      "compile_fp32": 9.675055980682373
+     },
+     "graphs": {
+      "kdsl": 5.865600109100342,
+      "eager_fp32": 11.576176166534424,
+      "compile_fp32": 9.453104019165039
+     },
+     "host": {
+      "kdsl": 5.963362,
+      "eager_fp32": 11.705445,
+      "compile_fp32": 9.664443
+     }
+    },
+    "1234": {
+     "events": {
+      "kdsl": 5.949952125549316,
+      "eager_fp32": 11.700928211212158,
+      "compile_fp32": 9.683119773864746
+     },
+     "graphs": {
+      "kdsl": 5.863775968551636,
+      "eager_fp32": 11.577936172485352,
+      "compile_fp32": 9.449535846710205
+     },
+     "host": {
+      "kdsl": 5.966977,
+      "eager_fp32": 11.708965,
+      "compile_fp32": 9.687866
+     }
+    }
+   },
+   "model_gate": true,
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "search_ms": 6.004239981528372,
+   "config_summary": "bn_apply x6, bn_stats x6, cat x6, conv_winograd x6, elementwise x1",
+   "source": "vista-gh200/evidence/l3-gh200/14",
+   "reason": null,
+   "config": {
+    "file": "configs/14-strict.json",
+    "sha256": "6a90ed66f79178bb987462edf77ad9537750e6240881933144e8a0e0f0cd5b6f",
+    "groups": 25
+   }
+  },
+  {
+   "n": 15,
+   "name": "DenseNet121",
+   "decision": "win",
+   "ratios": {
+    "1907": {
+     "events": 2.3062562434454343,
+     "graphs": 1.5321458650949433,
+     "host": 2.2813084138002986
+    },
+    "1234": {
+     "events": 2.3589421214904887,
+     "graphs": 1.5304901415348078,
+     "host": 2.3507882629563768
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "events": {
+      "kdsl": 5.028991937637329,
+      "eager_fp32": 13.849088191986084,
+      "compile_fp32": 11.598144054412842
+     },
+     "graphs": {
+      "kdsl": 4.406160116195679,
+      "eager_fp32": 6.750880002975464,
+      "compile_fp32": 9.91323184967041
+     },
+     "host": {
+      "kdsl": 5.060876,
+      "eager_fp32": 13.884593,
+      "compile_fp32": 11.545419
+     }
+    },
+    "1234": {
+     "events": {
+      "kdsl": 5.045759916305542,
+      "eager_fp32": 14.167664051055908,
+      "compile_fp32": 11.902655601501465
+     },
+     "graphs": {
+      "kdsl": 4.40115213394165,
+      "eager_fp32": 6.735919952392578,
+      "compile_fp32": 9.908815860748291
+     },
+     "host": {
+      "kdsl": 5.067852,
+      "eager_fp32": 14.199568,
+      "compile_fp32": 11.913447
+     }
+    }
+   },
+   "model_gate": true,
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "search_ms": 6.084352010395378,
+   "config_summary": "bn_apply x63, bn_stats x63, cat x58, conv_direct x1, conv_grouped_gemm x2, conv_s2d x1, conv_winograd x6, conv_winograd_gemm x52, elementwise x1, gemm_folds x1, pool x5",
+   "source": "vista-gh200/evidence/l3-gh200/15",
+   "reason": null,
+   "config": {
+    "file": "configs/15-strict.json",
+    "sha256": "4073bab16df21c86f474b06f86d84a1b880fe4c14e9cf82666e0a87fc58ccaf2",
+    "groups": 253
+   }
+  },
+  {
+   "n": 16,
+   "name": "DenseNet201",
+   "decision": "win",
+   "ratios": {
+    "1907": {
+     "events": 1.813744999140429,
+     "graphs": 1.333211034485208,
+     "host": 1.8428430503749407
+    },
+    "1234": {
+     "events": 1.8037904574182029,
+     "graphs": 1.333533330583102,
+     "host": 1.8445105212892254
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "events": {
+      "kdsl": 12.753439903259277,
+      "eager_fp32": 23.13148784637451,
+      "compile_fp32": 30.741887092590332
+     },
+     "graphs": {
+      "kdsl": 11.815119743347168,
+      "eager_fp32": 15.752048015594482,
+      "compile_fp32": 26.668959617614746
+     },
+     "host": {
+      "kdsl": 12.781891,
+      "eager_fp32": 23.555019,
+      "compile_fp32": 30.932089
+     }
+    },
+    "1234": {
+     "events": {
+      "kdsl": 12.753791809082031,
+      "eager_fp32": 23.005167961120605,
+      "compile_fp32": 31.399279594421387
+     },
+     "graphs": {
+      "kdsl": 11.813008308410645,
+      "eager_fp32": 15.753040313720703,
+      "compile_fp32": 26.646191596984863
+     },
+     "host": {
+      "kdsl": 12.777379,
+      "eager_fp32": 23.56801,
+      "compile_fp32": 31.413145
+     }
+    }
+   },
+   "model_gate": true,
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "search_ms": 14.47537600249052,
+   "config_summary": "bn_apply x103, bn_stats x103, cat x98, conv_direct x2, conv_grouped_gemm x1, conv_s2d x1, conv_winograd x6, conv_winograd_gemm x92, elementwise x1, gemm_folds x1, pool x5",
+   "source": "vista-gh200/evidence/i1424/l3/16",
+   "compiler": {
+    "executable_sha256": "f6439b6afb215ca5cc84198412642d36f6168c432e69d799c9c6e28580d8e8ad",
+    "profile": "h100@v0"
+   },
+   "search_budget_seconds": 3600.0,
+   "reason": null,
+   "code": {
+    "main": "44376f513181ac389b4cd17f445089adb3b25a5d",
+    "branch": "claude/issue-1424",
+    "branch_commit": "a13784597",
+    "runs_changed_files": [
+     "study/compiler_requests/l3-autotune/beam.py",
+     "study/compiler_requests/l3-autotune/runner.py"
+    ],
+    "compiler_sha256": "f6439b6afb215ca5cc84198412642d36f6168c432e69d799c9c6e28580d8e8ad",
+    "profile": "h100@v0",
+    "settings": "beam.py --tracks strict --class-references; #30 --pin-host-scalars; #31 --phased-references; #45 --phased-references --budget-minutes 50; #16 --phased-references --width 2 --budget-minutes 60"
+   },
+   "superseded": {
+    "decision": "not_searched",
+    "source": "vista-gh200/evidence/l3-gh200/16",
+    "reason": "no beam.json: the search was cut off before it finished (log ends at: [strict] round 1: 10302 configurations, 10737 new groups, best 14.497 ms (2224 s, GPU phases 1777 s))"
+   },
+   "config": {
+    "file": "configs/16-strict.json",
+    "sha256": "2d54698151e31e8d587e2406553ea51264a783ee98d34eca24529f6b3913f3fb",
+    "groups": 413
+   }
+  },
+  {
+   "n": 17,
+   "name": "SqueezeNetFireModule",
+   "decision": "win",
+   "ratios": {
+    "1907": {
+     "events": 1.0548960732979131,
+     "graphs": 1.1457060434040889,
+     "host": 1.0530986507858975
+    },
+    "1234": {
+     "events": 1.0552617957371306,
+     "graphs": 1.145984597870795,
+     "host": 1.0527404120415367
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "events": {
+      "kdsl": 8.462831974029541,
+      "eager_fp32": 13.396672248840332,
+      "compile_fp32": 8.927408218383789
+     },
+     "graphs": {
+      "kdsl": 7.703951835632324,
+      "eager_fp32": 13.344160079956055,
+      "compile_fp32": 8.826464176177979
+     },
+     "host": {
+      "kdsl": 8.485903,
+      "eager_fp32": 13.402308,
+      "compile_fp32": 8.936493
+     }
+    },
+    "1234": {
+     "events": {
+      "kdsl": 8.46500825881958,
+      "eager_fp32": 13.398015975952148,
+      "compile_fp32": 8.932799816131592
+     },
+     "graphs": {
+      "kdsl": 7.703168153762817,
+      "eager_fp32": 13.343472003936768,
+      "compile_fp32": 8.827712059020996
+     },
+     "host": {
+      "kdsl": 8.489581,
+      "eager_fp32": 13.405188,
+      "compile_fp32": 8.937325
+     }
+    }
+   },
+   "model_gate": true,
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "search_ms": 7.7072160094976425,
+   "config_summary": "cat_slots x1, conv_folds x1",
+   "source": "vista-gh200/evidence/i1424/l3/17",
+   "compiler": {
+    "executable_sha256": "f6439b6afb215ca5cc84198412642d36f6168c432e69d799c9c6e28580d8e8ad",
+    "profile": "h100@v0"
+   },
+   "reason": null,
+   "code": {
+    "main": "44376f513181ac389b4cd17f445089adb3b25a5d",
+    "branch": "claude/issue-1424",
+    "branch_commit": "a13784597",
+    "runs_changed_files": [
+     "study/compiler_requests/l3-autotune/beam.py",
+     "study/compiler_requests/l3-autotune/runner.py"
+    ],
+    "compiler_sha256": "f6439b6afb215ca5cc84198412642d36f6168c432e69d799c9c6e28580d8e8ad",
+    "profile": "h100@v0",
+    "settings": "beam.py --tracks strict --class-references; #30 --pin-host-scalars; #31 --phased-references; #45 --phased-references --budget-minutes 50; #16 --phased-references --width 2 --budget-minutes 60"
+   },
+   "superseded": {
+    "decision": "below",
+    "source": "vista-gh200/evidence/l3-gh200/17"
+   },
+   "config": {
+    "file": "configs/17-strict.json",
+    "sha256": "64128f789ecb3ce61e13113c8e9df2d17b277b1cb9fbaf5367435aed004e1460",
+    "groups": 2
+   }
+  },
+  {
+   "n": 18,
+   "name": "SqueezeNet",
+   "decision": "win",
+   "ratios": {
+    "1907": {
+     "events": 1.2164070077925735,
+     "graphs": 1.208601055951909,
+     "host": 1.2125279548650212
+    },
+    "1234": {
+     "events": 1.2123352816257913,
+     "graphs": 1.2093697722889865,
+     "host": 1.2127053102157308
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "events": {
+      "kdsl": 25.138336181640625,
+      "eager_fp32": 35.03396797180176,
+      "compile_fp32": 30.57844829559326
+     },
+     "graphs": {
+      "kdsl": 24.929423332214355,
+      "eager_fp32": 34.843313217163086,
+      "compile_fp32": 30.129727363586426
+     },
+     "host": {
+      "kdsl": 25.14768,
+      "eager_fp32": 35.034651,
+      "compile_fp32": 30.492265
+     }
+    },
+    "1234": {
+     "events": {
+      "kdsl": 25.12335968017578,
+      "eager_fp32": 35.04742240905762,
+      "compile_fp32": 30.457935333251953
+     },
+     "graphs": {
+      "kdsl": 24.9246244430542,
+      "eager_fp32": 34.833295822143555,
+      "compile_fp32": 30.14308738708496
+     },
+     "host": {
+      "kdsl": 25.148225,
+      "eager_fp32": 35.044571,
+      "compile_fp32": 30.497386
+     }
+    }
+   },
+   "model_gate": true,
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "search_ms": 25.176655810326338,
+   "config_summary": "cat x8, conv_direct x4, conv_gemm x1, conv_grouped_gemm x12, conv_s2d x1, conv_winograd x6, conv_winograd_gemm x2, pool x4",
+   "source": "vista-gh200/evidence/l3-gh200/18",
+   "reason": null,
+   "config": {
+    "file": "configs/18-strict.json",
+    "sha256": "60fbbf8f9bcec3e2e9466dc8a2b3414e2aa38700887b34c44f314242364d2478",
+    "groups": 38
+   }
+  },
+  {
+   "n": 19,
+   "name": "MobileNetV1",
+   "decision": "parity",
+   "ratios": {
+    "1907": {
+     "events": 2.057455919963605,
+     "graphs": 0.9605440090999972,
+     "host": 1.9899766240109786
+    },
+    "1234": {
+     "events": 2.059458292048188,
+     "graphs": 0.9611833650122464,
+     "host": 2.0311640340973023
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "events": {
+      "kdsl": 1.273743987083435,
+      "eager_fp32": 3.550992012023926,
+      "compile_fp32": 2.620672106742859
+     },
+     "graphs": {
+      "kdsl": 1.1305760145187378,
+      "eager_fp32": 1.2905439734458923,
+      "compile_fp32": 1.085968017578125
+     },
+     "host": {
+      "kdsl": 1.289785,
+      "eager_fp32": 3.498381,
+      "compile_fp32": 2.566642
+     }
+    },
+    "1234": {
+     "events": {
+      "kdsl": 1.2722879648208618,
+      "eager_fp32": 3.48579204082489,
+      "compile_fp32": 2.6202239990234375
+     },
+     "graphs": {
+      "kdsl": 1.1298239827156067,
+      "eager_fp32": 1.2934560179710388,
+      "compile_fp32": 1.085968017578125
+     },
+     "host": {
+      "kdsl": 1.288665,
+      "eager_fp32": 3.493293,
+      "compile_fp32": 2.61749
+     }
+    }
+   },
+   "model_gate": true,
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "search_ms": 1.6727520059794188,
+   "config_summary": "bn_apply x27, bn_stats x27, conv_direct x1, conv_folds x13, conv_gemm x3, conv_grouped_gemm x10, elementwise x1, gemm_tiles x1, pool x1",
+   "source": "vista-gh200/evidence/i1034/l3/19",
+   "reason": null,
+   "code": {
+    "main": "707c6542b026f1ce79701cb769ade4335738f349",
+    "branch": "issue-1034 small-split kit (tuner-only Python: l3-autotune/issue-1034/, family_bn.py small_split moves, main's runner.py)",
+    "runs_changed_files": [
+     "study/compiler_requests/l3-autotune/family_bn.py",
+     "study/compiler_requests/l3-autotune/runner.py",
+     "study/compiler_requests/l3-autotune/issue-1034/"
+    ],
+    "compiler_sha256": "6301a752181fa8b70b0f2b9bc2c156ef3730df3e87263bec2f402361b3b347d5",
+    "profile": "h100@v0",
+    "settings": "candidate: the i1424 configuration with each serial-stats batch-norm group of a channel of at most 4,096 values on its fastest small split (issue-1034/make_small_split.py, plans main already lowers), beam.py --confirm-only --tracks strict --class-references; same-window control (small-split/confirm/<N>-control): the i1424 configuration, --confirm-only, same tree and compiler"
+   },
+   "superseded": {
+    "decision": "below",
+    "source": "vista-gh200/evidence/i1424/l3/19"
+   },
+   "config": {
+    "file": "configs/19-strict.json",
+    "sha256": "4550bf14ee143ef387d576ecba89ab29fe7c2d7518d69c7e7f2cb619cbd1c01c",
+    "groups": 84
+   }
+  },
+  {
+   "n": 20,
+   "name": "MobileNetV2",
+   "decision": "win",
+   "ratios": {
+    "1907": {
+     "events": 2.79454388453604,
+     "graphs": 1.0472649298062988,
+     "host": 2.812743147031785
+    },
+    "1234": {
+     "events": 2.9481321760918293,
+     "graphs": 1.0498759966443885,
+     "host": 3.015700511374703
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "events": {
+      "kdsl": 1.7342880368232727,
+      "eager_fp32": 6.740767955780029,
+      "compile_fp32": 4.846544027328491
+     },
+     "graphs": {
+      "kdsl": 1.5168960094451904,
+      "eager_fp32": 1.8016160130500793,
+      "compile_fp32": 1.588591992855072
+     },
+     "host": {
+      "kdsl": 1.750227,
+      "eager_fp32": 6.912141,
+      "compile_fp32": 4.922939
+     }
+    },
+    "1234": {
+     "events": {
+      "kdsl": 1.7333279848098755,
+      "eager_fp32": 6.994688034057617,
+      "compile_fp32": 5.110080003738403
+     },
+     "graphs": {
+      "kdsl": 1.5160800218582153,
+      "eager_fp32": 1.8031839728355408,
+      "compile_fp32": 1.59169602394104
+     },
+     "host": {
+      "kdsl": 1.750771,
+      "eager_fp32": 7.242891,
+      "compile_fp32": 5.279801
+     }
+    }
+   },
+   "model_gate": true,
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "search_ms": 2.5874080075882375,
+   "config_summary": "bn_apply x52, bn_stats x52, conv_direct x16, conv_folds x17, conv_gemm x6, conv_grouped_gemm x13, elementwise x1, gemm_tiles x1, pool x1",
+   "source": "vista-gh200/evidence/i1424/l3/20",
+   "compiler": {
+    "executable_sha256": "f6439b6afb215ca5cc84198412642d36f6168c432e69d799c9c6e28580d8e8ad",
+    "profile": "h100@v0"
+   },
+   "reason": null,
+   "code": {
+    "main": "44376f513181ac389b4cd17f445089adb3b25a5d",
+    "branch": "claude/issue-1424",
+    "branch_commit": "a13784597",
+    "runs_changed_files": [
+     "study/compiler_requests/l3-autotune/beam.py",
+     "study/compiler_requests/l3-autotune/runner.py"
+    ],
+    "compiler_sha256": "f6439b6afb215ca5cc84198412642d36f6168c432e69d799c9c6e28580d8e8ad",
+    "profile": "h100@v0",
+    "settings": "beam.py --tracks strict --class-references; #30 --pin-host-scalars; #31 --phased-references; #45 --phased-references --budget-minutes 50; #16 --phased-references --width 2 --budget-minutes 60"
+   },
+   "superseded": {
+    "decision": "parity",
+    "source": "vista-gh200/evidence/w52/l3/20"
+   },
+   "config": {
+    "file": "configs/20-strict.json",
+    "sha256": "9ee15b7e273f9dc7562f56884061d6165321c572c98a1ef493f4d876e7f799b0",
+    "groups": 159
+   }
+  },
+  {
+   "n": 21,
+   "name": "EfficientNetMBConv",
+   "decision": "win",
+   "ratios": {
+    "1907": {
+     "events": 1.217438511072204,
+     "graphs": 1.2025436419998636,
+     "host": 1.2151681522505027
+    },
+    "1234": {
+     "events": 1.2130435757292186,
+     "graphs": 1.2006026899722393,
+     "host": 1.2110007239244283
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "events": {
+      "kdsl": 5.74617600440979,
+      "eager_fp32": 7.411328077316284,
+      "compile_fp32": 6.9956159591674805
+     },
+     "graphs": {
+      "kdsl": 5.707648038864136,
+      "eager_fp32": 7.350911855697632,
+      "compile_fp32": 6.863695859909058
+     },
+     "host": {
+      "kdsl": 5.757669,
+      "eager_fp32": 7.416883,
+      "compile_fp32": 6.996536
+     }
+    },
+    "1234": {
+     "events": {
+      "kdsl": 5.796223878860474,
+      "eager_fp32": 7.457343816757202,
+      "compile_fp32": 7.03107213973999
+     },
+     "graphs": {
+      "kdsl": 5.744848012924194,
+      "eager_fp32": 7.396672010421753,
+      "compile_fp32": 6.897279977798462
+     },
+     "host": {
+      "kdsl": 5.807236,
+      "eager_fp32": 7.463891,
+      "compile_fp32": 7.032567
+     }
+    }
+   },
+   "model_gate": true,
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "search_ms": 5.798432006035,
+   "config_summary": "bn_apply x3, bn_stats x3, conv_folds x1, conv_grouped_gemm x2, elementwise x1",
+   "source": "vista-gh200/evidence/l3-gh200/21",
+   "reason": null,
+   "config": {
+    "file": "configs/21-strict.json",
+    "sha256": "bbc630092ce70fa354f158df388af6b38d3fab1639ef21293f3eef9c86762b3d",
+    "groups": 10
+   }
+  },
+  {
+   "n": 22,
+   "name": "EfficientNetB0",
+   "decision": "win",
+   "ratios": {
+    "1907": {
+     "events": 2.4038844844699097,
+     "graphs": 1.0069231999000547,
+     "host": 2.4066459357241534
+    },
+    "1234": {
+     "events": 2.4776386057623823,
+     "graphs": 1.0089926005176393,
+     "host": 2.4653442814871034
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "events": {
+      "kdsl": 1.597328007221222,
+      "eager_fp32": 5.324127912521362,
+      "compile_fp32": 3.839792013168335
+     },
+     "graphs": {
+      "kdsl": 1.4074400067329407,
+      "eager_fp32": 1.71043199300766,
+      "compile_fp32": 1.4171839952468872
+     },
+     "host": {
+      "kdsl": 1.612083,
+      "eager_fp32": 5.38879,
+      "compile_fp32": 3.879713
+     }
+    },
+    "1234": {
+     "events": {
+      "kdsl": 1.5963199734687805,
+      "eager_fp32": 5.423536062240601,
+      "compile_fp32": 3.9551039934158325
+     },
+     "graphs": {
+      "kdsl": 1.4056000113487244,
+      "eager_fp32": 1.7090879678726196,
+      "compile_fp32": 1.4182400107383728
+     },
+     "host": {
+      "kdsl": 1.612692,
+      "eager_fp32": 5.503892,
+      "compile_fp32": 3.975841
+     }
+    }
+   },
+   "model_gate": true,
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "search_ms": 2.2383520109578967,
+   "config_summary": "bn_apply x40, bn_stats x40, conv_direct x11, conv_folds x13, conv_gemm x9, conv_grouped_gemm x7, elementwise x1, gemm_tiles x1, pool x1",
+   "source": "vista-gh200/evidence/i1424/l3/22",
+   "compiler": {
+    "executable_sha256": "f6439b6afb215ca5cc84198412642d36f6168c432e69d799c9c6e28580d8e8ad",
+    "profile": "h100@v0"
+   },
+   "reason": null,
+   "code": {
+    "main": "44376f513181ac389b4cd17f445089adb3b25a5d",
+    "branch": "claude/issue-1424",
+    "branch_commit": "a13784597",
+    "runs_changed_files": [
+     "study/compiler_requests/l3-autotune/beam.py",
+     "study/compiler_requests/l3-autotune/runner.py"
+    ],
+    "compiler_sha256": "f6439b6afb215ca5cc84198412642d36f6168c432e69d799c9c6e28580d8e8ad",
+    "profile": "h100@v0",
+    "settings": "beam.py --tracks strict --class-references; #30 --pin-host-scalars; #31 --phased-references; #45 --phased-references --budget-minutes 50; #16 --phased-references --width 2 --budget-minutes 60"
+   },
+   "superseded": {
+    "decision": "below",
+    "source": "vista-gh200/evidence/w52/l3/22"
+   },
+   "config": {
+    "file": "configs/22-strict.json",
+    "sha256": "4354d9accdddee91fd08534cc733962016cf57416d7ce920c00809d82b49143e",
+    "groups": 123
+   }
+  },
+  {
+   "n": 23,
+   "name": "EfficientNetB1",
+   "decision": "win",
+   "ratios": {
+    "1907": {
+     "events": 2.3491133401725075,
+     "graphs": 1.0383971966086512,
+     "host": 2.3099974368194776
+    },
+    "1234": {
+     "events": 2.401590128807824,
+     "graphs": 1.0414478455489988,
+     "host": 2.3355777047824473
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "events": {
+      "kdsl": 1.0494240522384644,
+      "eager_fp32": 3.1971839666366577,
+      "compile_fp32": 2.465216040611267
+     },
+     "graphs": {
+      "kdsl": 0.9275679886341095,
+      "eager_fp32": 1.2671200037002563,
+      "compile_fp32": 0.9631839990615845
+     },
+     "host": {
+      "kdsl": 1.065083,
+      "eager_fp32": 3.178895,
+      "compile_fp32": 2.460339
+     }
+    },
+    "1234": {
+     "events": {
+      "kdsl": 1.0484319925308228,
+      "eager_fp32": 3.224959969520569,
+      "compile_fp32": 2.5179039239883423
+     },
+     "graphs": {
+      "kdsl": 0.9260799884796143,
+      "eager_fp32": 1.2679199576377869,
+      "compile_fp32": 0.964464008808136
+     },
+     "host": {
+      "kdsl": 1.063995,
+      "eager_fp32": 3.199599,
+      "compile_fp32": 2.485043
+     }
+    }
+   },
+   "model_gate": true,
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "search_ms": 1.5140480073168874,
+   "config_summary": "bn_apply x23, bn_stats x23, conv_direct x5, conv_folds x7, conv_gemm x3, conv_grouped_gemm x8, elementwise x1, gemm_tiles x1, pool x1",
+   "source": "vista-gh200/evidence/i1034/l3/23",
+   "reason": null,
+   "code": {
+    "main": "707c6542b026f1ce79701cb769ade4335738f349",
+    "branch": "issue-1034 small-split kit (tuner-only Python: l3-autotune/issue-1034/, family_bn.py small_split moves, main's runner.py)",
+    "runs_changed_files": [
+     "study/compiler_requests/l3-autotune/family_bn.py",
+     "study/compiler_requests/l3-autotune/runner.py",
+     "study/compiler_requests/l3-autotune/issue-1034/"
+    ],
+    "compiler_sha256": "6301a752181fa8b70b0f2b9bc2c156ef3730df3e87263bec2f402361b3b347d5",
+    "profile": "h100@v0",
+    "settings": "candidate: the i1424 configuration with each serial-stats batch-norm group of a channel of at most 4,096 values on its fastest small split (issue-1034/make_small_split.py, plans main already lowers), beam.py --confirm-only --tracks strict --class-references; same-window control (small-split/confirm/<N>-control): the i1424 configuration, --confirm-only, same tree and compiler"
+   },
+   "superseded": {
+    "decision": "parity",
+    "source": "vista-gh200/evidence/i1424/l3/23"
+   },
+   "config": {
+    "file": "configs/23-strict.json",
+    "sha256": "00214def5cf10d0feb3214852b8f3e8ae32a5aabfecf101de1c64195b741701c",
+    "groups": 72
+   }
+  },
+  {
+   "n": 24,
+   "name": "EfficientNetB2",
+   "decision": "below",
+   "ratios": {
+    "1907": {
+     "events": 2.2417479216253517,
+     "graphs": 0.8546297524991968,
+     "host": 2.262742789876398
+    },
+    "1234": {
+     "events": 2.363980248231683,
+     "graphs": 0.8564539405798577,
+     "host": 2.3304464440620265
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "events": {
+      "kdsl": 0.8395520150661469,
+      "eager_fp32": 2.8928959369659424,
+      "compile_fp32": 1.8820639848709106
+     },
+     "graphs": {
+      "kdsl": 0.7485440075397491,
+      "eager_fp32": 0.7815200090408325,
+      "compile_fp32": 0.6397279798984528
+     },
+     "host": {
+      "kdsl": 0.8495,
+      "eager_fp32": 2.910292,
+      "compile_fp32": 1.9222
+     }
+    },
+    "1234": {
+     "events": {
+      "kdsl": 0.8374080061912537,
+      "eager_fp32": 2.9481440782546997,
+      "compile_fp32": 1.9796159863471985
+     },
+     "graphs": {
+      "kdsl": 0.7498079836368561,
+      "eager_fp32": 0.7796800136566162,
+      "compile_fp32": 0.6421760022640228
+     },
+     "host": {
+      "kdsl": 0.853052,
+      "eager_fp32": 2.984403,
+      "compile_fp32": 1.987992
+     }
+    }
+   },
+   "model_gate": true,
+   "model_tier": "fp64",
+   "model_tier_rule": "fp64",
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "search_ms": 1.257712003774941,
+   "config_summary": "bn_apply x17, bn_stats x17, conv_folds x25, conv_gemm x1, conv_grouped_gemm x1, elementwise x6, gemm_padded x1, pool x6",
+   "source": "vista-gh200/evidence/i1471/l3/24",
+   "compiler": {
+    "executable_sha256": "825936fe43fe42866857a162ae11e9cffd4d4870331b97f7901696466b7bbf54",
+    "profile": "h100@v0"
+   },
+   "reason": "valid by FP64 dominance (#1470): 1.026e+04x the 1e-4 tolerance from the same-class reference, but no further from FP64 than torch FP32 eager on both seeds (seed 1907: outputs 8609 <= 8802, state 1831 <= 2630; seed 1234: outputs 7505 <= 1.169e+04, state 2013 <= 2180; over the 1e-4 tolerance)",
+   "code": {
+    "main": "c9b0e36ff6813622f235dffd4115b11eb2ff2e21",
+    "branch": "main a193ed865 l3-autotune (#1471 merged as #1481: the split global mean and the BN = 16 bmm tile, as moves); the #1471 kit's tuner (main 3350534a2) is byte-identical for all 38 files",
+    "tuner_main": "a193ed86508096fe2887f1fb635db0cb8c3c4baa",
+    "layering": "the same tree as i1445m: the GH200 snapshot of main c9b0e36ff (every tracked file, and its sealed compilers) as one hard-linked tree, with the 10 l3-autotune files that differ on main a193ed865 replaced (rm + cp); runtime/ and bench/ are c9b0e36ff's",
+    "runs_changed_files": [
+     "study/compiler_requests/l3-autotune/*.py (main a193ed865)"
+    ],
+    "compiler_sha256": "825936fe43fe42866857a162ae11e9cffd4d4870331b97f7901696466b7bbf54",
+    "profile": "h100@v0",
+    "emission": "every kernel of the recorded rows and their controls lowers and emits identically with this compiler and with a current-main build (main a193ed865 + #1474); i1445b-emit/compare-*.json",
+    "settings": "the #1471 request kit: strict, seeds 1907 1234, --class-references, KDSL_L3_INLINE unset; per model the control c-N = the standing record --confirm-only, then the candidate s-N = a 2-round beam from it, back to back in the same window. Raw runs: out/.",
+    "runs": {
+     "24": {
+      "env": {},
+      "beam_py": "beam.py --tracks strict --class-references --start <the standing GH200 strict record> --rounds 2"
+     },
+     "48": {
+      "env": {},
+      "beam_py": "beam.py --tracks strict --class-references --start <the standing GH200 strict record> --rounds 2"
+     },
+     "49": {
+      "env": {},
+      "beam_py": "beam.py --tracks strict --class-references --start <the standing GH200 strict record> --rounds 2"
+     }
+    }
+   },
+   "premise_check": [
+    {
+     "seed": 1907,
+     "premise": "none: no premised stage",
+     "stage_inputs_checked": 0,
+     "words_checked": 0,
+     "violations": 0,
+     "flagged_views": 0,
+     "flags_set": 0,
+     "max_abs": 0.0
+    },
+    {
+     "seed": 1234,
+     "premise": "none: no premised stage",
+     "stage_inputs_checked": 0,
+     "words_checked": 0,
+     "violations": 0,
+     "flagged_views": 0,
+     "flags_set": 0,
+     "max_abs": 0.0
+    }
+   ],
+   "same_window_control": {
+    "about": "the standing record configuration, --confirm-only in the same window (same tree and compiler)",
+    "source": "vista-gh200/evidence/i1471/ctl/24",
+    "decision": "ill_conditioned",
+    "model_tier": null,
+    "min_ratio": 0.4586,
+    "config_summary": "bn_apply x17, bn_stats x17, conv_folds x25, conv_gemm x1, conv_grouped_gemm x1, elementwise x6, gemm_padded x1, pool x6",
+    "candidate_over_control": {
+     "1907": {
+      "events": 1.7612,
+      "graphs": 1.8565,
+      "host": 1.7538
+     },
+     "1234": {
+      "events": 1.7642,
+      "graphs": 1.8517,
+      "host": 1.7444
+     }
+    },
+    "min": 1.7444
+   },
+   "superseded": {
+    "decision": "ill_conditioned",
+    "source": "vista-gh200/evidence/l3-gh200/24",
+    "reason": "FP32 ill-conditioned (training-mode batch norm at batch 2 on 1 x 1 planes divides by near-zero variances): torch FP32 eager is 1.169e+04x the 1e-4 tolerance from FP64 (117x at 1e-2) and ours 1.044e+04x from torch FP32 eager, so no FP32 result can be validated; the ratios are recorded but not scored"
+   },
+   "config": {
+    "file": "configs/24-strict.json",
+    "sha256": "cf18953d85d266498b5daf9b346ece47306cc7df56a1880a4a4250550830d072",
+    "groups": 74
+   }
+  },
+  {
+   "n": 25,
+   "name": "ShuffleNetUnit",
+   "decision": "win",
+   "ratios": {
+    "1907": {
+     "events": 1.3266980072361987,
+     "graphs": 1.3133187108003965,
+     "host": 1.3221547783522756
+    },
+    "1234": {
+     "events": 1.325819906907587,
+     "graphs": 1.3133083421001484,
+     "host": 1.32212012802521
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "events": {
+      "kdsl": 7.209888219833374,
+      "eager_fp32": 10.11897611618042,
+      "compile_fp32": 9.565344333648682
+     },
+     "graphs": {
+      "kdsl": 7.1478400230407715,
+      "eager_fp32": 10.042191982269287,
+      "compile_fp32": 9.387392044067383
+     },
+     "host": {
+      "kdsl": 7.224279,
+      "eager_fp32": 10.127545,
+      "compile_fp32": 9.551615
+     }
+    },
+    "1234": {
+     "events": {
+      "kdsl": 7.210560083389282,
+      "eager_fp32": 10.11899185180664,
+      "compile_fp32": 9.559904098510742
+     },
+     "graphs": {
+      "kdsl": 7.146543979644775,
+      "eager_fp32": 10.04033613204956,
+      "compile_fp32": 9.385615825653076
+     },
+     "host": {
+      "kdsl": 7.227639,
+      "eager_fp32": 10.128347,
+      "compile_fp32": 9.555807
+     }
+    }
+   },
+   "model_gate": true,
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "search_ms": 7.226720017846674,
+   "config_summary": "bn_apply x4, bn_stats x4, conv_folds x1, conv_grouped_gemm x3, elementwise x2",
+   "source": "vista-gh200/evidence/l3-gh200/25",
+   "reason": null,
+   "config": {
+    "file": "configs/25-strict.json",
+    "sha256": "61caafb01658cfc770ea13894aab6d50b5d2ec4de1fe25be3d484cf51d771824",
+    "groups": 14
+   }
+  },
+  {
+   "n": 26,
+   "name": "ShuffleNet",
+   "decision": "win",
+   "ratios": {
+    "1907": {
+     "events": 1.2778323424283131,
+     "graphs": 1.1753922855096033,
+     "host": 1.2752638748676257
+    },
+    "1234": {
+     "events": 1.2938588756704585,
+     "graphs": 1.1770988959052657,
+     "host": 1.293499013226531
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "events": {
+      "kdsl": 8.309760093688965,
+      "eager_fp32": 15.136255741119385,
+      "compile_fp32": 10.618480205535889
+     },
+     "graphs": {
+      "kdsl": 7.978368043899536,
+      "eager_fp32": 13.655456066131592,
+      "compile_fp32": 9.37771224975586
+     },
+     "host": {
+      "kdsl": 8.329611,
+      "eager_fp32": 15.132102,
+      "compile_fp32": 10.622452
+     }
+    },
+    "1234": {
+     "events": {
+      "kdsl": 8.325520038604736,
+      "eager_fp32": 15.303728103637695,
+      "compile_fp32": 10.772047996520996
+     },
+     "graphs": {
+      "kdsl": 7.990655899047852,
+      "eager_fp32": 13.681439876556396,
+      "compile_fp32": 9.405792236328125
+     },
+     "host": {
+      "kdsl": 8.363115,
+      "eager_fp32": 15.303812,
+      "compile_fp32": 10.817681
+     }
+    }
+   },
+   "model_gate": true,
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "search_ms": 9.15748800477013,
+   "config_summary": "bn_apply x44, bn_stats x44, conv_folds x16, conv_grouped_gemm x27, conv_s2d x1, elementwise x24, gemm_tiles x1, pool x2",
+   "source": "vista-gh200/evidence/l3-gh200/26",
+   "reason": null,
+   "config": {
+    "file": "configs/26-strict.json",
+    "sha256": "78fbb5736b62dee79e28287364d3aecc25289f9fb30dcdc504946765e8d2bf96",
+    "groups": 159
+   }
+  },
+  {
+   "n": 27,
+   "name": "RegNet",
+   "decision": "win",
+   "ratios": {
+    "1907": {
+     "events": 1.5235068308252013,
+     "graphs": 1.4837647750665646,
+     "host": 1.513052559523287
+    },
+    "1234": {
+     "events": 1.523508573361374,
+     "graphs": 1.4827207233122357,
+     "host": 1.520415945392683
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "events": {
+      "kdsl": 2.831855893135071,
+      "eager_fp32": 4.626224040985107,
+      "compile_fp32": 4.314351797103882
+     },
+     "graphs": {
+      "kdsl": 2.7520480155944824,
+      "eager_fp32": 4.535279989242554,
+      "compile_fp32": 4.083391904830933
+     },
+     "host": {
+      "kdsl": 2.848675,
+      "eager_fp32": 4.620496,
+      "compile_fp32": 4.310195
+     }
+    },
+    "1234": {
+     "events": {
+      "kdsl": 2.8357280492782593,
+      "eager_fp32": 4.632400035858154,
+      "compile_fp32": 4.320255994796753
+     },
+     "graphs": {
+      "kdsl": 2.7533600330352783,
+      "eager_fp32": 4.533056020736694,
+      "compile_fp32": 4.082463979721069
+     },
+     "host": {
+      "kdsl": 2.84797,
+      "eager_fp32": 4.62424,
+      "compile_fp32": 4.330099
+     }
+    }
+   },
+   "model_gate": true,
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "search_ms": 2.9190879561938345,
+   "config_summary": "bn_apply x6, bn_stats x6, conv_direct x1, conv_winograd x1, conv_winograd_gemm x4, elementwise x1, gemm_folds x1, pool x4",
+   "source": "vista-gh200/evidence/l3-gh200/27",
+   "reason": null,
+   "config": {
+    "file": "configs/27-strict.json",
+    "sha256": "5f42728e5d9ff71df798d0a8c348ca38dcfad567cc23b8974add429b549f3077",
+    "groups": 24
+   }
+  },
+  {
+   "n": 28,
+   "name": "VisionTransformer",
+   "decision": "below",
+   "ratios": {
+    "1907": {
+     "events": 1.38769269116071,
+     "graphs": 0.7636345174013451,
+     "host": 1.3571134188406633
+    },
+    "1234": {
+     "events": 1.3968545010723776,
+     "graphs": 0.7633369566169332,
+     "host": 1.358446763500071
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "events": {
+      "kdsl": 1.5070080161094666,
+      "eager_fp32": 3.1785759925842285,
+      "compile_fp32": 2.091264009475708
+     },
+     "graphs": {
+      "kdsl": 1.415232002735138,
+      "eager_fp32": 1.3414080142974854,
+      "compile_fp32": 1.0807200074195862
+     },
+     "host": {
+      "kdsl": 1.523768,
+      "eager_fp32": 3.133393,
+      "compile_fp32": 2.067926
+     }
+    },
+    "1234": {
+     "events": {
+      "kdsl": 1.5097119808197021,
+      "eager_fp32": 3.158511996269226,
+      "compile_fp32": 2.108847975730896
+     },
+     "graphs": {
+      "kdsl": 1.4156160354614258,
+      "eager_fp32": 1.3422079682350159,
+      "compile_fp32": 1.0805920362472534
+     },
+     "host": {
+      "kdsl": 1.523992,
+      "eager_fp32": 3.14709,
+      "compile_fp32": 2.070262
+     }
+    }
+   },
+   "model_gate": true,
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "search_ms": 1.825919988565147,
+   "config_summary": "bmm_lanes x6, cat x1, elementwise x15, gemm_folds x1, gemm_padded x1, gemm_splitk x1, gemm_tiles x24, inline x18, softmax_row x6",
+   "source": "vista-gh200/evidence/i1445m/l3/28",
+   "compiler": {
+    "executable_sha256": "825936fe43fe42866857a162ae11e9cffd4d4870331b97f7901696466b7bbf54",
+    "profile": "h100@v0"
+   },
+   "reason": null,
+   "code": {
+    "main": "c9b0e36ff6813622f235dffd4115b11eb2ff2e21",
+    "branch": "main a193ed865 l3-autotune (#1475 merged as 6f7b6ce43: #1445 E1 + E2-LN, the tied-sampling fix)",
+    "tuner_main": "a193ed86508096fe2887f1fb635db0cb8c3c4baa",
+    "layering": "the GH200 snapshot of main c9b0e36ff (every tracked file, and its sealed compilers) as one hard-linked tree, with the 10 l3-autotune files that differ on main a193ed865 replaced (rm + cp): beam.py, engine.py, family_bmm.py, family_conv.py, family_pool.py, family_reduce.py, fusion_inline.py, plans.py, rows.py, wgmma_rne.py; all 38 l3-autotune Python/recipes files equal main a193ed865 (sha256 checked); runtime/ and bench/ are c9b0e36ff's",
+    "runs_changed_files": [
+     "study/compiler_requests/l3-autotune/*.py (main a193ed865)"
+    ],
+    "compiler_sha256": "825936fe43fe42866857a162ae11e9cffd4d4870331b97f7901696466b7bbf54",
+    "profile": "h100@v0",
+    "emission": "every kernel of the recorded candidates and controls (#28, #30, #32, #43, #44) lowers and emits identically with this compiler and with a current-main build (main a193ed865 + #1474); i1445b-emit/compare-*.json",
+    "settings": "strict, seeds 1907 1234, --class-references; each row next to its same-window control ctl/<N> = the standing record configuration (i1424) --confirm-only, no flags (#30: --pin-host-scalars). Rows: #32 r-32 (no flags: the raw-order and inline groups decode unconditionally), #44 e1-44, #28 k-28, #30 k-30 (see runs). Raw runs: i1445b-32, i1445b-44, i1445b-2830.",
+    "runs": {
+     "32": {
+      "env": {},
+      "beam_py": "beam.py --tracks strict --class-references --start <e2-32: the configuration of a 2-round KDSL_L3_INLINE=1 KDSL_LAYERNORM_RAW=1 search from the i1424 configuration with every layernorm_row raw> --rounds 0"
+     },
+     "44": {
+      "env": {
+       "KDSL_L3_INLINE": "1"
+      },
+      "beam_py": "beam.py --tracks strict --class-references --start <the i1424 configuration with the NewGELU F1 pairs 21:2, 23:2, 25:2 split> --rounds 3"
+     },
+     "28": {
+      "env": {},
+      "beam_py": "beam.py --tracks strict --class-references --start <the i1445 F3 + E2-LN candidate (i1445/e2-28)> --rounds 0"
+     },
+     "30": {
+      "env": {
+       "KDSL_L3_TIED_GROUPS": "1000000"
+      },
+      "beam_py": "beam.py --tracks strict --class-references --start <the i1445 E1 untied candidate (i1445/e1u-30)> --rounds 0 --pin-host-scalars"
+     }
+    }
+   },
+   "premise_check": [
+    {
+     "seed": 1907,
+     "premise": "none: no premised stage",
+     "stage_inputs_checked": 0,
+     "words_checked": 0,
+     "violations": 0,
+     "flagged_views": 0,
+     "flags_set": 0,
+     "max_abs": 0.0
+    },
+    {
+     "seed": 1234,
+     "premise": "none: no premised stage",
+     "stage_inputs_checked": 0,
+     "words_checked": 0,
+     "violations": 0,
+     "flagged_views": 0,
+     "flags_set": 0,
+     "max_abs": 0.0
+    }
+   ],
+   "same_window_control": {
+    "about": "the standing record configuration, --confirm-only in the same window (same tree and compiler)",
+    "source": "vista-gh200/evidence/i1445m/ctl/28",
+    "decision": "below",
+    "model_tier": "tight",
+    "min_ratio": 0.7379,
+    "config_summary": "bmm_folds x6, bmm_lanes x6, cat x1, elementwise x39, gemm_folds x1, gemm_padded x1, gemm_splitk x1, gemm_tiles x24, layernorm_row x12, softmax_row x6",
+    "candidate_over_control": {
+     "1907": {
+      "events": 1.0564,
+      "graphs": 1.0336,
+      "host": 1.0529
+     },
+     "1234": {
+      "events": 1.0538,
+      "graphs": 1.0337,
+      "host": 1.0533
+     }
+    },
+    "min": 1.0336
+   },
+   "superseded": {
+    "decision": "below",
+    "source": "vista-gh200/evidence/i1424/l3/28"
+   },
+   "config": {
+    "file": "configs/28-strict.json",
+    "sha256": "207e2781ec0d9bb2980d34794a136ea7d419412316eec84c82b5024766839fe0",
+    "groups": 73
+   }
+  },
+  {
+   "n": 29,
+   "name": "SwinMLP",
+   "decision": "win",
+   "ratios": {
+    "1907": {
+     "events": 1.397634246439415,
+     "graphs": 1.3051712316173476,
+     "host": 1.391605056483503
+    },
+    "1234": {
+     "events": 1.4119142372560063,
+     "graphs": 1.3055997664149492,
+     "host": 1.40689132380163
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "events": {
+      "kdsl": 3.792751908302307,
+      "eager_fp32": 7.692080020904541,
+      "compile_fp32": 5.300879955291748
+     },
+     "graphs": {
+      "kdsl": 3.585344076156616,
+      "eager_fp32": 5.55513596534729,
+      "compile_fp32": 4.679487943649292
+     },
+     "host": {
+      "kdsl": 3.814034,
+      "eager_fp32": 7.605795,
+      "compile_fp32": 5.307629
+     }
+    },
+    "1234": {
+     "events": {
+      "kdsl": 3.794576048851013,
+      "eager_fp32": 7.767871856689453,
+      "compile_fp32": 5.357615947723389
+     },
+     "graphs": {
+      "kdsl": 3.5830399990081787,
+      "eager_fp32": 5.556560039520264,
+      "compile_fp32": 4.678016185760498
+     },
+     "host": {
+      "kdsl": 3.815058,
+      "eager_fp32": 7.755876,
+      "compile_fp32": 5.367372
+     }
+    }
+   },
+   "model_gate": true,
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "search_ms": 4.713376012630761,
+   "config_summary": "bmm_tiles x3, cat x3, conv_folds x12, conv_gemm x1, elementwise x73, gemm_tiles x25, layernorm_apply x1, layernorm_row x28, layernorm_stats x1, misc x5, reduce x1",
+   "source": "vista-gh200/evidence/l3-gh200/29",
+   "reason": null,
+   "config": {
+    "file": "configs/29-strict.json",
+    "sha256": "9912b40aa7a2cc01f2b51f7df7298cb028db302e8af10cb473c9676513775e2e",
+    "groups": 153
+   }
+  },
+  {
+   "n": 30,
+   "name": "SwinTransformerV2",
+   "decision": "below",
+   "ratios": {
+    "1907": {
+     "events": 0.9209458830529407,
+     "graphs": 0.6819792267772942,
+     "host": 0.912818068251048
+    },
+    "1234": {
+     "events": 0.9520428953540198,
+     "graphs": 0.6837534580298623,
+     "host": 0.9405526539398401
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "events": {
+      "kdsl": 6.595584154129028,
+      "eager_fp32": 13.460239887237549,
+      "compile_fp32": 6.074176073074341
+     },
+     "graphs": {
+      "kdsl": 6.136656045913696,
+      "eager_fp32": 5.694784164428711,
+      "compile_fp32": 4.18507194519043
+     },
+     "host": {
+      "kdsl": 6.624836,
+      "eager_fp32": 13.404038,
+      "compile_fp32": 6.04727
+     }
+    },
+    "1234": {
+     "events": {
+      "kdsl": 6.598896026611328,
+      "eager_fp32": 13.834176063537598,
+      "compile_fp32": 6.2824320793151855
+     },
+     "graphs": {
+      "kdsl": 6.140880107879639,
+      "eager_fp32": 5.700031995773315,
+      "compile_fp32": 4.198848009109497
+     },
+     "host": {
+      "kdsl": 6.619875,
+      "eager_fp32": 13.732324,
+      "compile_fp32": 6.226341
+     }
+    }
+   },
+   "model_gate": true,
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "search_ms": 8.198160015512258,
+   "config_summary": "bmm_lanes x36, bmm_tiles x3, cat x15, conv_gemm x1, elementwise x99, gemm_folds x1, gemm_tiles x60, inline x41, layernorm_apply x1, layernorm_row x28, layernorm_stats x1, misc x29, reduce x13, softmax_apply x1, softmax_stats x1",
+   "source": "vista-gh200/evidence/i1445m/l3/30",
+   "compiler": {
+    "executable_sha256": "825936fe43fe42866857a162ae11e9cffd4d4870331b97f7901696466b7bbf54",
+    "profile": "h100@v0"
+   },
+   "reason": null,
+   "code": {
+    "main": "c9b0e36ff6813622f235dffd4115b11eb2ff2e21",
+    "branch": "main a193ed865 l3-autotune (#1475 merged as 6f7b6ce43: #1445 E1 + E2-LN, the tied-sampling fix)",
+    "tuner_main": "a193ed86508096fe2887f1fb635db0cb8c3c4baa",
+    "layering": "the GH200 snapshot of main c9b0e36ff (every tracked file, and its sealed compilers) as one hard-linked tree, with the 10 l3-autotune files that differ on main a193ed865 replaced (rm + cp): beam.py, engine.py, family_bmm.py, family_conv.py, family_pool.py, family_reduce.py, fusion_inline.py, plans.py, rows.py, wgmma_rne.py; all 38 l3-autotune Python/recipes files equal main a193ed865 (sha256 checked); runtime/ and bench/ are c9b0e36ff's",
+    "runs_changed_files": [
+     "study/compiler_requests/l3-autotune/*.py (main a193ed865)"
+    ],
+    "compiler_sha256": "825936fe43fe42866857a162ae11e9cffd4d4870331b97f7901696466b7bbf54",
+    "profile": "h100@v0",
+    "emission": "every kernel of the recorded candidates and controls (#28, #30, #32, #43, #44) lowers and emits identically with this compiler and with a current-main build (main a193ed865 + #1474); i1445b-emit/compare-*.json",
+    "settings": "strict, seeds 1907 1234, --class-references; each row next to its same-window control ctl/<N> = the standing record configuration (i1424) --confirm-only, no flags (#30: --pin-host-scalars). Rows: #32 r-32 (no flags: the raw-order and inline groups decode unconditionally), #44 e1-44, #28 k-28, #30 k-30 (see runs). Raw runs: i1445b-32, i1445b-44, i1445b-2830.",
+    "runs": {
+     "32": {
+      "env": {},
+      "beam_py": "beam.py --tracks strict --class-references --start <e2-32: the configuration of a 2-round KDSL_L3_INLINE=1 KDSL_LAYERNORM_RAW=1 search from the i1424 configuration with every layernorm_row raw> --rounds 0"
+     },
+     "44": {
+      "env": {
+       "KDSL_L3_INLINE": "1"
+      },
+      "beam_py": "beam.py --tracks strict --class-references --start <the i1424 configuration with the NewGELU F1 pairs 21:2, 23:2, 25:2 split> --rounds 3"
+     },
+     "28": {
+      "env": {},
+      "beam_py": "beam.py --tracks strict --class-references --start <the i1445 F3 + E2-LN candidate (i1445/e2-28)> --rounds 0"
+     },
+     "30": {
+      "env": {
+       "KDSL_L3_TIED_GROUPS": "1000000"
+      },
+      "beam_py": "beam.py --tracks strict --class-references --start <the i1445 E1 untied candidate (i1445/e1u-30)> --rounds 0 --pin-host-scalars"
+     }
+    }
+   },
+   "premise_check": [
+    {
+     "seed": 1907,
+     "premise": "none: no premised stage",
+     "stage_inputs_checked": 0,
+     "words_checked": 0,
+     "violations": 0,
+     "flagged_views": 0,
+     "flags_set": 0,
+     "max_abs": 0.0
+    },
+    {
+     "seed": 1234,
+     "premise": "none: no premised stage",
+     "stage_inputs_checked": 0,
+     "words_checked": 0,
+     "violations": 0,
+     "flagged_views": 0,
+     "flags_set": 0,
+     "max_abs": 0.0
+    }
+   ],
+   "same_window_control": {
+    "about": "the standing record configuration, --confirm-only in the same window (same tree and compiler)",
+    "source": "vista-gh200/evidence/i1445m/ctl/30",
+    "decision": "below",
+    "model_tier": "tight",
+    "min_ratio": 0.6701,
+    "config_summary": "bmm_lanes x36, bmm_tiles x3, cat x15, conv_gemm x1, elementwise x241, gemm_tiles x61, layernorm_apply x1, layernorm_row x28, layernorm_stats x1, misc x34, reduce x25, softmax_apply x12, softmax_online x2, softmax_stats x10",
+    "candidate_over_control": {
+     "1907": {
+      "events": 1.0285,
+      "graphs": 1.0125,
+      "host": 1.0284
+     },
+     "1234": {
+      "events": 1.0271,
+      "graphs": 1.0109,
+      "host": 1.0277
+     }
+    },
+    "min": 1.0109
+   },
+   "superseded": {
+    "decision": "below",
+    "source": "vista-gh200/evidence/i1424/l3/30"
+   },
+   "config": {
+    "file": "configs/30-strict.json",
+    "sha256": "e45bf5be50485b068f57f3695886bba318031b240e7e4d21c8573b5fe1cb897b",
+    "groups": 330
+   }
+  },
+  {
+   "n": 31,
+   "name": "VisionAttention",
+   "decision": "below",
+   "ratios": {
+    "1907": {
+     "events": 0.8050847296916482,
+     "graphs": 0.800219856649984,
+     "host": 0.804359283328141
+    },
+    "1234": {
+     "events": 0.804901849223805,
+     "graphs": 0.8005082104613773,
+     "host": 0.8044507254417477
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "events": {
+      "kdsl": 17.601168632507324,
+      "eager_fp32": 19.704383850097656,
+      "compile_fp32": 14.170432090759277
+     },
+     "graphs": {
+      "kdsl": 17.537360191345215,
+      "eager_fp32": 19.603296279907227,
+      "compile_fp32": 14.033743858337402
+     },
+     "host": {
+      "kdsl": 17.606105,
+      "eager_fp32": 19.714453,
+      "compile_fp32": 14.161634
+     }
+    },
+    "1234": {
+     "events": {
+      "kdsl": 17.59984016418457,
+      "eager_fp32": 19.72489643096924,
+      "compile_fp32": 14.166143894195557
+     },
+     "graphs": {
+      "kdsl": 17.536399841308594,
+      "eager_fp32": 19.60758399963379,
+      "compile_fp32": 14.038032054901123
+     },
+     "host": {
+      "kdsl": 17.607961,
+      "eager_fp32": 19.729206,
+      "compile_fp32": 14.164737
+     }
+    }
+   },
+   "model_gate": true,
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "search_ms": 17.570207756012678,
+   "config_summary": "bmm_tiles x3, elementwise x6, gemm_tiles x1, layernorm_row x1, softmax_apply x1, softmax_online x1",
+   "source": "vista-gh200/evidence/i1424/l3/31",
+   "compiler": {
+    "executable_sha256": "f6439b6afb215ca5cc84198412642d36f6168c432e69d799c9c6e28580d8e8ad",
+    "profile": "h100@v0"
+   },
+   "reason": null,
+   "code": {
+    "main": "44376f513181ac389b4cd17f445089adb3b25a5d",
+    "branch": "claude/issue-1424",
+    "branch_commit": "a13784597",
+    "runs_changed_files": [
+     "study/compiler_requests/l3-autotune/beam.py",
+     "study/compiler_requests/l3-autotune/runner.py"
+    ],
+    "compiler_sha256": "f6439b6afb215ca5cc84198412642d36f6168c432e69d799c9c6e28580d8e8ad",
+    "profile": "h100@v0",
+    "settings": "beam.py --tracks strict --class-references; #30 --pin-host-scalars; #31 --phased-references; #45 --phased-references --budget-minutes 50; #16 --phased-references --width 2 --budget-minutes 60"
+   },
+   "superseded": {
+    "decision": "no_confirmation",
+    "source": "vista-gh200/evidence/l3-gh200/31",
+    "reason": "the confirmation did not complete (torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 8.00 GiB. GPU 0 has a total capacity of 95.12 GiB of which 415.06 MiB is free. Including non-PyTorch memory, this process has 94.71 GiB memory in use. Of the allocated memory 93.)"
+   },
+   "config": {
+    "file": "configs/31-strict.json",
+    "sha256": "af10c878fc0c39b6bec6115ab8a87131ffc43e11e8e1f5b38d763bcf536ab2c0",
+    "groups": 13
+   }
+  },
+  {
+   "n": 32,
+   "name": "ConvolutionalVisionTransformer",
+   "decision": "win",
+   "ratios": {
+    "1907": {
+     "events": 4.766624305683934,
+     "graphs": 1.0993966322268314,
+     "host": 4.5207609446809744
+    },
+    "1234": {
+     "events": 4.962408246667747,
+     "graphs": 1.1144289680672987,
+     "host": 4.6583466226924655
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "events": {
+      "kdsl": 0.40278400480747223,
+      "eager_fp32": 3.1658400297164917,
+      "compile_fp32": 1.919920027256012
+     },
+     "graphs": {
+      "kdsl": 0.2969920039176941,
+      "eager_fp32": 0.5075680017471313,
+      "compile_fp32": 0.32651200890541077
+     },
+     "host": {
+      "kdsl": 0.413854,
+      "eager_fp32": 3.084689,
+      "compile_fp32": 1.870935
+     }
+    },
+    "1234": {
+     "events": {
+      "kdsl": 0.3919999897480011,
+      "eager_fp32": 3.1820160150527954,
+      "compile_fp32": 1.9452639818191528
+     },
+     "graphs": {
+      "kdsl": 0.29041600227355957,
+      "eager_fp32": 0.4944799989461899,
+      "compile_fp32": 0.32364800572395325
+     },
+     "host": {
+      "kdsl": 0.405086,
+      "eager_fp32": 3.131569,
+      "compile_fp32": 1.887031
+     }
+    }
+   },
+   "model_gate": true,
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "search_ms": 0.736495996825397,
+   "config_summary": "bmm_lanes x12, cat x1, conv_folds x1, elementwise x12, gemm_splitk_t x19, gemm_tiles x1, inline x24, softmax_row x6",
+   "source": "vista-gh200/evidence/i1445m/l3/32",
+   "compiler": {
+    "executable_sha256": "825936fe43fe42866857a162ae11e9cffd4d4870331b97f7901696466b7bbf54",
+    "profile": "h100@v0"
+   },
+   "reason": null,
+   "code": {
+    "main": "c9b0e36ff6813622f235dffd4115b11eb2ff2e21",
+    "branch": "main a193ed865 l3-autotune (#1475 merged as 6f7b6ce43: #1445 E1 + E2-LN, the tied-sampling fix)",
+    "tuner_main": "a193ed86508096fe2887f1fb635db0cb8c3c4baa",
+    "layering": "the GH200 snapshot of main c9b0e36ff (every tracked file, and its sealed compilers) as one hard-linked tree, with the 10 l3-autotune files that differ on main a193ed865 replaced (rm + cp): beam.py, engine.py, family_bmm.py, family_conv.py, family_pool.py, family_reduce.py, fusion_inline.py, plans.py, rows.py, wgmma_rne.py; all 38 l3-autotune Python/recipes files equal main a193ed865 (sha256 checked); runtime/ and bench/ are c9b0e36ff's",
+    "runs_changed_files": [
+     "study/compiler_requests/l3-autotune/*.py (main a193ed865)"
+    ],
+    "compiler_sha256": "825936fe43fe42866857a162ae11e9cffd4d4870331b97f7901696466b7bbf54",
+    "profile": "h100@v0",
+    "emission": "every kernel of the recorded candidates and controls (#28, #30, #32, #43, #44) lowers and emits identically with this compiler and with a current-main build (main a193ed865 + #1474); i1445b-emit/compare-*.json",
+    "settings": "strict, seeds 1907 1234, --class-references; each row next to its same-window control ctl/<N> = the standing record configuration (i1424) --confirm-only, no flags (#30: --pin-host-scalars). Rows: #32 r-32 (no flags: the raw-order and inline groups decode unconditionally), #44 e1-44, #28 k-28, #30 k-30 (see runs). Raw runs: i1445b-32, i1445b-44, i1445b-2830.",
+    "runs": {
+     "32": {
+      "env": {},
+      "beam_py": "beam.py --tracks strict --class-references --start <e2-32: the configuration of a 2-round KDSL_L3_INLINE=1 KDSL_LAYERNORM_RAW=1 search from the i1424 configuration with every layernorm_row raw> --rounds 0"
+     },
+     "44": {
+      "env": {
+       "KDSL_L3_INLINE": "1"
+      },
+      "beam_py": "beam.py --tracks strict --class-references --start <the i1424 configuration with the NewGELU F1 pairs 21:2, 23:2, 25:2 split> --rounds 3"
+     },
+     "28": {
+      "env": {},
+      "beam_py": "beam.py --tracks strict --class-references --start <the i1445 F3 + E2-LN candidate (i1445/e2-28)> --rounds 0"
+     },
+     "30": {
+      "env": {
+       "KDSL_L3_TIED_GROUPS": "1000000"
+      },
+      "beam_py": "beam.py --tracks strict --class-references --start <the i1445 E1 untied candidate (i1445/e1u-30)> --rounds 0 --pin-host-scalars"
+     }
+    }
+   },
+   "premise_check": [
+    {
+     "seed": 1907,
+     "premise": "none: no premised stage",
+     "stage_inputs_checked": 0,
+     "words_checked": 0,
+     "violations": 0,
+     "flagged_views": 0,
+     "flags_set": 0,
+     "max_abs": 0.0
+    },
+    {
+     "seed": 1234,
+     "premise": "none: no premised stage",
+     "stage_inputs_checked": 0,
+     "words_checked": 0,
+     "violations": 0,
+     "flagged_views": 0,
+     "flags_set": 0,
+     "max_abs": 0.0
+    }
+   ],
+   "same_window_control": {
+    "about": "the standing record configuration, --confirm-only in the same window (same tree and compiler)",
+    "source": "vista-gh200/evidence/i1445m/ctl/32",
+    "decision": "below",
+    "model_tier": "tight",
+    "min_ratio": 0.9152,
+    "config_summary": "bmm_lanes x18, cat x1, conv_folds x1, elementwise x48, gemm_splitk_t x19, gemm_tiles x1, layernorm_row x12, softmax_row x6",
+    "candidate_over_control": {
+     "1907": {
+      "events": 1.2099,
+      "graphs": 1.1512,
+      "host": 1.1982
+     },
+     "1234": {
+      "events": 1.2403,
+      "graphs": 1.2025,
+      "host": 1.2238
+     }
+    },
+    "min": 1.1512
+   },
+   "superseded": {
+    "decision": "parity",
+    "source": "vista-gh200/evidence/i1424/l3/32"
+   },
+   "config": {
+    "file": "configs/32-strict.json",
+    "sha256": "62719029e613bc0ea02ea2c8e225f079d5d87a3eeec124f6895c4aaef988176b",
+    "groups": 76
+   }
+  },
+  {
+   "n": 33,
+   "name": "VanillaRNN",
+   "decision": "parity",
+   "ratios": {
+    "1907": {
+     "events": 0.9820863982181763,
+     "graphs": 0.971534865489076,
+     "host": 0.9821924041602326
+    },
+    "1234": {
+     "events": 0.9835420641429883,
+     "graphs": 0.9733037770519508,
+     "host": 0.9838133253081278
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "events": {
+      "kdsl": 7.042687892913818,
+      "eager_fp32": 6.916527986526489,
+      "compile_fp32": 6.944159984588623
+     },
+     "graphs": {
+      "kdsl": 7.023887872695923,
+      "eager_fp32": 6.8370561599731445,
+      "compile_fp32": 6.823951959609985
+     },
+     "host": {
+      "kdsl": 7.047779,
+      "eager_fp32": 6.922275,
+      "compile_fp32": 6.943844
+     }
+    },
+    "1234": {
+     "events": {
+      "kdsl": 7.030767917633057,
+      "eager_fp32": 6.915055990219116,
+      "compile_fp32": 6.941807985305786
+     },
+     "graphs": {
+      "kdsl": 7.017615795135498,
+      "eager_fp32": 6.840480089187622,
+      "compile_fp32": 6.83027195930481
+     },
+     "host": {
+      "kdsl": 7.037826,
+      "eager_fp32": 6.923907,
+      "compile_fp32": 6.944067
+     }
+    }
+   },
+   "model_gate": true,
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "search_ms": 7.01569592487067,
+   "config_summary": "cat x1, elementwise x2, gemm_splitk x1, gemm_tiles x1",
+   "source": "vista-gh200/evidence/i1425/l3/33",
+   "compiler": {
+    "executable_sha256": "09415afea69c728bc483bc1b58d37486d13056db8b0e8b5ace7acef372dae6f7",
+    "profile": "h100@v0"
+   },
+   "search_budget_seconds": 1800.0,
+   "reason": null,
+   "code": {
+    "main": "664346b09185440c50c6e0400aab031090b6b4eb",
+    "branch": "claude/gh200-gemm",
+    "branch_commit": "ab46915a6",
+    "tree": "repo93 (clean main 664346b09, hash-checked, fresh extraction) with the branch's l3-autotune plans.py, wgmma_rne.py and hopper_fp32.py layered on top (the only differing files)",
+    "runs_changed_files": [
+     "study/compiler_requests/l3-autotune/plans.py",
+     "study/compiler_requests/l3-autotune/wgmma_rne.py",
+     "study/compiler_requests/l3-autotune/hopper_fp32.py"
+    ],
+    "compiler_sha256": "09415afea69c728bc483bc1b58d37486d13056db8b0e8b5ace7acef372dae6f7",
+    "profile": "h100@v0",
+    "settings": "KDSL_L3_HOPPER_FP32=1 beam.py --tracks strict --class-references --start <the record configuration, configs/NN-strict.json> --rounds 3; #1 --budget-minutes 25; #2 --budget-minutes 35; #3 --budget-minutes 35; #33 --budget-minutes 30; same-window control (ctl/): the record configuration re-checked and confirmed, --start <it> --rounds 0, same hold, tree and compiler (the #1 and #33 controls ran with the branch's earlier commit b3be80cdc, whose moves differ but whose lowering of the record configurations is the same)",
+    "window": "GH200 cluster node, one hold, 2026-11-30 01:23-02:09 UTC; seeds 1907 and 1234"
+   },
+   "premise_check": [
+    {
+     "seed": 1907,
+     "premise": "none: no premised stage",
+     "stage_inputs_checked": 0,
+     "words_checked": 0,
+     "violations": 0,
+     "flagged_views": 0,
+     "flags_set": 0,
+     "max_abs": 0.0
+    },
+    {
+     "seed": 1234,
+     "premise": "none: no premised stage",
+     "stage_inputs_checked": 0,
+     "words_checked": 0,
+     "violations": 0,
+     "flagged_views": 0,
+     "flags_set": 0,
+     "max_abs": 0.0
+    }
+   ],
+   "same_window_control": {
+    "about": "the standing record configuration re-checked and confirmed in the same window, tree and compiler (beam.py --start <it> --rounds 0)",
+    "source": "vista-gh200/evidence/i1425/ctl/33",
+    "decision": "below",
+    "model_tier": "tight",
+    "min_ratio": 0.9479,
+    "config_summary": "cat x1, elementwise x2, gemm_tiles x2",
+    "candidate_over_control": {
+     "1907": {
+      "events": 1.0248,
+      "graphs": 1.0248,
+      "host": 1.0247
+     },
+     "1234": {
+      "events": 1.0257,
+      "graphs": 1.0259,
+      "host": 1.0256
+     }
+    },
+    "min": 1.0247
+   },
+   "superseded": {
+    "decision": "below",
+    "source": "vista-gh200/evidence/l3-gh200/33"
+   },
+   "config": {
+    "file": "configs/33-strict.json",
+    "sha256": "ee597f260379464fdb808d85f44354a27515e86f45fdd020fb38b81ee612b454",
+    "groups": 5
+   }
+  },
+  {
+   "n": 34,
+   "name": "VanillaRNNHidden",
+   "decision": "win",
+   "ratios": {
+    "1907": {
+     "events": 27.619980151404615,
+     "graphs": 6.8484524809134975,
+     "host": 27.037687431333207
+    },
+    "1234": {
+     "events": 27.77921071054906,
+     "graphs": 6.898433634681825,
+     "host": 26.818258711711607
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "events": {
+      "kdsl": 0.7554560005664825,
+      "eager_fp32": 26.215776443481445,
+      "compile_fp32": 20.86567974090576
+     },
+     "graphs": {
+      "kdsl": 0.536543995141983,
+      "eager_fp32": 3.674496054649353,
+      "compile_fp32": 3.9650559425354004
+     },
+     "host": {
+      "kdsl": 0.775484,
+      "eager_fp32": 26.289892,
+      "compile_fp32": 20.967294
+     }
+    },
+    "1234": {
+     "events": {
+      "kdsl": 0.7593120038509369,
+      "eager_fp32": 26.553872108459473,
+      "compile_fp32": 21.093088150024414
+     },
+     "graphs": {
+      "kdsl": 0.5323040187358856,
+      "eager_fp32": 3.672063946723938,
+      "compile_fp32": 3.973136067390442
+     },
+     "host": {
+      "kdsl": 0.768477,
+      "eager_fp32": 26.068102,
+      "compile_fp32": 20.609215
+     }
+    }
+   },
+   "model_gate": true,
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "search_ms": 2.7248959904536605,
+   "config_summary": "elementwise x1, gemm_splitk x2, rnn_step_warp x256",
+   "source": "vista-gh200/evidence/i1424/l3/34",
+   "compiler": {
+    "executable_sha256": "f6439b6afb215ca5cc84198412642d36f6168c432e69d799c9c6e28580d8e8ad",
+    "profile": "h100@v0"
+   },
+   "reason": null,
+   "code": {
+    "main": "44376f513181ac389b4cd17f445089adb3b25a5d",
+    "branch": "claude/issue-1424",
+    "branch_commit": "a13784597",
+    "runs_changed_files": [
+     "study/compiler_requests/l3-autotune/beam.py",
+     "study/compiler_requests/l3-autotune/runner.py"
+    ],
+    "compiler_sha256": "f6439b6afb215ca5cc84198412642d36f6168c432e69d799c9c6e28580d8e8ad",
+    "profile": "h100@v0",
+    "settings": "beam.py --tracks strict --class-references; #30 --pin-host-scalars; #31 --phased-references; #45 --phased-references --budget-minutes 50; #16 --phased-references --width 2 --budget-minutes 60"
+   },
+   "superseded": {
+    "decision": "win",
+    "source": "vista-gh200/evidence/l3-gh200/34"
+   },
+   "config": {
+    "file": "configs/34-strict.json",
+    "sha256": "b9271133e6b2a05309a6a0e09d72b5c4cc42df28e8804eb0d8d88ba939976a26",
+    "groups": 259
+   }
+  },
+  {
+   "n": 35,
+   "name": "LSTM",
+   "decision": "win",
+   "ratios": {
+    "1907": {
+     "events": 2.1796226315319984,
+     "graphs": 1.1492790667012551,
+     "host": 2.160259880521181
+    },
+    "1234": {
+     "events": 2.187647624245253,
+     "graphs": 1.1503040090000807,
+     "host": 2.1687306362911998
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "events": {
+      "kdsl": 7.35809588432312,
+      "eager_fp32": 16.037872314453125
+     },
+     "graphs": {
+      "kdsl": 7.356207847595215,
+      "eager_fp32": 8.454335689544678
+     },
+     "host": {
+      "kdsl": 7.381392,
+      "eager_fp32": 15.945725
+     }
+    },
+    "1234": {
+     "events": {
+      "kdsl": 7.363759994506836,
+      "eager_fp32": 16.109312057495117
+     },
+     "graphs": {
+      "kdsl": 7.349584102630615,
+      "eager_fp32": 8.454256057739258
+     },
+     "host": {
+      "kdsl": 7.369456,
+      "eager_fp32": 15.982365
+     }
+    }
+   },
+   "model_gate": true,
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "torch_reference": [
+    "eager_fp32"
+   ],
+   "search_ms": 7.390672048553824,
+   "config_summary": "elementwise x2, gemm_folds x1, persistent_rnn x6",
+   "source": "vista-gh200/evidence/i1423/l3/35",
+   "compiler": {
+    "executable_sha256": "f6439b6afb215ca5cc84198412642d36f6168c432e69d799c9c6e28580d8e8ad",
+    "profile": "h100@v0"
+   },
+   "reason": null,
+   "code": {
+    "main": "44376f513181ac389b4cd17f445089adb3b25a5d",
+    "branch": "claude/issue-1423 (W3 30e6dec5e) merged with claude/issue-1424 a13784597 for the run tree (local merge 71b8e0da3)",
+    "runs_changed_files": [
+     "study/compiler_requests/l3-autotune/beam.py",
+     "study/compiler_requests/l3-autotune/engine.py",
+     "study/compiler_requests/l3-autotune/extensions.py",
+     "study/compiler_requests/l3-autotune/family_persistent.py",
+     "study/compiler_requests/l3-autotune/runner.py",
+     "study/compiler_requests/rnn-persistent/benchmark_b3.py",
+     "study/compiler_requests/rnn-persistent/w2_collect.py"
+    ],
+    "compiler_sha256": "f6439b6afb215ca5cc84198412642d36f6168c432e69d799c9c6e28580d8e8ad",
+    "profile": "h100@v0",
+    "settings": "KDSL_L3_PERSISTENT_START=1 beam.py --tracks strict --rounds 2 (every reference timed in confirmation)"
+   },
+   "superseded": {
+    "decision": "below",
+    "source": "vista-gh200/evidence/l3-gh200/35"
+   },
+   "config": {
+    "file": "configs/35-strict.json",
+    "sha256": "92244034e0c5802cfb7dead801fb3e24afd8c40fb98615dc8256f7558ba6163f",
+    "groups": 9
+   }
+  },
+  {
+   "n": 36,
+   "name": "LSTMHn",
+   "decision": "win",
+   "ratios": {
+    "1907": {
+     "events": 2.1368373103104,
+     "graphs": 1.1491751329721265,
+     "host": 2.1294793845221354
+    },
+    "1234": {
+     "events": 2.1336883471805232,
+     "graphs": 1.1502071918477663,
+     "host": 2.120202635644854
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "events": {
+      "kdsl": 7.346415996551514,
+      "eager_fp32": 15.698095798492432
+     },
+     "graphs": {
+      "kdsl": 7.333983898162842,
+      "eager_fp32": 8.428031921386719
+     },
+     "host": {
+      "kdsl": 7.364879,
+      "eager_fp32": 15.683358
+     }
+    },
+    "1234": {
+     "events": {
+      "kdsl": 7.349632024765015,
+      "eager_fp32": 15.681824207305908
+     },
+     "graphs": {
+      "kdsl": 7.336320161819458,
+      "eager_fp32": 8.43828821182251
+     },
+     "host": {
+      "kdsl": 7.354481,
+      "eager_fp32": 15.59299
+     }
+    }
+   },
+   "model_gate": true,
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "torch_reference": [
+    "eager_fp32"
+   ],
+   "search_ms": 7.36283206846565,
+   "config_summary": "cat x1, persistent_rnn x6",
+   "source": "vista-gh200/evidence/i1423/l3/36",
+   "compiler": {
+    "executable_sha256": "f6439b6afb215ca5cc84198412642d36f6168c432e69d799c9c6e28580d8e8ad",
+    "profile": "h100@v0"
+   },
+   "reason": null,
+   "code": {
+    "main": "44376f513181ac389b4cd17f445089adb3b25a5d",
+    "branch": "claude/issue-1423 (W3 30e6dec5e) merged with claude/issue-1424 a13784597 for the run tree (local merge 71b8e0da3)",
+    "runs_changed_files": [
+     "study/compiler_requests/l3-autotune/beam.py",
+     "study/compiler_requests/l3-autotune/engine.py",
+     "study/compiler_requests/l3-autotune/extensions.py",
+     "study/compiler_requests/l3-autotune/family_persistent.py",
+     "study/compiler_requests/l3-autotune/runner.py",
+     "study/compiler_requests/rnn-persistent/benchmark_b3.py",
+     "study/compiler_requests/rnn-persistent/w2_collect.py"
+    ],
+    "compiler_sha256": "f6439b6afb215ca5cc84198412642d36f6168c432e69d799c9c6e28580d8e8ad",
+    "profile": "h100@v0",
+    "settings": "KDSL_L3_PERSISTENT_START=1 beam.py --tracks strict --rounds 2 (every reference timed in confirmation)"
+   },
+   "superseded": {
+    "decision": "below",
+    "source": "vista-gh200/evidence/l3-gh200/36"
+   },
+   "config": {
+    "file": "configs/36-strict.json",
+    "sha256": "ee0cfb8210a94ef98676c5cd714ca04d9af7adbc1b2cdf9f2362f6bcb652c6f4",
+    "groups": 7
+   }
+  },
+  {
+   "n": 37,
+   "name": "LSTMCn",
+   "decision": "win",
+   "ratios": {
+    "1907": {
+     "events": 2.15137403723162,
+     "graphs": 1.152011751467189,
+     "host": 2.134208180638278
+    },
+    "1234": {
+     "events": 2.1374823824210805,
+     "graphs": 1.1480040357725123,
+     "host": 2.1433394756611395
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "events": {
+      "kdsl": 7.33737587928772,
+      "eager_fp32": 15.78543996810913
+     },
+     "graphs": {
+      "kdsl": 7.312592029571533,
+      "eager_fp32": 8.424191951751709
+     },
+     "host": {
+      "kdsl": 7.344977,
+      "eager_fp32": 15.67571
+     }
+    },
+    "1234": {
+     "events": {
+      "kdsl": 7.333359956741333,
+      "eager_fp32": 15.674927711486816
+     },
+     "graphs": {
+      "kdsl": 7.33515191078186,
+      "eager_fp32": 8.420783996582031
+     },
+     "host": {
+      "kdsl": 7.34792,
+      "eager_fp32": 15.749087
+     }
+    }
+   },
+   "model_gate": true,
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "torch_reference": [
+    "eager_fp32"
+   ],
+   "search_ms": 7.351216054987162,
+   "config_summary": "cat x1, persistent_rnn x6",
+   "source": "vista-gh200/evidence/i1423/l3/37",
+   "compiler": {
+    "executable_sha256": "f6439b6afb215ca5cc84198412642d36f6168c432e69d799c9c6e28580d8e8ad",
+    "profile": "h100@v0"
+   },
+   "reason": null,
+   "code": {
+    "main": "44376f513181ac389b4cd17f445089adb3b25a5d",
+    "branch": "claude/issue-1423 (W3 30e6dec5e) merged with claude/issue-1424 a13784597 for the run tree (local merge 71b8e0da3)",
+    "runs_changed_files": [
+     "study/compiler_requests/l3-autotune/beam.py",
+     "study/compiler_requests/l3-autotune/engine.py",
+     "study/compiler_requests/l3-autotune/extensions.py",
+     "study/compiler_requests/l3-autotune/family_persistent.py",
+     "study/compiler_requests/l3-autotune/runner.py",
+     "study/compiler_requests/rnn-persistent/benchmark_b3.py",
+     "study/compiler_requests/rnn-persistent/w2_collect.py"
+    ],
+    "compiler_sha256": "f6439b6afb215ca5cc84198412642d36f6168c432e69d799c9c6e28580d8e8ad",
+    "profile": "h100@v0",
+    "settings": "KDSL_L3_PERSISTENT_START=1 beam.py --tracks strict --rounds 2 (every reference timed in confirmation)"
+   },
+   "superseded": {
+    "decision": "below",
+    "source": "vista-gh200/evidence/l3-gh200/37"
+   },
+   "config": {
+    "file": "configs/37-strict.json",
+    "sha256": "538c12deb42e27f57fb6445fad7b62a7d38ba1c7dbb471ff927b2830a6cfceba",
+    "groups": 7
+   }
+  },
+  {
+   "n": 38,
+   "name": "LSTMBidirectional",
+   "decision": "win",
+   "ratios": {
+    "1907": {
+     "events": 3.3339176334917493,
+     "graphs": 2.608444389588483,
+     "host": 3.2192235808704943
+    },
+    "1234": {
+     "events": 3.2988880430279237,
+     "graphs": 2.6095232805335296,
+     "host": 3.216396693081551
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "events": {
+      "kdsl": 8.856127738952637,
+      "eager_fp32": 29.52560043334961
+     },
+     "graphs": {
+      "kdsl": 8.808431625366211,
+      "eager_fp32": 22.976304054260254
+     },
+     "host": {
+      "kdsl": 8.861013,
+      "eager_fp32": 28.525582
+     }
+    },
+    "1234": {
+     "events": {
+      "kdsl": 8.850560188293457,
+      "eager_fp32": 29.197007179260254
+     },
+     "graphs": {
+      "kdsl": 8.808063983917236,
+      "eager_fp32": 22.984848022460938
+     },
+     "host": {
+      "kdsl": 8.867349,
+      "eager_fp32": 28.520912
+     }
+    }
+   },
+   "model_gate": true,
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "torch_reference": [
+    "eager_fp32"
+   ],
+   "search_ms": 8.8765920214355,
+   "config_summary": "gemm_folds x1, persistent_rnn x6",
+   "source": "vista-gh200/evidence/i1423/l3/38",
+   "compiler": {
+    "executable_sha256": "f6439b6afb215ca5cc84198412642d36f6168c432e69d799c9c6e28580d8e8ad",
+    "profile": "h100@v0"
+   },
+   "reason": null,
+   "code": {
+    "main": "44376f513181ac389b4cd17f445089adb3b25a5d",
+    "branch": "claude/issue-1423 (W3 30e6dec5e) merged with claude/issue-1424 a13784597 for the run tree (local merge 71b8e0da3)",
+    "runs_changed_files": [
+     "study/compiler_requests/l3-autotune/beam.py",
+     "study/compiler_requests/l3-autotune/engine.py",
+     "study/compiler_requests/l3-autotune/extensions.py",
+     "study/compiler_requests/l3-autotune/family_persistent.py",
+     "study/compiler_requests/l3-autotune/runner.py",
+     "study/compiler_requests/rnn-persistent/benchmark_b3.py",
+     "study/compiler_requests/rnn-persistent/w2_collect.py"
+    ],
+    "compiler_sha256": "f6439b6afb215ca5cc84198412642d36f6168c432e69d799c9c6e28580d8e8ad",
+    "profile": "h100@v0",
+    "settings": "KDSL_L3_PERSISTENT_START=1 beam.py --tracks strict --rounds 2 (every reference timed in confirmation)"
+   },
+   "superseded": {
+    "decision": "below",
+    "source": "vista-gh200/evidence/l3-gh200/38"
+   },
+   "config": {
+    "file": "configs/38-strict.json",
+    "sha256": "0dc115eec2eb23a429e2ac0cab35a6712e3cd95d110d19b39e854c65a6c0854f",
+    "groups": 7
+   }
+  },
+  {
+   "n": 39,
+   "name": "GRU",
+   "decision": "win",
+   "ratios": {
+    "1907": {
+     "events": 2.365259110145568,
+     "graphs": 1.0461827738284089,
+     "host": 2.2473147370379514
+    },
+    "1234": {
+     "events": 2.364234696641279,
+     "graphs": 1.045879071338655,
+     "host": 2.242894519961484
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "events": {
+      "kdsl": 6.893647909164429,
+      "eager_fp32": 16.30526351928711
+     },
+     "graphs": {
+      "kdsl": 6.886031866073608,
+      "eager_fp32": 7.204047918319702
+     },
+     "host": {
+      "kdsl": 6.911986,
+      "eager_fp32": 15.533408
+     }
+    },
+    "1234": {
+     "events": {
+      "kdsl": 6.896960020065308,
+      "eager_fp32": 16.306032180786133
+     },
+     "graphs": {
+      "kdsl": 6.888368129730225,
+      "eager_fp32": 7.204400062561035
+     },
+     "host": {
+      "kdsl": 6.918674,
+      "eager_fp32": 15.517856
+     }
+    }
+   },
+   "model_gate": true,
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "torch_reference": [
+    "eager_fp32"
+   ],
+   "search_ms": 6.9763519167900085,
+   "config_summary": "persistent_rnn x6",
+   "source": "vista-gh200/evidence/i1423/l3/39",
+   "compiler": {
+    "executable_sha256": "f6439b6afb215ca5cc84198412642d36f6168c432e69d799c9c6e28580d8e8ad",
+    "profile": "h100@v0"
+   },
+   "reason": null,
+   "code": {
+    "main": "44376f513181ac389b4cd17f445089adb3b25a5d",
+    "branch": "claude/issue-1423 (W3 30e6dec5e) merged with claude/issue-1424 a13784597 for the run tree (local merge 71b8e0da3)",
+    "runs_changed_files": [
+     "study/compiler_requests/l3-autotune/beam.py",
+     "study/compiler_requests/l3-autotune/engine.py",
+     "study/compiler_requests/l3-autotune/extensions.py",
+     "study/compiler_requests/l3-autotune/family_persistent.py",
+     "study/compiler_requests/l3-autotune/runner.py",
+     "study/compiler_requests/rnn-persistent/benchmark_b3.py",
+     "study/compiler_requests/rnn-persistent/w2_collect.py"
+    ],
+    "compiler_sha256": "f6439b6afb215ca5cc84198412642d36f6168c432e69d799c9c6e28580d8e8ad",
+    "profile": "h100@v0",
+    "settings": "KDSL_L3_PERSISTENT_START=1 beam.py --tracks strict --rounds 2 (every reference timed in confirmation)"
+   },
+   "superseded": {
+    "decision": "below",
+    "source": "vista-gh200/evidence/w52/l3/39"
+   },
+   "config": {
+    "file": "configs/39-strict.json",
+    "sha256": "518d49139ed29bcc8cd7a276ef73a8d24cd0d590b70d06b05d01b255447e92ee",
+    "groups": 6
+   }
+  },
+  {
+   "n": 40,
+   "name": "GRUHidden",
+   "decision": "win",
+   "ratios": {
+    "1907": {
+     "events": 2.3585644887611776,
+     "graphs": 1.0524237338920908,
+     "host": 2.2641159807656206
+    },
+    "1234": {
+     "events": 2.358003671123048,
+     "graphs": 1.0507702103347083,
+     "host": 2.2634972251869834
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "events": {
+      "kdsl": 6.848464012145996,
+      "eager_fp32": 16.152544021606445
+     },
+     "graphs": {
+      "kdsl": 6.835072040557861,
+      "eager_fp32": 7.193392038345337
+     },
+     "host": {
+      "kdsl": 6.893074,
+      "eager_fp32": 15.606719
+     }
+    },
+    "1234": {
+     "events": {
+      "kdsl": 6.855392217636108,
+      "eager_fp32": 16.165040016174316
+     },
+     "graphs": {
+      "kdsl": 6.849056005477905,
+      "eager_fp32": 7.196784019470215
+     },
+     "host": {
+      "kdsl": 6.890194,
+      "eager_fp32": 15.595935
+     }
+    }
+   },
+   "model_gate": true,
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "torch_reference": [
+    "eager_fp32"
+   ],
+   "search_ms": 6.988575955387205,
+   "config_summary": "cat x1, persistent_rnn x6",
+   "source": "vista-gh200/evidence/i1423/l3/40",
+   "compiler": {
+    "executable_sha256": "f6439b6afb215ca5cc84198412642d36f6168c432e69d799c9c6e28580d8e8ad",
+    "profile": "h100@v0"
+   },
+   "reason": null,
+   "code": {
+    "main": "44376f513181ac389b4cd17f445089adb3b25a5d",
+    "branch": "claude/issue-1423 (W3 30e6dec5e) merged with claude/issue-1424 a13784597 for the run tree (local merge 71b8e0da3)",
+    "runs_changed_files": [
+     "study/compiler_requests/l3-autotune/beam.py",
+     "study/compiler_requests/l3-autotune/engine.py",
+     "study/compiler_requests/l3-autotune/extensions.py",
+     "study/compiler_requests/l3-autotune/family_persistent.py",
+     "study/compiler_requests/l3-autotune/runner.py",
+     "study/compiler_requests/rnn-persistent/benchmark_b3.py",
+     "study/compiler_requests/rnn-persistent/w2_collect.py"
+    ],
+    "compiler_sha256": "f6439b6afb215ca5cc84198412642d36f6168c432e69d799c9c6e28580d8e8ad",
+    "profile": "h100@v0",
+    "settings": "KDSL_L3_PERSISTENT_START=1 beam.py --tracks strict --rounds 2 (every reference timed in confirmation)"
+   },
+   "superseded": {
+    "decision": "below",
+    "source": "vista-gh200/evidence/l3-gh200/40"
+   },
+   "config": {
+    "file": "configs/40-strict.json",
+    "sha256": "a35ade92039d23321b7252aaa15d6eb149b8f0f983d1a36974e1e3e09556f07f",
+    "groups": 7
+   }
+  },
+  {
+   "n": 41,
+   "name": "GRUBidirectional",
+   "decision": "win",
+   "ratios": {
+    "1907": {
+     "events": 4.0370054750452375,
+     "graphs": 2.5819160898502975,
+     "host": 3.813886343975256
+    },
+    "1234": {
+     "events": 4.026036555702972,
+     "graphs": 2.5803128253404206,
+     "host": 3.7998435259687113
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "events": {
+      "kdsl": 7.585872173309326,
+      "eager_fp32": 30.624207496643066
+     },
+     "graphs": {
+      "kdsl": 7.552704095840454,
+      "eager_fp32": 19.50044822692871
+     },
+     "host": {
+      "kdsl": 7.635055,
+      "eager_fp32": 29.119232
+     }
+    },
+    "1234": {
+     "events": {
+      "kdsl": 7.583775997161865,
+      "eager_fp32": 30.532559394836426
+     },
+     "graphs": {
+      "kdsl": 7.5561439990997314,
+      "eager_fp32": 19.497215270996094
+     },
+     "host": {
+      "kdsl": 7.644719,
+      "eager_fp32": 29.048736
+     }
+    }
+   },
+   "model_gate": true,
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "torch_reference": [
+    "eager_fp32"
+   ],
+   "search_ms": 7.724720060825348,
+   "config_summary": "persistent_rnn x6",
+   "source": "vista-gh200/evidence/i1423/l3/41",
+   "compiler": {
+    "executable_sha256": "f6439b6afb215ca5cc84198412642d36f6168c432e69d799c9c6e28580d8e8ad",
+    "profile": "h100@v0"
+   },
+   "reason": null,
+   "code": {
+    "main": "44376f513181ac389b4cd17f445089adb3b25a5d",
+    "branch": "claude/issue-1423 (W3 30e6dec5e) merged with claude/issue-1424 a13784597 for the run tree (local merge 71b8e0da3)",
+    "runs_changed_files": [
+     "study/compiler_requests/l3-autotune/beam.py",
+     "study/compiler_requests/l3-autotune/engine.py",
+     "study/compiler_requests/l3-autotune/extensions.py",
+     "study/compiler_requests/l3-autotune/family_persistent.py",
+     "study/compiler_requests/l3-autotune/runner.py",
+     "study/compiler_requests/rnn-persistent/benchmark_b3.py",
+     "study/compiler_requests/rnn-persistent/w2_collect.py"
+    ],
+    "compiler_sha256": "f6439b6afb215ca5cc84198412642d36f6168c432e69d799c9c6e28580d8e8ad",
+    "profile": "h100@v0",
+    "settings": "KDSL_L3_PERSISTENT_START=1 beam.py --tracks strict --rounds 2 (every reference timed in confirmation)"
+   },
+   "superseded": {
+    "decision": "below",
+    "source": "vista-gh200/evidence/l3-gh200/41"
+   },
+   "config": {
+    "file": "configs/41-strict.json",
+    "sha256": "5409cf804d7bbc196925343ce788bb1f69a6714e03ee62e1b64c6d6fefbb31d6",
+    "groups": 6
+   }
+  },
+  {
+   "n": 42,
+   "name": "GRUBidirectionalHidden",
+   "decision": "win",
+   "ratios": {
+    "1907": {
+     "events": 3.9441650502663133,
+     "graphs": 2.575388228523674,
+     "host": 3.7511339796200662
+    },
+    "1234": {
+     "events": 3.9876650165431,
+     "graphs": 2.5738922900198857,
+     "host": 3.7363792088582404
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "events": {
+      "kdsl": 7.596112012863159,
+      "eager_fp32": 29.96031951904297
+     },
+     "graphs": {
+      "kdsl": 7.553328037261963,
+      "eager_fp32": 19.452752113342285
+     },
+     "host": {
+      "kdsl": 7.634176,
+      "eager_fp32": 28.636817
+     }
+    },
+    "1234": {
+     "events": {
+      "kdsl": 7.593376159667969,
+      "eager_fp32": 30.27984046936035
+     },
+     "graphs": {
+      "kdsl": 7.561392068862915,
+      "eager_fp32": 19.46220874786377
+     },
+     "host": {
+      "kdsl": 7.638176,
+      "eager_fp32": 28.539122
+     }
+    }
+   },
+   "model_gate": true,
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "torch_reference": [
+    "eager_fp32"
+   ],
+   "search_ms": 7.762511997483671,
+   "config_summary": "cat x1, persistent_rnn x6",
+   "source": "vista-gh200/evidence/i1423/l3/42",
+   "compiler": {
+    "executable_sha256": "f6439b6afb215ca5cc84198412642d36f6168c432e69d799c9c6e28580d8e8ad",
+    "profile": "h100@v0"
+   },
+   "reason": null,
+   "code": {
+    "main": "44376f513181ac389b4cd17f445089adb3b25a5d",
+    "branch": "claude/issue-1423 (W3 30e6dec5e) merged with claude/issue-1424 a13784597 for the run tree (local merge 71b8e0da3)",
+    "runs_changed_files": [
+     "study/compiler_requests/l3-autotune/beam.py",
+     "study/compiler_requests/l3-autotune/engine.py",
+     "study/compiler_requests/l3-autotune/extensions.py",
+     "study/compiler_requests/l3-autotune/family_persistent.py",
+     "study/compiler_requests/l3-autotune/runner.py",
+     "study/compiler_requests/rnn-persistent/benchmark_b3.py",
+     "study/compiler_requests/rnn-persistent/w2_collect.py"
+    ],
+    "compiler_sha256": "f6439b6afb215ca5cc84198412642d36f6168c432e69d799c9c6e28580d8e8ad",
+    "profile": "h100@v0",
+    "settings": "KDSL_L3_PERSISTENT_START=1 beam.py --tracks strict --rounds 2 (every reference timed in confirmation)"
+   },
+   "superseded": {
+    "decision": "below",
+    "source": "vista-gh200/evidence/l3-gh200/42"
+   },
+   "config": {
+    "file": "configs/42-strict.json",
+    "sha256": "b02d3215df85904f093555c4d376ae51d51ffd0ab4ce1667b78555d34826ec4e",
+    "groups": 7
+   }
+  },
+  {
+   "n": 43,
+   "name": "MinGPTCausalAttention",
+   "decision": "below",
+   "ratios": {
+    "1907": {
+     "events": 0.9223904449102404,
+     "graphs": 0.9137659944430541,
+     "host": 0.9222093810149392
+    },
+    "1234": {
+     "events": 0.9225241668530584,
+     "graphs": 0.9137291946194488,
+     "host": 0.9223749354984542
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "events": {
+      "kdsl": 10.936800003051758,
+      "eager_fp32": 12.315760135650635,
+      "compile_fp32": 10.087999820709229
+     },
+     "graphs": {
+      "kdsl": 10.911327838897705,
+      "eager_fp32": 12.235680103302002,
+      "compile_fp32": 9.970400333404541
+     },
+     "host": {
+      "kdsl": 10.948261,
+      "eager_fp32": 12.324219,
+      "compile_fp32": 10.096589
+     }
+    },
+    "1234": {
+     "events": {
+      "kdsl": 10.934400081634521,
+      "eager_fp32": 12.312560081481934,
+      "compile_fp32": 10.0872483253479
+     },
+     "graphs": {
+      "kdsl": 10.91150426864624,
+      "eager_fp32": 12.23412799835205,
+      "compile_fp32": 9.970160007476807
+     },
+     "host": {
+      "kdsl": 10.94935,
+      "eager_fp32": 12.324315,
+      "compile_fp32": 10.099406
+     }
+    }
+   },
+   "model_gate": true,
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "search_ms": 11.026816091500223,
+   "config_summary": "bmm_tiles x2, elementwise x6, gemm_tiles x2, softmax_row x1",
+   "source": "vista-gh200/evidence/i1424/l3/43",
+   "compiler": {
+    "executable_sha256": "f6439b6afb215ca5cc84198412642d36f6168c432e69d799c9c6e28580d8e8ad",
+    "profile": "h100@v0"
+   },
+   "reason": null,
+   "code": {
+    "main": "44376f513181ac389b4cd17f445089adb3b25a5d",
+    "branch": "claude/issue-1424",
+    "branch_commit": "a13784597",
+    "runs_changed_files": [
+     "study/compiler_requests/l3-autotune/beam.py",
+     "study/compiler_requests/l3-autotune/runner.py"
+    ],
+    "compiler_sha256": "f6439b6afb215ca5cc84198412642d36f6168c432e69d799c9c6e28580d8e8ad",
+    "profile": "h100@v0",
+    "settings": "beam.py --tracks strict --class-references; #30 --pin-host-scalars; #31 --phased-references; #45 --phased-references --budget-minutes 50; #16 --phased-references --width 2 --budget-minutes 60"
+   },
+   "superseded": {
+    "decision": "below",
+    "source": "vista-gh200/evidence/w52/l3/43"
+   },
+   "config": {
+    "file": "configs/43-strict.json",
+    "sha256": "b44d6fcfa82e1dc5a3357d8e5870578708554cb8119ce6970a073dc578eee049",
+    "groups": 11
+   }
+  },
+  {
+   "n": 44,
+   "name": "MiniGPTBlock",
+   "decision": "below",
+   "ratios": {
+    "1907": {
+     "events": 0.9210293037673428,
+     "graphs": 0.9172504364125471,
+     "host": 0.9205393392937914
+    },
+    "1234": {
+     "events": 0.9206243225851121,
+     "graphs": 0.9172353089841129,
+     "host": 0.9203863652188765
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "events": {
+      "kdsl": 25.096895217895508,
+      "eager_fp32": 29.08564853668213,
+      "compile_fp32": 23.114975929260254
+     },
+     "graphs": {
+      "kdsl": 25.067648887634277,
+      "eager_fp32": 29.00873565673828,
+      "compile_fp32": 22.993311882019043
+     },
+     "host": {
+      "kdsl": 25.106348,
+      "eager_fp32": 29.087898,
+      "compile_fp32": 23.111381
+     }
+    },
+    "1234": {
+     "events": {
+      "kdsl": 25.09604835510254,
+      "eager_fp32": 29.08131217956543,
+      "compile_fp32": 23.104032516479492
+     },
+     "graphs": {
+      "kdsl": 25.059760093688965,
+      "eager_fp32": 29.009103775024414,
+      "compile_fp32": 22.98569679260254
+     },
+     "host": {
+      "kdsl": 25.103916,
+      "eager_fp32": 29.083385,
+      "compile_fp32": 23.105302
+     }
+    }
+   },
+   "model_gate": true,
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "search_ms": 24.94755203090608,
+   "config_summary": "bmm_tiles x2, elementwise x8, gemm_tiles x4, inline x1, layernorm_row x2, softmax_row x1",
+   "source": "vista-gh200/evidence/i1445m/l3/44",
+   "compiler": {
+    "executable_sha256": "825936fe43fe42866857a162ae11e9cffd4d4870331b97f7901696466b7bbf54",
+    "profile": "h100@v0"
+   },
+   "reason": null,
+   "code": {
+    "main": "c9b0e36ff6813622f235dffd4115b11eb2ff2e21",
+    "branch": "main a193ed865 l3-autotune (#1475 merged as 6f7b6ce43: #1445 E1 + E2-LN, the tied-sampling fix)",
+    "tuner_main": "a193ed86508096fe2887f1fb635db0cb8c3c4baa",
+    "layering": "the GH200 snapshot of main c9b0e36ff (every tracked file, and its sealed compilers) as one hard-linked tree, with the 10 l3-autotune files that differ on main a193ed865 replaced (rm + cp): beam.py, engine.py, family_bmm.py, family_conv.py, family_pool.py, family_reduce.py, fusion_inline.py, plans.py, rows.py, wgmma_rne.py; all 38 l3-autotune Python/recipes files equal main a193ed865 (sha256 checked); runtime/ and bench/ are c9b0e36ff's",
+    "runs_changed_files": [
+     "study/compiler_requests/l3-autotune/*.py (main a193ed865)"
+    ],
+    "compiler_sha256": "825936fe43fe42866857a162ae11e9cffd4d4870331b97f7901696466b7bbf54",
+    "profile": "h100@v0",
+    "emission": "every kernel of the recorded candidates and controls (#28, #30, #32, #43, #44) lowers and emits identically with this compiler and with a current-main build (main a193ed865 + #1474); i1445b-emit/compare-*.json",
+    "settings": "strict, seeds 1907 1234, --class-references; each row next to its same-window control ctl/<N> = the standing record configuration (i1424) --confirm-only, no flags (#30: --pin-host-scalars). Rows: #32 r-32 (no flags: the raw-order and inline groups decode unconditionally), #44 e1-44, #28 k-28, #30 k-30 (see runs). Raw runs: i1445b-32, i1445b-44, i1445b-2830.",
+    "runs": {
+     "32": {
+      "env": {},
+      "beam_py": "beam.py --tracks strict --class-references --start <e2-32: the configuration of a 2-round KDSL_L3_INLINE=1 KDSL_LAYERNORM_RAW=1 search from the i1424 configuration with every layernorm_row raw> --rounds 0"
+     },
+     "44": {
+      "env": {
+       "KDSL_L3_INLINE": "1"
+      },
+      "beam_py": "beam.py --tracks strict --class-references --start <the i1424 configuration with the NewGELU F1 pairs 21:2, 23:2, 25:2 split> --rounds 3"
+     },
+     "28": {
+      "env": {},
+      "beam_py": "beam.py --tracks strict --class-references --start <the i1445 F3 + E2-LN candidate (i1445/e2-28)> --rounds 0"
+     },
+     "30": {
+      "env": {
+       "KDSL_L3_TIED_GROUPS": "1000000"
+      },
+      "beam_py": "beam.py --tracks strict --class-references --start <the i1445 E1 untied candidate (i1445/e1u-30)> --rounds 0 --pin-host-scalars"
+     }
+    }
+   },
+   "premise_check": [
+    {
+     "seed": 1907,
+     "premise": "none: no premised stage",
+     "stage_inputs_checked": 0,
+     "words_checked": 0,
+     "violations": 0,
+     "flagged_views": 0,
+     "flags_set": 0,
+     "max_abs": 0.0
+    },
+    {
+     "seed": 1234,
+     "premise": "none: no premised stage",
+     "stage_inputs_checked": 0,
+     "words_checked": 0,
+     "violations": 0,
+     "flagged_views": 0,
+     "flags_set": 0,
+     "max_abs": 0.0
+    }
+   ],
+   "same_window_control": {
+    "about": "the standing record configuration, --confirm-only in the same window (same tree and compiler)",
+    "source": "vista-gh200/evidence/i1445m/ctl/44",
+    "decision": "below",
+    "model_tier": "tight",
+    "min_ratio": 0.8355,
+    "config_summary": "bmm_tiles x2, elementwise x13, gemm_tiles x4, layernorm_row x2, softmax_row x1",
+    "candidate_over_control": {
+     "1907": {
+      "events": 1.0985,
+      "graphs": 1.098,
+      "host": 1.0985
+     },
+     "1234": {
+      "events": 1.0985,
+      "graphs": 1.0983,
+      "host": 1.0985
+     }
+    },
+    "min": 1.098
+   },
+   "superseded": {
+    "decision": "below",
+    "source": "vista-gh200/evidence/i1424/l3/44"
+   },
+   "config": {
+    "file": "configs/44-strict.json",
+    "sha256": "5821d8209fc6162c49473fc8f445736a3a8ea15829dabb91ae6823de9be5aa23",
+    "groups": 18
+   }
+  },
+  {
+   "n": 45,
+   "name": "UNetSoftmax",
+   "decision": "win",
+   "ratios": {
+    "1907": {
+     "events": 1.8236180223046956,
+     "graphs": 1.8674820077980225,
+     "host": 1.8215218209211705
+    },
+    "1234": {
+     "events": 1.8228931370534294,
+     "graphs": 1.8670396434598233,
+     "host": 1.8209797947299875
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "events": {
+      "kdsl": 7.65991997718811,
+      "eager_fp32": 13.968768119812012,
+      "compile_fp32": 14.810879707336426
+     },
+     "graphs": {
+      "kdsl": 7.37059211730957,
+      "eager_fp32": 13.764448165893555,
+      "compile_fp32": 14.339759826660156
+     },
+     "host": {
+      "kdsl": 7.673347,
+      "eager_fp32": 13.977169,
+      "compile_fp32": 14.819691
+     }
+    },
+    "1234": {
+     "events": {
+      "kdsl": 7.660640001296997,
+      "eager_fp32": 13.96452808380127,
+      "compile_fp32": 14.823407649993896
+     },
+     "graphs": {
+      "kdsl": 7.370255947113037,
+      "eager_fp32": 13.760560035705566,
+      "compile_fp32": 14.342623710632324
+     },
+     "host": {
+      "kdsl": 7.680323,
+      "eager_fp32": 13.985713,
+      "compile_fp32": 14.834314
+     }
+    }
+   },
+   "model_gate": true,
+   "model_tier": "loose",
+   "model_tier_rule": "class",
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "search_ms": 8.000304022338241,
+   "config_summary": "bn_apply x18, bn_stats x18, cat x4, conv_gemm x1, conv_winograd x4, conv_winograd_gemm x14, elementwise x1, pool x4, softmax_row x18, tconv_tiles x4",
+   "source": "vista-gh200/evidence/i1424/l3/45",
+   "compiler": {
+    "executable_sha256": "f6439b6afb215ca5cc84198412642d36f6168c432e69d799c9c6e28580d8e8ad",
+    "profile": "h100@v0"
+   },
+   "search_budget_seconds": 3000.0,
+   "reason": null,
+   "code": {
+    "main": "44376f513181ac389b4cd17f445089adb3b25a5d",
+    "branch": "claude/issue-1424",
+    "branch_commit": "a13784597",
+    "runs_changed_files": [
+     "study/compiler_requests/l3-autotune/beam.py",
+     "study/compiler_requests/l3-autotune/runner.py"
+    ],
+    "compiler_sha256": "f6439b6afb215ca5cc84198412642d36f6168c432e69d799c9c6e28580d8e8ad",
+    "profile": "h100@v0",
+    "settings": "beam.py --tracks strict --class-references; #30 --pin-host-scalars; #31 --phased-references; #45 --phased-references --budget-minutes 50; #16 --phased-references --width 2 --budget-minutes 60"
+   },
+   "superseded": {
+    "decision": "not_searched",
+    "reason": "not searched: no run was started for this model in that window"
+   },
+   "config": {
+    "file": "configs/45-strict.json",
+    "sha256": "5a352024015046c81e3e99f606619983a018e417f420c92e810787c9a418fa0a",
+    "groups": 86
+   }
+  },
+  {
+   "n": 46,
+   "name": "NetVladWithGhostClusters",
+   "decision": "win",
+   "ratios": {
+    "1907": {
+     "events": 1.1363548822158411,
+     "graphs": 1.0561840599758276,
+     "host": 1.1245955938992453
+    },
+    "1234": {
+     "events": 1.138326245328059,
+     "graphs": 1.0559951042928246,
+     "host": 1.128382398232183
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "events": {
+      "kdsl": 1.0791839957237244,
+      "eager_fp32": 1.5365919470787048,
+      "compile_fp32": 1.2263360023498535
+     },
+     "graphs": {
+      "kdsl": 1.0508320331573486,
+      "eager_fp32": 1.460319995880127,
+      "compile_fp32": 1.109872043132782
+     },
+     "host": {
+      "kdsl": 1.090488,
+      "eager_fp32": 1.539924,
+      "compile_fp32": 1.226358
+     }
+    },
+    "1234": {
+     "events": {
+      "kdsl": 1.0790719985961914,
+      "eager_fp32": 1.5366719961166382,
+      "compile_fp32": 1.228335976600647
+     },
+     "graphs": {
+      "kdsl": 1.0515199899673462,
+      "eager_fp32": 1.4615520238876343,
+      "compile_fp32": 1.1103999614715576
+     },
+     "host": {
+      "kdsl": 1.094231,
+      "eager_fp32": 1.545971,
+      "compile_fp32": 1.234711
+     }
+    }
+   },
+   "model_gate": true,
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "search_ms": 1.1068799998611212,
+   "config_summary": "bmm_tiles x1, bn_apply x1, bn_stats x1, elementwise x1, inline x2, reduce x2, softmax_row x1",
+   "source": "vista-gh200/evidence/i1424inl/l3/46",
+   "compiler": {
+    "executable_sha256": "6301a752181fa8b70b0f2b9bc2c156ef3730df3e87263bec2f402361b3b347d5",
+    "profile": "h100@v0"
+   },
+   "reason": null,
+   "code": {
+    "main": "707c6542b026f1ce79701cb769ade4335738f349",
+    "branch": "claude/issue-1424",
+    "branch_commit": "8ce379f28",
+    "runs_changed_files": [
+     "study/compiler_requests/l3-autotune/beam.py",
+     "study/compiler_requests/l3-autotune/runner.py"
+    ],
+    "compiler_sha256": "6301a752181fa8b70b0f2b9bc2c156ef3730df3e87263bec2f402361b3b347d5",
+    "profile": "h100@v0",
+    "settings": "candidate: KDSL_L3_INLINE=1 beam.py --tracks strict --class-references --start <the i1424 configuration> --rounds 4; same-window control (ctl/): the i1424 configuration, --confirm-only, same tree and compiler"
+   },
+   "superseded": {
+    "decision": "below",
+    "source": "vista-gh200/evidence/i1424/l3/46"
+   },
+   "config": {
+    "file": "configs/46-strict.json",
+    "sha256": "e8693d2565dc5430907f3de398ae4b3dc5b86c253dad591405d14a40982232b6",
+    "groups": 9
+   }
+  },
+  {
+   "n": 47,
+   "name": "NetVladNoGhostClusters",
+   "decision": "win",
+   "ratios": {
+    "1907": {
+     "events": 1.1019733801298863,
+     "graphs": 1.012694174448916,
+     "host": 1.0976103719320378
+    },
+    "1234": {
+     "events": 1.1055134717830195,
+     "graphs": 1.0146364978703664,
+     "host": 1.1018082051282052
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "events": {
+      "kdsl": 0.9542880058288574,
+      "eager_fp32": 1.3725279569625854,
+      "compile_fp32": 1.0515999794006348
+     },
+     "graphs": {
+      "kdsl": 0.928928017616272,
+      "eager_fp32": 1.2991039752960205,
+      "compile_fp32": 0.9407199919223785
+     },
+     "host": {
+      "kdsl": 0.963832,
+      "eager_fp32": 1.377077,
+      "compile_fp32": 1.057912
+     }
+    },
+    "1234": {
+     "events": {
+      "kdsl": 0.9623039960861206,
+      "eager_fp32": 1.3817920088768005,
+      "compile_fp32": 1.0638400316238403
+     },
+     "graphs": {
+      "kdsl": 0.9357439875602722,
+      "eager_fp32": 1.306544005870819,
+      "compile_fp32": 0.9494400024414062
+     },
+     "host": {
+      "kdsl": 0.975,
+      "eager_fp32": 1.391093,
+      "compile_fp32": 1.074263
+     }
+    }
+   },
+   "model_gate": true,
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "search_ms": 0.9799519865773618,
+   "config_summary": "bmm_tiles x1, bn_apply x1, bn_stats x1, elementwise x1, inline x2, reduce x2, softmax_row x1",
+   "source": "vista-gh200/evidence/i1424inl/l3/47",
+   "compiler": {
+    "executable_sha256": "6301a752181fa8b70b0f2b9bc2c156ef3730df3e87263bec2f402361b3b347d5",
+    "profile": "h100@v0"
+   },
+   "reason": null,
+   "code": {
+    "main": "707c6542b026f1ce79701cb769ade4335738f349",
+    "branch": "claude/issue-1424",
+    "branch_commit": "8ce379f28",
+    "runs_changed_files": [
+     "study/compiler_requests/l3-autotune/beam.py",
+     "study/compiler_requests/l3-autotune/runner.py"
+    ],
+    "compiler_sha256": "6301a752181fa8b70b0f2b9bc2c156ef3730df3e87263bec2f402361b3b347d5",
+    "profile": "h100@v0",
+    "settings": "candidate: KDSL_L3_INLINE=1 beam.py --tracks strict --class-references --start <the i1424 configuration> --rounds 4; same-window control (ctl/): the i1424 configuration, --confirm-only, same tree and compiler"
+   },
+   "superseded": {
+    "decision": "below",
+    "source": "vista-gh200/evidence/i1424/l3/47"
+   },
+   "config": {
+    "file": "configs/47-strict.json",
+    "sha256": "7d7bed10cb709270b6ba7aa0eb6dd4f4df2c5af0a19d930b26b2530f8c06f368",
+    "groups": 9
+   }
+  },
+  {
+   "n": 48,
+   "name": "Mamba2ReturnY",
+   "decision": "ill_conditioned",
+   "ratios": {
+    "1907": {
+     "events": 0.5090190637352037,
+     "graphs": 0.4956743798971207,
+     "host": 0.5079456985007871
+    },
+    "1234": {
+     "events": 0.5079987249187985,
+     "graphs": 0.49564570954192344,
+     "host": 0.5076473151910739
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "events": {
+      "kdsl": 8.035408020019531,
+      "eager_fp32": 7.547935962677002,
+      "compile_fp32": 4.0901758670806885
+     },
+     "graphs": {
+      "kdsl": 7.969231843948364,
+      "eager_fp32": 7.3960959911346436,
+      "compile_fp32": 3.950144052505493
+     },
+     "host": {
+      "kdsl": 8.046555,
+      "eager_fp32": 7.551101,
+      "compile_fp32": 4.087213
+     }
+    },
+    "1234": {
+     "events": {
+      "kdsl": 8.034287929534912,
+      "eager_fp32": 7.536944150924683,
+      "compile_fp32": 4.0814080238342285
+     },
+     "graphs": {
+      "kdsl": 7.971952199935913,
+      "eager_fp32": 7.397327899932861,
+      "compile_fp32": 3.951263904571533
+     },
+     "host": {
+      "kdsl": 8.046811,
+      "eager_fp32": 7.541278,
+      "compile_fp32": 4.084942
+     }
+    }
+   },
+   "model_gate": false,
+   "model_tier": null,
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "search_ms": 7.5587840168736875,
+   "config_summary": "bmm_folds x1, bmm_tiles x4, cat x1, elementwise x23, misc x9, scan x2",
+   "source": "vista-gh200/evidence/i1471/l3/48",
+   "compiler": {
+    "executable_sha256": "825936fe43fe42866857a162ae11e9cffd4d4870331b97f7901696466b7bbf54",
+    "profile": "h100@v0"
+   },
+   "reason": "FP32 ill-conditioned (exponentials of cumulative sums of the randn parameter A (Mamba2)): torch FP32 eager is 1.43e+04x the 1e-4 tolerance from FP64 (143x at 1e-2) and ours 3.409e+04x from torch FP32 eager, so no FP32 result can be validated; the ratios are recorded but not scored",
+   "code": {
+    "main": "c9b0e36ff6813622f235dffd4115b11eb2ff2e21",
+    "branch": "main a193ed865 l3-autotune (#1471 merged as #1481: the split global mean and the BN = 16 bmm tile, as moves); the #1471 kit's tuner (main 3350534a2) is byte-identical for all 38 files",
+    "tuner_main": "a193ed86508096fe2887f1fb635db0cb8c3c4baa",
+    "layering": "the same tree as i1445m: the GH200 snapshot of main c9b0e36ff (every tracked file, and its sealed compilers) as one hard-linked tree, with the 10 l3-autotune files that differ on main a193ed865 replaced (rm + cp); runtime/ and bench/ are c9b0e36ff's",
+    "runs_changed_files": [
+     "study/compiler_requests/l3-autotune/*.py (main a193ed865)"
+    ],
+    "compiler_sha256": "825936fe43fe42866857a162ae11e9cffd4d4870331b97f7901696466b7bbf54",
+    "profile": "h100@v0",
+    "emission": "every kernel of the recorded rows and their controls lowers and emits identically with this compiler and with a current-main build (main a193ed865 + #1474); i1445b-emit/compare-*.json",
+    "settings": "the #1471 request kit: strict, seeds 1907 1234, --class-references, KDSL_L3_INLINE unset; per model the control c-N = the standing record --confirm-only, then the candidate s-N = a 2-round beam from it, back to back in the same window. Raw runs: out/.",
+    "runs": {
+     "24": {
+      "env": {},
+      "beam_py": "beam.py --tracks strict --class-references --start <the standing GH200 strict record> --rounds 2"
+     },
+     "48": {
+      "env": {},
+      "beam_py": "beam.py --tracks strict --class-references --start <the standing GH200 strict record> --rounds 2"
+     },
+     "49": {
+      "env": {},
+      "beam_py": "beam.py --tracks strict --class-references --start <the standing GH200 strict record> --rounds 2"
+     }
+    }
+   },
+   "premise_check": [
+    {
+     "seed": 1907,
+     "premise": "none: no premised stage",
+     "stage_inputs_checked": 0,
+     "words_checked": 0,
+     "violations": 0,
+     "flagged_views": 0,
+     "flags_set": 0,
+     "max_abs": 0.0
+    },
+    {
+     "seed": 1234,
+     "premise": "none: no premised stage",
+     "stage_inputs_checked": 0,
+     "words_checked": 0,
+     "violations": 0,
+     "flagged_views": 0,
+     "flags_set": 0,
+     "max_abs": 0.0
+    }
+   ],
+   "same_window_control": {
+    "about": "the standing record configuration, --confirm-only in the same window (same tree and compiler)",
+    "source": "vista-gh200/evidence/i1471/ctl/48",
+    "decision": "ill_conditioned",
+    "model_tier": null,
+    "min_ratio": 0.4601,
+    "config_summary": "bmm_folds x1, bmm_lanes x1, bmm_tiles x3, cat x1, elementwise x23, misc x9, scan x2",
+    "candidate_over_control": {
+     "1907": {
+      "events": 1.0746,
+      "graphs": 1.0753,
+      "host": 1.0744
+     },
+     "1234": {
+      "events": 1.0747,
+      "graphs": 1.0747,
+      "host": 1.0745
+     }
+    },
+    "min": 1.0744
+   },
+   "superseded": {
+    "decision": "ill_conditioned",
+    "source": "vista-gh200/evidence/i1424/l3/48",
+    "reason": "FP32 ill-conditioned (exponentials of cumulative sums of the randn parameter A (Mamba2)): torch FP32 eager is 1.43e+04x the 1e-4 tolerance from FP64 (143x at 1e-2) and ours 3.409e+04x from torch FP32 eager, so no FP32 result can be validated; the ratios are recorded but not scored"
+   },
+   "config": {
+    "file": "configs/48-strict.json",
+    "sha256": "edee8e5e46fc73ffc9215adaaefd396c8a8c24edf2c2577010cc0f0620a7d536",
+    "groups": 40
+   }
+  },
+  {
+   "n": 49,
+   "name": "Mamba2ReturnFinalState",
+   "decision": "ill_conditioned",
+   "ratios": {
+    "1907": {
+     "events": 0.7026711249568122,
+     "graphs": 0.6518404674343542,
+     "host": 0.6982238358378394
+    },
+    "1234": {
+     "events": 0.7197327109140674,
+     "graphs": 0.6527958520212231,
+     "host": 0.702783410063141
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "events": {
+      "kdsl": 1.9449440240859985,
+      "eager_fp32": 5.64846396446228,
+      "compile_fp32": 1.3666560053825378
+     },
+     "graphs": {
+      "kdsl": 1.9173280000686646,
+      "eager_fp32": 5.491983890533447,
+      "compile_fp32": 1.2497919797897339
+     },
+     "host": {
+      "kdsl": 1.956407,
+      "eager_fp32": 5.652359,
+      "compile_fp32": 1.36601
+     }
+    },
+    "1234": {
+     "events": {
+      "kdsl": 1.9537920355796814,
+      "eager_fp32": 5.678639888763428,
+      "compile_fp32": 1.4062080383300781
+     },
+     "graphs": {
+      "kdsl": 1.9217279553413391,
+      "eager_fp32": 5.5114240646362305,
+      "compile_fp32": 1.2544960379600525
+     },
+     "host": {
+      "kdsl": 1.963383,
+      "eager_fp32": 5.66423,
+      "compile_fp32": 1.379833
+     }
+    }
+   },
+   "model_gate": false,
+   "model_tier": null,
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "search_ms": 2.026271991431713,
+   "config_summary": "bmm_folds x1, bmm_tiles x1, cat x1, elementwise x9, misc x6, scan x1",
+   "source": "vista-gh200/evidence/i1471/l3/49",
+   "compiler": {
+    "executable_sha256": "825936fe43fe42866857a162ae11e9cffd4d4870331b97f7901696466b7bbf54",
+    "profile": "h100@v0"
+   },
+   "reason": "FP32 ill-conditioned (exponentials of cumulative sums of the randn parameter A (Mamba2)): torch FP32 eager is 2.117e+04x the 1e-4 tolerance from FP64 (212x at 1e-2) and ours 2.147e+04x from torch FP32 eager, so no FP32 result can be validated; the ratios are recorded but not scored",
+   "code": {
+    "main": "c9b0e36ff6813622f235dffd4115b11eb2ff2e21",
+    "branch": "main a193ed865 l3-autotune (#1471 merged as #1481: the split global mean and the BN = 16 bmm tile, as moves); the #1471 kit's tuner (main 3350534a2) is byte-identical for all 38 files",
+    "tuner_main": "a193ed86508096fe2887f1fb635db0cb8c3c4baa",
+    "layering": "the same tree as i1445m: the GH200 snapshot of main c9b0e36ff (every tracked file, and its sealed compilers) as one hard-linked tree, with the 10 l3-autotune files that differ on main a193ed865 replaced (rm + cp); runtime/ and bench/ are c9b0e36ff's",
+    "runs_changed_files": [
+     "study/compiler_requests/l3-autotune/*.py (main a193ed865)"
+    ],
+    "compiler_sha256": "825936fe43fe42866857a162ae11e9cffd4d4870331b97f7901696466b7bbf54",
+    "profile": "h100@v0",
+    "emission": "every kernel of the recorded rows and their controls lowers and emits identically with this compiler and with a current-main build (main a193ed865 + #1474); i1445b-emit/compare-*.json",
+    "settings": "the #1471 request kit: strict, seeds 1907 1234, --class-references, KDSL_L3_INLINE unset; per model the control c-N = the standing record --confirm-only, then the candidate s-N = a 2-round beam from it, back to back in the same window. Raw runs: out/.",
+    "runs": {
+     "24": {
+      "env": {},
+      "beam_py": "beam.py --tracks strict --class-references --start <the standing GH200 strict record> --rounds 2"
+     },
+     "48": {
+      "env": {},
+      "beam_py": "beam.py --tracks strict --class-references --start <the standing GH200 strict record> --rounds 2"
+     },
+     "49": {
+      "env": {},
+      "beam_py": "beam.py --tracks strict --class-references --start <the standing GH200 strict record> --rounds 2"
+     }
+    }
+   },
+   "premise_check": [
+    {
+     "seed": 1907,
+     "premise": "none: no premised stage",
+     "stage_inputs_checked": 0,
+     "words_checked": 0,
+     "violations": 0,
+     "flagged_views": 0,
+     "flags_set": 0,
+     "max_abs": 0.0
+    },
+    {
+     "seed": 1234,
+     "premise": "none: no premised stage",
+     "stage_inputs_checked": 0,
+     "words_checked": 0,
+     "violations": 0,
+     "flagged_views": 0,
+     "flags_set": 0,
+     "max_abs": 0.0
+    }
+   ],
+   "same_window_control": {
+    "about": "the standing record configuration, --confirm-only in the same window (same tree and compiler)",
+    "source": "vista-gh200/evidence/i1471/ctl/49",
+    "decision": "ill_conditioned",
+    "model_tier": null,
+    "min_ratio": 0.4927,
+    "config_summary": "bmm_folds x1, bmm_lanes x1, cat x1, elementwise x9, misc x6, scan x1",
+    "candidate_over_control": {
+     "1907": {
+      "events": 1.32,
+      "graphs": 1.3234,
+      "host": 1.3176
+     },
+     "1234": {
+      "events": 1.3112,
+      "graphs": 1.3174,
+      "host": 1.3104
+     }
+    },
+    "min": 1.3104
+   },
+   "superseded": {
+    "decision": "ill_conditioned",
+    "source": "vista-gh200/evidence/i1424/l3/49",
+    "reason": "FP32 ill-conditioned (exponentials of cumulative sums of the randn parameter A (Mamba2)): torch FP32 eager is 2.117e+04x the 1e-4 tolerance from FP64 (212x at 1e-2) and ours 2.147e+04x from torch FP32 eager, so no FP32 result can be validated; the ratios are recorded but not scored"
+   },
+   "config": {
+    "file": "configs/49-strict.json",
+    "sha256": "7f3e270403877738226c05cb00203c39a190f6f2db28ea8eaa84fd93bc315c2d",
+    "groups": 19
+   }
+  },
+  {
+   "n": 50,
+   "name": "ReLUSelfAttention",
+   "decision": "below",
+   "ratios": {
+    "1907": {
+     "events": 0.9598653548031625,
+     "graphs": 0.9323033353237226,
+     "host": 0.960307483570722
+    },
+    "1234": {
+     "events": 0.9610889658222671,
+     "graphs": 0.9340725102415016,
+     "host": 0.9586557673755984
+    }
+   },
+   "medians_ms": {
+    "1907": {
+     "events": {
+      "kdsl": 3.340351939201355,
+      "eager_fp32": 4.761744022369385,
+      "compile_fp32": 3.2062880992889404
+     },
+     "graphs": {
+      "kdsl": 3.3190399408340454,
+      "eager_fp32": 4.690288066864014,
+      "compile_fp32": 3.0943520069122314
+     },
+     "host": {
+      "kdsl": 3.359399,
+      "eager_fp32": 4.775676,
+      "compile_fp32": 3.226056
+     }
+    },
+    "1234": {
+     "events": {
+      "kdsl": 3.3405439853668213,
+      "eager_fp32": 4.766495943069458,
+      "compile_fp32": 3.2105599641799927
+     },
+     "graphs": {
+      "kdsl": 3.3161280155181885,
+      "eager_fp32": 4.692960023880005,
+      "compile_fp32": 3.0975040197372437
+     },
+     "host": {
+      "kdsl": 3.34823,
+      "eager_fp32": 4.76326,
+      "compile_fp32": 3.2098
+     }
+    }
+   },
+   "model_gate": true,
+   "model_tier": "tight",
+   "model_tier_rule": "class",
+   "torch_reference": [
+    "compile_fp32",
+    "eager_fp32"
+   ],
+   "search_ms": 3.342959977686405,
+   "config_summary": "bmm_tiles x2, elementwise x6, gemm_tiles x1",
+   "source": "vista-gh200/evidence/i1424inl/l3/50",
+   "compiler": {
+    "executable_sha256": "6301a752181fa8b70b0f2b9bc2c156ef3730df3e87263bec2f402361b3b347d5",
+    "profile": "h100@v0"
+   },
+   "reason": null,
+   "code": {
+    "main": "707c6542b026f1ce79701cb769ade4335738f349",
+    "branch": "claude/issue-1424",
+    "branch_commit": "8ce379f28",
+    "runs_changed_files": [
+     "study/compiler_requests/l3-autotune/beam.py",
+     "study/compiler_requests/l3-autotune/runner.py"
+    ],
+    "compiler_sha256": "6301a752181fa8b70b0f2b9bc2c156ef3730df3e87263bec2f402361b3b347d5",
+    "profile": "h100@v0",
+    "settings": "candidate: KDSL_L3_INLINE=1 beam.py --tracks strict --class-references --start <the i1424 configuration> --rounds 4; same-window control (ctl/): the i1424 configuration, --confirm-only, same tree and compiler"
+   },
+   "superseded": {
+    "decision": "below",
+    "source": "vista-gh200/evidence/i1424/l3/50"
+   },
+   "config": {
+    "file": "configs/50-strict.json",
+    "sha256": "0d7ad2de92a1a0928689dba225060a9bc07ec74e5f366c7f7c4ef912dc536f8f",
+    "groups": 9
+   }
+  }
+ ]
+}

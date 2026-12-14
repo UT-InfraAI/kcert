@@ -1,0 +1,21 @@
+{
+  "schema": "kcert.max-reduction-full-shape-admission/v1",
+  "shape": [
+    128,
+    4096,
+    4095
+  ],
+  "input_elements": 2146959360,
+  "input_bytes": 8587837440,
+  "output_elements": 524160,
+  "source_sha256": "1ffe34e43ba0587e6446cc88328cde3394c352f1e243e86f11c61630de636550",
+  "contract_sha256": "e9f5074b87e31176048b3f88a61092abb805502efcd9a70784abe050e7c53c4d",
+  "witness_sha256": "412683f3ab0ecfef52024aa9eb0ba88bc5009187a745708abf120afa5b73e410",
+  "problem_identity": "6aa25ab4b67391faee0c132d2a28dd71286d0bb665653a010fd5d2b9e11c28f1",
+  "compiler_executable_sha256": "5811142d978943d091b3b6de32489851a4b1673f836fef26809d224553160572",
+  "build_identity": "579acf2c2489a0859409879805b283a6e9a70da580da21d61adf303b9081d7be",
+  "admission": "pass",
+  "replay": "pass",
+  "concrete_probe": "zero active batches; four 16-byte observation windows",
+  "native_full_shape": "pending verified independent-output mapping"
+}

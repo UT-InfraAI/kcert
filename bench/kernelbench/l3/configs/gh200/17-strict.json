@@ -1,0 +1,124 @@
+{
+ "n": 17,
+ "name": "SqueezeNetFireModule",
+ "track": "strict",
+ "class": "strict",
+ "window": "i1424/l3",
+ "source": "i1424/l3/17/beam.json",
+ "compiler": {
+  "executable_sha256": "f6439b6afb215ca5cc84198412642d36f6168c432e69d799c9c6e28580d8e8ad",
+  "profile": "h100@v0"
+ },
+ "code": {
+  "main": "44376f513181ac389b4cd17f445089adb3b25a5d",
+  "branch": "claude/issue-1424",
+  "branch_commit": "a13784597",
+  "runs_changed_files": [
+   "study/compiler_requests/l3-autotune/beam.py",
+   "study/compiler_requests/l3-autotune/runner.py"
+  ],
+  "compiler_sha256": "f6439b6afb215ca5cc84198412642d36f6168c432e69d799c9c6e28580d8e8ad",
+  "profile": "h100@v0",
+  "settings": "beam.py --tracks strict --class-references; #30 --pin-host-scalars; #31 --phased-references; #45 --phased-references --budget-minutes 50; #16 --phased-references --width 2 --budget-minutes 60"
+ },
+ "decision": "win",
+ "model_tier": "tight",
+ "ratios": {
+  "1907": {
+   "events": 1.0549,
+   "graphs": 1.1457,
+   "host": 1.0531
+  },
+  "1234": {
+   "events": 1.0553,
+   "graphs": 1.146,
+   "host": 1.0527
+  }
+ },
+ "medians_ms": {
+  "1907": {
+   "events": {
+    "kdsl": 8.462832,
+    "eager_fp32": 13.396672,
+    "compile_fp32": 8.927408
+   },
+   "graphs": {
+    "kdsl": 7.703952,
+    "eager_fp32": 13.34416,
+    "compile_fp32": 8.826464
+   },
+   "host": {
+    "kdsl": 8.485903,
+    "eager_fp32": 13.402308,
+    "compile_fp32": 8.936493
+   }
+  },
+  "1234": {
+   "events": {
+    "kdsl": 8.465008,
+    "eager_fp32": 13.398016,
+    "compile_fp32": 8.9328
+   },
+   "graphs": {
+    "kdsl": 7.703168,
+    "eager_fp32": 13.343472,
+    "compile_fp32": 8.827712
+   },
+   "host": {
+    "kdsl": 8.489581,
+    "eager_fp32": 13.405188,
+    "compile_fp32": 8.937325
+   }
+  }
+ },
+ "errors": [
+  {
+   "seed": 1907,
+   "guards_intact": true,
+   "class": {
+    "fp32": 0.0,
+    "compile_fp32": 0.002595
+   },
+   "state_class": {
+    "fp32": 0.0
+   },
+   "fp64": 0.002066,
+   "state_fp64": 0.0,
+   "fp32_vs_fp64": 0.002066,
+   "state_fp32_vs_fp64": 0.0,
+   "eager_tf32_vs_fp64": 0.002066,
+   "state_eager_tf32_vs_fp64": 0.0
+  },
+  {
+   "seed": 1234,
+   "guards_intact": true,
+   "class": {
+    "fp32": 0.0,
+    "compile_fp32": 0.002565
+   },
+   "state_class": {
+    "fp32": 0.0
+   },
+   "fp64": 0.002123,
+   "state_fp64": 0.0,
+   "fp32_vs_fp64": 0.002123,
+   "state_fp32_vs_fp64": 0.0,
+   "eager_tf32_vs_fp64": 0.002123,
+   "state_eager_tf32_vs_fp64": 0.0
+  }
+ ],
+ "run": {
+  "env": {},
+  "beam_py": "beam.py --tracks strict --class-references"
+ },
+ "rewrites": {
+  "hoisted": 0,
+  "counters": 0,
+  "concat_recurrences": 0,
+  "dead": 0
+ },
+ "groups": [
+ {"count":2,"first":0,"plan":{"block":256,"grid":1728,"kind":"conv_folds"}},
+ {"count":5,"first":2,"plan":{"branches":[{"batch":"groups","block":512,"kind":"conv_grouped_gemm","tile":[32,64,8,16,32,4,1]},{"block":512,"kind":"conv_direct","tile":[64,64,8,32,32,4,1]}],"kind":"cat_slots"}}
+ ]
+}

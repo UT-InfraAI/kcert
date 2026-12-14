@@ -1,0 +1,120 @@
+{
+ "n": 41,
+ "name": "GRUBidirectional",
+ "track": "tf32",
+ "class": "tf32",
+ "window": "tsweep/l3",
+ "source": "tsweep/l3/41/beam.json",
+ "compiler": {
+  "executable_sha256": "03f5cfdd372f8acf37723445e864f374df7fbbab01dcf55196d04ee24b60bee9",
+  "profile": "h100@v0"
+ },
+ "code": "11b710e3b-main",
+ "decision": "win",
+ "model_tier": "tight",
+ "ratios": {
+  "1907": {
+   "events": 7.2523,
+   "graphs": 3.2084,
+   "host": 6.9587
+  },
+  "1234": {
+   "events": 7.2402,
+   "graphs": 3.204,
+   "host": 6.9232
+  }
+ },
+ "medians_ms": {
+  "1907": {
+   "events": {
+    "kdsl": 7.432976,
+    "eager": 53.94541,
+    "eager_tf32": 53.906065
+   },
+   "graphs": {
+    "kdsl": 7.398864,
+    "eager": 23.75008,
+    "eager_tf32": 23.738816
+   },
+   "host": {
+    "kdsl": 7.505415,
+    "eager": 52.227638,
+    "eager_tf32": 52.230807
+   }
+  },
+  "1234": {
+   "events": {
+    "kdsl": 7.4412,
+    "eager": 53.876097,
+    "eager_tf32": 53.91328
+   },
+   "graphs": {
+    "kdsl": 7.407936,
+    "eager": 23.734944,
+    "eager_tf32": 23.737872
+   },
+   "host": {
+    "kdsl": 7.490087,
+    "eager": 51.856954,
+    "eager_tf32": 51.855449
+   }
+  }
+ },
+ "errors": [
+  {
+   "seed": 1907,
+   "guards_intact": true,
+   "class": {
+    "eager_tf32": 1.947977
+   },
+   "state_class": {
+    "eager_tf32": 0.0
+   },
+   "fp64": 0.002575,
+   "state_fp64": 0.0,
+   "fp32_vs_fp64": 0.002809,
+   "state_fp32_vs_fp64": 0.0,
+   "eager_tf32_vs_fp64": 1.94793,
+   "state_eager_tf32_vs_fp64": 0.0
+  },
+  {
+   "seed": 1234,
+   "guards_intact": true,
+   "class": {
+    "eager_tf32": 1.924894
+   },
+   "state_class": {
+    "eager_tf32": 0.0
+   },
+   "fp64": 0.002762,
+   "state_fp64": 0.0,
+   "fp32_vs_fp64": 0.002746,
+   "state_fp32_vs_fp64": 0.0,
+   "eager_tf32_vs_fp64": 1.924764,
+   "state_eager_tf32_vs_fp64": 0.0
+  }
+ ],
+ "arithmetic": [
+  "fp32"
+ ],
+ "run": {
+  "env": {
+   "KDSL_L3_INLINE": "1"
+  },
+  "beam_py": "beam.py --problem 41 --tracks tf32 --strict-from <path> --class-references --rounds 2 --budget-minutes 15"
+ },
+ "rewrites": {
+  "hoisted": 12,
+  "counters": 0,
+  "concat_recurrences": 0,
+  "dead": 12
+ },
+ "groups": [
+ {"count":8197,"first":0,"plan":{"groups":5,"kind":"persistent_rnn","projection":{"kind":"gemm_tiles","tile":[128,128,8,32,64,4,2]},"slices":2,"threads":256,"units":4}},
+ {"count":8197,"first":8197,"plan":{"groups":5,"kind":"persistent_rnn","projection":{"kind":"gemm_tiles","tile":[128,128,8,32,64,4,2]},"slices":2,"threads":256,"units":4}},
+ {"count":8197,"first":16394,"plan":{"groups":5,"kind":"persistent_rnn","projection":{"kind":"gemm_tiles","tile":[128,128,8,32,64,4,2]},"slices":2,"threads":256,"units":4}},
+ {"count":8197,"first":24591,"plan":{"groups":5,"kind":"persistent_rnn","projection":{"kind":"gemm_tiles","tile":[128,128,8,32,64,4,2]},"slices":2,"threads":256,"units":4}},
+ {"count":8197,"first":32788,"plan":{"groups":5,"kind":"persistent_rnn","projection":{"kind":"gemm_tiles","tile":[128,128,8,32,64,4,2]},"slices":2,"threads":256,"units":4}},
+ {"count":8197,"first":40985,"plan":{"groups":5,"kind":"persistent_rnn","projection":{"kind":"gemm_tiles","tile":[128,128,8,32,64,4,2]},"slices":2,"threads":256,"units":4}}
+ ]
+}

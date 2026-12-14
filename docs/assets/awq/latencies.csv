@@ -1,0 +1,23 @@
+study,configuration,format,implementation,median_us,method,source_record
+wide,Scalar · 108 × 256,f16,our_compiler,146.5120017528534,graph_batch_64,wide/optimizations/baseline/measurements.json
+wide,Scalar · 108 × 256,f16,pinned_vllm,30.519999563694,graph_batch_64,wide/optimizations/baseline/measurements.json
+wide,Scalar · 216 × 256,f16,our_compiler,148.83199334144592,graph_batch_64,wide/optimizations/baseline/measurements.json
+wide,Scalar · 216 × 256,f16,pinned_vllm,30.527999624609947,graph_batch_64,wide/optimizations/baseline/measurements.json
+wide,Scalar · 432 × 256,f16,our_compiler,150.12799948453903,graph_batch_64,wide/optimizations/baseline/measurements.json
+wide,Scalar · 432 × 256,f16,pinned_vllm,30.519999563694,graph_batch_64,wide/optimizations/baseline/measurements.json
+wide,"Scalar · 8,192 × 256",f16,our_compiler,133.70399922132492,graph_batch_64,wide/optimizations/baseline/measurements.json
+wide,"Scalar · 8,192 × 256",f16,pinned_vllm,30.519999563694,graph_batch_64,wide/optimizations/baseline/measurements.json
+wide,"Scalar · 8,192 × 256 (fresh control)",f16,our_compiler,133.760005235672,graph_batch_64,wide/optimizations/packets/measurements.json
+wide,"Scalar · 8,192 × 256 (fresh control)",f16,pinned_vllm,30.535999685525894,graph_batch_64,wide/optimizations/packets/measurements.json
+wide,"Packets · 2,048 × 256",f16,our_compiler,33.1679992377758,graph_batch_64,wide/optimizations/packets/measurements.json
+wide,"Packets · 2,048 × 256",f16,pinned_vllm,30.719999223947525,graph_batch_64,wide/optimizations/packets/measurements.json
+wide,"Packets · 8,192 × 256 (selected)",f16,our_compiler,31.512001529335976,graph_batch_64,wide/optimizations/packets/measurements.json
+wide,"Packets · 8,192 × 256 (selected)",f16,pinned_vllm,30.68000078201294,graph_batch_64,wide/optimizations/packets/measurements.json
+small,serial,f16,our_compiler,86.01599931716919,single_launch,optimizations/output_group/measurements.json
+small,g1-b64,f16,our_compiler,11.264000087976456,single_launch,optimizations/output_group/measurements.json
+small,g1-b128,f16,our_compiler,11.264000087976456,single_launch,optimizations/output_group/measurements.json
+small,g2-b128,f16,our_compiler,11.264000087976456,single_launch,optimizations/output_group/measurements.json
+small,serial,f32,our_compiler,87.0399996638298,single_launch,optimizations/output_group/measurements.json
+small,g1-b64,f32,our_compiler,11.264000087976456,single_launch,optimizations/output_group/measurements.json
+small,g1-b128,f32,our_compiler,12.28800043463707,single_launch,optimizations/output_group/measurements.json
+small,g2-b128,f32,our_compiler,10.239999741315842,single_launch,optimizations/output_group/measurements.json

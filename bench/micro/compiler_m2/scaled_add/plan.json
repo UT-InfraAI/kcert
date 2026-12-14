@@ -1,0 +1,13 @@
+{
+  "schema": "kcert.kernel-plan/v1",
+  "passes": [
+    {
+      "name": "integer.add.swap",
+      "sites": [
+        2,
+        3
+      ]
+    }
+  ],
+  "purpose": "Test generic source admission, registered passes, and native byte preservation."
+}

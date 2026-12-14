@@ -1,0 +1,548 @@
+{
+  "slurm_job": 1191347,
+  "runs": {
+    "attention": {
+      "device": "NVIDIA GH200 120GB",
+      "torch": "2.11.0+cu128",
+      "shape": [
+        2,
+        2,
+        65,
+        32
+      ],
+      "scale": 0.17677669529663687,
+      "causal": true,
+      "candidate": "strict FP32 ordered-FMA scalar schedule",
+      "cubin_sha256": "326800838a2bafd31d7f81455b54b0722c899eb30826d51d969a28e43ae169d5",
+      "measurements": [
+        {
+          "seed": 1907,
+          "torch_mode": "default",
+          "matmul_tf32": false,
+          "cudnn_tf32": true,
+          "strict_candidate_ms": 0.059487998485565186,
+          "torch_compile_ms": 0.01775999926030636,
+          "max_abs_error": 1.7881393432617188e-07
+        },
+        {
+          "seed": 1907,
+          "torch_mode": "tf32-on",
+          "matmul_tf32": true,
+          "cudnn_tf32": true,
+          "strict_candidate_ms": 0.059487998485565186,
+          "torch_compile_ms": 0.017952000722289085,
+          "max_abs_error": 1.7881393432617188e-07
+        },
+        {
+          "seed": 1234,
+          "torch_mode": "default",
+          "matmul_tf32": false,
+          "cudnn_tf32": true,
+          "strict_candidate_ms": 0.06060799956321716,
+          "torch_compile_ms": 0.017983999103307724,
+          "max_abs_error": 1.7881393432617188e-07
+        },
+        {
+          "seed": 1234,
+          "torch_mode": "tf32-on",
+          "matmul_tf32": true,
+          "cudnn_tf32": true,
+          "strict_candidate_ms": 0.06060799956321716,
+          "torch_compile_ms": 0.01775999926030636,
+          "max_abs_error": 1.7881393432617188e-07
+        }
+      ]
+    },
+    "coop-strict": {
+      "device": "NVIDIA GH200 120GB",
+      "torch": "2.11.0+cu128",
+      "shape": [
+        2,
+        2,
+        65,
+        32
+      ],
+      "scale": 1.0,
+      "causal": false,
+      "candidate": "strict FP32 cooperative 64x64",
+      "cubin_sha256": "b1ead7d656f31c012ea189a3e1604383bd402347e89bfbc5a8484609dc23aab8",
+      "measurements": [
+        {
+          "seed": 1907,
+          "torch_mode": "default",
+          "matmul_tf32": false,
+          "cudnn_tf32": true,
+          "candidate_ms": 0.052000001072883606,
+          "torch_compile_ms": 0.01692800037562847,
+          "max_abs_error": 1.4901161193847656e-07
+        },
+        {
+          "seed": 1907,
+          "torch_mode": "tf32-on",
+          "matmul_tf32": true,
+          "cudnn_tf32": true,
+          "candidate_ms": 0.052000001072883606,
+          "torch_compile_ms": 0.017343999817967415,
+          "max_abs_error": 1.4901161193847656e-07
+        },
+        {
+          "seed": 1234,
+          "torch_mode": "default",
+          "matmul_tf32": false,
+          "cudnn_tf32": true,
+          "candidate_ms": 0.05209600180387497,
+          "torch_compile_ms": 0.017632000148296356,
+          "max_abs_error": 1.4901161193847656e-07
+        },
+        {
+          "seed": 1234,
+          "torch_mode": "tf32-on",
+          "matmul_tf32": true,
+          "cudnn_tf32": true,
+          "candidate_ms": 0.05209600180387497,
+          "torch_compile_ms": 0.017376000061631203,
+          "max_abs_error": 1.4901161193847656e-07
+        }
+      ]
+    },
+    "coop-tf32": {
+      "device": "NVIDIA GH200 120GB",
+      "torch": "2.11.0+cu128",
+      "shape": [
+        2,
+        2,
+        65,
+        32
+      ],
+      "l3_model": null,
+      "scale": 1.0,
+      "causal": false,
+      "candidate": "TF32-RNA QK, FP32 softmax/PV cooperative 64x64",
+      "cubin_sha256": "75441f3201ba45d842ac612d3db39e7ea1b99a83fd07473591d6a716c04a5599",
+      "measurements": [
+        {
+          "seed": 1907,
+          "torch_mode": "default",
+          "matmul_tf32": false,
+          "cudnn_tf32": true,
+          "candidate_ms": 0.05337600037455559,
+          "torch_compile_ms": 0.01727999933063984,
+          "max_abs_error": 9.052455425262451e-06
+        },
+        {
+          "seed": 1907,
+          "torch_mode": "tf32-on",
+          "matmul_tf32": true,
+          "cudnn_tf32": true,
+          "candidate_ms": 0.05337600037455559,
+          "torch_compile_ms": 0.01727999933063984,
+          "max_abs_error": 9.052455425262451e-06
+        },
+        {
+          "seed": 1234,
+          "torch_mode": "default",
+          "matmul_tf32": false,
+          "cudnn_tf32": true,
+          "candidate_ms": 0.05350400134921074,
+          "torch_compile_ms": 0.017535999417304993,
+          "max_abs_error": 8.799135684967041e-06
+        },
+        {
+          "seed": 1234,
+          "torch_mode": "tf32-on",
+          "matmul_tf32": true,
+          "cudnn_tf32": true,
+          "candidate_ms": 0.05350400134921074,
+          "torch_compile_ms": 0.01744000054895878,
+          "max_abs_error": 8.799135684967041e-06
+        }
+      ]
+    },
+    "model28-strict": {
+      "device": "NVIDIA GH200 120GB",
+      "torch": "2.11.0+cu128",
+      "shape": [
+        1576,
+        1,
+        2,
+        64
+      ],
+      "l3_model": 28,
+      "scale": 1.0,
+      "causal": false,
+      "candidate": "strict FP32 cooperative 64x64",
+      "cubin_sha256": "7cebf0042bca36335f24add22f715447617ab45011e86df48dc3941905d6d4cd",
+      "measurements": [
+        {
+          "seed": 1907,
+          "torch_mode": "default",
+          "matmul_tf32": false,
+          "cudnn_tf32": true,
+          "candidate_ms": 0.027583999559283257,
+          "torch_compile_ms": 0.052319999784231186,
+          "max_abs_error": 2.980232238769531e-07
+        },
+        {
+          "seed": 1907,
+          "torch_mode": "tf32-on",
+          "matmul_tf32": true,
+          "cudnn_tf32": true,
+          "candidate_ms": 0.027583999559283257,
+          "torch_compile_ms": 0.05225599929690361,
+          "max_abs_error": 2.980232238769531e-07
+        },
+        {
+          "seed": 1234,
+          "torch_mode": "default",
+          "matmul_tf32": false,
+          "cudnn_tf32": true,
+          "candidate_ms": 0.027904000133275986,
+          "torch_compile_ms": 0.05251200124621391,
+          "max_abs_error": 3.5762786865234375e-07
+        },
+        {
+          "seed": 1234,
+          "torch_mode": "tf32-on",
+          "matmul_tf32": true,
+          "cudnn_tf32": true,
+          "candidate_ms": 0.027904000133275986,
+          "torch_compile_ms": 0.05222399905323982,
+          "max_abs_error": 3.5762786865234375e-07
+        }
+      ]
+    },
+    "model28-tf32": {
+      "device": "NVIDIA GH200 120GB",
+      "torch": "2.11.0+cu128",
+      "shape": [
+        1576,
+        1,
+        2,
+        64
+      ],
+      "l3_model": 28,
+      "scale": 1.0,
+      "causal": false,
+      "candidate": "TF32-RNA QK, FP32 softmax/PV cooperative 64x64",
+      "cubin_sha256": "889566b3c05baf6cbeb50fcb6c26689b71e20d17d302239b6d14c856fb3bfed0",
+      "measurements": [
+        {
+          "seed": 1907,
+          "torch_mode": "default",
+          "matmul_tf32": false,
+          "cudnn_tf32": true,
+          "candidate_ms": 0.029632000252604485,
+          "torch_compile_ms": 0.052480001002550125,
+          "max_abs_error": 0.00010509788990020752
+        },
+        {
+          "seed": 1907,
+          "torch_mode": "tf32-on",
+          "matmul_tf32": true,
+          "cudnn_tf32": true,
+          "candidate_ms": 0.029632000252604485,
+          "torch_compile_ms": 0.052352000027894974,
+          "max_abs_error": 0.00010509788990020752
+        },
+        {
+          "seed": 1234,
+          "torch_mode": "default",
+          "matmul_tf32": false,
+          "cudnn_tf32": true,
+          "candidate_ms": 0.02985600009560585,
+          "torch_compile_ms": 0.052319999784231186,
+          "max_abs_error": 9.538233280181885e-05
+        },
+        {
+          "seed": 1234,
+          "torch_mode": "tf32-on",
+          "matmul_tf32": true,
+          "cudnn_tf32": true,
+          "candidate_ms": 0.02985600009560585,
+          "torch_compile_ms": 0.05244800075888634,
+          "max_abs_error": 9.538233280181885e-05
+        }
+      ]
+    },
+    "model32-strict": {
+      "device": "NVIDIA GH200 120GB",
+      "torch": "2.11.0+cu128",
+      "shape": [
+        40,
+        1,
+        2,
+        32
+      ],
+      "l3_model": 32,
+      "scale": 1.0,
+      "causal": false,
+      "candidate": "strict FP32 cooperative 64x64",
+      "cubin_sha256": "22938d55df4894571ff817e037f4c37a86478bac7a08f1bf7dab9363d4792450",
+      "measurements": [
+        {
+          "seed": 1907,
+          "torch_mode": "default",
+          "matmul_tf32": false,
+          "cudnn_tf32": true,
+          "candidate_ms": 0.012095999903976917,
+          "torch_compile_ms": 0.012000000104308128,
+          "max_abs_error": 2.384185791015625e-07
+        },
+        {
+          "seed": 1907,
+          "torch_mode": "tf32-on",
+          "matmul_tf32": true,
+          "cudnn_tf32": true,
+          "candidate_ms": 0.012095999903976917,
+          "torch_compile_ms": 0.013248000293970108,
+          "max_abs_error": 2.384185791015625e-07
+        },
+        {
+          "seed": 1234,
+          "torch_mode": "default",
+          "matmul_tf32": false,
+          "cudnn_tf32": true,
+          "candidate_ms": 0.011776000261306763,
+          "torch_compile_ms": 0.012959999963641167,
+          "max_abs_error": 2.980232238769531e-07
+        },
+        {
+          "seed": 1234,
+          "torch_mode": "tf32-on",
+          "matmul_tf32": true,
+          "cudnn_tf32": true,
+          "candidate_ms": 0.011776000261306763,
+          "torch_compile_ms": 0.013088000006973743,
+          "max_abs_error": 2.980232238769531e-07
+        }
+      ]
+    },
+    "model32-tf32": {
+      "device": "NVIDIA GH200 120GB",
+      "torch": "2.11.0+cu128",
+      "shape": [
+        40,
+        1,
+        2,
+        32
+      ],
+      "l3_model": 32,
+      "scale": 1.0,
+      "causal": false,
+      "candidate": "TF32-RNA QK, FP32 softmax/PV cooperative 64x64",
+      "cubin_sha256": "e643730103beb9cec4028db7bc35fcca1bcc987962fc9c3e880abbc6058e138e",
+      "measurements": [
+        {
+          "seed": 1907,
+          "torch_mode": "default",
+          "matmul_tf32": false,
+          "cudnn_tf32": true,
+          "candidate_ms": 0.010111999697983265,
+          "torch_compile_ms": 0.012000000104308128,
+          "max_abs_error": 6.027519702911377e-05
+        },
+        {
+          "seed": 1907,
+          "torch_mode": "tf32-on",
+          "matmul_tf32": true,
+          "cudnn_tf32": true,
+          "candidate_ms": 0.010111999697983265,
+          "torch_compile_ms": 0.01190400030463934,
+          "max_abs_error": 6.027519702911377e-05
+        },
+        {
+          "seed": 1234,
+          "torch_mode": "default",
+          "matmul_tf32": false,
+          "cudnn_tf32": true,
+          "candidate_ms": 0.010975999757647514,
+          "torch_compile_ms": 0.012128000147640705,
+          "max_abs_error": 7.341057062149048e-05
+        },
+        {
+          "seed": 1234,
+          "torch_mode": "tf32-on",
+          "matmul_tf32": true,
+          "cudnn_tf32": true,
+          "candidate_ms": 0.010975999757647514,
+          "torch_compile_ms": 0.012032000347971916,
+          "max_abs_error": 7.341057062149048e-05
+        }
+      ]
+    },
+    "gpt-strict": {
+      "device": "NVIDIA GH200 120GB",
+      "torch": "2.11.0+cu128",
+      "shape": [
+        128,
+        8,
+        512,
+        96
+      ],
+      "graph_replays": 5,
+      "l3_model": null,
+      "packed_l3_geometry": null,
+      "structural_causal_geometry": [
+        43,
+        44
+      ],
+      "scale": 0.10206207261596577,
+      "causal": true,
+      "candidate": "strict FP32 cooperative 64x64",
+      "cubin_sha256": "0d2a07f6498bb128dfce7e7809f091e502284c071d42c1c54507ddb926c120dc",
+      "measurements": [
+        {
+          "seed": 1907,
+          "torch_mode": "default",
+          "matmul_tf32": false,
+          "cudnn_tf32": true,
+          "candidate_ms": 23.034048080444336,
+          "torch_compile_ms": 1.776095986366272,
+          "max_abs_error": 2.980232238769531e-07
+        },
+        {
+          "seed": 1907,
+          "torch_mode": "tf32-on",
+          "matmul_tf32": true,
+          "cudnn_tf32": true,
+          "candidate_ms": 23.034048080444336,
+          "torch_compile_ms": 1.7772799730300903,
+          "max_abs_error": 2.980232238769531e-07
+        },
+        {
+          "seed": 1234,
+          "torch_mode": "default",
+          "matmul_tf32": false,
+          "cudnn_tf32": true,
+          "candidate_ms": 22.987295150756836,
+          "torch_compile_ms": 1.7770880460739136,
+          "max_abs_error": 2.980232238769531e-07
+        },
+        {
+          "seed": 1234,
+          "torch_mode": "tf32-on",
+          "matmul_tf32": true,
+          "cudnn_tf32": true,
+          "candidate_ms": 22.987295150756836,
+          "torch_compile_ms": 1.7647039890289307,
+          "max_abs_error": 2.980232238769531e-07
+        }
+      ]
+    },
+    "gpt-tf32": {
+      "device": "NVIDIA GH200 120GB",
+      "torch": "2.11.0+cu128",
+      "shape": [
+        128,
+        8,
+        512,
+        96
+      ],
+      "graph_replays": 5,
+      "l3_model": null,
+      "packed_l3_geometry": null,
+      "structural_causal_geometry": [
+        43,
+        44
+      ],
+      "scale": 0.10206207261596577,
+      "causal": true,
+      "candidate": "TF32-RNA QK, FP32 softmax/PV cooperative 64x64",
+      "cubin_sha256": "107f97bc0745ca9229f6835f9d1c91688fb022b9fc776d825aceabbb5e7686f9",
+      "measurements": [
+        {
+          "seed": 1907,
+          "torch_mode": "default",
+          "matmul_tf32": false,
+          "cudnn_tf32": true,
+          "candidate_ms": 23.244415283203125,
+          "torch_compile_ms": 1.777567982673645,
+          "max_abs_error": 1.0170042514801025e-05
+        },
+        {
+          "seed": 1907,
+          "torch_mode": "tf32-on",
+          "matmul_tf32": true,
+          "cudnn_tf32": true,
+          "candidate_ms": 23.244415283203125,
+          "torch_compile_ms": 1.7658560276031494,
+          "max_abs_error": 1.0170042514801025e-05
+        },
+        {
+          "seed": 1234,
+          "torch_mode": "default",
+          "matmul_tf32": false,
+          "cudnn_tf32": true,
+          "candidate_ms": 23.228384017944336,
+          "torch_compile_ms": 1.7790720462799072,
+          "max_abs_error": 1.2636184692382812e-05
+        },
+        {
+          "seed": 1234,
+          "torch_mode": "tf32-on",
+          "matmul_tf32": true,
+          "cudnn_tf32": true,
+          "candidate_ms": 23.228384017944336,
+          "torch_compile_ms": 1.779871940612793,
+          "max_abs_error": 1.2636184692382812e-05
+        }
+      ]
+    },
+    "causal-tail": {
+      "device": "NVIDIA GH200 120GB",
+      "torch": "2.11.0+cu128",
+      "shape": [
+        2,
+        2,
+        65,
+        32
+      ],
+      "graph_replays": 5,
+      "l3_model": null,
+      "packed_l3_geometry": null,
+      "structural_causal_geometry": null,
+      "scale": -0.125,
+      "causal": true,
+      "candidate": "strict FP32 cooperative 64x64",
+      "cubin_sha256": "dd1026069423e1e4d27d8c6260088e097e3f7ae4f6d8d657957a80d565950e14",
+      "measurements": [
+        {
+          "seed": 1907,
+          "torch_mode": "default",
+          "matmul_tf32": false,
+          "cudnn_tf32": true,
+          "candidate_ms": 0.05276799947023392,
+          "torch_compile_ms": 0.01759999990463257,
+          "max_abs_error": 1.7881393432617188e-07
+        },
+        {
+          "seed": 1907,
+          "torch_mode": "tf32-on",
+          "matmul_tf32": true,
+          "cudnn_tf32": true,
+          "candidate_ms": 0.05276799947023392,
+          "torch_compile_ms": 0.018144000321626663,
+          "max_abs_error": 1.7881393432617188e-07
+        },
+        {
+          "seed": 1234,
+          "torch_mode": "default",
+          "matmul_tf32": false,
+          "cudnn_tf32": true,
+          "candidate_ms": 0.05315199866890907,
+          "torch_compile_ms": 0.0180479995906353,
+          "max_abs_error": 1.7881393432617188e-07
+        },
+        {
+          "seed": 1234,
+          "torch_mode": "tf32-on",
+          "matmul_tf32": true,
+          "cudnn_tf32": true,
+          "candidate_ms": 0.05315199866890907,
+          "torch_compile_ms": 0.017696000635623932,
+          "max_abs_error": 1.7881393432617188e-07
+        }
+      ]
+    }
+  }
+}

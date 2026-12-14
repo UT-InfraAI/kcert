@@ -1,0 +1,51 @@
+{
+  "schema": "kcert.kernelbench-problem/v1",
+  "problem_id": "kernelbench/level1/47_Sum_reduction_over_a_dimension",
+  "upstream": {
+    "repository": "https://github.com/ScalingIntelligence/KernelBench",
+    "commit": "423217d9fda91e0c2d67e4a43bf62f96f6d104f1",
+    "source_path": "KernelBench/level1/47_Sum_reduction_over_a_dimension.py",
+    "source_sha256": "537d2ff381740bdb54b5208f82187564f6733a30df918edbbf7a49d64bef17ab",
+    "license": "MIT",
+    "license_sha256": "fb5917dd8e4476fa75e89ef6f03dccf07d4859636bc23c7db50e6c0413887b9e",
+    "evaluator_path": "src/kernelbench/eval.py",
+    "evaluator_sha256": "b42ce1268ec64ee7274db307ab98945c1e868792b54689554014b28c41787ee6"
+  },
+  "benchmark": {
+    "dtype": "float32",
+    "shape": [
+      128,
+      4096,
+      4095
+    ],
+    "reduction_dimension": 1,
+    "keepdim": true,
+    "output_shape": [
+      128,
+      1,
+      4095
+    ],
+    "input_bytes": 8587837440
+  },
+  "numerical_contract": {
+    "source": "zero-initialized FP32 additions in increasing row index; no reassociation or fast-math",
+    "upstream_criterion": {
+      "rtol": 0.0001,
+      "atol": 0.0001,
+      "equal_nan": false
+    },
+    "boundary": "The upstream Python operator does not specify a CUDA addition tree. Finite comparison to the actual pinned Model is separate from the KDSL exact source-refinement proof; no universal PyTorch implementation equivalence is claimed."
+  },
+  "formal_scope": {
+    "small_source_capacity": [
+      2,
+      4,
+      5
+    ],
+    "full_fixture_generator": "workload.fixture",
+    "source": "source.mlir",
+    "contract": "contract.json",
+    "kernel_specific_production_proofs": false
+  },
+  "starting_revision": "e0a2be37edfe5ae3504c1609f981c50d0fd6f4bf"
+}

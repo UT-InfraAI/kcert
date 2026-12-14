@@ -1,0 +1,221 @@
+{
+ "n": 32,
+ "name": "ConvolutionalVisionTransformer",
+ "track": "strict",
+ "class": "strict",
+ "window": "i1445m/l3",
+ "source": "i1445m/l3/32/beam.json",
+ "compiler": {
+  "executable_sha256": "825936fe43fe42866857a162ae11e9cffd4d4870331b97f7901696466b7bbf54",
+  "profile": "h100@v0"
+ },
+ "code": {
+  "main": "c9b0e36ff6813622f235dffd4115b11eb2ff2e21",
+  "branch": "main a193ed865 l3-autotune (#1475 merged as 6f7b6ce43: #1445 E1 + E2-LN, the tied-sampling fix)",
+  "tuner_main": "a193ed86508096fe2887f1fb635db0cb8c3c4baa",
+  "layering": "the GH200 snapshot of main c9b0e36ff (every tracked file, and its sealed compilers) as one hard-linked tree, with the 10 l3-autotune files that differ on main a193ed865 replaced (rm + cp): beam.py, engine.py, family_bmm.py, family_conv.py, family_pool.py, family_reduce.py, fusion_inline.py, plans.py, rows.py, wgmma_rne.py; all 38 l3-autotune Python/recipes files equal main a193ed865 (sha256 checked); runtime/ and bench/ are c9b0e36ff's",
+  "runs_changed_files": [
+   "study/compiler_requests/l3-autotune/*.py (main a193ed865)"
+  ],
+  "compiler_sha256": "825936fe43fe42866857a162ae11e9cffd4d4870331b97f7901696466b7bbf54",
+  "profile": "h100@v0",
+  "emission": "every kernel of the recorded candidates and controls (#28, #30, #32, #43, #44) lowers and emits identically with this compiler and with a current-main build (main a193ed865 + #1474); i1445b-emit/compare-*.json",
+  "settings": "strict, seeds 1907 1234, --class-references; each row next to its same-window control ctl/<N> = the standing record configuration (i1424) --confirm-only, no flags (#30: --pin-host-scalars). Rows: #32 r-32 (no flags: the raw-order and inline groups decode unconditionally), #44 e1-44, #28 k-28, #30 k-30 (see runs). Raw runs: i1445b-32, i1445b-44, i1445b-2830.",
+  "runs": {
+   "32": {
+    "env": {},
+    "beam_py": "beam.py --tracks strict --class-references --start <e2-32: the configuration of a 2-round KDSL_L3_INLINE=1 KDSL_LAYERNORM_RAW=1 search from the i1424 configuration with every layernorm_row raw> --rounds 0"
+   },
+   "44": {
+    "env": {
+     "KDSL_L3_INLINE": "1"
+    },
+    "beam_py": "beam.py --tracks strict --class-references --start <the i1424 configuration with the NewGELU F1 pairs 21:2, 23:2, 25:2 split> --rounds 3"
+   },
+   "28": {
+    "env": {},
+    "beam_py": "beam.py --tracks strict --class-references --start <the i1445 F3 + E2-LN candidate (i1445/e2-28)> --rounds 0"
+   },
+   "30": {
+    "env": {
+     "KDSL_L3_TIED_GROUPS": "1000000"
+    },
+    "beam_py": "beam.py --tracks strict --class-references --start <the i1445 E1 untied candidate (i1445/e1u-30)> --rounds 0 --pin-host-scalars"
+   }
+  }
+ },
+ "decision": "win",
+ "model_tier": "tight",
+ "ratios": {
+  "1907": {
+   "events": 4.7666,
+   "graphs": 1.0994,
+   "host": 4.5208
+  },
+  "1234": {
+   "events": 4.9624,
+   "graphs": 1.1144,
+   "host": 4.6583
+  }
+ },
+ "medians_ms": {
+  "1907": {
+   "events": {
+    "kdsl": 0.402784,
+    "eager_fp32": 3.16584,
+    "compile_fp32": 1.91992
+   },
+   "graphs": {
+    "kdsl": 0.296992,
+    "eager_fp32": 0.507568,
+    "compile_fp32": 0.326512
+   },
+   "host": {
+    "kdsl": 0.413854,
+    "eager_fp32": 3.084689,
+    "compile_fp32": 1.870935
+   }
+  },
+  "1234": {
+   "events": {
+    "kdsl": 0.392,
+    "eager_fp32": 3.182016,
+    "compile_fp32": 1.945264
+   },
+   "graphs": {
+    "kdsl": 0.290416,
+    "eager_fp32": 0.49448,
+    "compile_fp32": 0.323648
+   },
+   "host": {
+    "kdsl": 0.405086,
+    "eager_fp32": 3.131569,
+    "compile_fp32": 1.887031
+   }
+  }
+ },
+ "errors": [
+  {
+   "seed": 1907,
+   "guards_intact": true,
+   "class": {
+    "fp32": 0.007062,
+    "compile_fp32": 0.007779
+   },
+   "state_class": {
+    "fp32": 0.0
+   },
+   "fp64": 0.012272,
+   "state_fp64": 0.0,
+   "fp32_vs_fp64": 0.014049,
+   "state_fp32_vs_fp64": 0.0,
+   "eager_tf32_vs_fp64": 16.460955,
+   "state_eager_tf32_vs_fp64": 0.0
+  },
+  {
+   "seed": 1234,
+   "guards_intact": true,
+   "class": {
+    "fp32": 0.0074,
+    "compile_fp32": 0.006747
+   },
+   "state_class": {
+    "fp32": 0.0
+   },
+   "fp64": 0.011165,
+   "state_fp64": 0.0,
+   "fp32_vs_fp64": 0.011663,
+   "state_fp32_vs_fp64": 0.0,
+   "eager_tf32_vs_fp64": 14.319248,
+   "state_eager_tf32_vs_fp64": 0.0
+  }
+ ],
+ "run": {
+  "env": {},
+  "beam_py": "beam.py --tracks strict --class-references --start <e2-32: the configuration of a 2-round KDSL_L3_INLINE=1 KDSL_LAYERNORM_RAW=1 search from the i1424 configuration with every layernorm_row raw> --rounds 0"
+ },
+ "rewrites": {
+  "hoisted": 0,
+  "counters": 0,
+  "concat_recurrences": 0,
+  "dead": 0
+ },
+ "groups": [
+ {"count":1,"first":0,"plan":{"block":64,"grid":1280,"kind":"conv_folds"}},
+ {"count":1,"first":1,"plan":{"kind":"gemm_splitk_t","partials":[64,8,16,64,8,16,1],"slices":32}},
+ {"count":1,"first":2,"plan":{"block":512,"grid":432,"kind":"cat","mode":"gather"}},
+ {"count":1,"first":3,"plan":{"block":128,"grid":432,"kind":"elementwise"}},
+ {"count":1,"first":4,"plan":{"kind":"bmm_lanes","lanes":[1,32],"unroll":16}},
+ {"count":2,"first":5,"plan":{"kind":"inline","plans":[{"block":512,"grid":1728,"kind":"elementwise"},{"block":1024,"grid":1728,"kind":"elementwise"}],"producers":[5]}},
+ {"count":3,"first":7,"plan":{"kind":"inline","plans":[{"block":1024,"grid":432,"kind":"elementwise"},{"block":1024,"grid":432,"kind":"elementwise"},{"kind":"bmm_lanes","lanes":[16,2],"unroll":4}],"producers":[7,8]}},
+ {"count":2,"first":10,"plan":{"kind":"softmax_row","lanes":2,"order":"single","packet":1,"reciprocal":false,"steps":1,"warps":8}},
+ {"count":1,"first":12,"plan":{"kind":"bmm_lanes","lanes":[4,32]}},
+ {"count":1,"first":13,"plan":{"block":128,"grid":432,"kind":"elementwise"}},
+ {"count":1,"first":14,"plan":{"kind":"gemm_splitk_t","partials":[128,8,8,128,8,32,1],"slices":8}},
+ {"count":3,"first":15,"plan":{"counts":[1,2],"kind":"inline","plans":[{"block":128,"grid":20,"kind":"elementwise"},{"kind":"layernorm_row","lanes":32,"mean_order":"raw","steps":4,"warps":2}],"producers":[15]}},
+ {"count":2,"first":18,"plan":{"kind":"gemm_splitk_t","partials":[64,8,16,64,8,16,1],"slices":4}},
+ {"count":1,"first":20,"plan":{"kind":"gemm_splitk_t","partials":[64,8,16,64,8,16,1],"slices":32}},
+ {"count":3,"first":21,"plan":{"counts":[1,2],"kind":"inline","plans":[{"block":128,"grid":20,"kind":"elementwise"},{"kind":"layernorm_row","lanes":32,"mean_order":"raw","steps":4,"warps":1}],"producers":[21]}},
+ {"count":1,"first":24,"plan":{"block":128,"grid":432,"kind":"elementwise"}},
+ {"count":1,"first":25,"plan":{"kind":"bmm_lanes","lanes":[1,32],"unroll":16}},
+ {"count":2,"first":26,"plan":{"kind":"inline","plans":[{"block":512,"grid":1728,"kind":"elementwise"},{"block":1024,"grid":864,"kind":"elementwise"}],"producers":[26]}},
+ {"count":3,"first":28,"plan":{"kind":"inline","plans":[{"block":1024,"grid":432,"kind":"elementwise"},{"block":1024,"grid":432,"kind":"elementwise"},{"kind":"bmm_lanes","lanes":[64,2],"unroll":8}],"producers":[28,29]}},
+ {"count":2,"first":31,"plan":{"kind":"softmax_row","lanes":2,"order":"single","packet":1,"reciprocal":false,"steps":1,"warps":16}},
+ {"count":1,"first":33,"plan":{"kind":"bmm_lanes","lanes":[4,32]}},
+ {"count":1,"first":34,"plan":{"block":128,"grid":432,"kind":"elementwise"}},
+ {"count":1,"first":35,"plan":{"kind":"gemm_splitk_t","partials":[128,8,8,128,8,32,1],"slices":8}},
+ {"count":3,"first":36,"plan":{"counts":[1,2],"kind":"inline","plans":[{"block":128,"grid":20,"kind":"elementwise"},{"kind":"layernorm_row","lanes":16,"mean_order":"raw","steps":8,"warps":4}],"producers":[36]}},
+ {"count":2,"first":39,"plan":{"kind":"gemm_splitk_t","partials":[64,8,16,64,8,16,1],"slices":4}},
+ {"count":1,"first":41,"plan":{"kind":"gemm_splitk_t","partials":[64,8,16,64,8,16,1],"slices":32}},
+ {"count":3,"first":42,"plan":{"counts":[1,2],"kind":"inline","plans":[{"block":128,"grid":20,"kind":"elementwise"},{"kind":"layernorm_row","lanes":16,"mean_order":"raw","steps":8,"warps":8}],"producers":[42]}},
+ {"count":1,"first":45,"plan":{"block":128,"grid":432,"kind":"elementwise"}},
+ {"count":1,"first":46,"plan":{"kind":"bmm_lanes","lanes":[1,32],"unroll":16}},
+ {"count":2,"first":47,"plan":{"kind":"inline","plans":[{"block":512,"grid":1728,"kind":"elementwise"},{"block":256,"grid":864,"kind":"elementwise"}],"producers":[47]}},
+ {"count":3,"first":49,"plan":{"kind":"inline","plans":[{"block":1024,"grid":432,"kind":"elementwise"},{"block":1024,"grid":432,"kind":"elementwise"},{"kind":"bmm_lanes","lanes":[32,2],"unroll":8}],"producers":[49,50]}},
+ {"count":2,"first":52,"plan":{"kind":"softmax_row","lanes":1,"packet":1,"reciprocal":false,"steps":2,"warps":8}},
+ {"count":1,"first":54,"plan":{"kind":"bmm_lanes","lanes":[4,32]}},
+ {"count":1,"first":55,"plan":{"block":128,"grid":432,"kind":"elementwise"}},
+ {"count":1,"first":56,"plan":{"kind":"gemm_splitk_t","partials":[128,8,8,128,8,32,1],"slices":8}},
+ {"count":3,"first":57,"plan":{"counts":[1,2],"kind":"inline","plans":[{"block":128,"grid":20,"kind":"elementwise"},{"kind":"layernorm_row","lanes":16,"mean_order":"raw","steps":8,"warps":1}],"producers":[57]}},
+ {"count":2,"first":60,"plan":{"kind":"gemm_splitk_t","partials":[64,8,16,64,8,16,1],"slices":4}},
+ {"count":1,"first":62,"plan":{"kind":"gemm_splitk_t","partials":[64,8,16,64,8,16,1],"slices":32}},
+ {"count":3,"first":63,"plan":{"counts":[1,2],"kind":"inline","plans":[{"block":128,"grid":20,"kind":"elementwise"},{"kind":"layernorm_row","lanes":32,"mean_order":"raw","steps":4,"warps":8}],"producers":[63]}},
+ {"count":1,"first":66,"plan":{"block":128,"grid":432,"kind":"elementwise"}},
+ {"count":1,"first":67,"plan":{"kind":"bmm_lanes","lanes":[1,32],"unroll":16}},
+ {"count":2,"first":68,"plan":{"kind":"inline","plans":[{"block":512,"grid":1728,"kind":"elementwise"},{"block":128,"grid":216,"kind":"elementwise"}],"producers":[68]}},
+ {"count":3,"first":70,"plan":{"kind":"inline","plans":[{"block":1024,"grid":432,"kind":"elementwise"},{"block":1024,"grid":432,"kind":"elementwise"},{"kind":"bmm_lanes","lanes":[16,2],"unroll":4}],"producers":[70,71]}},
+ {"count":2,"first":73,"plan":{"kind":"softmax_row","lanes":1,"order":"single","packet":1,"reciprocal":false,"steps":2,"warps":4}},
+ {"count":1,"first":75,"plan":{"kind":"bmm_lanes","lanes":[4,32]}},
+ {"count":1,"first":76,"plan":{"block":128,"grid":432,"kind":"elementwise"}},
+ {"count":1,"first":77,"plan":{"kind":"gemm_splitk_t","partials":[128,8,8,128,8,32,1],"slices":8}},
+ {"count":3,"first":78,"plan":{"counts":[1,2],"kind":"inline","plans":[{"block":128,"grid":20,"kind":"elementwise"},{"kind":"layernorm_row","lanes":16,"mean_order":"raw","steps":8,"warps":4}],"producers":[78]}},
+ {"count":2,"first":81,"plan":{"kind":"gemm_splitk_t","partials":[64,8,16,64,8,16,1],"slices":4}},
+ {"count":1,"first":83,"plan":{"kind":"gemm_splitk_t","partials":[64,8,16,64,8,16,1],"slices":32}},
+ {"count":3,"first":84,"plan":{"counts":[1,2],"kind":"inline","plans":[{"block":128,"grid":20,"kind":"elementwise"},{"kind":"layernorm_row","lanes":32,"mean_order":"raw","steps":4,"warps":1}],"producers":[84]}},
+ {"count":1,"first":87,"plan":{"block":128,"grid":432,"kind":"elementwise"}},
+ {"count":1,"first":88,"plan":{"kind":"bmm_lanes","lanes":[1,32],"unroll":16}},
+ {"count":2,"first":89,"plan":{"kind":"inline","plans":[{"block":512,"grid":1728,"kind":"elementwise"},{"block":256,"grid":216,"kind":"elementwise"}],"producers":[89]}},
+ {"count":3,"first":91,"plan":{"kind":"inline","plans":[{"block":1024,"grid":432,"kind":"elementwise"},{"block":1024,"grid":432,"kind":"elementwise"},{"kind":"bmm_lanes","lanes":[16,2],"unroll":16}],"producers":[91,92]}},
+ {"count":2,"first":94,"plan":{"kind":"softmax_row","lanes":2,"order":"single","packet":1,"reciprocal":true,"steps":1,"warps":8}},
+ {"count":1,"first":96,"plan":{"kind":"bmm_lanes","lanes":[4,32]}},
+ {"count":1,"first":97,"plan":{"block":128,"grid":432,"kind":"elementwise"}},
+ {"count":1,"first":98,"plan":{"kind":"gemm_splitk_t","partials":[128,8,8,128,8,32,1],"slices":8}},
+ {"count":3,"first":99,"plan":{"counts":[1,2],"kind":"inline","plans":[{"block":128,"grid":20,"kind":"elementwise"},{"kind":"layernorm_row","lanes":32,"mean_order":"raw","steps":4,"warps":2}],"producers":[99]}},
+ {"count":2,"first":102,"plan":{"kind":"gemm_splitk_t","partials":[64,8,16,64,8,16,1],"slices":4}},
+ {"count":1,"first":104,"plan":{"kind":"gemm_splitk_t","partials":[64,8,16,64,8,16,1],"slices":32}},
+ {"count":3,"first":105,"plan":{"counts":[1,2],"kind":"inline","plans":[{"block":128,"grid":20,"kind":"elementwise"},{"kind":"layernorm_row","lanes":32,"mean_order":"raw","steps":4,"warps":1}],"producers":[105]}},
+ {"count":1,"first":108,"plan":{"block":128,"grid":432,"kind":"elementwise"}},
+ {"count":1,"first":109,"plan":{"kind":"bmm_lanes","lanes":[1,32],"unroll":16}},
+ {"count":2,"first":110,"plan":{"kind":"inline","plans":[{"block":512,"grid":1728,"kind":"elementwise"},{"block":512,"grid":1728,"kind":"elementwise"}],"producers":[110]}},
+ {"count":3,"first":112,"plan":{"kind":"inline","plans":[{"block":1024,"grid":432,"kind":"elementwise"},{"block":1024,"grid":432,"kind":"elementwise"},{"kind":"bmm_lanes","lanes":[32,2],"unroll":8}],"producers":[112,113]}},
+ {"count":2,"first":115,"plan":{"kind":"softmax_row","lanes":1,"packet":1,"reciprocal":true,"steps":2,"warps":16}},
+ {"count":1,"first":117,"plan":{"kind":"bmm_lanes","lanes":[4,32]}},
+ {"count":1,"first":118,"plan":{"block":128,"grid":432,"kind":"elementwise"}},
+ {"count":1,"first":119,"plan":{"kind":"gemm_splitk_t","partials":[128,8,8,128,8,32,1],"slices":8}},
+ {"count":3,"first":120,"plan":{"counts":[1,2],"kind":"inline","plans":[{"block":128,"grid":20,"kind":"elementwise"},{"kind":"layernorm_row","lanes":32,"mean_order":"raw","steps":4,"warps":2}],"producers":[120]}},
+ {"count":2,"first":123,"plan":{"kind":"gemm_splitk_t","partials":[64,8,16,64,8,16,1],"slices":4}},
+ {"count":1,"first":125,"plan":{"kind":"gemm_splitk_t","partials":[64,8,16,64,8,16,1],"slices":32}},
+ {"count":3,"first":126,"plan":{"counts":[1,2],"kind":"inline","plans":[{"block":128,"grid":20,"kind":"elementwise"},{"kind":"layernorm_row","lanes":32,"mean_order":"raw","steps":4,"warps":2}],"producers":[126]}},
+ {"count":1,"first":129,"plan":{"kind":"gemm_tiles","pack_a":true,"tile":[8,64,8,8,64,2,1]}}
+ ]
+}

@@ -1,0 +1,62 @@
+{
+  "schema": "kcert.kernelbench-problem/v1",
+  "problem_id": "kernelbench/level1/40_LayerNorm",
+  "upstream": {
+    "repository": "https://github.com/ScalingIntelligence/KernelBench",
+    "commit": "423217d9fda91e0c2d67e4a43bf62f96f6d104f1",
+    "source_path": "KernelBench/level1/40_LayerNorm.py",
+    "source_sha256": "8d975d7cee6946513dcfb6ba84c971e53a890f9d9c6f0a4fb828904941f25975",
+    "evaluator_path": "src/kernelbench/eval.py",
+    "evaluator_sha256": "b42ce1268ec64ee7274db307ab98945c1e868792b54689554014b28c41787ee6",
+    "license": "MIT",
+    "license_sha256": "fb5917dd8e4476fa75e89ef6f03dccf07d4859636bc23c7db50e6c0413887b9e"
+  },
+  "benchmark": {
+    "dtype": "float32",
+    "shape": [
+      16,
+      64,
+      256,
+      256
+    ],
+    "normalized_shape": [
+      64,
+      256,
+      256
+    ],
+    "normalized_elements": 4194304,
+    "input_bytes": 268435456,
+    "output_bytes": 268435456,
+    "gamma_elements": 4194304,
+    "beta_elements": 4194304,
+    "eps": 1e-05,
+    "elementwise_affine": true,
+    "initial_gamma": 1.0,
+    "initial_beta": 0.0,
+    "variance_correction": 0
+  },
+  "formal_scope": {
+    "small_source_capacity": [
+      2,
+      5
+    ],
+    "full_source_capacity": [
+      16,
+      4194304
+    ],
+    "status": "source rejects math.sqrt; naive ordered numerical algorithm is a diagnostic, not an accepted LayerNorm source translation",
+    "witness": "zero-active compact byte patterns establish caller conditions only; not native correctness",
+    "kernel_specific_production_proofs": false,
+    "caller_values": "all initialized FP32 input/gamma/beta bits; disjoint writable output"
+  },
+  "numerical_criterion": {
+    "rtol": 0.0001,
+    "atol": 0.0001,
+    "equal_nan": false
+  },
+  "dependencies": {
+    "strict_fp32_sqrt": "https://github.com/ut-infraai/kcert/issues/250",
+    "source_reference_reduction_policies": "https://github.com/ut-infraai/kcert/issues/243"
+  },
+  "starting_revision": "e0a2be37edfe5ae3504c1609f981c50d0fd6f4bf"
+}

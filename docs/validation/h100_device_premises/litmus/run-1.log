@@ -1,0 +1,7 @@
+Device: NVIDIA H100 80GB HBM3 (compute capability 9.0)
+Running PTX Litmus Tests on H100 (sm_90a)...
+PASSED: MP with bar.sync (1000 runs): 0 forbidden outcomes observed.
+PASSED: Store-Load ordering with bar.sync (1000 runs): 0 forbidden outcomes observed.
+
+ALL PTX LITMUS TESTS PASSED ON H100 HARDWARE!
+exit 0

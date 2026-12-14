@@ -1,0 +1,48 @@
+{
+  "schema": "kcert.kernelbench-problem/v1",
+  "problem_id": "kernelbench/level1/95_CrossEntropyLoss",
+  "upstream": {
+    "repository": "https://github.com/ScalingIntelligence/KernelBench",
+    "commit": "423217d9fda91e0c2d67e4a43bf62f96f6d104f1",
+    "source_path": "KernelBench/level1/95_CrossEntropyLoss.py",
+    "source_sha256": "4cdfaaf1c2118369987c7a0c24b4487fee4bb90fdce50f592bded59cf61ae9bd",
+    "license": "MIT",
+    "license_sha256": "fb5917dd8e4476fa75e89ef6f03dccf07d4859636bc23c7db50e6c0413887b9e",
+    "evaluator_path": "src/kernelbench/eval.py",
+    "evaluator_sha256": "b42ce1268ec64ee7274db307ab98945c1e868792b54689554014b28c41787ee6"
+  },
+  "benchmark": {
+    "dtype": "float32",
+    "predictions_shape": [32768, 4096],
+    "targets_shape": [32768],
+    "targets_dtype": "int64",
+    "inputs": "predictions = torch.rand(32768, 4096); targets = torch.randint(0, 4096, (32768,))",
+    "output_shape": [],
+    "operator": "torch.nn.functional.cross_entropy(predictions, targets) with weight=None, ignore_index=-100, reduction='mean', label_smoothing=0",
+    "pytorch_formula": "sum_i w_i (logsumexp(x_i) - x_i[t_i]) / sum_i w_i, w_i = (t_i != -100); out-of-range labels raise a device-side error",
+    "input_bytes": 537133056
+  },
+  "numerical_contract": {
+    "source": "cross-entropy-online-select/v1: five admitted FP32 stages. partial: per packet of 8 adjacent columns, the #238 online (max, sum of exp) fold over 32 steps and a bounds-safe label selection carry from -0; loss: per row an online fold over 16 packet partials, the -0-based sum of the packet selections, l = (M - g) + log(S); sum1 [32, 1024] and sum2 [32, 32] paired increasing folds of losses and weights; mean: paired increasing fold of 32 and one division L / W",
+    "exp": "fp32-exp-approx/v1 (#343), proved relative error 2^-20 on [-87, 88.72), +0 below -87",
+    "log": "fp32-log-approx/v1 (#358), proved relative error 2^-21 for finite x > 0",
+    "label_policy": "loss_i = (t_i <u 4096) ? l_i : (t_i == -100 ? +0 : NaN); weight_i = (t_i == -100) ? +0 : 1. The label never indexes memory.",
+    "source_bound": "for finite inputs, |Y_kdsl - Y| <= 6.926e-5 + 5.9e-6 * Y, where Y is the exact mean over rows with admitted labels (workload.bound)",
+    "exponentials_per_path": 48,
+    "roundings_per_path": 319,
+    "mean_path_additions": 96,
+    "upstream_criterion": {
+      "rtol": 0.0001,
+      "atol": 0.0001,
+      "equal_nan": false
+    },
+    "boundary": "The upstream operator does not specify a reduction tree or exponential. KDSL proves each stage exact against its own source; the source bound is a written derivation from the proved exp and log bounds, and agreement with PyTorch is finite evidence (#243)."
+  },
+  "formal_scope": {
+    "small_trees": [[6, 64, 2, 4, 2, 3, 3, 1], [8, 128, 4, 4, 2, 4, 4, 2]],
+    "original_tree": [32768, 4096, 32, 8, 16, 32, 1024, 32],
+    "stage_generator": "workload.sources",
+    "kernel_specific_production_proofs": false
+  },
+  "starting_revision": "0adc4ce5"
+}

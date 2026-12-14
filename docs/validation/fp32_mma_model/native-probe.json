@@ -1,0 +1,3826 @@
+{
+  "schema": "kdsl.a100-single-mma-probe/v1",
+  "envelope": "a100-mma-f32-f16-m16n8k16-envelope/v1",
+  "created_utc": "2026-10-16T02:12:20.113693+00:00",
+  "scope": "instruction diagnostics; explicit universal target conformance remains a premise",
+  "compiler_pass": null,
+  "source_sha256": {
+    "test/native/a100_mma_single_envelope.cu": "c625f6486fb38989b16b6aeb0b9dabdf81969ccba8bb62d2cc98f59da76daa74",
+    "test/native/check_a100_mma_single_envelope.py": "91c2fb46bc99486a8361dff90aa2b2a116d76eb100f3bc68cc1c991a9a16a51c",
+    "runtime/numerics/mma_single_contract.py": "029a3777d2173cc16a16810553df6b9b123926739b6b4ab31d41ce7d2f8da78e",
+    "runtime/numerics/mma_contract.py": "3dd0815ad6b9fa3f8634639181da4a71c86a9757ae83e0c754077bc92bc7f88d",
+    "runtime/numerics/dot_contract.py": "98b4e39b1103a9a4e00514ff49672bfa776f4a8d0655f56808a0d6bb919c0744",
+    "bench/problems/awq_gemv/reference.py": "f50aefa465776bcb76e28b261e9985ea6de293e0780a160220a768be11c782ac",
+    "spec/target/MmaSingleNumerics.v": "4ff99ace2c7d18b6aaaa2238e8eba751840af375545b76c9a83afb10ba7f8162",
+    "spec/profiles/a100_v0/MmaSingleNumerics.v": "9286b4e77347b51c72f96adb7d783ddb709e23f0d265e210f1edba252477cbf9"
+  },
+  "library_sha256": "7cf4f45b0f312ab5a7c0d74712244b1e0ba62b5e205ffec190fb4f893a5e4a04",
+  "sass_sha256": "6421f672c8dae1050c57b04d93f1826436273a6de49869b01627d386bf558f0a",
+  "compile_command": [
+    "/usr/local/cuda-12.3/bin/nvcc",
+    "-std=c++17",
+    "-O2",
+    "-arch=sm_80",
+    "-shared",
+    "-Xcompiler",
+    "-fPIC",
+    "<workspace>/kdsl-awq-proof-resume/production/test/native/a100_mma_single_envelope.cu",
+    "-o",
+    "outputs/fp32-mma-instruction-gpu0/probe.so"
+  ],
+  "gpu": {
+    "name": "NVIDIA A100 80GB PCIe",
+    "uuid": "040414def8e91b2a3f2bea5b1a85b636",
+    "major": 8,
+    "minor": 0
+  },
+  "cuda_visible_devices": "0",
+  "nvcc": "nvcc: NVIDIA (R) Cuda compiler driver\nCopyright (c) 2005-2023 NVIDIA Corporation\nBuilt on Wed_Nov_22_10:17:15_PST_2023\nCuda compilation tools, release 12.3, V12.3.107\nBuild cuda_12.3.r12.3/compiler.33567101_0\n",
+  "driver": "580.178.04",
+  "seed": 20261015,
+  "random_tiles": 512,
+  "admitted_tiles": 537,
+  "checked_outputs": 68736,
+  "exact_layout_outputs": 2816,
+  "violations": 0,
+  "guard_rejected_tiles": [
+    "subnormal",
+    "infinity",
+    "nan",
+    "seed-subnormal",
+    "seed-infinity",
+    "seed-nan",
+    "largest-seed"
+  ],
+  "worst_error_to_envelope": 0.16402651425016132,
+  "worst_output": {
+    "case": "normal-random-35",
+    "row": 1,
+    "column": 3,
+    "actual_bits": "4c3198c0",
+    "error_units": "11693508199897355340665327212744725604809572352",
+    "budget_units": "71290353595292935610234076798857938071329193382",
+    "norm_units": "33223679140251459586043294942056549782052571996749824"
+  },
+  "cases": [
+    {
+      "case": "zero",
+      "outputs": 128,
+      "max_absolute_error": 0.0,
+      "max_error_to_envelope": 0.0,
+      "exact_layout_case": true
+    },
+    {
+      "case": "negative-zero",
+      "outputs": 128,
+      "max_absolute_error": 0.0,
+      "max_error_to_envelope": 0.0,
+      "exact_layout_case": true
+    },
+    {
+      "case": "ones",
+      "outputs": 128,
+      "max_absolute_error": 0.0,
+      "max_error_to_envelope": 0.0,
+      "exact_layout_case": true
+    },
+    {
+      "case": "seeded-ones",
+      "outputs": 128,
+      "max_absolute_error": 0.0,
+      "max_error_to_envelope": 0.0,
+      "exact_layout_case": true
+    },
+    {
+      "case": "tiny-products",
+      "outputs": 128,
+      "max_absolute_error": 0.0,
+      "max_error_to_envelope": 0.0,
+      "exact_layout_case": true
+    },
+    {
+      "case": "minimum-single-seed",
+      "outputs": 128,
+      "max_absolute_error": 0.0,
+      "max_error_to_envelope": 0.0,
+      "exact_layout_case": false
+    },
+    {
+      "case": "largest-half-products",
+      "outputs": 128,
+      "max_absolute_error": 0.0,
+      "max_error_to_envelope": 0.0,
+      "exact_layout_case": false
+    },
+    {
+      "case": "large-cancellation",
+      "outputs": 128,
+      "max_absolute_error": 0.0,
+      "max_error_to_envelope": 0.0,
+      "exact_layout_case": false
+    },
+    {
+      "case": "fragment-basis-0",
+      "outputs": 128,
+      "max_absolute_error": 0.0,
+      "max_error_to_envelope": 0.0,
+      "exact_layout_case": true
+    },
+    {
+      "case": "fragment-basis-1",
+      "outputs": 128,
+      "max_absolute_error": 0.0,
+      "max_error_to_envelope": 0.0,
+      "exact_layout_case": true
+    },
+    {
+      "case": "fragment-basis-2",
+      "outputs": 128,
+      "max_absolute_error": 0.0,
+      "max_error_to_envelope": 0.0,
+      "exact_layout_case": true
+    },
+    {
+      "case": "fragment-basis-3",
+      "outputs": 128,
+      "max_absolute_error": 0.0,
+      "max_error_to_envelope": 0.0,
+      "exact_layout_case": true
+    },
+    {
+      "case": "fragment-basis-4",
+      "outputs": 128,
+      "max_absolute_error": 0.0,
+      "max_error_to_envelope": 0.0,
+      "exact_layout_case": true
+    },
+    {
+      "case": "fragment-basis-5",
+      "outputs": 128,
+      "max_absolute_error": 0.0,
+      "max_error_to_envelope": 0.0,
+      "exact_layout_case": true
+    },
+    {
+      "case": "fragment-basis-6",
+      "outputs": 128,
+      "max_absolute_error": 0.0,
+      "max_error_to_envelope": 0.0,
+      "exact_layout_case": true
+    },
+    {
+      "case": "fragment-basis-7",
+      "outputs": 128,
+      "max_absolute_error": 0.0,
+      "max_error_to_envelope": 0.0,
+      "exact_layout_case": true
+    },
+    {
+      "case": "fragment-basis-8",
+      "outputs": 128,
+      "max_absolute_error": 0.0,
+      "max_error_to_envelope": 0.0,
+      "exact_layout_case": true
+    },
+    {
+      "case": "fragment-basis-9",
+      "outputs": 128,
+      "max_absolute_error": 0.0,
+      "max_error_to_envelope": 0.0,
+      "exact_layout_case": true
+    },
+    {
+      "case": "fragment-basis-10",
+      "outputs": 128,
+      "max_absolute_error": 0.0,
+      "max_error_to_envelope": 0.0,
+      "exact_layout_case": true
+    },
+    {
+      "case": "fragment-basis-11",
+      "outputs": 128,
+      "max_absolute_error": 0.0,
+      "max_error_to_envelope": 0.0,
+      "exact_layout_case": true
+    },
+    {
+      "case": "fragment-basis-12",
+      "outputs": 128,
+      "max_absolute_error": 0.0,
+      "max_error_to_envelope": 0.0,
+      "exact_layout_case": true
+    },
+    {
+      "case": "fragment-basis-13",
+      "outputs": 128,
+      "max_absolute_error": 0.0,
+      "max_error_to_envelope": 0.0,
+      "exact_layout_case": true
+    },
+    {
+      "case": "fragment-basis-14",
+      "outputs": 128,
+      "max_absolute_error": 0.0,
+      "max_error_to_envelope": 0.0,
+      "exact_layout_case": true
+    },
+    {
+      "case": "fragment-basis-15",
+      "outputs": 128,
+      "max_absolute_error": 0.0,
+      "max_error_to_envelope": 0.0,
+      "exact_layout_case": true
+    },
+    {
+      "case": "distinct-seeds",
+      "outputs": 128,
+      "max_absolute_error": 0.0,
+      "max_error_to_envelope": 0.0,
+      "exact_layout_case": true
+    },
+    {
+      "case": "normal-random-0",
+      "outputs": 128,
+      "max_absolute_error": 180.23804600536823,
+      "max_error_to_envelope": 0.07878286769508329,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-1",
+      "outputs": 128,
+      "max_absolute_error": 1170681587.4369245,
+      "max_error_to_envelope": 0.06706029633578367,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-2",
+      "outputs": 128,
+      "max_absolute_error": 62.17365367317689,
+      "max_error_to_envelope": 0.07751612227292236,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-3",
+      "outputs": 128,
+      "max_absolute_error": 3344888548.3721223,
+      "max_error_to_envelope": 0.11196578785694206,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-4",
+      "outputs": 128,
+      "max_absolute_error": 186.88644867115292,
+      "max_error_to_envelope": 0.07886201021619034,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-5",
+      "outputs": 128,
+      "max_absolute_error": 1959275059.654954,
+      "max_error_to_envelope": 0.08949621655048332,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-6",
+      "outputs": 128,
+      "max_absolute_error": 240.97939254981247,
+      "max_error_to_envelope": 0.08919337299639221,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-7",
+      "outputs": 128,
+      "max_absolute_error": 375227794.5935436,
+      "max_error_to_envelope": 0.0809852244532648,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-8",
+      "outputs": 128,
+      "max_absolute_error": 174.3002573872143,
+      "max_error_to_envelope": 0.10022291438048436,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-9",
+      "outputs": 128,
+      "max_absolute_error": 2595812762.1010723,
+      "max_error_to_envelope": 0.11222877750880099,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-10",
+      "outputs": 128,
+      "max_absolute_error": 155.1080421136606,
+      "max_error_to_envelope": 0.0988887256539532,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-11",
+      "outputs": 128,
+      "max_absolute_error": 708067437.7542274,
+      "max_error_to_envelope": 0.09605959073797833,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-12",
+      "outputs": 128,
+      "max_absolute_error": 262.66816571884556,
+      "max_error_to_envelope": 0.11607132603284498,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-13",
+      "outputs": 128,
+      "max_absolute_error": 769342119.802517,
+      "max_error_to_envelope": 0.10713740623086732,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-14",
+      "outputs": 128,
+      "max_absolute_error": 120.20701552846003,
+      "max_error_to_envelope": 0.07914561207128441,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-15",
+      "outputs": 128,
+      "max_absolute_error": 3852969647.0227585,
+      "max_error_to_envelope": 0.10911814581637796,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-16",
+      "outputs": 128,
+      "max_absolute_error": 345.56347843887124,
+      "max_error_to_envelope": 0.10971772517491907,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-17",
+      "outputs": 128,
+      "max_absolute_error": 1466371068.2046897,
+      "max_error_to_envelope": 0.07723631431143677,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-18",
+      "outputs": 128,
+      "max_absolute_error": 326.4606011096166,
+      "max_error_to_envelope": 0.08966651529161247,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-19",
+      "outputs": 128,
+      "max_absolute_error": 1670527892.662826,
+      "max_error_to_envelope": 0.09937793329772335,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-20",
+      "outputs": 128,
+      "max_absolute_error": 137.16633274842388,
+      "max_error_to_envelope": 0.07258414101545167,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-21",
+      "outputs": 128,
+      "max_absolute_error": 965783631.0265951,
+      "max_error_to_envelope": 0.07656076470285088,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-22",
+      "outputs": 128,
+      "max_absolute_error": 262.6830987930298,
+      "max_error_to_envelope": 0.10022958734300601,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-23",
+      "outputs": 128,
+      "max_absolute_error": 378846263.5991538,
+      "max_error_to_envelope": 0.07198113417674162,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-24",
+      "outputs": 128,
+      "max_absolute_error": 91.84743634898769,
+      "max_error_to_envelope": 0.10237090257592854,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-25",
+      "outputs": 128,
+      "max_absolute_error": 3145785682.3973117,
+      "max_error_to_envelope": 0.0926901934578361,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-26",
+      "outputs": 128,
+      "max_absolute_error": 132.01205236252088,
+      "max_error_to_envelope": 0.08732121552347132,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-27",
+      "outputs": 128,
+      "max_absolute_error": 892065606.6121678,
+      "max_error_to_envelope": 0.10195890684628246,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-28",
+      "outputs": 128,
+      "max_absolute_error": 345.67703024175717,
+      "max_error_to_envelope": 0.11590930050402944,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-29",
+      "outputs": 128,
+      "max_absolute_error": 1305856692.2520437,
+      "max_error_to_envelope": 0.11830227856549107,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-30",
+      "outputs": 128,
+      "max_absolute_error": 291.85232968709306,
+      "max_error_to_envelope": 0.1401847064281853,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-31",
+      "outputs": 128,
+      "max_absolute_error": 1361857941.370339,
+      "max_error_to_envelope": 0.07953944040942655,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-32",
+      "outputs": 128,
+      "max_absolute_error": 285.1135231144726,
+      "max_error_to_envelope": 0.07995147362781092,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-33",
+      "outputs": 128,
+      "max_absolute_error": 2187182721.4572325,
+      "max_error_to_envelope": 0.1077131077794606,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-34",
+      "outputs": 128,
+      "max_absolute_error": 169.53483396185038,
+      "max_error_to_envelope": 0.08262534771258712,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-35",
+      "outputs": 128,
+      "max_absolute_error": 2519067673.042506,
+      "max_error_to_envelope": 0.16402651425016132,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-36",
+      "outputs": 128,
+      "max_absolute_error": 467.3673794401111,
+      "max_error_to_envelope": 0.09378641292024263,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-37",
+      "outputs": 128,
+      "max_absolute_error": 3733911397.0992274,
+      "max_error_to_envelope": 0.0810332434385561,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-38",
+      "outputs": 128,
+      "max_absolute_error": 270.75202718307264,
+      "max_error_to_envelope": 0.10588306007838487,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-39",
+      "outputs": 128,
+      "max_absolute_error": 1351783047.0665865,
+      "max_error_to_envelope": 0.07059876058348608,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-40",
+      "outputs": 128,
+      "max_absolute_error": 181.53969360627798,
+      "max_error_to_envelope": 0.08049843772481646,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-41",
+      "outputs": 128,
+      "max_absolute_error": 2863852475.335628,
+      "max_error_to_envelope": 0.08679310751042661,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-42",
+      "outputs": 128,
+      "max_absolute_error": 323.9725969035644,
+      "max_error_to_envelope": 0.11660832104488128,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-43",
+      "outputs": 128,
+      "max_absolute_error": 1053360356.639562,
+      "max_error_to_envelope": 0.0776603102106494,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-44",
+      "outputs": 128,
+      "max_absolute_error": 99.57252869158707,
+      "max_error_to_envelope": 0.10229320440336123,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-45",
+      "outputs": 128,
+      "max_absolute_error": 1315017234.414973,
+      "max_error_to_envelope": 0.11194581903013133,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-46",
+      "outputs": 128,
+      "max_absolute_error": 124.7934330204805,
+      "max_error_to_envelope": 0.08938306888179805,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-47",
+      "outputs": 128,
+      "max_absolute_error": 1307111613.1536562,
+      "max_error_to_envelope": 0.10012731813017942,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-48",
+      "outputs": 128,
+      "max_absolute_error": 257.5398014038801,
+      "max_error_to_envelope": 0.07854958071035202,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-49",
+      "outputs": 128,
+      "max_absolute_error": 846758593.7208204,
+      "max_error_to_envelope": 0.10528403561454273,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-50",
+      "outputs": 128,
+      "max_absolute_error": 52.17619303771062,
+      "max_error_to_envelope": 0.09761803777077929,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-51",
+      "outputs": 128,
+      "max_absolute_error": 1972252480.9131908,
+      "max_error_to_envelope": 0.09017693453043471,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-52",
+      "outputs": 128,
+      "max_absolute_error": 125.4247440980198,
+      "max_error_to_envelope": 0.08878800714904461,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-53",
+      "outputs": 128,
+      "max_absolute_error": 766474009.3607446,
+      "max_error_to_envelope": 0.1241312728557826,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-54",
+      "outputs": 128,
+      "max_absolute_error": 120.73615440475987,
+      "max_error_to_envelope": 0.12158314465227237,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-55",
+      "outputs": 128,
+      "max_absolute_error": 707636577.4692734,
+      "max_error_to_envelope": 0.09300815442488188,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-56",
+      "outputs": 128,
+      "max_absolute_error": 146.49164124276632,
+      "max_error_to_envelope": 0.07800781683299467,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-57",
+      "outputs": 128,
+      "max_absolute_error": 1374549405.3297505,
+      "max_error_to_envelope": 0.10175129505395875,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-58",
+      "outputs": 128,
+      "max_absolute_error": 135.78153313323855,
+      "max_error_to_envelope": 0.06459796917972631,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-59",
+      "outputs": 128,
+      "max_absolute_error": 388127090.9819632,
+      "max_error_to_envelope": 0.08284181823712743,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-60",
+      "outputs": 128,
+      "max_absolute_error": 93.60202613574887,
+      "max_error_to_envelope": 0.0944831010951619,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-61",
+      "outputs": 128,
+      "max_absolute_error": 1095913236.3511672,
+      "max_error_to_envelope": 0.12076777305335851,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-62",
+      "outputs": 128,
+      "max_absolute_error": 276.87381259317044,
+      "max_error_to_envelope": 0.10760507952729745,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-63",
+      "outputs": 128,
+      "max_absolute_error": 900356284.2867721,
+      "max_error_to_envelope": 0.10113582413143994,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-64",
+      "outputs": 128,
+      "max_absolute_error": 222.56741309013705,
+      "max_error_to_envelope": 0.12462602938064787,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-65",
+      "outputs": 128,
+      "max_absolute_error": 4076074572.324957,
+      "max_error_to_envelope": 0.09732151429554582,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-66",
+      "outputs": 128,
+      "max_absolute_error": 158.66484722060932,
+      "max_error_to_envelope": 0.0866854443279534,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-67",
+      "outputs": 128,
+      "max_absolute_error": 1745772514.8515964,
+      "max_error_to_envelope": 0.07683907452976198,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-68",
+      "outputs": 128,
+      "max_absolute_error": 205.68265065407832,
+      "max_error_to_envelope": 0.08492642042441383,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-69",
+      "outputs": 128,
+      "max_absolute_error": 2357204365.6370473,
+      "max_error_to_envelope": 0.07475673389868749,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-70",
+      "outputs": 128,
+      "max_absolute_error": 245.14259095146554,
+      "max_error_to_envelope": 0.10247769185803207,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-71",
+      "outputs": 128,
+      "max_absolute_error": 1173619114.6984468,
+      "max_error_to_envelope": 0.07626142944754369,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-72",
+      "outputs": 128,
+      "max_absolute_error": 164.9811040051269,
+      "max_error_to_envelope": 0.12491341984619538,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-73",
+      "outputs": 128,
+      "max_absolute_error": 1179197064.6691766,
+      "max_error_to_envelope": 0.07830241696176504,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-74",
+      "outputs": 128,
+      "max_absolute_error": 92.53351705367095,
+      "max_error_to_envelope": 0.09316309861654505,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-75",
+      "outputs": 128,
+      "max_absolute_error": 3197456509.6137023,
+      "max_error_to_envelope": 0.13003375832750763,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-76",
+      "outputs": 128,
+      "max_absolute_error": 173.6348606050542,
+      "max_error_to_envelope": 0.07216365669320585,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-77",
+      "outputs": 128,
+      "max_absolute_error": 2973826859.3775563,
+      "max_error_to_envelope": 0.07907726771884718,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-78",
+      "outputs": 128,
+      "max_absolute_error": 167.72538188395993,
+      "max_error_to_envelope": 0.1018967602451903,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-79",
+      "outputs": 128,
+      "max_absolute_error": 2123148294.2787795,
+      "max_error_to_envelope": 0.10784550539004915,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-80",
+      "outputs": 128,
+      "max_absolute_error": 112.66110388544803,
+      "max_error_to_envelope": 0.0995321242139209,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-81",
+      "outputs": 128,
+      "max_absolute_error": 417429160.0139613,
+      "max_error_to_envelope": 0.09867081137365648,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-82",
+      "outputs": 128,
+      "max_absolute_error": 229.3381260995828,
+      "max_error_to_envelope": 0.09871154003347242,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-83",
+      "outputs": 128,
+      "max_absolute_error": 3938897603.136048,
+      "max_error_to_envelope": 0.09013534981636774,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-84",
+      "outputs": 128,
+      "max_absolute_error": 432.6790157019059,
+      "max_error_to_envelope": 0.08756028360818235,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-85",
+      "outputs": 128,
+      "max_absolute_error": 1919549665.400081,
+      "max_error_to_envelope": 0.07798428240458483,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-86",
+      "outputs": 128,
+      "max_absolute_error": 92.99617692828178,
+      "max_error_to_envelope": 0.09815309639191254,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-87",
+      "outputs": 128,
+      "max_absolute_error": 1344137048.2922041,
+      "max_error_to_envelope": 0.08187600805920735,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-88",
+      "outputs": 128,
+      "max_absolute_error": 469.2222340371154,
+      "max_error_to_envelope": 0.11565035643006213,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-89",
+      "outputs": 128,
+      "max_absolute_error": 2773394441.3938775,
+      "max_error_to_envelope": 0.08732861108445043,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-90",
+      "outputs": 128,
+      "max_absolute_error": 164.74955275841057,
+      "max_error_to_envelope": 0.11369834998673481,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-91",
+      "outputs": 128,
+      "max_absolute_error": 448581970.38134426,
+      "max_error_to_envelope": 0.11566115045096381,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-92",
+      "outputs": 128,
+      "max_absolute_error": 128.71098077177214,
+      "max_error_to_envelope": 0.09008735860333392,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-93",
+      "outputs": 128,
+      "max_absolute_error": 3075177284.1470547,
+      "max_error_to_envelope": 0.06789280545222146,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-94",
+      "outputs": 128,
+      "max_absolute_error": 82.3519430863671,
+      "max_error_to_envelope": 0.07475026159349185,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-95",
+      "outputs": 128,
+      "max_absolute_error": 1288711708.2773328,
+      "max_error_to_envelope": 0.0694674069820881,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-96",
+      "outputs": 128,
+      "max_absolute_error": 162.63328141971115,
+      "max_error_to_envelope": 0.0819047425997955,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-97",
+      "outputs": 128,
+      "max_absolute_error": 815205785.8743062,
+      "max_error_to_envelope": 0.08988160625039679,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-98",
+      "outputs": 128,
+      "max_absolute_error": 241.7223575946911,
+      "max_error_to_envelope": 0.09401790479514104,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-99",
+      "outputs": 128,
+      "max_absolute_error": 2827093107.8089385,
+      "max_error_to_envelope": 0.07836541274769554,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-100",
+      "outputs": 128,
+      "max_absolute_error": 81.78342424845323,
+      "max_error_to_envelope": 0.08275999525326821,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-101",
+      "outputs": 128,
+      "max_absolute_error": 516201645.9843599,
+      "max_error_to_envelope": 0.08875373223486198,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-102",
+      "outputs": 128,
+      "max_absolute_error": 77.31082940101624,
+      "max_error_to_envelope": 0.07735161441048125,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-103",
+      "outputs": 128,
+      "max_absolute_error": 2799798866.133566,
+      "max_error_to_envelope": 0.09097213721929245,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-104",
+      "outputs": 128,
+      "max_absolute_error": 259.18886959925294,
+      "max_error_to_envelope": 0.09007180265113923,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-105",
+      "outputs": 128,
+      "max_absolute_error": 1711874092.8382492,
+      "max_error_to_envelope": 0.07906934065147223,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-106",
+      "outputs": 128,
+      "max_absolute_error": 156.3691595325363,
+      "max_error_to_envelope": 0.11747066610704279,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-107",
+      "outputs": 128,
+      "max_absolute_error": 1677835352.6114476,
+      "max_error_to_envelope": 0.08650051645887218,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-108",
+      "outputs": 128,
+      "max_absolute_error": 53.73880000404415,
+      "max_error_to_envelope": 0.11873337407773202,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-109",
+      "outputs": 128,
+      "max_absolute_error": 2642494606.811942,
+      "max_error_to_envelope": 0.07955957252925924,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-110",
+      "outputs": 128,
+      "max_absolute_error": 199.4305638106198,
+      "max_error_to_envelope": 0.08419285619747519,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-111",
+      "outputs": 128,
+      "max_absolute_error": 329514402.7584228,
+      "max_error_to_envelope": 0.10302232240254078,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-112",
+      "outputs": 128,
+      "max_absolute_error": 177.38058268681925,
+      "max_error_to_envelope": 0.08287109088069784,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-113",
+      "outputs": 128,
+      "max_absolute_error": 2555123933.4580536,
+      "max_error_to_envelope": 0.14569259379059896,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-114",
+      "outputs": 128,
+      "max_absolute_error": 104.0535624410204,
+      "max_error_to_envelope": 0.09293025122427684,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-115",
+      "outputs": 128,
+      "max_absolute_error": 666187558.667513,
+      "max_error_to_envelope": 0.09604845560516756,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-116",
+      "outputs": 128,
+      "max_absolute_error": 47.911101495847106,
+      "max_error_to_envelope": 0.09176031751264034,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-117",
+      "outputs": 128,
+      "max_absolute_error": 1417672753.8046882,
+      "max_error_to_envelope": 0.10525826043694812,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-118",
+      "outputs": 128,
+      "max_absolute_error": 361.69030720656156,
+      "max_error_to_envelope": 0.0807019818543076,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-119",
+      "outputs": 128,
+      "max_absolute_error": 2365724907.4709663,
+      "max_error_to_envelope": 0.05702788458685614,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-120",
+      "outputs": 128,
+      "max_absolute_error": 270.97127324687244,
+      "max_error_to_envelope": 0.08801434742394033,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-121",
+      "outputs": 128,
+      "max_absolute_error": 1602488971.1955013,
+      "max_error_to_envelope": 0.07848295750239911,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-122",
+      "outputs": 128,
+      "max_absolute_error": 174.36489231267478,
+      "max_error_to_envelope": 0.09180832944031256,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-123",
+      "outputs": 128,
+      "max_absolute_error": 2620050432.650207,
+      "max_error_to_envelope": 0.09771571559059329,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-124",
+      "outputs": 128,
+      "max_absolute_error": 50.98522999427854,
+      "max_error_to_envelope": 0.06866761104534687,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-125",
+      "outputs": 128,
+      "max_absolute_error": 2044719487.676179,
+      "max_error_to_envelope": 0.10784609240361162,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-126",
+      "outputs": 128,
+      "max_absolute_error": 84.84120203721977,
+      "max_error_to_envelope": 0.09350823930684107,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-127",
+      "outputs": 128,
+      "max_absolute_error": 408868569.68725723,
+      "max_error_to_envelope": 0.09501763203497463,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-128",
+      "outputs": 128,
+      "max_absolute_error": 67.11510216146814,
+      "max_error_to_envelope": 0.07775987942172784,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-129",
+      "outputs": 128,
+      "max_absolute_error": 1025564104.8077291,
+      "max_error_to_envelope": 0.07949295491846656,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-130",
+      "outputs": 128,
+      "max_absolute_error": 171.21277279658534,
+      "max_error_to_envelope": 0.06622312674486013,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-131",
+      "outputs": 128,
+      "max_absolute_error": 870521725.8888867,
+      "max_error_to_envelope": 0.07263864321263802,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-132",
+      "outputs": 128,
+      "max_absolute_error": 146.1538326950357,
+      "max_error_to_envelope": 0.09354130136520941,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-133",
+      "outputs": 128,
+      "max_absolute_error": 485492026.64587337,
+      "max_error_to_envelope": 0.08792893245096954,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-134",
+      "outputs": 128,
+      "max_absolute_error": 106.6858681878075,
+      "max_error_to_envelope": 0.11216929385058612,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-135",
+      "outputs": 128,
+      "max_absolute_error": 3897085784.85049,
+      "max_error_to_envelope": 0.07274146883295031,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-136",
+      "outputs": 128,
+      "max_absolute_error": 246.8729560830523,
+      "max_error_to_envelope": 0.10201877827536969,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-137",
+      "outputs": 128,
+      "max_absolute_error": 2050291181.4510036,
+      "max_error_to_envelope": 0.09567878231462103,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-138",
+      "outputs": 128,
+      "max_absolute_error": 228.77408934140112,
+      "max_error_to_envelope": 0.08267122716069046,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-139",
+      "outputs": 128,
+      "max_absolute_error": 1766618914.8157766,
+      "max_error_to_envelope": 0.07155334338982049,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-140",
+      "outputs": 128,
+      "max_absolute_error": 142.28482304623344,
+      "max_error_to_envelope": 0.09570450997338413,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-141",
+      "outputs": 128,
+      "max_absolute_error": 2128290766.0786664,
+      "max_error_to_envelope": 0.06772358479431517,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-142",
+      "outputs": 128,
+      "max_absolute_error": 120.81060419577261,
+      "max_error_to_envelope": 0.09695765241602744,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-143",
+      "outputs": 128,
+      "max_absolute_error": 1338745869.963856,
+      "max_error_to_envelope": 0.08765402691189336,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-144",
+      "outputs": 128,
+      "max_absolute_error": 134.07378920285555,
+      "max_error_to_envelope": 0.08472809394384886,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-145",
+      "outputs": 128,
+      "max_absolute_error": 1299605680.0786126,
+      "max_error_to_envelope": 0.11172039853257779,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-146",
+      "outputs": 128,
+      "max_absolute_error": 49.34227186992973,
+      "max_error_to_envelope": 0.11307743430971716,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-147",
+      "outputs": 128,
+      "max_absolute_error": 885146684.6482517,
+      "max_error_to_envelope": 0.09896008581598771,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-148",
+      "outputs": 128,
+      "max_absolute_error": 148.03618221254197,
+      "max_error_to_envelope": 0.10744549325837711,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-149",
+      "outputs": 128,
+      "max_absolute_error": 1296417904.1193445,
+      "max_error_to_envelope": 0.12221427875814588,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-150",
+      "outputs": 128,
+      "max_absolute_error": 123.027031634585,
+      "max_error_to_envelope": 0.07366817015284056,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-151",
+      "outputs": 128,
+      "max_absolute_error": 2880133142.6170855,
+      "max_error_to_envelope": 0.10858186732688471,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-152",
+      "outputs": 128,
+      "max_absolute_error": 96.52593932741729,
+      "max_error_to_envelope": 0.09264250535783135,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-153",
+      "outputs": 128,
+      "max_absolute_error": 1901303898.3607914,
+      "max_error_to_envelope": 0.10728473425271558,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-154",
+      "outputs": 128,
+      "max_absolute_error": 395.98644829189243,
+      "max_error_to_envelope": 0.12411518081524288,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-155",
+      "outputs": 128,
+      "max_absolute_error": 603337413.8346088,
+      "max_error_to_envelope": 0.08884620285840338,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-156",
+      "outputs": 128,
+      "max_absolute_error": 73.77868395621772,
+      "max_error_to_envelope": 0.08814023056369778,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-157",
+      "outputs": 128,
+      "max_absolute_error": 1890507179.0808303,
+      "max_error_to_envelope": 0.08304676541001024,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-158",
+      "outputs": 128,
+      "max_absolute_error": 189.21944421369892,
+      "max_error_to_envelope": 0.0984669784251388,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-159",
+      "outputs": 128,
+      "max_absolute_error": 825673289.4514748,
+      "max_error_to_envelope": 0.079261860543671,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-160",
+      "outputs": 128,
+      "max_absolute_error": 71.14227158742057,
+      "max_error_to_envelope": 0.07134119845454683,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-161",
+      "outputs": 128,
+      "max_absolute_error": 1503927458.5754745,
+      "max_error_to_envelope": 0.12764197069694294,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-162",
+      "outputs": 128,
+      "max_absolute_error": 147.30623009831874,
+      "max_error_to_envelope": 0.08742924001768533,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-163",
+      "outputs": 128,
+      "max_absolute_error": 267917074.00630337,
+      "max_error_to_envelope": 0.1002693922274269,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-164",
+      "outputs": 128,
+      "max_absolute_error": 202.5357078365888,
+      "max_error_to_envelope": 0.07728613492694052,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-165",
+      "outputs": 128,
+      "max_absolute_error": 2674362615.814164,
+      "max_error_to_envelope": 0.08366533443958728,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-166",
+      "outputs": 128,
+      "max_absolute_error": 502.1550504064944,
+      "max_error_to_envelope": 0.10769424563605684,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-167",
+      "outputs": 128,
+      "max_absolute_error": 956869307.6865287,
+      "max_error_to_envelope": 0.12563833532807267,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-168",
+      "outputs": 128,
+      "max_absolute_error": 27.447701765331658,
+      "max_error_to_envelope": 0.09917558476676963,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-169",
+      "outputs": 128,
+      "max_absolute_error": 2643140720.619928,
+      "max_error_to_envelope": 0.1148425766755872,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-170",
+      "outputs": 128,
+      "max_absolute_error": 86.13447675586258,
+      "max_error_to_envelope": 0.1000875934085112,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-171",
+      "outputs": 128,
+      "max_absolute_error": 1840940964.5835307,
+      "max_error_to_envelope": 0.0715851670853669,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-172",
+      "outputs": 128,
+      "max_absolute_error": 74.25023099634564,
+      "max_error_to_envelope": 0.12848187285069512,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-173",
+      "outputs": 128,
+      "max_absolute_error": 870396316.1509645,
+      "max_error_to_envelope": 0.07691275711722023,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-174",
+      "outputs": 128,
+      "max_absolute_error": 118.63372177062683,
+      "max_error_to_envelope": 0.09476266763551922,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-175",
+      "outputs": 128,
+      "max_absolute_error": 3620989514.3655443,
+      "max_error_to_envelope": 0.07384452390884706,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-176",
+      "outputs": 128,
+      "max_absolute_error": 122.88354732310188,
+      "max_error_to_envelope": 0.0910397613231153,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-177",
+      "outputs": 128,
+      "max_absolute_error": 3487057399.5725093,
+      "max_error_to_envelope": 0.12399336407380411,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-178",
+      "outputs": 128,
+      "max_absolute_error": 307.2595411529792,
+      "max_error_to_envelope": 0.08662827094418762,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-179",
+      "outputs": 128,
+      "max_absolute_error": 1580368036.0794737,
+      "max_error_to_envelope": 0.09183495146009718,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-180",
+      "outputs": 128,
+      "max_absolute_error": 157.984559871722,
+      "max_error_to_envelope": 0.07820313479623733,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-181",
+      "outputs": 128,
+      "max_absolute_error": 528361502.7342344,
+      "max_error_to_envelope": 0.10638791884695213,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-182",
+      "outputs": 128,
+      "max_absolute_error": 376.55495896190405,
+      "max_error_to_envelope": 0.06388098724510165,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-183",
+      "outputs": 128,
+      "max_absolute_error": 2235033130.3390956,
+      "max_error_to_envelope": 0.10737991424494829,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-184",
+      "outputs": 128,
+      "max_absolute_error": 259.14069478964666,
+      "max_error_to_envelope": 0.085821311068503,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-185",
+      "outputs": 128,
+      "max_absolute_error": 3141488040.2314515,
+      "max_error_to_envelope": 0.11766301490711152,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-186",
+      "outputs": 128,
+      "max_absolute_error": 316.422615491334,
+      "max_error_to_envelope": 0.09828010915992717,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-187",
+      "outputs": 128,
+      "max_absolute_error": 3353432109.099261,
+      "max_error_to_envelope": 0.09990771624198211,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-188",
+      "outputs": 128,
+      "max_absolute_error": 108.90708752011415,
+      "max_error_to_envelope": 0.11043389091701614,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-189",
+      "outputs": 128,
+      "max_absolute_error": 3020923396.1888056,
+      "max_error_to_envelope": 0.08585186184280293,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-190",
+      "outputs": 128,
+      "max_absolute_error": 235.6693623661995,
+      "max_error_to_envelope": 0.1143249312489969,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-191",
+      "outputs": 128,
+      "max_absolute_error": 1363036576.4103963,
+      "max_error_to_envelope": 0.0727206422304286,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-192",
+      "outputs": 128,
+      "max_absolute_error": 176.60568787108423,
+      "max_error_to_envelope": 0.08040026698347416,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-193",
+      "outputs": 128,
+      "max_absolute_error": 610857952.1019297,
+      "max_error_to_envelope": 0.09973473701988905,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-194",
+      "outputs": 128,
+      "max_absolute_error": 76.69652570811013,
+      "max_error_to_envelope": 0.11099529889497836,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-195",
+      "outputs": 128,
+      "max_absolute_error": 1251137207.7439384,
+      "max_error_to_envelope": 0.08405925920137505,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-196",
+      "outputs": 128,
+      "max_absolute_error": 95.38529164908687,
+      "max_error_to_envelope": 0.13296334855128222,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-197",
+      "outputs": 128,
+      "max_absolute_error": 855040708.9051183,
+      "max_error_to_envelope": 0.06415872265040665,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-198",
+      "outputs": 128,
+      "max_absolute_error": 270.11851134806375,
+      "max_error_to_envelope": 0.0860719968486168,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-199",
+      "outputs": 128,
+      "max_absolute_error": 688117216.6481826,
+      "max_error_to_envelope": 0.10147308996370423,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-200",
+      "outputs": 128,
+      "max_absolute_error": 128.52533837221563,
+      "max_error_to_envelope": 0.08060023719916679,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-201",
+      "outputs": 128,
+      "max_absolute_error": 3989806184.5192094,
+      "max_error_to_envelope": 0.09963551867119812,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-202",
+      "outputs": 128,
+      "max_absolute_error": 346.48845064102625,
+      "max_error_to_envelope": 0.08462647331693966,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-203",
+      "outputs": 128,
+      "max_absolute_error": 1847456935.0196545,
+      "max_error_to_envelope": 0.07094635473728693,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-204",
+      "outputs": 128,
+      "max_absolute_error": 196.87901478016283,
+      "max_error_to_envelope": 0.10083483715084093,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-205",
+      "outputs": 128,
+      "max_absolute_error": 3001518139.015655,
+      "max_error_to_envelope": 0.09962723409640327,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-206",
+      "outputs": 128,
+      "max_absolute_error": 60.57763057421471,
+      "max_error_to_envelope": 0.08214624345120847,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-207",
+      "outputs": 128,
+      "max_absolute_error": 2113115987.2118752,
+      "max_error_to_envelope": 0.12586824205044386,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-208",
+      "outputs": 128,
+      "max_absolute_error": 399.6001813941357,
+      "max_error_to_envelope": 0.09112720394426634,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-209",
+      "outputs": 128,
+      "max_absolute_error": 1415125008.1214147,
+      "max_error_to_envelope": 0.0880613050824608,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-210",
+      "outputs": 128,
+      "max_absolute_error": 142.29519064745693,
+      "max_error_to_envelope": 0.06133467074823995,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-211",
+      "outputs": 128,
+      "max_absolute_error": 1803917295.9928253,
+      "max_error_to_envelope": 0.07752510378018208,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-212",
+      "outputs": 128,
+      "max_absolute_error": 215.555737673335,
+      "max_error_to_envelope": 0.07547361324793858,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-213",
+      "outputs": 128,
+      "max_absolute_error": 205763384.34861076,
+      "max_error_to_envelope": 0.08392290119708265,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-214",
+      "outputs": 128,
+      "max_absolute_error": 225.3134252006914,
+      "max_error_to_envelope": 0.06405070329937614,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-215",
+      "outputs": 128,
+      "max_absolute_error": 1962337624.5847752,
+      "max_error_to_envelope": 0.09640879127527605,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-216",
+      "outputs": 128,
+      "max_absolute_error": 231.53665889466356,
+      "max_error_to_envelope": 0.12646849564143525,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-217",
+      "outputs": 128,
+      "max_absolute_error": 1877569082.4174864,
+      "max_error_to_envelope": 0.07499663749514045,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-218",
+      "outputs": 128,
+      "max_absolute_error": 217.16909838616266,
+      "max_error_to_envelope": 0.1340938052170581,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-219",
+      "outputs": 128,
+      "max_absolute_error": 1711957826.6233203,
+      "max_error_to_envelope": 0.07262447129642968,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-220",
+      "outputs": 128,
+      "max_absolute_error": 230.04149405606677,
+      "max_error_to_envelope": 0.1050377055623418,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-221",
+      "outputs": 128,
+      "max_absolute_error": 1848993664.217294,
+      "max_error_to_envelope": 0.08952397321828412,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-222",
+      "outputs": 128,
+      "max_absolute_error": 47.92343794575627,
+      "max_error_to_envelope": 0.13413501462805455,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-223",
+      "outputs": 128,
+      "max_absolute_error": 1697271800.8052669,
+      "max_error_to_envelope": 0.09552163535116816,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-224",
+      "outputs": 128,
+      "max_absolute_error": 107.05999500348676,
+      "max_error_to_envelope": 0.10908441031330506,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-225",
+      "outputs": 128,
+      "max_absolute_error": 1184967710.58304,
+      "max_error_to_envelope": 0.07227773584018202,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-226",
+      "outputs": 128,
+      "max_absolute_error": 277.05964972693937,
+      "max_error_to_envelope": 0.09613765617870054,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-227",
+      "outputs": 128,
+      "max_absolute_error": 824347449.2318474,
+      "max_error_to_envelope": 0.07964431921025253,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-228",
+      "outputs": 128,
+      "max_absolute_error": 631.7121653140493,
+      "max_error_to_envelope": 0.1330031074209748,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-229",
+      "outputs": 128,
+      "max_absolute_error": 3668787638.998195,
+      "max_error_to_envelope": 0.07802313052142892,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-230",
+      "outputs": 128,
+      "max_absolute_error": 163.49304985172785,
+      "max_error_to_envelope": 0.14064759045192052,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-231",
+      "outputs": 128,
+      "max_absolute_error": 2322987742.8147974,
+      "max_error_to_envelope": 0.07549319980470315,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-232",
+      "outputs": 128,
+      "max_absolute_error": 66.91685604152008,
+      "max_error_to_envelope": 0.14217979919984033,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-233",
+      "outputs": 128,
+      "max_absolute_error": 1183459686.8557324,
+      "max_error_to_envelope": 0.0701631620003099,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-234",
+      "outputs": 128,
+      "max_absolute_error": 236.83406196923602,
+      "max_error_to_envelope": 0.09181167877067532,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-235",
+      "outputs": 128,
+      "max_absolute_error": 3461257181.4244018,
+      "max_error_to_envelope": 0.07746749727019303,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-236",
+      "outputs": 128,
+      "max_absolute_error": 112.48422879446298,
+      "max_error_to_envelope": 0.06686812355145648,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-237",
+      "outputs": 128,
+      "max_absolute_error": 1604616118.5635734,
+      "max_error_to_envelope": 0.08417368410141991,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-238",
+      "outputs": 128,
+      "max_absolute_error": 294.0508344572164,
+      "max_error_to_envelope": 0.0971517547814699,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-239",
+      "outputs": 128,
+      "max_absolute_error": 3126539556.1078186,
+      "max_error_to_envelope": 0.08036965193508874,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-240",
+      "outputs": 128,
+      "max_absolute_error": 330.78341743066267,
+      "max_error_to_envelope": 0.08904100542123011,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-241",
+      "outputs": 128,
+      "max_absolute_error": 1377030957.5946825,
+      "max_error_to_envelope": 0.07240565569884333,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-242",
+      "outputs": 128,
+      "max_absolute_error": 330.4777770329965,
+      "max_error_to_envelope": 0.067752217324906,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-243",
+      "outputs": 128,
+      "max_absolute_error": 732493529.2466806,
+      "max_error_to_envelope": 0.09341460324875746,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-244",
+      "outputs": 128,
+      "max_absolute_error": 226.1401142011145,
+      "max_error_to_envelope": 0.11387909928975408,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-245",
+      "outputs": 128,
+      "max_absolute_error": 2878824245.7731323,
+      "max_error_to_envelope": 0.0758051280325595,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-246",
+      "outputs": 128,
+      "max_absolute_error": 325.3929810207337,
+      "max_error_to_envelope": 0.10231011850756164,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-247",
+      "outputs": 128,
+      "max_absolute_error": 1151444529.0957103,
+      "max_error_to_envelope": 0.12855450011146688,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-248",
+      "outputs": 128,
+      "max_absolute_error": 200.07119923378056,
+      "max_error_to_envelope": 0.07442517938086443,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-249",
+      "outputs": 128,
+      "max_absolute_error": 1582691268.341947,
+      "max_error_to_envelope": 0.07387463347991473,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-250",
+      "outputs": 128,
+      "max_absolute_error": 30.738419542089105,
+      "max_error_to_envelope": 0.09601814294748716,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-251",
+      "outputs": 128,
+      "max_absolute_error": 1963264911.2448928,
+      "max_error_to_envelope": 0.07822110547298021,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-252",
+      "outputs": 128,
+      "max_absolute_error": 230.58357044777551,
+      "max_error_to_envelope": 0.09207669281149099,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-253",
+      "outputs": 128,
+      "max_absolute_error": 1489853446.845176,
+      "max_error_to_envelope": 0.0929256445029561,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-254",
+      "outputs": 128,
+      "max_absolute_error": 449.86788279435314,
+      "max_error_to_envelope": 0.09873888721347673,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-255",
+      "outputs": 128,
+      "max_absolute_error": 1410135933.805852,
+      "max_error_to_envelope": 0.08770280663095233,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-256",
+      "outputs": 128,
+      "max_absolute_error": 290.3891310898507,
+      "max_error_to_envelope": 0.10061520123697122,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-257",
+      "outputs": 128,
+      "max_absolute_error": 359349250.4469915,
+      "max_error_to_envelope": 0.1023734966951592,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-258",
+      "outputs": 128,
+      "max_absolute_error": 283.7061171747537,
+      "max_error_to_envelope": 0.11932641642758346,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-259",
+      "outputs": 128,
+      "max_absolute_error": 835564697.411146,
+      "max_error_to_envelope": 0.06332835755249959,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-260",
+      "outputs": 128,
+      "max_absolute_error": 184.7791370746961,
+      "max_error_to_envelope": 0.09173504376403328,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-261",
+      "outputs": 128,
+      "max_absolute_error": 2749153059.897601,
+      "max_error_to_envelope": 0.0979664035604807,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-262",
+      "outputs": 128,
+      "max_absolute_error": 49.966916329518426,
+      "max_error_to_envelope": 0.09806839946671533,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-263",
+      "outputs": 128,
+      "max_absolute_error": 2189515061.54401,
+      "max_error_to_envelope": 0.09046340278935955,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-264",
+      "outputs": 128,
+      "max_absolute_error": 89.2830608590431,
+      "max_error_to_envelope": 0.12682608960023206,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-265",
+      "outputs": 128,
+      "max_absolute_error": 352399452.28608686,
+      "max_error_to_envelope": 0.14724940444475865,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-266",
+      "outputs": 128,
+      "max_absolute_error": 155.7827911917293,
+      "max_error_to_envelope": 0.08763155109547585,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-267",
+      "outputs": 128,
+      "max_absolute_error": 743633183.4401487,
+      "max_error_to_envelope": 0.08956362803355494,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-268",
+      "outputs": 128,
+      "max_absolute_error": 223.40914178303183,
+      "max_error_to_envelope": 0.07248316496294618,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-269",
+      "outputs": 128,
+      "max_absolute_error": 1876914921.7235906,
+      "max_error_to_envelope": 0.09179528941764703,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-270",
+      "outputs": 128,
+      "max_absolute_error": 101.61458046431653,
+      "max_error_to_envelope": 0.14836775055635032,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-271",
+      "outputs": 128,
+      "max_absolute_error": 666900763.5059624,
+      "max_error_to_envelope": 0.15321038898213635,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-272",
+      "outputs": 128,
+      "max_absolute_error": 196.3525236872083,
+      "max_error_to_envelope": 0.10799248522984933,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-273",
+      "outputs": 128,
+      "max_absolute_error": 1614921851.7974691,
+      "max_error_to_envelope": 0.0829130579586662,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-274",
+      "outputs": 128,
+      "max_absolute_error": 353.73001006245613,
+      "max_error_to_envelope": 0.09696651890052489,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-275",
+      "outputs": 128,
+      "max_absolute_error": 1241360579.9496074,
+      "max_error_to_envelope": 0.07576878406061395,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-276",
+      "outputs": 128,
+      "max_absolute_error": 265.0475732451596,
+      "max_error_to_envelope": 0.08094905074097965,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-277",
+      "outputs": 128,
+      "max_absolute_error": 2118162425.0147507,
+      "max_error_to_envelope": 0.10765692471577581,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-278",
+      "outputs": 128,
+      "max_absolute_error": 21.267411156353774,
+      "max_error_to_envelope": 0.11305099200213284,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-279",
+      "outputs": 128,
+      "max_absolute_error": 1311867167.7478764,
+      "max_error_to_envelope": 0.11113466458531546,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-280",
+      "outputs": 128,
+      "max_absolute_error": 43.92268027184764,
+      "max_error_to_envelope": 0.11443463856836264,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-281",
+      "outputs": 128,
+      "max_absolute_error": 1928011443.3559623,
+      "max_error_to_envelope": 0.11475460906430496,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-282",
+      "outputs": 128,
+      "max_absolute_error": 552.1419256042736,
+      "max_error_to_envelope": 0.07753105081393055,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-283",
+      "outputs": 128,
+      "max_absolute_error": 2474346575.334849,
+      "max_error_to_envelope": 0.1209445287944835,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-284",
+      "outputs": 128,
+      "max_absolute_error": 287.26245923034,
+      "max_error_to_envelope": 0.09949502220978293,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-285",
+      "outputs": 128,
+      "max_absolute_error": 2476319509.6474023,
+      "max_error_to_envelope": 0.1072872138107152,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-286",
+      "outputs": 128,
+      "max_absolute_error": 313.11953412199,
+      "max_error_to_envelope": 0.10361568376446423,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-287",
+      "outputs": 128,
+      "max_absolute_error": 1535993904.9185674,
+      "max_error_to_envelope": 0.08374910112739098,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-288",
+      "outputs": 128,
+      "max_absolute_error": 264.51398719089525,
+      "max_error_to_envelope": 0.0749022562804077,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-289",
+      "outputs": 128,
+      "max_absolute_error": 1808302038.1433935,
+      "max_error_to_envelope": 0.0983265711177771,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-290",
+      "outputs": 128,
+      "max_absolute_error": 148.93055137142073,
+      "max_error_to_envelope": 0.1022021122367407,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-291",
+      "outputs": 128,
+      "max_absolute_error": 1461893600.5507596,
+      "max_error_to_envelope": 0.06524207321362294,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-292",
+      "outputs": 128,
+      "max_absolute_error": 94.22453846529197,
+      "max_error_to_envelope": 0.06546952178603914,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-293",
+      "outputs": 128,
+      "max_absolute_error": 308019764.50678,
+      "max_error_to_envelope": 0.08549669611990106,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-294",
+      "outputs": 128,
+      "max_absolute_error": 325.277496993574,
+      "max_error_to_envelope": 0.07342706898400005,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-295",
+      "outputs": 128,
+      "max_absolute_error": 2442852341.588334,
+      "max_error_to_envelope": 0.08240458555400842,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-296",
+      "outputs": 128,
+      "max_absolute_error": 124.98243923159632,
+      "max_error_to_envelope": 0.08884981881999919,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-297",
+      "outputs": 128,
+      "max_absolute_error": 460714710.8240653,
+      "max_error_to_envelope": 0.14500160995938707,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-298",
+      "outputs": 128,
+      "max_absolute_error": 245.36414795505652,
+      "max_error_to_envelope": 0.08280750821786043,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-299",
+      "outputs": 128,
+      "max_absolute_error": 1060776713.4705818,
+      "max_error_to_envelope": 0.10794108883742883,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-300",
+      "outputs": 128,
+      "max_absolute_error": 195.0356198594364,
+      "max_error_to_envelope": 0.09226048352313207,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-301",
+      "outputs": 128,
+      "max_absolute_error": 679285576.9977341,
+      "max_error_to_envelope": 0.14215955273725497,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-302",
+      "outputs": 128,
+      "max_absolute_error": 249.5924806651842,
+      "max_error_to_envelope": 0.08794478621562181,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-303",
+      "outputs": 128,
+      "max_absolute_error": 2494671825.507515,
+      "max_error_to_envelope": 0.09879881669663243,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-304",
+      "outputs": 128,
+      "max_absolute_error": 198.66513458770004,
+      "max_error_to_envelope": 0.11582044172828555,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-305",
+      "outputs": 128,
+      "max_absolute_error": 424017393.0993861,
+      "max_error_to_envelope": 0.16334499467258493,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-306",
+      "outputs": 128,
+      "max_absolute_error": 198.47434873982957,
+      "max_error_to_envelope": 0.09919978761709408,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-307",
+      "outputs": 128,
+      "max_absolute_error": 820491192.6185094,
+      "max_error_to_envelope": 0.12414027110317762,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-308",
+      "outputs": 128,
+      "max_absolute_error": 121.96149740712838,
+      "max_error_to_envelope": 0.09706639647172517,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-309",
+      "outputs": 128,
+      "max_absolute_error": 1892268256.1471188,
+      "max_error_to_envelope": 0.08360121979338893,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-310",
+      "outputs": 128,
+      "max_absolute_error": 135.83742217176768,
+      "max_error_to_envelope": 0.1454621179865556,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-311",
+      "outputs": 128,
+      "max_absolute_error": 1066484597.0495672,
+      "max_error_to_envelope": 0.10480671251886715,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-312",
+      "outputs": 128,
+      "max_absolute_error": 162.7941177335597,
+      "max_error_to_envelope": 0.09038136133357016,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-313",
+      "outputs": 128,
+      "max_absolute_error": 1439944049.9180424,
+      "max_error_to_envelope": 0.06968346013236332,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-314",
+      "outputs": 128,
+      "max_absolute_error": 244.326994648896,
+      "max_error_to_envelope": 0.08876957732925596,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-315",
+      "outputs": 128,
+      "max_absolute_error": 2627227980.6314692,
+      "max_error_to_envelope": 0.14327775788740932,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-316",
+      "outputs": 128,
+      "max_absolute_error": 277.6911080980826,
+      "max_error_to_envelope": 0.09901294677096481,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-317",
+      "outputs": 128,
+      "max_absolute_error": 1097025970.1058807,
+      "max_error_to_envelope": 0.07671877113115637,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-318",
+      "outputs": 128,
+      "max_absolute_error": 359.75713474139593,
+      "max_error_to_envelope": 0.07847511354228578,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-319",
+      "outputs": 128,
+      "max_absolute_error": 4214631425.2227964,
+      "max_error_to_envelope": 0.08510409138623186,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-320",
+      "outputs": 128,
+      "max_absolute_error": 263.8536085933447,
+      "max_error_to_envelope": 0.10704339046210541,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-321",
+      "outputs": 128,
+      "max_absolute_error": 2540754278.535396,
+      "max_error_to_envelope": 0.09196323208978498,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-322",
+      "outputs": 128,
+      "max_absolute_error": 157.12942638438366,
+      "max_error_to_envelope": 0.0846043773259934,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-323",
+      "outputs": 128,
+      "max_absolute_error": 1096921335.9199402,
+      "max_error_to_envelope": 0.07989034642789393,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-324",
+      "outputs": 128,
+      "max_absolute_error": 430.2212905345368,
+      "max_error_to_envelope": 0.11533409990132015,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-325",
+      "outputs": 128,
+      "max_absolute_error": 1872159688.6636167,
+      "max_error_to_envelope": 0.07307128388389529,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-326",
+      "outputs": 128,
+      "max_absolute_error": 147.17810545960674,
+      "max_error_to_envelope": 0.10895575461211793,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-327",
+      "outputs": 128,
+      "max_absolute_error": 1608835228.2057915,
+      "max_error_to_envelope": 0.10251280225395182,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-328",
+      "outputs": 128,
+      "max_absolute_error": 157.0821758263148,
+      "max_error_to_envelope": 0.15011321987406512,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-329",
+      "outputs": 128,
+      "max_absolute_error": 2117852075.2303255,
+      "max_error_to_envelope": 0.08414197119197836,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-330",
+      "outputs": 128,
+      "max_absolute_error": 43.877021146938205,
+      "max_error_to_envelope": 0.09256306209606359,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-331",
+      "outputs": 128,
+      "max_absolute_error": 897237767.5912933,
+      "max_error_to_envelope": 0.1378481047733283,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-332",
+      "outputs": 128,
+      "max_absolute_error": 78.82859676025964,
+      "max_error_to_envelope": 0.10182361999298825,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-333",
+      "outputs": 128,
+      "max_absolute_error": 3341402112.223664,
+      "max_error_to_envelope": 0.08925524214995188,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-334",
+      "outputs": 128,
+      "max_absolute_error": 239.88822240941226,
+      "max_error_to_envelope": 0.07121259063966955,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-335",
+      "outputs": 128,
+      "max_absolute_error": 1329334078.5032067,
+      "max_error_to_envelope": 0.0821469506117306,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-336",
+      "outputs": 128,
+      "max_absolute_error": 140.91485155969326,
+      "max_error_to_envelope": 0.1187695285945949,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-337",
+      "outputs": 128,
+      "max_absolute_error": 1464856824.8203754,
+      "max_error_to_envelope": 0.09413653047793448,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-338",
+      "outputs": 128,
+      "max_absolute_error": 461.35200819565216,
+      "max_error_to_envelope": 0.09382834856722722,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-339",
+      "outputs": 128,
+      "max_absolute_error": 951806154.2769693,
+      "max_error_to_envelope": 0.0751030754490397,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-340",
+      "outputs": 128,
+      "max_absolute_error": 268.29690794785574,
+      "max_error_to_envelope": 0.12813088409225823,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-341",
+      "outputs": 128,
+      "max_absolute_error": 1000184397.1424539,
+      "max_error_to_envelope": 0.09685233685464664,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-342",
+      "outputs": 128,
+      "max_absolute_error": 102.78222433696965,
+      "max_error_to_envelope": 0.14206161813297735,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-343",
+      "outputs": 128,
+      "max_absolute_error": 1088586965.333612,
+      "max_error_to_envelope": 0.12469440032679611,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-344",
+      "outputs": 128,
+      "max_absolute_error": 146.88791450369936,
+      "max_error_to_envelope": 0.11747522514633932,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-345",
+      "outputs": 128,
+      "max_absolute_error": 1182497384.4610338,
+      "max_error_to_envelope": 0.08663609696507085,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-346",
+      "outputs": 128,
+      "max_absolute_error": 156.3844932857901,
+      "max_error_to_envelope": 0.11752315832004205,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-347",
+      "outputs": 128,
+      "max_absolute_error": 3043472390.092705,
+      "max_error_to_envelope": 0.10151904779680652,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-348",
+      "outputs": 128,
+      "max_absolute_error": 156.35122979152948,
+      "max_error_to_envelope": 0.08590807184853941,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-349",
+      "outputs": 128,
+      "max_absolute_error": 713306533.5400563,
+      "max_error_to_envelope": 0.07206293376596125,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-350",
+      "outputs": 128,
+      "max_absolute_error": 83.1885812395667,
+      "max_error_to_envelope": 0.11227729235163059,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-351",
+      "outputs": 128,
+      "max_absolute_error": 1838937140.6701648,
+      "max_error_to_envelope": 0.07245090324986651,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-352",
+      "outputs": 128,
+      "max_absolute_error": 229.15113010132336,
+      "max_error_to_envelope": 0.10992529747427111,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-353",
+      "outputs": 128,
+      "max_absolute_error": 576789459.5460134,
+      "max_error_to_envelope": 0.08305295264247221,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-354",
+      "outputs": 128,
+      "max_absolute_error": 365.56796154377207,
+      "max_error_to_envelope": 0.06990373884085288,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-355",
+      "outputs": 128,
+      "max_absolute_error": 1152254783.844545,
+      "max_error_to_envelope": 0.056582865841973314,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-356",
+      "outputs": 128,
+      "max_absolute_error": 128.95381922676745,
+      "max_error_to_envelope": 0.1147043336185111,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-357",
+      "outputs": 128,
+      "max_absolute_error": 301964544.7760732,
+      "max_error_to_envelope": 0.14401771532207613,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-358",
+      "outputs": 128,
+      "max_absolute_error": 410.23047570811104,
+      "max_error_to_envelope": 0.08219451540055736,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-359",
+      "outputs": 128,
+      "max_absolute_error": 2619455586.5338845,
+      "max_error_to_envelope": 0.09312028427390773,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-360",
+      "outputs": 128,
+      "max_absolute_error": 309.06328151840717,
+      "max_error_to_envelope": 0.12632731382902054,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-361",
+      "outputs": 128,
+      "max_absolute_error": 1415969524.4265783,
+      "max_error_to_envelope": 0.11749736183418504,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-362",
+      "outputs": 128,
+      "max_absolute_error": 181.96344050113112,
+      "max_error_to_envelope": 0.09177462157262227,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-363",
+      "outputs": 128,
+      "max_absolute_error": 3365565917.5965614,
+      "max_error_to_envelope": 0.09592017705900205,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-364",
+      "outputs": 128,
+      "max_absolute_error": 111.38695713582462,
+      "max_error_to_envelope": 0.08633901487177748,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-365",
+      "outputs": 128,
+      "max_absolute_error": 1464418435.7663264,
+      "max_error_to_envelope": 0.07246325586417664,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-366",
+      "outputs": 128,
+      "max_absolute_error": 169.0947290682907,
+      "max_error_to_envelope": 0.08442739957627875,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-367",
+      "outputs": 128,
+      "max_absolute_error": 261947980.76619765,
+      "max_error_to_envelope": 0.07443584471016075,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-368",
+      "outputs": 128,
+      "max_absolute_error": 138.3493299409747,
+      "max_error_to_envelope": 0.09661080329603378,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-369",
+      "outputs": 128,
+      "max_absolute_error": 3450439818.9219003,
+      "max_error_to_envelope": 0.10711867293843713,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-370",
+      "outputs": 128,
+      "max_absolute_error": 54.379134227196346,
+      "max_error_to_envelope": 0.10173015310053034,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-371",
+      "outputs": 128,
+      "max_absolute_error": 1446649411.0011022,
+      "max_error_to_envelope": 0.10344854098499424,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-372",
+      "outputs": 128,
+      "max_absolute_error": 193.54279683018103,
+      "max_error_to_envelope": 0.09443459274924115,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-373",
+      "outputs": 128,
+      "max_absolute_error": 1339748409.9934394,
+      "max_error_to_envelope": 0.09202568668949003,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-374",
+      "outputs": 128,
+      "max_absolute_error": 145.97055506287143,
+      "max_error_to_envelope": 0.09219364645374718,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-375",
+      "outputs": 128,
+      "max_absolute_error": 1556546155.338028,
+      "max_error_to_envelope": 0.06990154477942087,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-376",
+      "outputs": 128,
+      "max_absolute_error": 88.08653851392666,
+      "max_error_to_envelope": 0.07400963496376628,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-377",
+      "outputs": 128,
+      "max_absolute_error": 767367018.9814832,
+      "max_error_to_envelope": 0.08299562507568223,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-378",
+      "outputs": 128,
+      "max_absolute_error": 220.03830887715225,
+      "max_error_to_envelope": 0.11110077115775423,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-379",
+      "outputs": 128,
+      "max_absolute_error": 2348332597.468454,
+      "max_error_to_envelope": 0.1079648081212902,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-380",
+      "outputs": 128,
+      "max_absolute_error": 192.61940797519856,
+      "max_error_to_envelope": 0.08315031171336672,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-381",
+      "outputs": 128,
+      "max_absolute_error": 1695710188.439076,
+      "max_error_to_envelope": 0.09436280379771626,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-382",
+      "outputs": 128,
+      "max_absolute_error": 316.6490217585588,
+      "max_error_to_envelope": 0.09708814556596343,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-383",
+      "outputs": 128,
+      "max_absolute_error": 1840742864.2238243,
+      "max_error_to_envelope": 0.08403837048925146,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-384",
+      "outputs": 128,
+      "max_absolute_error": 132.62756041745888,
+      "max_error_to_envelope": 0.13225835276696501,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-385",
+      "outputs": 128,
+      "max_absolute_error": 847902788.3242099,
+      "max_error_to_envelope": 0.07194937933717617,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-386",
+      "outputs": 128,
+      "max_absolute_error": 156.6077937306909,
+      "max_error_to_envelope": 0.09170452780674032,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-387",
+      "outputs": 128,
+      "max_absolute_error": 1251333775.3469882,
+      "max_error_to_envelope": 0.09421663091290752,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-388",
+      "outputs": 128,
+      "max_absolute_error": 296.21860995030147,
+      "max_error_to_envelope": 0.08106293207375287,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-389",
+      "outputs": 128,
+      "max_absolute_error": 1463020786.1588802,
+      "max_error_to_envelope": 0.07240560509037083,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-390",
+      "outputs": 128,
+      "max_absolute_error": 250.63020605314523,
+      "max_error_to_envelope": 0.08638207987695844,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-391",
+      "outputs": 128,
+      "max_absolute_error": 2086388201.1214192,
+      "max_error_to_envelope": 0.08837509470152631,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-392",
+      "outputs": 128,
+      "max_absolute_error": 278.53789150723605,
+      "max_error_to_envelope": 0.08683246856216907,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-393",
+      "outputs": 128,
+      "max_absolute_error": 1742984656.8110816,
+      "max_error_to_envelope": 0.10041675518385329,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-394",
+      "outputs": 128,
+      "max_absolute_error": 482.79698972185224,
+      "max_error_to_envelope": 0.06696694259958838,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-395",
+      "outputs": 128,
+      "max_absolute_error": 3857554901.704451,
+      "max_error_to_envelope": 0.11335142871798157,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-396",
+      "outputs": 128,
+      "max_absolute_error": 547.0333758536726,
+      "max_error_to_envelope": 0.10877787833967778,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-397",
+      "outputs": 128,
+      "max_absolute_error": 1618128146.7571166,
+      "max_error_to_envelope": 0.09247133547006521,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-398",
+      "outputs": 128,
+      "max_absolute_error": 147.14288523960568,
+      "max_error_to_envelope": 0.1221965065404671,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-399",
+      "outputs": 128,
+      "max_absolute_error": 300145655.9373324,
+      "max_error_to_envelope": 0.06247708636804687,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-400",
+      "outputs": 128,
+      "max_absolute_error": 162.42746169349368,
+      "max_error_to_envelope": 0.08584056799064965,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-401",
+      "outputs": 128,
+      "max_absolute_error": 1639894619.849505,
+      "max_error_to_envelope": 0.12625625280468425,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-402",
+      "outputs": 128,
+      "max_absolute_error": 166.00994858142667,
+      "max_error_to_envelope": 0.11271200236689223,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-403",
+      "outputs": 128,
+      "max_absolute_error": 3317275981.6519427,
+      "max_error_to_envelope": 0.0897451352428979,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-404",
+      "outputs": 128,
+      "max_absolute_error": 114.34636539640678,
+      "max_error_to_envelope": 0.09547412718816808,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-405",
+      "outputs": 128,
+      "max_absolute_error": 1256748721.5287623,
+      "max_error_to_envelope": 0.09661336949807546,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-406",
+      "outputs": 128,
+      "max_absolute_error": 181.52888179034937,
+      "max_error_to_envelope": 0.11514001316500416,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-407",
+      "outputs": 128,
+      "max_absolute_error": 2494736339.741595,
+      "max_error_to_envelope": 0.09461116126827976,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-408",
+      "outputs": 128,
+      "max_absolute_error": 323.6636106505439,
+      "max_error_to_envelope": 0.09025902314218848,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-409",
+      "outputs": 128,
+      "max_absolute_error": 3519259532.5901814,
+      "max_error_to_envelope": 0.0801340014414995,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-410",
+      "outputs": 128,
+      "max_absolute_error": 166.61110198918186,
+      "max_error_to_envelope": 0.06455413949444182,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-411",
+      "outputs": 128,
+      "max_absolute_error": 2607572751.385124,
+      "max_error_to_envelope": 0.084560197904518,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-412",
+      "outputs": 128,
+      "max_absolute_error": 208.73448374955305,
+      "max_error_to_envelope": 0.08795833163986534,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-413",
+      "outputs": 128,
+      "max_absolute_error": 1742998615.9903538,
+      "max_error_to_envelope": 0.1167511026940861,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-414",
+      "outputs": 128,
+      "max_absolute_error": 227.92099684819573,
+      "max_error_to_envelope": 0.08219084054864113,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-415",
+      "outputs": 128,
+      "max_absolute_error": 530572675.38670605,
+      "max_error_to_envelope": 0.09874529599513698,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-416",
+      "outputs": 128,
+      "max_absolute_error": 332.8732269904576,
+      "max_error_to_envelope": 0.09328119919960441,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-417",
+      "outputs": 128,
+      "max_absolute_error": 1339189578.7811146,
+      "max_error_to_envelope": 0.14024310796946354,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-418",
+      "outputs": 128,
+      "max_absolute_error": 323.15829915081173,
+      "max_error_to_envelope": 0.08882656988351259,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-419",
+      "outputs": 128,
+      "max_absolute_error": 1926330189.6142972,
+      "max_error_to_envelope": 0.07416642916075894,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-420",
+      "outputs": 128,
+      "max_absolute_error": 48.81710341452572,
+      "max_error_to_envelope": 0.0802361712676492,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-421",
+      "outputs": 128,
+      "max_absolute_error": 1481219166.8807187,
+      "max_error_to_envelope": 0.09080866339205486,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-422",
+      "outputs": 128,
+      "max_absolute_error": 50.82058031815541,
+      "max_error_to_envelope": 0.08849873113504937,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-423",
+      "outputs": 128,
+      "max_absolute_error": 2051312518.5163949,
+      "max_error_to_envelope": 0.08083472527241971,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-424",
+      "outputs": 128,
+      "max_absolute_error": 105.12773745443701,
+      "max_error_to_envelope": 0.07639193460144739,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-425",
+      "outputs": 128,
+      "max_absolute_error": 2469045897.956974,
+      "max_error_to_envelope": 0.08046163546478259,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-426",
+      "outputs": 128,
+      "max_absolute_error": 114.53948744687631,
+      "max_error_to_envelope": 0.09876990913527342,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-427",
+      "outputs": 128,
+      "max_absolute_error": 217511509.23338234,
+      "max_error_to_envelope": 0.07582541780359166,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-428",
+      "outputs": 128,
+      "max_absolute_error": 213.0413891833264,
+      "max_error_to_envelope": 0.08766679309797022,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-429",
+      "outputs": 128,
+      "max_absolute_error": 2056869861.8353622,
+      "max_error_to_envelope": 0.08052530918428422,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-430",
+      "outputs": 128,
+      "max_absolute_error": 121.17393924033604,
+      "max_error_to_envelope": 0.06463390655786456,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-431",
+      "outputs": 128,
+      "max_absolute_error": 1910851885.3465352,
+      "max_error_to_envelope": 0.10941658933923375,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-432",
+      "outputs": 128,
+      "max_absolute_error": 187.62973822232772,
+      "max_error_to_envelope": 0.0868937083868102,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-433",
+      "outputs": 128,
+      "max_absolute_error": 976897582.7746571,
+      "max_error_to_envelope": 0.08930541990862122,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-434",
+      "outputs": 128,
+      "max_absolute_error": 304.3589672489859,
+      "max_error_to_envelope": 0.09073478137399128,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-435",
+      "outputs": 128,
+      "max_absolute_error": 639018498.9707316,
+      "max_error_to_envelope": 0.10157809085330896,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-436",
+      "outputs": 128,
+      "max_absolute_error": 127.02830661718053,
+      "max_error_to_envelope": 0.09413880734279231,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-437",
+      "outputs": 128,
+      "max_absolute_error": 2509653294.207121,
+      "max_error_to_envelope": 0.07718877184882815,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-438",
+      "outputs": 128,
+      "max_absolute_error": 612.1415651644247,
+      "max_error_to_envelope": 0.10053532331209768,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-439",
+      "outputs": 128,
+      "max_absolute_error": 2265776356.9229465,
+      "max_error_to_envelope": 0.11772745552645189,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-440",
+      "outputs": 128,
+      "max_absolute_error": 346.95013222838554,
+      "max_error_to_envelope": 0.07821502004673454,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-441",
+      "outputs": 128,
+      "max_absolute_error": 2285758821.4848113,
+      "max_error_to_envelope": 0.12138693431042846,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-442",
+      "outputs": 128,
+      "max_absolute_error": 454.4292523536515,
+      "max_error_to_envelope": 0.07275843130297595,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-443",
+      "outputs": 128,
+      "max_absolute_error": 2868204205.4897895,
+      "max_error_to_envelope": 0.1550234293110024,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-444",
+      "outputs": 128,
+      "max_absolute_error": 123.78400426588429,
+      "max_error_to_envelope": 0.13452181614061623,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-445",
+      "outputs": 128,
+      "max_absolute_error": 2896156290.0610127,
+      "max_error_to_envelope": 0.08221452050624595,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-446",
+      "outputs": 128,
+      "max_absolute_error": 335.80048148473725,
+      "max_error_to_envelope": 0.07874159109560698,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-447",
+      "outputs": 128,
+      "max_absolute_error": 1214114520.756369,
+      "max_error_to_envelope": 0.11109934477801993,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-448",
+      "outputs": 128,
+      "max_absolute_error": 236.50973205745822,
+      "max_error_to_envelope": 0.07136067130236877,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-449",
+      "outputs": 128,
+      "max_absolute_error": 1092634930.4216576,
+      "max_error_to_envelope": 0.09787754782972348,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-450",
+      "outputs": 128,
+      "max_absolute_error": 146.22211459092796,
+      "max_error_to_envelope": 0.09855340935109286,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-451",
+      "outputs": 128,
+      "max_absolute_error": 4128131228.8910418,
+      "max_error_to_envelope": 0.09631173420361476,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-452",
+      "outputs": 128,
+      "max_absolute_error": 162.0480257855852,
+      "max_error_to_envelope": 0.12265326590374365,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-453",
+      "outputs": 128,
+      "max_absolute_error": 3334551257.7050643,
+      "max_error_to_envelope": 0.10544590615511477,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-454",
+      "outputs": 128,
+      "max_absolute_error": 165.8178840683322,
+      "max_error_to_envelope": 0.08705436895224454,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-455",
+      "outputs": 128,
+      "max_absolute_error": 2458113250.375073,
+      "max_error_to_envelope": 0.06803568041886207,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-456",
+      "outputs": 128,
+      "max_absolute_error": 133.41800080575922,
+      "max_error_to_envelope": 0.09434490016025465,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-457",
+      "outputs": 128,
+      "max_absolute_error": 1659356552.1048794,
+      "max_error_to_envelope": 0.08189669359248514,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-458",
+      "outputs": 128,
+      "max_absolute_error": 516.8672794910271,
+      "max_error_to_envelope": 0.1118980817423587,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-459",
+      "outputs": 128,
+      "max_absolute_error": 1784336560.4980395,
+      "max_error_to_envelope": 0.0902467214793352,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-460",
+      "outputs": 128,
+      "max_absolute_error": 209.60717205819674,
+      "max_error_to_envelope": 0.08049172667141972,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-461",
+      "outputs": 128,
+      "max_absolute_error": 606235616.0762563,
+      "max_error_to_envelope": 0.10295586664085689,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-462",
+      "outputs": 128,
+      "max_absolute_error": 177.00465119360706,
+      "max_error_to_envelope": 0.08524314248856509,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-463",
+      "outputs": 128,
+      "max_absolute_error": 1448869269.3526993,
+      "max_error_to_envelope": 0.08388620746912291,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-464",
+      "outputs": 128,
+      "max_absolute_error": 76.9790649367537,
+      "max_error_to_envelope": 0.09254540154072702,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-465",
+      "outputs": 128,
+      "max_absolute_error": 1100580311.1575305,
+      "max_error_to_envelope": 0.10531553809166991,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-466",
+      "outputs": 128,
+      "max_absolute_error": 169.18619926574252,
+      "max_error_to_envelope": 0.11362807802663366,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-467",
+      "outputs": 128,
+      "max_absolute_error": 1201697930.0750337,
+      "max_error_to_envelope": 0.09057234317989796,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-468",
+      "outputs": 128,
+      "max_absolute_error": 462.73916568950517,
+      "max_error_to_envelope": 0.11102184697908758,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-469",
+      "outputs": 128,
+      "max_absolute_error": 1582178489.8570974,
+      "max_error_to_envelope": 0.09934254649924905,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-470",
+      "outputs": 128,
+      "max_absolute_error": 251.93979950294306,
+      "max_error_to_envelope": 0.10549794944347382,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-471",
+      "outputs": 128,
+      "max_absolute_error": 2552185975.737038,
+      "max_error_to_envelope": 0.09550635447645164,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-472",
+      "outputs": 128,
+      "max_absolute_error": 216.3715961128546,
+      "max_error_to_envelope": 0.07778342203024834,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-473",
+      "outputs": 128,
+      "max_absolute_error": 3236335704.948616,
+      "max_error_to_envelope": 0.12722406002758407,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-474",
+      "outputs": 128,
+      "max_absolute_error": 209.2330912603561,
+      "max_error_to_envelope": 0.06965714800022688,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-475",
+      "outputs": 128,
+      "max_absolute_error": 302098281.09697706,
+      "max_error_to_envelope": 0.0571565843367326,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-476",
+      "outputs": 128,
+      "max_absolute_error": 205.6850174893916,
+      "max_error_to_envelope": 0.08241274919081455,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-477",
+      "outputs": 128,
+      "max_absolute_error": 1692478763.513784,
+      "max_error_to_envelope": 0.09947570790647028,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-478",
+      "outputs": 128,
+      "max_absolute_error": 215.0658973798345,
+      "max_error_to_envelope": 0.10097494318347881,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-479",
+      "outputs": 128,
+      "max_absolute_error": 2255758463.1179132,
+      "max_error_to_envelope": 0.07574071191084328,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-480",
+      "outputs": 128,
+      "max_absolute_error": 462.85675186525623,
+      "max_error_to_envelope": 0.09331470520816504,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-481",
+      "outputs": 128,
+      "max_absolute_error": 381092125.5917957,
+      "max_error_to_envelope": 0.14619622557691003,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-482",
+      "outputs": 128,
+      "max_absolute_error": 799.9889652073489,
+      "max_error_to_envelope": 0.1089706289457608,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-483",
+      "outputs": 128,
+      "max_absolute_error": 1558571738.9231718,
+      "max_error_to_envelope": 0.10220712541404676,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-484",
+      "outputs": 128,
+      "max_absolute_error": 161.7126361735136,
+      "max_error_to_envelope": 0.1375864279757795,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-485",
+      "outputs": 128,
+      "max_absolute_error": 2491144340.3927217,
+      "max_error_to_envelope": 0.06897164333154183,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-486",
+      "outputs": 128,
+      "max_absolute_error": 205.73055345535977,
+      "max_error_to_envelope": 0.13913377561104262,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-487",
+      "outputs": 128,
+      "max_absolute_error": 446132235.54141986,
+      "max_error_to_envelope": 0.07367032206491979,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-488",
+      "outputs": 128,
+      "max_absolute_error": 333.90186200476273,
+      "max_error_to_envelope": 0.10891627827237169,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-489",
+      "outputs": 128,
+      "max_absolute_error": 2366966220.7016687,
+      "max_error_to_envelope": 0.10029208900104318,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-490",
+      "outputs": 128,
+      "max_absolute_error": 98.03413283099599,
+      "max_error_to_envelope": 0.09354674394945128,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-491",
+      "outputs": 128,
+      "max_absolute_error": 1361224480.6272917,
+      "max_error_to_envelope": 0.11132965255538849,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-492",
+      "outputs": 128,
+      "max_absolute_error": 312.8153212149754,
+      "max_error_to_envelope": 0.1057025232325577,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-493",
+      "outputs": 128,
+      "max_absolute_error": 1787851223.9449832,
+      "max_error_to_envelope": 0.10606766961619793,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-494",
+      "outputs": 128,
+      "max_absolute_error": 341.41356336763874,
+      "max_error_to_envelope": 0.08709397733897838,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-495",
+      "outputs": 128,
+      "max_absolute_error": 2121287028.5672808,
+      "max_error_to_envelope": 0.07076946926448954,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-496",
+      "outputs": 128,
+      "max_absolute_error": 149.34555632507545,
+      "max_error_to_envelope": 0.08767774299038346,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-497",
+      "outputs": 128,
+      "max_absolute_error": 372973678.1796602,
+      "max_error_to_envelope": 0.13022302433687327,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-498",
+      "outputs": 128,
+      "max_absolute_error": 120.70915537061501,
+      "max_error_to_envelope": 0.0701763022447671,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-499",
+      "outputs": 128,
+      "max_absolute_error": 803488294.3945297,
+      "max_error_to_envelope": 0.10904985144686978,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-500",
+      "outputs": 128,
+      "max_absolute_error": 73.79560423217481,
+      "max_error_to_envelope": 0.13551840264330922,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-501",
+      "outputs": 128,
+      "max_absolute_error": 2731073823.9493113,
+      "max_error_to_envelope": 0.10209517982936636,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-502",
+      "outputs": 128,
+      "max_absolute_error": 144.75789824826643,
+      "max_error_to_envelope": 0.07233993937768433,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-503",
+      "outputs": 128,
+      "max_absolute_error": 3248865191.242157,
+      "max_error_to_envelope": 0.06175529943362502,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-504",
+      "outputs": 128,
+      "max_absolute_error": 65.53424700714709,
+      "max_error_to_envelope": 0.09447186448938256,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-505",
+      "outputs": 128,
+      "max_absolute_error": 961964882.9772245,
+      "max_error_to_envelope": 0.07390619334526516,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-506",
+      "outputs": 128,
+      "max_absolute_error": 117.1812803633511,
+      "max_error_to_envelope": 0.09220498326538312,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-507",
+      "outputs": 128,
+      "max_absolute_error": 4014222104.1268225,
+      "max_error_to_envelope": 0.062390835288940454,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-508",
+      "outputs": 128,
+      "max_absolute_error": 290.06726180255475,
+      "max_error_to_envelope": 0.1059339282902045,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-509",
+      "outputs": 128,
+      "max_absolute_error": 2653999018.6572905,
+      "max_error_to_envelope": 0.07891042586315933,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-510",
+      "outputs": 128,
+      "max_absolute_error": 91.91864738790287,
+      "max_error_to_envelope": 0.07790680700730575,
+      "exact_layout_case": false
+    },
+    {
+      "case": "normal-random-511",
+      "outputs": 128,
+      "max_absolute_error": 988900120.2641543,
+      "max_error_to_envelope": 0.09012677435809219,
+      "exact_layout_case": false
+    }
+  ]
+}

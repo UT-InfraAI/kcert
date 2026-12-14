@@ -1,0 +1,76 @@
+{
+  "schema": "kcert.layers/v1",
+  "description": "A library module may import modules of its own or a lower rank. Test files are exempt.",
+  "layers": [
+    {
+      "name": "spec",
+      "rank": 0,
+      "prefixes": [
+        "Kcert.Spec"
+      ]
+    },
+    {
+      "name": "analyses",
+      "rank": 1,
+      "prefixes": [
+        "Kcert.Analyses"
+      ]
+    },
+    {
+      "name": "emit",
+      "rank": 2,
+      "prefixes": [
+        "Kcert.Emit"
+      ]
+    },
+    {
+      "name": "framework",
+      "rank": 3,
+      "prefixes": [
+        "Kcert.Framework"
+      ]
+    },
+    {
+      "name": "domains",
+      "rank": 4,
+      "prefixes": [
+        "Kcert.Domains"
+      ]
+    },
+    {
+      "name": "forms",
+      "rank": 5,
+      "prefixes": [
+        "Kcert.Forms"
+      ]
+    },
+    {
+      "name": "core",
+      "rank": 6,
+      "prefixes": [
+        "Kcert.Core"
+      ]
+    },
+    {
+      "name": "numerics",
+      "rank": 7,
+      "prefixes": [
+        "Kcert.Numerics"
+      ]
+    },
+    {
+      "name": "extract",
+      "rank": 8,
+      "prefixes": [
+        "Kcert.Extract"
+      ]
+    },
+    {
+      "name": "bench",
+      "rank": 9,
+      "prefixes": [
+        "Kcert.Policies"
+      ]
+    }
+  ]
+}

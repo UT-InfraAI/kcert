@@ -1,0 +1,16 @@
+Require Import Kcert.Spec.ir.NormalizedConstantLookup.
+Print Assumptions Kcert.Spec.ir.NormalizedConstantLookup.lookup_is_float.
+Print Assumptions Kcert.Spec.ir.NormalizedConstantLookup.lookup_linked_pairs_keep_value_kind.
+Require Import Kcert.Forms.constant_lookup.Extension.
+Print Assumptions Kcert.Forms.constant_lookup.Extension.certify_constant_lookup_step.
+Require Import Kcert.Analyses.integer.BonsaiLookupDecode.
+Print Assumptions Kcert.Analyses.integer.BonsaiLookupDecode.bonsai_q1_lookup_words.
+Print Assumptions Kcert.Analyses.integer.BonsaiLookupDecode.bonsai_q1_lookup_decode.
+Print Assumptions Kcert.Analyses.integer.BonsaiLookupDecode.bonsai_q1_lookup_check.
+Print Assumptions Kcert.Analyses.integer.BonsaiLookupDecode.bonsai_q1_lookup_checked.
+Print Assumptions Kcert.Analyses.integer.BonsaiLookupDecode.bonsai_q1_lookup_exact.
+Print Assumptions Kcert.Analyses.integer.BonsaiLookupDecode.bonsai_q2_lookup_words.
+Print Assumptions Kcert.Analyses.integer.BonsaiLookupDecode.bonsai_q2_lookup_decode.
+Print Assumptions Kcert.Analyses.integer.BonsaiLookupDecode.bonsai_q2_lookup_check.
+Print Assumptions Kcert.Analyses.integer.BonsaiLookupDecode.bonsai_q2_lookup_checked.
+Print Assumptions Kcert.Analyses.integer.BonsaiLookupDecode.bonsai_q2_lookup_exact.

@@ -1,0 +1,10 @@
+From Kcert.Analyses.integer Require Import PackedBonsaiDecode.
+Print Assumptions bonsai_q1_decode_signed_byte.
+Print Assumptions bonsai_q2_decode_signed_byte.
+Print Assumptions bonsai_q1_dot4_exact.
+Print Assumptions bonsai_q2_dot4_exact.
+Print Assumptions bonsai_q1_product_headroom.
+Print Assumptions bonsai_q2_product_headroom.
+Print Assumptions bonsai_q8_subblock_headroom.
+Print Assumptions bonsai_q2_prmt_signed_byte.
+Print Assumptions bonsai_q2_prmt_dot4_exact.

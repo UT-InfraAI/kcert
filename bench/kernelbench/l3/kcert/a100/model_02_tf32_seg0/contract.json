@@ -1,0 +1,222 @@
+{
+  "buffers": [
+    {
+      "alignment": 4,
+      "argument": 0,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 1,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 2,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 3,
+      "role": "state"
+    },
+    {
+      "alignment": 4,
+      "argument": 4,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 5,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 6,
+      "role": "state"
+    },
+    {
+      "alignment": 4,
+      "argument": 7,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 8,
+      "role": "output"
+    },
+    {
+      "alignment": 4,
+      "argument": 9,
+      "role": "input"
+    }
+  ],
+  "scalars": [],
+  "schema": "kcert.program-contract/v1",
+  "separations": [
+    [
+      0,
+      3
+    ],
+    [
+      0,
+      6
+    ],
+    [
+      0,
+      8
+    ],
+    [
+      1,
+      3
+    ],
+    [
+      1,
+      6
+    ],
+    [
+      1,
+      8
+    ],
+    [
+      2,
+      3
+    ],
+    [
+      2,
+      6
+    ],
+    [
+      2,
+      8
+    ],
+    [
+      3,
+      4
+    ],
+    [
+      3,
+      5
+    ],
+    [
+      3,
+      6
+    ],
+    [
+      3,
+      7
+    ],
+    [
+      3,
+      8
+    ],
+    [
+      3,
+      9
+    ],
+    [
+      4,
+      6
+    ],
+    [
+      4,
+      8
+    ],
+    [
+      5,
+      6
+    ],
+    [
+      5,
+      8
+    ],
+    [
+      6,
+      7
+    ],
+    [
+      6,
+      8
+    ],
+    [
+      6,
+      9
+    ],
+    [
+      7,
+      8
+    ],
+    [
+      8,
+      9
+    ]
+  ],
+  "values": [
+    {
+      "argument": 0,
+      "format": "f32",
+      "kind": "finite-magnitude",
+      "magnitude_below_power": 54
+    },
+    {
+      "argument": 1,
+      "format": "f32",
+      "kind": "finite-magnitude",
+      "magnitude_below_power": 54
+    },
+    {
+      "argument": 0,
+      "format": "f32",
+      "kind": "no-subnormal"
+    },
+    {
+      "argument": 1,
+      "format": "f32",
+      "kind": "no-subnormal"
+    },
+    {
+      "argument": 3,
+      "format": "f32",
+      "kind": "finite-magnitude",
+      "magnitude_below_power": 54
+    },
+    {
+      "argument": 4,
+      "format": "f32",
+      "kind": "finite-magnitude",
+      "magnitude_below_power": 54
+    },
+    {
+      "argument": 3,
+      "format": "f32",
+      "kind": "no-subnormal"
+    },
+    {
+      "argument": 4,
+      "format": "f32",
+      "kind": "no-subnormal"
+    },
+    {
+      "argument": 6,
+      "format": "f32",
+      "kind": "finite-magnitude",
+      "magnitude_below_power": 54
+    },
+    {
+      "argument": 7,
+      "format": "f32",
+      "kind": "finite-magnitude",
+      "magnitude_below_power": 54
+    },
+    {
+      "argument": 6,
+      "format": "f32",
+      "kind": "no-subnormal"
+    },
+    {
+      "argument": 7,
+      "format": "f32",
+      "kind": "no-subnormal"
+    }
+  ]
+}

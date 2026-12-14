@@ -1,0 +1,13 @@
+From Kcert.Analyses Require Import mapping.OutputFoldEpilogue execution.FoldEpilogueEvents
+  execution.FoldStridedAccessIndependence collective.FoldStridedCollectiveIndependence.
+
+Print Assumptions output_fold_epilogue_accesses_nonconflicting.
+Print Assumptions fold_collective_strided_accesses_independent.
+Print Assumptions fold_epilogue_actual_read.
+Print Assumptions fold_epilogue_read_refuses_unmatched.
+Print Assumptions fold_epilogue_read_refuses_non_epilogue.
+Print Assumptions fold_epilogue_read_refuses_repeated_update.
+Print Assumptions fold_epilogue_read_refuses_nonaffine.
+Print Assumptions fold_epilogue_read_refuses_nested.
+Print Assumptions fold_access_pairs_refuses_setup_reads.
+Print Assumptions fold_access_pairs_refuses_unseparated_arguments.

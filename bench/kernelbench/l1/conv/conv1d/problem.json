@@ -1,0 +1,75 @@
+{
+  "schema": "kcert.kernelbench-problem/v1",
+  "problem_id": "kernelbench/level1/67_conv_standard_1D",
+  "upstream": {
+    "repository": "https://github.com/ScalingIntelligence/KernelBench",
+    "commit": "423217d9fda91e0c2d67e4a43bf62f96f6d104f1",
+    "source_path": "KernelBench/level1/67_conv_standard_1D.py",
+    "source_sha256": "d0ddb9f06cbe48f3930a31062b12514fb23eb9bb23500160f1085f795044b205",
+    "license": "MIT",
+    "license_sha256": "fb5917dd8e4476fa75e89ef6f03dccf07d4859636bc23c7db50e6c0413887b9e",
+    "evaluator_path": "src/kernelbench/eval.py",
+    "evaluator_sha256": "b42ce1268ec64ee7274db307ab98945c1e868792b54689554014b28c41787ee6"
+  },
+  "benchmark": {
+    "dtype": "float32",
+    "input_shape": [
+      32,
+      64,
+      131072
+    ],
+    "weight_shape": [
+      128,
+      64,
+      3
+    ],
+    "output_shape": [
+      32,
+      128,
+      131070
+    ],
+    "module": "nn.Conv1d(64, 128, 3, stride=1, padding=0, dilation=1, groups=1, bias=False)",
+    "input_distribution": "torch.rand (uniform [0,1))",
+    "weight_state": "default nn.Conv1d initialization on the CPU after torch.manual_seed(42) and torch.cuda.manual_seed(42), as eval.set_seed(seed_num=42); then moved to the device",
+    "input_bytes": 1073741824,
+    "output_bytes": 2147450880,
+    "fma_count": 103077642240,
+    "pinned_precision_modes": {
+      "evaluator_sets": "nothing: no allow_tf32, cudnn.benchmark, cudnn.deterministic or float32 matmul precision setting anywhere in KernelBench 423217d9",
+      "torch.backends.cudnn.allow_tf32": true,
+      "torch.backends.cudnn.conv.fp32_precision": "tf32",
+      "torch.backends.cuda.matmul.allow_tf32": false,
+      "torch.backends.cudnn.benchmark": false,
+      "torch.backends.cudnn.deterministic": false,
+      "consequence": "the pinned reference runs cuDNN sm80_xmma_fprop_implicit_gemm_tf32f32 (TF32 tensor cores, RNA-rounded inputs)"
+    },
+    "secondary_precision_modes": {
+      "torch.backends.cudnn.allow_tf32": false,
+      "torch.backends.cuda.matmul.allow_tf32": false,
+      "consequence": "cuDNN _5x_cudnn_ampere_scudnn_128x64_relu_interior_nn_v1, bitwise equal to the strict source trace"
+    }
+  },
+  "numerical_contract": {
+    "source": "per output, a +0 FP32 accumulator updated by 192 single-rounding FP32 FMAs acc = fma(w[oc,ic,k], x[b,ic,j+k], acc), ic outer and k inner; no reassociation, contraction change or fast-math",
+    "upstream_criterion": {
+      "rtol": 0.0001,
+      "atol": 0.0001,
+      "equal_nan": false
+    },
+    "pytorch_correspondence": "With cudnn.allow_tf32=False, PyTorch 2.11 / cuDNN 9.19 FP32 output equals the strict source trace bitwise on the measured original-shape inputs. Under the pinned default (TF32 allowed) the reference rounds x and w to TF32; the strict source then fails the pinned criterion on about 20% of outputs, as does the correctly rounded exact result.",
+    "boundary": "No universal PyTorch implementation equivalence is claimed; finite comparisons are separate from the KDSL refinement proof."
+  },
+  "formal_scope": {
+    "small_source_capacity": {
+      "rows": 4,
+      "out_channels": 2,
+      "in_channels": 2,
+      "length": 6
+    },
+    "full_fixture_generator": "workload.fixture",
+    "source": "source.mlir",
+    "contract": "contract.json",
+    "kernel_specific_production_proofs": false
+  },
+  "starting_revision": "b99b2ed32eeeeb29e8690413dc7af20533ca2aa4"
+}

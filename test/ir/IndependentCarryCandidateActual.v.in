@@ -1,0 +1,36 @@
+(** Check the unified finite source/candidate package on the retained actual
+    source. The initialized-zero caller witnesses a nonempty admitted domain;
+    it is not an execution comparison or a numerical correctness oracle. *)
+From Stdlib Require Import Lists.List ZArith.ZArith.
+From Kcert.Spec.ir Require Import Scalar RuntimeBinding FloatingValue NormalizedDeclarations.
+From Kcert.Spec.machine Require Import ByteMemory ByteEncoding Memref FiniteMemory.
+From Kcert.Analyses.rewrite Require Import NormalizedSourceRewrite.
+From Kcert.Framework Require Import SourceApi.
+From Kcert.Forms.distribute_carries Require Import IndependentCarrySourceSite IndependentCarryCandidate.
+Require Import IndependentCarryProposal.
+Import ListNotations.
+Open Scope Z_scope.
+Definition candidate_witness_view id width extent:memref_descriptor:={|
+ view_allocation:=id;view_element:=width;view_space:=GlobalSpace;view_offset:=0;view_extents:=[extent];view_strides:=[1]|}.
+Definition candidate_witness_entry id size input:allocation_entry:=
+ let base:=(Z.of_nat id+1)*2^36 in {|
+ entry_identity:=id;entry_virtual_base:=base;entry_allocation:={|
+ allocation_domain:=GlobalDomain;allocation_base:=base;allocation_size:=size+16;allocation_live:=true;
+ allocation_readable:=true;allocation_writable:=negb input;
+ allocation_cells:=if input then(fun _=>Some 0)else(fun _=>None)|}|}.
+Definition candidate_witness_values:=@VALUES@++[ScalarBinding(Bits Index 1)].
+Definition candidate_witness_entries:=@ENTRIES@.
+Definition actual_candidate_intake:=source_api_intake target original selector schema candidate_witness_values candidate_witness_entries.
+Definition actual_candidate_package_stage:=match actual_candidate_intake with
+ |None=>0%nat
+ |Some(existT _ session _)=>match certify_independent_carry_source target session(normalized_rewrite_fresh_base actual_function)1 @COLUMNS@ with
+   |None=>1%nat
+   |Some site=>match proposal with
+     |None=>2%nat
+     |Some candidate=>match certify_independent_candidate_front target session(normalized_rewrite_fresh_base actual_function)1 @COLUMNS@ site candidate with
+       |None=>3%nat
+       |Some _=>match certify_independent_carry_candidate target session(normalized_rewrite_fresh_base actual_function)1 @COLUMNS@ site candidate with
+         |None=>4%nat|Some _=>5%nat end end end end end.
+Example actual_source_and_candidate_have_checked_finite_package:actual_candidate_package_stage=5%nat.
+Proof. vm_compute;reflexivity. Qed.
+Print Assumptions actual_source_and_candidate_have_checked_finite_package.

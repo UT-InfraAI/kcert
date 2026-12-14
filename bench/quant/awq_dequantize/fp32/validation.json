@@ -1,0 +1,54 @@
+{
+  "schema": "kcert.awq-serial-validation/v1",
+  "passed": true,
+  "format": "f32",
+  "cases": [
+    {
+      "rows": 0,
+      "caller_sha256": "a1d02264e1e6f0cfca1eef861dd452efd341b98538e04dfe0d1208612f4f4e58",
+      "observation_sha256": "22b515147aad0ff584d5446310cb1147292589d68057cad27d370865aa2a7270",
+      "passed": true
+    },
+    {
+      "rows": 1,
+      "caller_sha256": "41644b3bbeded76894d5cc9974f717b681e0241bedce964e39ce1d167c4ca708",
+      "observation_sha256": "8bf5aa25ecc16ddd98f9df690db12c379103da1897a0699cde9479b2a0c877d4",
+      "passed": true
+    },
+    {
+      "rows": 127,
+      "caller_sha256": "70714491233faad2f0e6aee2922b2d42361128579bfa325b907d85f0e0a5816d",
+      "observation_sha256": "b4c164061d8f79472abe852d91d601b434ad13ef3d057153248a2e39e68e18c6",
+      "passed": true
+    },
+    {
+      "rows": 128,
+      "caller_sha256": "9453125b7836f154ce7ee2d5277f3ed52920f410ae0335a10040aff87bf72a73",
+      "observation_sha256": "e4db93018858652890e27e12f4d5cee04c185c89641e21a49088d0f160adea87",
+      "passed": true
+    },
+    {
+      "rows": 129,
+      "caller_sha256": "8e4e20b3da58fdfc2acfce5e200771fc705d6e3c91e0ce8e481d9a0a2d23cbc9",
+      "observation_sha256": "4b765f9e5c1e31461a74537bc2f95a13e2ebac1e9b26fd59e5f97478038e5363",
+      "passed": true
+    },
+    {
+      "rows": 256,
+      "caller_sha256": "546f0ecd0884810007987063d94f6db22edfc5353c91b1bd28ea5f949d78d287",
+      "observation_sha256": "02e3b9e5984b79bd3c9224cd3479bba20e6a5b7d1a6bd075a9dcfcaa5e6b8eef",
+      "passed": true
+    }
+  ],
+  "compiler_build_identity": "2307ba0ed66d193527ddec0e3aa04ffafd4ad69fe481ded60c51ea5076fe0ec3",
+  "source_sha256": "4a60d5f5422cc8c6c4276335e89842465d01ccf0c63503a55d20e7b4980773ab",
+  "contract_sha256": "75c32a5ff50b4b1159bec72ba93bf71ed26081efd34dcb130d6422386c201208",
+  "emission_sha256": "7136358334be5721cba2ab483eb33453acc9f21acdfe56efc70b34162aaef79a",
+  "fresh_replay": true,
+  "native_observation": {
+    "schema": "unsupported-arithmetic-observation/v1"
+  },
+  "native_execution": false,
+  "kernel_latency": "unmeasured",
+  "numerical_reference": "finite stored scales; complete initialized bytes and allocation frames"
+}

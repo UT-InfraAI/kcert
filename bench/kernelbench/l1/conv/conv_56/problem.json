@@ -1,0 +1,190 @@
+{
+  "schema": "kcert.kernelbench-problem/v1",
+  "problem_id": "kernelbench/level1/56_conv_standard_2D__asymmetric_input__asymmetric_kernel",
+  "upstream": {
+    "repository": "https://github.com/ScalingIntelligence/KernelBench",
+    "commit": "423217d9fda91e0c2d67e4a43bf62f96f6d104f1",
+    "source_path": "KernelBench/level1/56_conv_standard_2D__asymmetric_input__asymmetric_kernel.py",
+    "source_sha256": "c04ef3c4088981e9d3547eed0a0620e8ede3d0af4bff935e4a3e7ba9ba9aa652",
+    "license": "MIT",
+    "license_sha256": "fb5917dd8e4476fa75e89ef6f03dccf07d4859636bc23c7db50e6c0413887b9e",
+    "evaluator_path": "src/kernelbench/eval.py",
+    "evaluator_sha256": "b42ce1268ec64ee7274db307ab98945c1e868792b54689554014b28c41787ee6",
+    "evaluator_copy": "../kernelbench_conv_standard/upstream/eval.py"
+  },
+  "benchmark": {
+    "dtype": "float32",
+    "module": "nn.Conv2d(64, 128, (5, 7), stride=(1, 1), padding=(0, 0), dilation=(1, 1), groups=1, bias=False)",
+    "init_inputs": [
+      64,
+      128,
+      [
+        5,
+        7
+      ]
+    ],
+    "configuration": {
+      "in_channels": 64,
+      "out_channels": 128,
+      "kernel": [
+        5,
+        7
+      ],
+      "stride": [
+        1,
+        1
+      ],
+      "padding": [
+        0,
+        0
+      ],
+      "dilation": [
+        1,
+        1
+      ],
+      "groups": 1,
+      "bias": false,
+      "padding_mode": "zeros"
+    },
+    "input_shape": [
+      8,
+      64,
+      512,
+      256
+    ],
+    "weight_shape": [
+      128,
+      64,
+      5,
+      7
+    ],
+    "bias_shape": null,
+    "output_shape": [
+      8,
+      128,
+      508,
+      250
+    ],
+    "input_distribution": "torch.rand (uniform [0,1))",
+    "weight_state": {
+      "initialization": "default Conv2d initialization on the CPU after eval.set_seed(42); then moved to the device; passed to the source as runtime inputs in the original layout",
+      "weight": {
+        "shape": [
+          128,
+          64,
+          5,
+          7
+        ],
+        "dtype": "torch.float32",
+        "bytes": 1146880,
+        "sha256": "ec5f948770a55176e8411e2ec6389be9a7a4cdeaa6f6ff754864d5791e6a49f9"
+      },
+      "bias": null
+    },
+    "input_bytes": 268435456,
+    "output_bytes": 520192000,
+    "fma_count": 291307520000,
+    "terms_per_output": 2240,
+    "pinned_precision_modes": {
+      "evaluator_sets": "nothing: no allow_tf32, cudnn.benchmark, cudnn.deterministic or float32 matmul precision setting anywhere in KernelBench 423217d9",
+      "recorded_on": "CPU only, torch 2.11.0+cu128 / cuDNN 91900, CUDA hidden",
+      "torch.backends.cudnn.allow_tf32": true,
+      "torch.backends.cudnn.conv.fp32_precision": "tf32",
+      "torch.backends.cuda.matmul.allow_tf32": false,
+      "torch.backends.cudnn.benchmark": false,
+      "torch.backends.cudnn.deterministic": false,
+      "dispatched_kernel": "GPU TODO: profile eager and torch.compile under the pinned defaults; TF32 tensor-core selection for this shape is not confirmed without the GPU"
+    }
+  },
+  "numerical_contract": {
+    "source": "per output, a +0 FP32 accumulator updated by 2240 single-rounding FP32 FMAs acc = fma(rna(w[oc, ic, k...]), rna(x[b, ic, oh*1 + kh*1 - 0, ow*1 + kw*1 - 0]), acc), ic outer and the kernel dims row-major inside; rna is tf32-rna/v1 spelled as integer operations",
+    "policy": "a100-tf32-mma/v1",
+    "upstream_criterion": {
+      "rtol": 0.0001,
+      "atol": 0.0001,
+      "equal_nan": false
+    },
+    "pytorch_correspondence": "GPU TODO: the TF32 source is the Conv1d (#366) relation generalized; whether the pinned reference runs TF32 here, and the criterion against it, are measured only on the GPU",
+    "boundary": "No universal PyTorch implementation equivalence is claimed; finite comparisons are separate from the KDSL refinement proof."
+  },
+  "formal_scope": {
+    "small_source_capacities": [
+      {
+        "rows": 4,
+        "out_channels": 2,
+        "in_channels": 2,
+        "spatial": [
+          6,
+          8
+        ],
+        "kernel": [
+          5,
+          7
+        ],
+        "stride": [
+          1,
+          1
+        ],
+        "padding": [
+          0,
+          0
+        ],
+        "dilation": [
+          1,
+          1
+        ],
+        "bias": false,
+        "output": [
+          2,
+          2
+        ]
+      },
+      {
+        "rows": 6,
+        "out_channels": 3,
+        "in_channels": 3,
+        "spatial": [
+          6,
+          9
+        ],
+        "kernel": [
+          5,
+          7
+        ],
+        "stride": [
+          1,
+          1
+        ],
+        "padding": [
+          0,
+          0
+        ],
+        "dilation": [
+          1,
+          1
+        ],
+        "bias": false,
+        "output": [
+          2,
+          3
+        ]
+      }
+    ],
+    "fixture": "source-tf32.mlir (the first capacity)",
+    "full_fixture_generator": "bench/problems/kernelbench_conv_standard/workload.py (Conv.original)",
+    "contract": "contract.json",
+    "witness": "witness.json",
+    "kernel_specific_production_proofs": false
+  },
+  "tf32_mma": {
+    "pass": "contraction.tf32_mma/v1",
+    "outcome": "refused",
+    "reason": "unproved-premise",
+    "blocked_by": [
+      "window-2d",
+      "kernel-width>5"
+    ],
+    "evidence": "../kernelbench_conv_standard/evidence/refusals.json"
+  },
+  "starting_revision": "765e653dfcf2624f5ef7a9933e2a72a1dbfc01bb"
+}

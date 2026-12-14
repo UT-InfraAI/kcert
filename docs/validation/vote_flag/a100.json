@@ -1,0 +1,118 @@
+{
+ "device": "NVIDIA A100 80GB PCIe",
+ "cubin_sha256": "5bae894b171994a2407ff410a705dde7b813e833319a34ece6606ab1f45358a2",
+ "tests": {
+  "SAME_ROLE": {
+   "hazard": {
+    "wrong": 76394080,
+    "split_rounds": 1111018,
+    "thread_rounds": 221184000
+   },
+   "control": {
+    "wrong": 0,
+    "split_rounds": 0,
+    "thread_rounds": 221184000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "OTHER_ROLE": {
+   "hazard": {
+    "wrong": 110592000,
+    "split_rounds": 0,
+    "thread_rounds": 110592000
+   },
+   "control": {
+    "wrong": 0,
+    "split_rounds": 0,
+    "thread_rounds": 110592000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "WRONG_BAR": {
+   "hazard": {
+    "wrong": 110591904,
+    "split_rounds": 3,
+    "thread_rounds": 110592000
+   },
+   "control": {
+    "wrong": 0,
+    "split_rounds": 0,
+    "thread_rounds": 110592000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "OVERWRITE": {
+   "hazard": {
+    "wrong": 58247616,
+    "split_rounds": 614362,
+    "thread_rounds": 110592000
+   },
+   "control": {
+    "wrong": 0,
+    "split_rounds": 0,
+    "thread_rounds": 110592000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "STALE": {
+   "hazard": {
+    "wrong": 110592000,
+    "split_rounds": 0,
+    "thread_rounds": 110592000
+   },
+   "control": {
+    "wrong": 0,
+    "split_rounds": 0,
+    "thread_rounds": 110592000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "PARTIAL": {
+   "hazard": {
+    "wrong": 110557952,
+    "split_rounds": 0,
+    "thread_rounds": 221184000
+   },
+   "control": {
+    "wrong": 0,
+    "split_rounds": 0,
+    "thread_rounds": 221184000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "BARE_VOTE": {
+   "hazard": {
+    "wrong": 83046912,
+    "split_rounds": 865072,
+    "thread_rounds": 221184000
+   },
+   "control": {
+    "wrong": 0,
+    "split_rounds": 0,
+    "thread_rounds": 221184000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  },
+  "P7_VOTE": {
+   "hazard": {
+    "wrong": 158390592,
+    "split_rounds": 0,
+    "thread_rounds": 221184000
+   },
+   "control": {
+    "wrong": 0,
+    "split_rounds": 0,
+    "thread_rounds": 221184000
+   },
+   "outcome": "observed",
+   "control_clean": true
+  }
+ }
+}

@@ -1,0 +1,8 @@
+{
+  "passes": [
+    {"name": "index.narrow_readonly", "sites": [18, 2, 0], "integers": [32], "strings": []},
+    {"name": "floating.ordered_max", "sites": [18, 2, 0], "integers": [], "strings": []},
+    {"name": "loop.unroll_hint", "sites": [18, 2, 0], "integers": [16], "strings": []},
+    {"name": "loop.map_output_folds_tiled", "sites": [18], "integers": [2048, 1024, 1], "strings": ["static_launch"]}
+  ]
+}

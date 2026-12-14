@@ -1,0 +1,21 @@
+{
+  "schema": "kcert.kernel-plan/v1",
+  "passes": [
+    {
+      "name": "integer.multiply.swap",
+      "sites": [
+        2,
+        0
+      ]
+    },
+    {
+      "name": "integer.add.swap",
+      "sites": [
+        2,
+        1,
+        0
+      ]
+    }
+  ],
+  "purpose": "Exercise shared nested-source refinement and replay. Operand exchange has no measured performance claim."
+}

@@ -1,0 +1,74 @@
+{
+  "schema": "kcert.kernelbench-problem/v1",
+  "problem_id": "kernelbench/level1/98_KLDivLoss",
+  "upstream": {
+    "repository": "https://github.com/ScalingIntelligence/KernelBench",
+    "commit": "423217d9fda91e0c2d67e4a43bf62f96f6d104f1",
+    "source_path": "KernelBench/level1/98_KLDivLoss.py",
+    "source_sha256": "ff13e10c26851cc7262cd993dd289ad21b18dbb1dd65bb2159d7052582b1ccd5",
+    "license": "MIT",
+    "license_sha256": "fb5917dd8e4476fa75e89ef6f03dccf07d4859636bc23c7db50e6c0413887b9e",
+    "evaluator_path": "src/kernelbench/eval.py",
+    "evaluator_sha256": "b42ce1268ec64ee7274db307ab98945c1e868792b54689554014b28c41787ee6"
+  },
+  "benchmark": {
+    "dtype": "float32",
+    "predictions_shape": [
+      16384,
+      16384
+    ],
+    "targets_shape": [
+      16384,
+      16384
+    ],
+    "inputs": "predictions = (rand(16384, 16384) * scale).softmax(-1) with one scalar scale = rand(()); targets = rand(16384, 16384).softmax(-1)",
+    "output_shape": [],
+    "operator": "torch.nn.functional.kl_div(torch.log(predictions), targets, reduction='batchmean')",
+    "pytorch_formula": "sum(xlogy(t, t) - t * log(p)) / 16384, xlogy(x, y) = isnan(y) ? NaN : (x == 0 ? 0 : x * log(y))",
+    "input_bytes": 2147483648
+  },
+  "numerical_contract": {
+    "source": "fixed FP32 tree: 256 x 4096 zero-initialized folds of 256 KL terms (64 rows, then 4 adjacent columns), increasing-row sum stages of widths [4096, 64], one increasing fold of the last sums and one correctly rounded FP32 division by the batch size 16384",
+    "term": "PyTorch formula in source order: a = t * log(t); x = (t <= 0) ? ((0 <= t) ? +0 : a) : a; term = x - t * log(p). x is xlogy(t, t): +0 exactly when t == +-0, NaN when t is NaN",
+    "log": "fp32-log-approx/v1 (#358), proved relative error 2^-21 for finite x > 0; log(+-0) = -inf, log(+inf) = +inf, NaN for NaN and negative inputs",
+    "source_bound": "for finite inputs without overflow or subnormal underflow of products and sums: |Y_kdsl - Y| <= (1 + u) * (L + gamma_n * (T + L)), L = ((1 + 2^-21)(1 + u) - 1)(1 + u) (E + C) + u T, E = sum|t ln t| / B, C = sum|t ln p| / B, T = sum|t ln t - t ln p| / B, gamma_n = n u / (1 - n u), n = 636 additions on every leaf-to-root path, u = 2^-24 (workload.bound)",
+    "upstream_criterion": {
+      "rtol": 0.0001,
+      "atol": 0.0001,
+      "equal_nan": false
+    },
+    "boundary": "The upstream operator does not specify a reduction tree or logarithm. KDSL proves each stage exact against its own source; the source bound is a written derivation from the proved log bound; finite comparison to the actual pinned Model is separate evidence (#243)."
+  },
+  "hardware_source": {
+    "issue": "https://github.com/ut-infraai/kcert/issues/373",
+    "term": "the same formula and order with math.log {kcert.arithmetic = \"fp32-log-hw/v1\"}: lg2.approx.f32, then mul.rn by 0x3F317218 (ln 2); stage 1 only, the later stages are unchanged",
+    "log": "proved for every permitted result (fp32_log_hw_permitted_declared): positive finite x in binade E gives finite y with |y - ln x| <= 2^-23 + 3 * 2^-24 |E| + 2^-23 |ln x| + 2^-150 = D(x); the device premise is a100_fp32_approx_instructions_conformance (hypothesis, docs/FP32_HW_APPROX_GUIDE.md)",
+    "tree": "128 x 4096 folds of 512 terms, sum widths [4096, 64], n = 764 additions on every path",
+    "source_bound": "for finite positive normal predictions and nonnegative normal-or-zero targets without overflow or subnormal underflow of products and sums: |Y_kdsl - Y| <= (1 + u) (L + gamma_n (T + L)), L = (1 + u) ((1 + u) H + u (E + C)) + u T, H = sum_{t != 0} |t| (D(t) + D(p)) / B (workload.bound_hw)",
+    "native_observation": "the compiler derives no observation for a hardware site inside an ordered fold (unsupported-arithmetic-observation/v1); small native callers run with observe_only and are compared by the caller: framing bitwise, active partials within the declared per-partial bound"
+  },
+  "formal_scope": {
+    "small_tree": [
+      2,
+      4,
+      8,
+      4,
+      [
+        2
+      ]
+    ],
+    "original_tree": [
+      256,
+      64,
+      16384,
+      4,
+      [
+        4096,
+        64
+      ]
+    ],
+    "stage_generator": "workload.stages",
+    "kernel_specific_production_proofs": false
+  },
+  "starting_revision": "7a27ea79"
+}

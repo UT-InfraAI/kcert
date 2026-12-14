@@ -1,0 +1,1685 @@
+"""KCert pass schedule for l3_model_29 (a100@v0, model_29_tf32_seg0)."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from kcert import Session
+
+HERE = Path(__file__).resolve().parent
+TARGET = 'a100@v0'
+ALLOWED_POLICIES = ('a100-tf32-mma/v1', 'exact')
+
+CANDIDATES: dict[str, str] = {
+    'f3dbd044540b2d0561e18c8d64ccd42a09885e09dbccbf2a9d426c028c153a06': """\
+module {
+  func.func @s6_archived_elementwise_in5(%v0: memref<3010560xf32>, %v1: memref<3010560xf32>, %v2: index, %v3: memref<3010560xf32>, %v4: memref<3010560xf32>, %v5: index) {
+    %v6 = arith.constant 0 : index
+    %v7 = arith.constant 1 : index
+    %v8 = arith.constant 1 : index
+    %v9 = arith.constant 7 : index
+    %v10 = arith.constant 8 : index
+    %v11 = arith.constant 10 : index
+    %v12 = arith.constant 96 : index
+    %v13 = arith.constant 672 : index
+    %v14 = arith.constant 4704 : index
+    %v15 = arith.constant 5376 : index
+    %v16 = arith.constant 37632 : index
+    %v17 = arith.constant 301056 : index
+    %v18 = arith.constant 0 : index
+    %v19 = arith.constant 1 : index
+    %v20 = arith.constant 1 : index
+    %v21 = arith.constant 3 : index
+    %v22 = arith.constant 32 : index
+    %v23 = arith.constant 49 : index
+    %v24 = arith.constant 96 : index
+    %v25 = arith.constant 640 : index
+    %v26 = arith.constant 1568 : index
+    %v27 = arith.constant 4704 : index
+    scf.for %v28 = %v18 to %v5 step %v19 {
+      %v29 = arith.addi %v28, %v18 : index
+      %v30 = arith.remui %v29, %v22 : index
+      %v31 = arith.muli %v30, %v20 : index
+      %v32 = arith.divui %v28, %v22 : index
+      %v33 = arith.remui %v32, %v23 : index
+      %v34 = arith.muli %v33, %v24 : index
+      %v35 = arith.divui %v28, %v26 : index
+      %v36 = arith.remui %v35, %v21 : index
+      %v37 = arith.muli %v36, %v22 : index
+      %v38 = arith.divui %v28, %v27 : index
+      %v39 = arith.remui %v38, %v25 : index
+      %v40 = arith.muli %v39, %v27 : index
+      %v41 = arith.addi %v31, %v34 : index
+      %v42 = arith.addi %v41, %v37 : index
+      %v43 = arith.addi %v42, %v40 : index
+      %v44 = arith.addi %v43, %v6 : index
+      %v45 = arith.remui %v44, %v12 : index
+      %v46 = arith.muli %v45, %v8 : index
+      %v47 = arith.divui %v43, %v12 : index
+      %v48 = arith.remui %v47, %v9 : index
+      %v49 = arith.muli %v48, %v12 : index
+      %v50 = arith.divui %v43, %v13 : index
+      %v51 = arith.remui %v50, %v9 : index
+      %v52 = arith.muli %v51, %v15 : index
+      %v53 = arith.divui %v43, %v14 : index
+      %v54 = arith.remui %v53, %v10 : index
+      %v55 = arith.muli %v54, %v13 : index
+      %v56 = arith.divui %v43, %v16 : index
+      %v57 = arith.remui %v56, %v10 : index
+      %v58 = arith.muli %v57, %v16 : index
+      %v59 = arith.divui %v43, %v17 : index
+      %v60 = arith.remui %v59, %v11 : index
+      %v61 = arith.muli %v60, %v17 : index
+      %v62 = arith.addi %v46, %v49 : index
+      %v63 = arith.addi %v62, %v52 : index
+      %v64 = arith.addi %v63, %v55 : index
+      %v65 = arith.addi %v64, %v58 : index
+      %v66 = arith.addi %v65, %v61 : index
+      %v67 = memref.load %v0[%v66] : memref<3010560xf32>
+      memref.store %v67, %v4[%v28] : memref<3010560xf32>
+    }
+    return
+  }
+}
+""",
+    '3127010d4a979c82d06087151d40dcffe382ccf754da2a60fff35095adf9060b': """\
+module {
+  func.func @s9_archived_elementwise_in8(%v0: memref<3010560xf32>, %v1: memref<3010560xf32>, %v2: index, %v3: memref<3010560xf32>, %v4: memref<3010560xf32>, %v5: memref<3010560xf32>, %v6: index) {
+    %v7 = arith.constant 0 : index
+    %v8 = arith.constant 1 : index
+    %v9 = arith.constant 1 : index
+    %v10 = arith.constant 3 : index
+    %v11 = arith.constant 32 : index
+    %v12 = arith.constant 49 : index
+    %v13 = arith.constant 96 : index
+    %v14 = arith.constant 640 : index
+    %v15 = arith.constant 1568 : index
+    %v16 = arith.constant 4704 : index
+    %v17 = arith.constant 0 : index
+    %v18 = arith.constant 1 : index
+    %v19 = arith.constant 1 : index
+    %v20 = arith.constant 7 : index
+    %v21 = arith.constant 8 : index
+    %v22 = arith.constant 10 : index
+    %v23 = arith.constant 96 : index
+    %v24 = arith.constant 672 : index
+    %v25 = arith.constant 4704 : index
+    %v26 = arith.constant 5376 : index
+    %v27 = arith.constant 37632 : index
+    %v28 = arith.constant 301056 : index
+    scf.for %v29 = %v17 to %v6 step %v18 {
+      %v30 = arith.addi %v29, %v17 : index
+      %v31 = arith.remui %v30, %v23 : index
+      %v32 = arith.muli %v31, %v19 : index
+      %v33 = arith.divui %v29, %v23 : index
+      %v34 = arith.remui %v33, %v20 : index
+      %v35 = arith.muli %v34, %v23 : index
+      %v36 = arith.divui %v29, %v24 : index
+      %v37 = arith.remui %v36, %v21 : index
+      %v38 = arith.muli %v37, %v25 : index
+      %v39 = arith.divui %v29, %v26 : index
+      %v40 = arith.remui %v39, %v20 : index
+      %v41 = arith.muli %v40, %v24 : index
+      %v42 = arith.divui %v29, %v27 : index
+      %v43 = arith.remui %v42, %v21 : index
+      %v44 = arith.muli %v43, %v27 : index
+      %v45 = arith.divui %v29, %v28 : index
+      %v46 = arith.remui %v45, %v22 : index
+      %v47 = arith.muli %v46, %v28 : index
+      %v48 = arith.addi %v32, %v35 : index
+      %v49 = arith.addi %v48, %v38 : index
+      %v50 = arith.addi %v49, %v41 : index
+      %v51 = arith.addi %v50, %v44 : index
+      %v52 = arith.addi %v51, %v47 : index
+      %v53 = arith.addi %v52, %v7 : index
+      %v54 = arith.remui %v53, %v11 : index
+      %v55 = arith.muli %v54, %v9 : index
+      %v56 = arith.divui %v52, %v11 : index
+      %v57 = arith.remui %v56, %v10 : index
+      %v58 = arith.muli %v57, %v15 : index
+      %v59 = arith.divui %v52, %v13 : index
+      %v60 = arith.remui %v59, %v12 : index
+      %v61 = arith.muli %v60, %v11 : index
+      %v62 = arith.divui %v52, %v16 : index
+      %v63 = arith.remui %v62, %v14 : index
+      %v64 = arith.muli %v63, %v16 : index
+      %v65 = arith.addi %v55, %v58 : index
+      %v66 = arith.addi %v65, %v61 : index
+      %v67 = arith.addi %v66, %v64 : index
+      %v68 = memref.load %v0[%v67] : memref<3010560xf32>
+      %v69 = memref.load %v4[%v29] : memref<3010560xf32>
+      %v70 = memref.load %v4[%v29] : memref<3010560xf32>
+      %v71 = arith.addf %v70, %v68 : f32
+      memref.store %v71, %v5[%v29] : memref<3010560xf32>
+    }
+    return
+  }
+}
+""",
+    '6c77966accbac5a2630c617b54743ccf620506e97f280b1c9d909f9e5f1cd7a9': """\
+module {
+  func.func @s21_archived_elementwise_in20(%v0: memref<3810240xf32>, %v1: memref<3810240xf32>, %v2: index, %v3: memref<3810240xf32>, %v4: memref<3810240xf32>, %v5: index) {
+    %v6 = arith.constant 0 : index
+    %v7 = arith.constant 1 : index
+    %v8 = arith.constant 1 : index
+    %v9 = arith.constant 7 : index
+    %v10 = arith.constant 9 : index
+    %v11 = arith.constant 10 : index
+    %v12 = arith.constant 96 : index
+    %v13 = arith.constant 672 : index
+    %v14 = arith.constant 4704 : index
+    %v15 = arith.constant 6048 : index
+    %v16 = arith.constant 42336 : index
+    %v17 = arith.constant 381024 : index
+    %v18 = arith.constant 0 : index
+    %v19 = arith.constant 1 : index
+    %v20 = arith.constant 1 : index
+    %v21 = arith.constant 3 : index
+    %v22 = arith.constant 32 : index
+    %v23 = arith.constant 49 : index
+    %v24 = arith.constant 96 : index
+    %v25 = arith.constant 810 : index
+    %v26 = arith.constant 1568 : index
+    %v27 = arith.constant 4704 : index
+    scf.for %v28 = %v18 to %v5 step %v19 {
+      %v29 = arith.addi %v28, %v18 : index
+      %v30 = arith.remui %v29, %v22 : index
+      %v31 = arith.muli %v30, %v20 : index
+      %v32 = arith.divui %v28, %v22 : index
+      %v33 = arith.remui %v32, %v23 : index
+      %v34 = arith.muli %v33, %v24 : index
+      %v35 = arith.divui %v28, %v26 : index
+      %v36 = arith.remui %v35, %v21 : index
+      %v37 = arith.muli %v36, %v22 : index
+      %v38 = arith.divui %v28, %v27 : index
+      %v39 = arith.remui %v38, %v25 : index
+      %v40 = arith.muli %v39, %v27 : index
+      %v41 = arith.addi %v31, %v34 : index
+      %v42 = arith.addi %v41, %v37 : index
+      %v43 = arith.addi %v42, %v40 : index
+      %v44 = arith.addi %v43, %v6 : index
+      %v45 = arith.remui %v44, %v12 : index
+      %v46 = arith.muli %v45, %v8 : index
+      %v47 = arith.divui %v43, %v12 : index
+      %v48 = arith.remui %v47, %v9 : index
+      %v49 = arith.muli %v48, %v12 : index
+      %v50 = arith.divui %v43, %v13 : index
+      %v51 = arith.remui %v50, %v9 : index
+      %v52 = arith.muli %v51, %v15 : index
+      %v53 = arith.divui %v43, %v14 : index
+      %v54 = arith.remui %v53, %v10 : index
+      %v55 = arith.muli %v54, %v13 : index
+      %v56 = arith.divui %v43, %v16 : index
+      %v57 = arith.remui %v56, %v10 : index
+      %v58 = arith.muli %v57, %v16 : index
+      %v59 = arith.divui %v43, %v17 : index
+      %v60 = arith.remui %v59, %v11 : index
+      %v61 = arith.muli %v60, %v17 : index
+      %v62 = arith.addi %v46, %v49 : index
+      %v63 = arith.addi %v62, %v52 : index
+      %v64 = arith.addi %v63, %v55 : index
+      %v65 = arith.addi %v64, %v58 : index
+      %v66 = arith.addi %v65, %v61 : index
+      %v67 = memref.load %v0[%v66] : memref<3810240xf32>
+      memref.store %v67, %v4[%v28] : memref<3810240xf32>
+    }
+    return
+  }
+}
+""",
+    '349979754535fc071daaebf2c9748c0425c641c3c6e024b0d3e7d0624c1ba205': """\
+module {
+  func.func @s24_archived_elementwise_in23(%v0: memref<3810240xf32>, %v1: memref<3810240xf32>, %v2: index, %v3: memref<3810240xf32>, %v4: memref<3810240xf32>, %v5: index) {
+    %v6 = arith.constant 0 : index
+    %v7 = arith.constant 1 : index
+    %v8 = arith.constant 1 : index
+    %v9 = arith.constant 3 : index
+    %v10 = arith.constant 32 : index
+    %v11 = arith.constant 49 : index
+    %v12 = arith.constant 96 : index
+    %v13 = arith.constant 810 : index
+    %v14 = arith.constant 1568 : index
+    %v15 = arith.constant 4704 : index
+    %v16 = arith.constant 0 : index
+    %v17 = arith.constant 1 : index
+    %v18 = arith.constant 1 : index
+    %v19 = arith.constant 7 : index
+    %v20 = arith.constant 9 : index
+    %v21 = arith.constant 10 : index
+    %v22 = arith.constant 96 : index
+    %v23 = arith.constant 672 : index
+    %v24 = arith.constant 4704 : index
+    %v25 = arith.constant 6048 : index
+    %v26 = arith.constant 42336 : index
+    %v27 = arith.constant 381024 : index
+    scf.for %v28 = %v16 to %v5 step %v17 {
+      %v29 = arith.addi %v28, %v16 : index
+      %v30 = arith.remui %v29, %v22 : index
+      %v31 = arith.muli %v30, %v18 : index
+      %v32 = arith.divui %v28, %v22 : index
+      %v33 = arith.remui %v32, %v19 : index
+      %v34 = arith.muli %v33, %v22 : index
+      %v35 = arith.divui %v28, %v23 : index
+      %v36 = arith.remui %v35, %v20 : index
+      %v37 = arith.muli %v36, %v24 : index
+      %v38 = arith.divui %v28, %v25 : index
+      %v39 = arith.remui %v38, %v19 : index
+      %v40 = arith.muli %v39, %v23 : index
+      %v41 = arith.divui %v28, %v26 : index
+      %v42 = arith.remui %v41, %v20 : index
+      %v43 = arith.muli %v42, %v26 : index
+      %v44 = arith.divui %v28, %v27 : index
+      %v45 = arith.remui %v44, %v21 : index
+      %v46 = arith.muli %v45, %v27 : index
+      %v47 = arith.addi %v31, %v34 : index
+      %v48 = arith.addi %v47, %v37 : index
+      %v49 = arith.addi %v48, %v40 : index
+      %v50 = arith.addi %v49, %v43 : index
+      %v51 = arith.addi %v50, %v46 : index
+      %v52 = arith.addi %v51, %v6 : index
+      %v53 = arith.remui %v52, %v10 : index
+      %v54 = arith.muli %v53, %v8 : index
+      %v55 = arith.divui %v51, %v10 : index
+      %v56 = arith.remui %v55, %v9 : index
+      %v57 = arith.muli %v56, %v14 : index
+      %v58 = arith.divui %v51, %v12 : index
+      %v59 = arith.remui %v58, %v11 : index
+      %v60 = arith.muli %v59, %v10 : index
+      %v61 = arith.divui %v51, %v15 : index
+      %v62 = arith.remui %v61, %v13 : index
+      %v63 = arith.muli %v62, %v15 : index
+      %v64 = arith.addi %v54, %v57 : index
+      %v65 = arith.addi %v64, %v60 : index
+      %v66 = arith.addi %v65, %v63 : index
+      %v67 = memref.load %v0[%v66] : memref<3810240xf32>
+      memref.store %v67, %v4[%v28] : memref<3810240xf32>
+    }
+    return
+  }
+}
+""",
+    '1a98a5e8dda393b637b4d20362b7e5d3c05340ac3ee9d589cf36f61aa991d130': """\
+module {
+  func.func @s40_archived_elementwise_in39(%v0: memref<1505280xf32>, %v1: memref<1505280xf32>, %v2: index, %v3: memref<1505280xf32>, %v4: memref<1505280xf32>, %v5: index) {
+    %v6 = arith.constant 0 : index
+    %v7 = arith.constant 1 : index
+    %v8 = arith.constant 1 : index
+    %v9 = arith.constant 4 : index
+    %v10 = arith.constant 7 : index
+    %v11 = arith.constant 10 : index
+    %v12 = arith.constant 192 : index
+    %v13 = arith.constant 1344 : index
+    %v14 = arith.constant 5376 : index
+    %v15 = arith.constant 9408 : index
+    %v16 = arith.constant 37632 : index
+    %v17 = arith.constant 150528 : index
+    %v18 = arith.constant 0 : index
+    %v19 = arith.constant 1 : index
+    %v20 = arith.constant 1 : index
+    %v21 = arith.constant 6 : index
+    %v22 = arith.constant 32 : index
+    %v23 = arith.constant 49 : index
+    %v24 = arith.constant 160 : index
+    %v25 = arith.constant 192 : index
+    %v26 = arith.constant 1568 : index
+    %v27 = arith.constant 9408 : index
+    scf.for %v28 = %v18 to %v5 step %v19 {
+      %v29 = arith.addi %v28, %v18 : index
+      %v30 = arith.remui %v29, %v22 : index
+      %v31 = arith.muli %v30, %v20 : index
+      %v32 = arith.divui %v28, %v22 : index
+      %v33 = arith.remui %v32, %v23 : index
+      %v34 = arith.muli %v33, %v25 : index
+      %v35 = arith.divui %v28, %v26 : index
+      %v36 = arith.remui %v35, %v21 : index
+      %v37 = arith.muli %v36, %v22 : index
+      %v38 = arith.divui %v28, %v27 : index
+      %v39 = arith.remui %v38, %v24 : index
+      %v40 = arith.muli %v39, %v27 : index
+      %v41 = arith.addi %v31, %v34 : index
+      %v42 = arith.addi %v41, %v37 : index
+      %v43 = arith.addi %v42, %v40 : index
+      %v44 = arith.addi %v43, %v6 : index
+      %v45 = arith.remui %v44, %v12 : index
+      %v46 = arith.muli %v45, %v8 : index
+      %v47 = arith.divui %v43, %v12 : index
+      %v48 = arith.remui %v47, %v10 : index
+      %v49 = arith.muli %v48, %v12 : index
+      %v50 = arith.divui %v43, %v13 : index
+      %v51 = arith.remui %v50, %v10 : index
+      %v52 = arith.muli %v51, %v14 : index
+      %v53 = arith.divui %v43, %v15 : index
+      %v54 = arith.remui %v53, %v9 : index
+      %v55 = arith.muli %v54, %v13 : index
+      %v56 = arith.divui %v43, %v16 : index
+      %v57 = arith.remui %v56, %v9 : index
+      %v58 = arith.muli %v57, %v16 : index
+      %v59 = arith.divui %v43, %v17 : index
+      %v60 = arith.remui %v59, %v11 : index
+      %v61 = arith.muli %v60, %v17 : index
+      %v62 = arith.addi %v46, %v49 : index
+      %v63 = arith.addi %v62, %v52 : index
+      %v64 = arith.addi %v63, %v55 : index
+      %v65 = arith.addi %v64, %v58 : index
+      %v66 = arith.addi %v65, %v61 : index
+      %v67 = memref.load %v0[%v66] : memref<1505280xf32>
+      memref.store %v67, %v4[%v28] : memref<1505280xf32>
+    }
+    return
+  }
+}
+""",
+    '622618416ca4a5d4a9d04d408c8d97cf29dfa08ef2aed5178896ac4b59780f07': """\
+module {
+  func.func @s43_archived_elementwise_in42(%v0: memref<1505280xf32>, %v1: memref<1505280xf32>, %v2: index, %v3: memref<1505280xf32>, %v4: memref<1505280xf32>, %v5: memref<1505280xf32>, %v6: index) {
+    %v7 = arith.constant 0 : index
+    %v8 = arith.constant 1 : index
+    %v9 = arith.constant 1 : index
+    %v10 = arith.constant 6 : index
+    %v11 = arith.constant 32 : index
+    %v12 = arith.constant 49 : index
+    %v13 = arith.constant 160 : index
+    %v14 = arith.constant 192 : index
+    %v15 = arith.constant 1568 : index
+    %v16 = arith.constant 9408 : index
+    %v17 = arith.constant 0 : index
+    %v18 = arith.constant 1 : index
+    %v19 = arith.constant 1 : index
+    %v20 = arith.constant 4 : index
+    %v21 = arith.constant 7 : index
+    %v22 = arith.constant 10 : index
+    %v23 = arith.constant 192 : index
+    %v24 = arith.constant 1344 : index
+    %v25 = arith.constant 5376 : index
+    %v26 = arith.constant 9408 : index
+    %v27 = arith.constant 37632 : index
+    %v28 = arith.constant 150528 : index
+    scf.for %v29 = %v17 to %v6 step %v18 {
+      %v30 = arith.addi %v29, %v17 : index
+      %v31 = arith.remui %v30, %v23 : index
+      %v32 = arith.muli %v31, %v19 : index
+      %v33 = arith.divui %v29, %v23 : index
+      %v34 = arith.remui %v33, %v21 : index
+      %v35 = arith.muli %v34, %v23 : index
+      %v36 = arith.divui %v29, %v24 : index
+      %v37 = arith.remui %v36, %v20 : index
+      %v38 = arith.muli %v37, %v26 : index
+      %v39 = arith.divui %v29, %v25 : index
+      %v40 = arith.remui %v39, %v21 : index
+      %v41 = arith.muli %v40, %v24 : index
+      %v42 = arith.divui %v29, %v27 : index
+      %v43 = arith.remui %v42, %v20 : index
+      %v44 = arith.muli %v43, %v27 : index
+      %v45 = arith.divui %v29, %v28 : index
+      %v46 = arith.remui %v45, %v22 : index
+      %v47 = arith.muli %v46, %v28 : index
+      %v48 = arith.addi %v32, %v35 : index
+      %v49 = arith.addi %v48, %v38 : index
+      %v50 = arith.addi %v49, %v41 : index
+      %v51 = arith.addi %v50, %v44 : index
+      %v52 = arith.addi %v51, %v47 : index
+      %v53 = arith.addi %v52, %v7 : index
+      %v54 = arith.remui %v53, %v11 : index
+      %v55 = arith.muli %v54, %v9 : index
+      %v56 = arith.divui %v52, %v11 : index
+      %v57 = arith.remui %v56, %v10 : index
+      %v58 = arith.muli %v57, %v15 : index
+      %v59 = arith.divui %v52, %v14 : index
+      %v60 = arith.remui %v59, %v12 : index
+      %v61 = arith.muli %v60, %v11 : index
+      %v62 = arith.divui %v52, %v16 : index
+      %v63 = arith.remui %v62, %v13 : index
+      %v64 = arith.muli %v63, %v16 : index
+      %v65 = arith.addi %v55, %v58 : index
+      %v66 = arith.addi %v65, %v61 : index
+      %v67 = arith.addi %v66, %v64 : index
+      %v68 = memref.load %v0[%v67] : memref<1505280xf32>
+      %v69 = memref.load %v4[%v29] : memref<1505280xf32>
+      %v70 = memref.load %v4[%v29] : memref<1505280xf32>
+      %v71 = arith.addf %v70, %v68 : f32
+      memref.store %v71, %v5[%v29] : memref<1505280xf32>
+    }
+    return
+  }
+}
+""",
+    'e006178a7f688d42ceaadbfa46c1d5679cbe7741d0d8c25570dd32a089a97e90': """\
+module {
+  func.func @s55_archived_elementwise_in54(%v0: memref<2352000xf32>, %v1: memref<2352000xf32>, %v2: index, %v3: memref<2352000xf32>, %v4: memref<2352000xf32>, %v5: index) {
+    %v6 = arith.constant 0 : index
+    %v7 = arith.constant 1 : index
+    %v8 = arith.constant 1 : index
+    %v9 = arith.constant 5 : index
+    %v10 = arith.constant 7 : index
+    %v11 = arith.constant 10 : index
+    %v12 = arith.constant 192 : index
+    %v13 = arith.constant 1344 : index
+    %v14 = arith.constant 6720 : index
+    %v15 = arith.constant 9408 : index
+    %v16 = arith.constant 47040 : index
+    %v17 = arith.constant 235200 : index
+    %v18 = arith.constant 0 : index
+    %v19 = arith.constant 1 : index
+    %v20 = arith.constant 1 : index
+    %v21 = arith.constant 6 : index
+    %v22 = arith.constant 32 : index
+    %v23 = arith.constant 49 : index
+    %v24 = arith.constant 192 : index
+    %v25 = arith.constant 250 : index
+    %v26 = arith.constant 1568 : index
+    %v27 = arith.constant 9408 : index
+    scf.for %v28 = %v18 to %v5 step %v19 {
+      %v29 = arith.addi %v28, %v18 : index
+      %v30 = arith.remui %v29, %v22 : index
+      %v31 = arith.muli %v30, %v20 : index
+      %v32 = arith.divui %v28, %v22 : index
+      %v33 = arith.remui %v32, %v23 : index
+      %v34 = arith.muli %v33, %v24 : index
+      %v35 = arith.divui %v28, %v26 : index
+      %v36 = arith.remui %v35, %v21 : index
+      %v37 = arith.muli %v36, %v22 : index
+      %v38 = arith.divui %v28, %v27 : index
+      %v39 = arith.remui %v38, %v25 : index
+      %v40 = arith.muli %v39, %v27 : index
+      %v41 = arith.addi %v31, %v34 : index
+      %v42 = arith.addi %v41, %v37 : index
+      %v43 = arith.addi %v42, %v40 : index
+      %v44 = arith.addi %v43, %v6 : index
+      %v45 = arith.remui %v44, %v12 : index
+      %v46 = arith.muli %v45, %v8 : index
+      %v47 = arith.divui %v43, %v12 : index
+      %v48 = arith.remui %v47, %v10 : index
+      %v49 = arith.muli %v48, %v12 : index
+      %v50 = arith.divui %v43, %v13 : index
+      %v51 = arith.remui %v50, %v10 : index
+      %v52 = arith.muli %v51, %v14 : index
+      %v53 = arith.divui %v43, %v15 : index
+      %v54 = arith.remui %v53, %v9 : index
+      %v55 = arith.muli %v54, %v13 : index
+      %v56 = arith.divui %v43, %v16 : index
+      %v57 = arith.remui %v56, %v9 : index
+      %v58 = arith.muli %v57, %v16 : index
+      %v59 = arith.divui %v43, %v17 : index
+      %v60 = arith.remui %v59, %v11 : index
+      %v61 = arith.muli %v60, %v17 : index
+      %v62 = arith.addi %v46, %v49 : index
+      %v63 = arith.addi %v62, %v52 : index
+      %v64 = arith.addi %v63, %v55 : index
+      %v65 = arith.addi %v64, %v58 : index
+      %v66 = arith.addi %v65, %v61 : index
+      %v67 = memref.load %v0[%v66] : memref<2352000xf32>
+      memref.store %v67, %v4[%v28] : memref<2352000xf32>
+    }
+    return
+  }
+}
+""",
+    'fcf9c2bc208434a1197289b6032eb7222fccc253cff3e95d5e755d48d2e7c011': """\
+module {
+  func.func @s58_archived_elementwise_in57(%v0: memref<2352000xf32>, %v1: memref<2352000xf32>, %v2: index, %v3: memref<2352000xf32>, %v4: memref<2352000xf32>, %v5: index) {
+    %v6 = arith.constant 0 : index
+    %v7 = arith.constant 1 : index
+    %v8 = arith.constant 1 : index
+    %v9 = arith.constant 6 : index
+    %v10 = arith.constant 32 : index
+    %v11 = arith.constant 49 : index
+    %v12 = arith.constant 192 : index
+    %v13 = arith.constant 250 : index
+    %v14 = arith.constant 1568 : index
+    %v15 = arith.constant 9408 : index
+    %v16 = arith.constant 0 : index
+    %v17 = arith.constant 1 : index
+    %v18 = arith.constant 1 : index
+    %v19 = arith.constant 5 : index
+    %v20 = arith.constant 7 : index
+    %v21 = arith.constant 10 : index
+    %v22 = arith.constant 192 : index
+    %v23 = arith.constant 1344 : index
+    %v24 = arith.constant 6720 : index
+    %v25 = arith.constant 9408 : index
+    %v26 = arith.constant 47040 : index
+    %v27 = arith.constant 235200 : index
+    scf.for %v28 = %v16 to %v5 step %v17 {
+      %v29 = arith.addi %v28, %v16 : index
+      %v30 = arith.remui %v29, %v22 : index
+      %v31 = arith.muli %v30, %v18 : index
+      %v32 = arith.divui %v28, %v22 : index
+      %v33 = arith.remui %v32, %v20 : index
+      %v34 = arith.muli %v33, %v22 : index
+      %v35 = arith.divui %v28, %v23 : index
+      %v36 = arith.remui %v35, %v19 : index
+      %v37 = arith.muli %v36, %v25 : index
+      %v38 = arith.divui %v28, %v24 : index
+      %v39 = arith.remui %v38, %v20 : index
+      %v40 = arith.muli %v39, %v23 : index
+      %v41 = arith.divui %v28, %v26 : index
+      %v42 = arith.remui %v41, %v19 : index
+      %v43 = arith.muli %v42, %v26 : index
+      %v44 = arith.divui %v28, %v27 : index
+      %v45 = arith.remui %v44, %v21 : index
+      %v46 = arith.muli %v45, %v27 : index
+      %v47 = arith.addi %v31, %v34 : index
+      %v48 = arith.addi %v47, %v37 : index
+      %v49 = arith.addi %v48, %v40 : index
+      %v50 = arith.addi %v49, %v43 : index
+      %v51 = arith.addi %v50, %v46 : index
+      %v52 = arith.addi %v51, %v6 : index
+      %v53 = arith.remui %v52, %v10 : index
+      %v54 = arith.muli %v53, %v8 : index
+      %v55 = arith.divui %v51, %v10 : index
+      %v56 = arith.remui %v55, %v9 : index
+      %v57 = arith.muli %v56, %v14 : index
+      %v58 = arith.divui %v51, %v12 : index
+      %v59 = arith.remui %v58, %v11 : index
+      %v60 = arith.muli %v59, %v10 : index
+      %v61 = arith.divui %v51, %v15 : index
+      %v62 = arith.remui %v61, %v13 : index
+      %v63 = arith.muli %v62, %v15 : index
+      %v64 = arith.addi %v54, %v57 : index
+      %v65 = arith.addi %v64, %v60 : index
+      %v66 = arith.addi %v65, %v63 : index
+      %v67 = memref.load %v0[%v66] : memref<2352000xf32>
+      memref.store %v67, %v4[%v28] : memref<2352000xf32>
+    }
+    return
+  }
+}
+""",
+    '881d525bb3e7ccfbe11818754bad88d21c3920b2fe9125d77efea0952cb8bed5': """\
+module {
+  func.func @s74_archived_elementwise_in73(%v0: memref<752640xf32>, %v1: memref<752640xf32>, %v2: index, %v3: memref<752640xf32>, %v4: memref<752640xf32>, %v5: index) {
+    %v6 = arith.constant 0 : index
+    %v7 = arith.constant 1 : index
+    %v8 = arith.constant 1 : index
+    %v9 = arith.constant 2 : index
+    %v10 = arith.constant 7 : index
+    %v11 = arith.constant 10 : index
+    %v12 = arith.constant 384 : index
+    %v13 = arith.constant 2688 : index
+    %v14 = arith.constant 5376 : index
+    %v15 = arith.constant 18816 : index
+    %v16 = arith.constant 37632 : index
+    %v17 = arith.constant 75264 : index
+    %v18 = arith.constant 0 : index
+    %v19 = arith.constant 1 : index
+    %v20 = arith.constant 1 : index
+    %v21 = arith.constant 12 : index
+    %v22 = arith.constant 32 : index
+    %v23 = arith.constant 40 : index
+    %v24 = arith.constant 49 : index
+    %v25 = arith.constant 384 : index
+    %v26 = arith.constant 1568 : index
+    %v27 = arith.constant 18816 : index
+    scf.for %v28 = %v18 to %v5 step %v19 {
+      %v29 = arith.addi %v28, %v18 : index
+      %v30 = arith.remui %v29, %v22 : index
+      %v31 = arith.muli %v30, %v20 : index
+      %v32 = arith.divui %v28, %v22 : index
+      %v33 = arith.remui %v32, %v24 : index
+      %v34 = arith.muli %v33, %v25 : index
+      %v35 = arith.divui %v28, %v26 : index
+      %v36 = arith.remui %v35, %v21 : index
+      %v37 = arith.muli %v36, %v22 : index
+      %v38 = arith.divui %v28, %v27 : index
+      %v39 = arith.remui %v38, %v23 : index
+      %v40 = arith.muli %v39, %v27 : index
+      %v41 = arith.addi %v31, %v34 : index
+      %v42 = arith.addi %v41, %v37 : index
+      %v43 = arith.addi %v42, %v40 : index
+      %v44 = arith.addi %v43, %v6 : index
+      %v45 = arith.remui %v44, %v12 : index
+      %v46 = arith.muli %v45, %v8 : index
+      %v47 = arith.divui %v43, %v12 : index
+      %v48 = arith.remui %v47, %v10 : index
+      %v49 = arith.muli %v48, %v12 : index
+      %v50 = arith.divui %v43, %v13 : index
+      %v51 = arith.remui %v50, %v10 : index
+      %v52 = arith.muli %v51, %v14 : index
+      %v53 = arith.divui %v43, %v15 : index
+      %v54 = arith.remui %v53, %v9 : index
+      %v55 = arith.muli %v54, %v13 : index
+      %v56 = arith.divui %v43, %v16 : index
+      %v57 = arith.remui %v56, %v9 : index
+      %v58 = arith.muli %v57, %v16 : index
+      %v59 = arith.divui %v43, %v17 : index
+      %v60 = arith.remui %v59, %v11 : index
+      %v61 = arith.muli %v60, %v17 : index
+      %v62 = arith.addi %v46, %v49 : index
+      %v63 = arith.addi %v62, %v52 : index
+      %v64 = arith.addi %v63, %v55 : index
+      %v65 = arith.addi %v64, %v58 : index
+      %v66 = arith.addi %v65, %v61 : index
+      %v67 = memref.load %v0[%v66] : memref<752640xf32>
+      memref.store %v67, %v4[%v28] : memref<752640xf32>
+    }
+    return
+  }
+}
+""",
+    '73358169192284df43bed7ea36239b92c3efa435418f3d0d266021b6eb2fc46e': """\
+module {
+  func.func @s77_archived_elementwise_in76(%v0: memref<752640xf32>, %v1: memref<752640xf32>, %v2: index, %v3: memref<752640xf32>, %v4: memref<752640xf32>, %v5: memref<752640xf32>, %v6: index) {
+    %v7 = arith.constant 0 : index
+    %v8 = arith.constant 1 : index
+    %v9 = arith.constant 1 : index
+    %v10 = arith.constant 12 : index
+    %v11 = arith.constant 32 : index
+    %v12 = arith.constant 40 : index
+    %v13 = arith.constant 49 : index
+    %v14 = arith.constant 384 : index
+    %v15 = arith.constant 1568 : index
+    %v16 = arith.constant 18816 : index
+    %v17 = arith.constant 0 : index
+    %v18 = arith.constant 1 : index
+    %v19 = arith.constant 1 : index
+    %v20 = arith.constant 2 : index
+    %v21 = arith.constant 7 : index
+    %v22 = arith.constant 10 : index
+    %v23 = arith.constant 384 : index
+    %v24 = arith.constant 2688 : index
+    %v25 = arith.constant 5376 : index
+    %v26 = arith.constant 18816 : index
+    %v27 = arith.constant 37632 : index
+    %v28 = arith.constant 75264 : index
+    scf.for %v29 = %v17 to %v6 step %v18 {
+      %v30 = arith.addi %v29, %v17 : index
+      %v31 = arith.remui %v30, %v23 : index
+      %v32 = arith.muli %v31, %v19 : index
+      %v33 = arith.divui %v29, %v23 : index
+      %v34 = arith.remui %v33, %v21 : index
+      %v35 = arith.muli %v34, %v23 : index
+      %v36 = arith.divui %v29, %v24 : index
+      %v37 = arith.remui %v36, %v20 : index
+      %v38 = arith.muli %v37, %v26 : index
+      %v39 = arith.divui %v29, %v25 : index
+      %v40 = arith.remui %v39, %v21 : index
+      %v41 = arith.muli %v40, %v24 : index
+      %v42 = arith.divui %v29, %v27 : index
+      %v43 = arith.remui %v42, %v20 : index
+      %v44 = arith.muli %v43, %v27 : index
+      %v45 = arith.divui %v29, %v28 : index
+      %v46 = arith.remui %v45, %v22 : index
+      %v47 = arith.muli %v46, %v28 : index
+      %v48 = arith.addi %v32, %v35 : index
+      %v49 = arith.addi %v48, %v38 : index
+      %v50 = arith.addi %v49, %v41 : index
+      %v51 = arith.addi %v50, %v44 : index
+      %v52 = arith.addi %v51, %v47 : index
+      %v53 = arith.addi %v52, %v7 : index
+      %v54 = arith.remui %v53, %v11 : index
+      %v55 = arith.muli %v54, %v9 : index
+      %v56 = arith.divui %v52, %v11 : index
+      %v57 = arith.remui %v56, %v10 : index
+      %v58 = arith.muli %v57, %v15 : index
+      %v59 = arith.divui %v52, %v14 : index
+      %v60 = arith.remui %v59, %v13 : index
+      %v61 = arith.muli %v60, %v11 : index
+      %v62 = arith.divui %v52, %v16 : index
+      %v63 = arith.remui %v62, %v12 : index
+      %v64 = arith.muli %v63, %v16 : index
+      %v65 = arith.addi %v55, %v58 : index
+      %v66 = arith.addi %v65, %v61 : index
+      %v67 = arith.addi %v66, %v64 : index
+      %v68 = memref.load %v0[%v67] : memref<752640xf32>
+      %v69 = memref.load %v4[%v29] : memref<752640xf32>
+      %v70 = memref.load %v4[%v29] : memref<752640xf32>
+      %v71 = arith.addf %v70, %v68 : f32
+      memref.store %v71, %v5[%v29] : memref<752640xf32>
+    }
+    return
+  }
+}
+""",
+    '54b1515a4771ad10ce0de91138e73a5a3ee32b46350d8d2deab94f7d03322f96': """\
+module {
+  func.func @s89_archived_elementwise_in88(%v0: memref<1693440xf32>, %v1: memref<1693440xf32>, %v2: index, %v3: memref<1693440xf32>, %v4: memref<1693440xf32>, %v5: index) {
+    %v6 = arith.constant 0 : index
+    %v7 = arith.constant 1 : index
+    %v8 = arith.constant 1 : index
+    %v9 = arith.constant 3 : index
+    %v10 = arith.constant 7 : index
+    %v11 = arith.constant 10 : index
+    %v12 = arith.constant 384 : index
+    %v13 = arith.constant 2688 : index
+    %v14 = arith.constant 8064 : index
+    %v15 = arith.constant 18816 : index
+    %v16 = arith.constant 56448 : index
+    %v17 = arith.constant 169344 : index
+    %v18 = arith.constant 0 : index
+    %v19 = arith.constant 1 : index
+    %v20 = arith.constant 1 : index
+    %v21 = arith.constant 12 : index
+    %v22 = arith.constant 32 : index
+    %v23 = arith.constant 49 : index
+    %v24 = arith.constant 90 : index
+    %v25 = arith.constant 384 : index
+    %v26 = arith.constant 1568 : index
+    %v27 = arith.constant 18816 : index
+    scf.for %v28 = %v18 to %v5 step %v19 {
+      %v29 = arith.addi %v28, %v18 : index
+      %v30 = arith.remui %v29, %v22 : index
+      %v31 = arith.muli %v30, %v20 : index
+      %v32 = arith.divui %v28, %v22 : index
+      %v33 = arith.remui %v32, %v23 : index
+      %v34 = arith.muli %v33, %v25 : index
+      %v35 = arith.divui %v28, %v26 : index
+      %v36 = arith.remui %v35, %v21 : index
+      %v37 = arith.muli %v36, %v22 : index
+      %v38 = arith.divui %v28, %v27 : index
+      %v39 = arith.remui %v38, %v24 : index
+      %v40 = arith.muli %v39, %v27 : index
+      %v41 = arith.addi %v31, %v34 : index
+      %v42 = arith.addi %v41, %v37 : index
+      %v43 = arith.addi %v42, %v40 : index
+      %v44 = arith.addi %v43, %v6 : index
+      %v45 = arith.remui %v44, %v12 : index
+      %v46 = arith.muli %v45, %v8 : index
+      %v47 = arith.divui %v43, %v12 : index
+      %v48 = arith.remui %v47, %v10 : index
+      %v49 = arith.muli %v48, %v12 : index
+      %v50 = arith.divui %v43, %v13 : index
+      %v51 = arith.remui %v50, %v10 : index
+      %v52 = arith.muli %v51, %v14 : index
+      %v53 = arith.divui %v43, %v15 : index
+      %v54 = arith.remui %v53, %v9 : index
+      %v55 = arith.muli %v54, %v13 : index
+      %v56 = arith.divui %v43, %v16 : index
+      %v57 = arith.remui %v56, %v9 : index
+      %v58 = arith.muli %v57, %v16 : index
+      %v59 = arith.divui %v43, %v17 : index
+      %v60 = arith.remui %v59, %v11 : index
+      %v61 = arith.muli %v60, %v17 : index
+      %v62 = arith.addi %v46, %v49 : index
+      %v63 = arith.addi %v62, %v52 : index
+      %v64 = arith.addi %v63, %v55 : index
+      %v65 = arith.addi %v64, %v58 : index
+      %v66 = arith.addi %v65, %v61 : index
+      %v67 = memref.load %v0[%v66] : memref<1693440xf32>
+      memref.store %v67, %v4[%v28] : memref<1693440xf32>
+    }
+    return
+  }
+}
+""",
+    '53e589f0cc3c731dec2f1070f9ed5e42680a93f000d45dd1fc26f6ce552dea91': """\
+module {
+  func.func @s92_archived_elementwise_in91(%v0: memref<1693440xf32>, %v1: memref<1693440xf32>, %v2: index, %v3: memref<1693440xf32>, %v4: memref<1693440xf32>, %v5: index) {
+    %v6 = arith.constant 0 : index
+    %v7 = arith.constant 1 : index
+    %v8 = arith.constant 1 : index
+    %v9 = arith.constant 12 : index
+    %v10 = arith.constant 32 : index
+    %v11 = arith.constant 49 : index
+    %v12 = arith.constant 90 : index
+    %v13 = arith.constant 384 : index
+    %v14 = arith.constant 1568 : index
+    %v15 = arith.constant 18816 : index
+    %v16 = arith.constant 0 : index
+    %v17 = arith.constant 1 : index
+    %v18 = arith.constant 1 : index
+    %v19 = arith.constant 3 : index
+    %v20 = arith.constant 7 : index
+    %v21 = arith.constant 10 : index
+    %v22 = arith.constant 384 : index
+    %v23 = arith.constant 2688 : index
+    %v24 = arith.constant 8064 : index
+    %v25 = arith.constant 18816 : index
+    %v26 = arith.constant 56448 : index
+    %v27 = arith.constant 169344 : index
+    scf.for %v28 = %v16 to %v5 step %v17 {
+      %v29 = arith.addi %v28, %v16 : index
+      %v30 = arith.remui %v29, %v22 : index
+      %v31 = arith.muli %v30, %v18 : index
+      %v32 = arith.divui %v28, %v22 : index
+      %v33 = arith.remui %v32, %v20 : index
+      %v34 = arith.muli %v33, %v22 : index
+      %v35 = arith.divui %v28, %v23 : index
+      %v36 = arith.remui %v35, %v19 : index
+      %v37 = arith.muli %v36, %v25 : index
+      %v38 = arith.divui %v28, %v24 : index
+      %v39 = arith.remui %v38, %v20 : index
+      %v40 = arith.muli %v39, %v23 : index
+      %v41 = arith.divui %v28, %v26 : index
+      %v42 = arith.remui %v41, %v19 : index
+      %v43 = arith.muli %v42, %v26 : index
+      %v44 = arith.divui %v28, %v27 : index
+      %v45 = arith.remui %v44, %v21 : index
+      %v46 = arith.muli %v45, %v27 : index
+      %v47 = arith.addi %v31, %v34 : index
+      %v48 = arith.addi %v47, %v37 : index
+      %v49 = arith.addi %v48, %v40 : index
+      %v50 = arith.addi %v49, %v43 : index
+      %v51 = arith.addi %v50, %v46 : index
+      %v52 = arith.addi %v51, %v6 : index
+      %v53 = arith.remui %v52, %v10 : index
+      %v54 = arith.muli %v53, %v8 : index
+      %v55 = arith.divui %v51, %v10 : index
+      %v56 = arith.remui %v55, %v9 : index
+      %v57 = arith.muli %v56, %v14 : index
+      %v58 = arith.divui %v51, %v13 : index
+      %v59 = arith.remui %v58, %v11 : index
+      %v60 = arith.muli %v59, %v10 : index
+      %v61 = arith.divui %v51, %v15 : index
+      %v62 = arith.remui %v61, %v12 : index
+      %v63 = arith.muli %v62, %v15 : index
+      %v64 = arith.addi %v54, %v57 : index
+      %v65 = arith.addi %v64, %v60 : index
+      %v66 = arith.addi %v65, %v63 : index
+      %v67 = memref.load %v0[%v66] : memref<1693440xf32>
+      memref.store %v67, %v4[%v28] : memref<1693440xf32>
+    }
+    return
+  }
+}
+""",
+    'edb930626e8b43636632ce0f25869c80c60fcfab8cd1ddb9ce78fd26bf4453c4': """\
+module {
+  func.func @s104_archived_elementwise_in103(%v0: memref<752640xf32>, %v1: memref<752640xf32>, %v2: index, %v3: memref<752640xf32>, %v4: memref<752640xf32>, %v5: index) {
+    %v6 = arith.constant 0 : index
+    %v7 = arith.constant 1 : index
+    %v8 = arith.constant 1 : index
+    %v9 = arith.constant 2 : index
+    %v10 = arith.constant 7 : index
+    %v11 = arith.constant 10 : index
+    %v12 = arith.constant 384 : index
+    %v13 = arith.constant 2688 : index
+    %v14 = arith.constant 5376 : index
+    %v15 = arith.constant 18816 : index
+    %v16 = arith.constant 37632 : index
+    %v17 = arith.constant 75264 : index
+    %v18 = arith.constant 0 : index
+    %v19 = arith.constant 1 : index
+    %v20 = arith.constant 1 : index
+    %v21 = arith.constant 12 : index
+    %v22 = arith.constant 32 : index
+    %v23 = arith.constant 40 : index
+    %v24 = arith.constant 49 : index
+    %v25 = arith.constant 384 : index
+    %v26 = arith.constant 1568 : index
+    %v27 = arith.constant 18816 : index
+    scf.for %v28 = %v18 to %v5 step %v19 {
+      %v29 = arith.addi %v28, %v18 : index
+      %v30 = arith.remui %v29, %v22 : index
+      %v31 = arith.muli %v30, %v20 : index
+      %v32 = arith.divui %v28, %v22 : index
+      %v33 = arith.remui %v32, %v24 : index
+      %v34 = arith.muli %v33, %v25 : index
+      %v35 = arith.divui %v28, %v26 : index
+      %v36 = arith.remui %v35, %v21 : index
+      %v37 = arith.muli %v36, %v22 : index
+      %v38 = arith.divui %v28, %v27 : index
+      %v39 = arith.remui %v38, %v23 : index
+      %v40 = arith.muli %v39, %v27 : index
+      %v41 = arith.addi %v31, %v34 : index
+      %v42 = arith.addi %v41, %v37 : index
+      %v43 = arith.addi %v42, %v40 : index
+      %v44 = arith.addi %v43, %v6 : index
+      %v45 = arith.remui %v44, %v12 : index
+      %v46 = arith.muli %v45, %v8 : index
+      %v47 = arith.divui %v43, %v12 : index
+      %v48 = arith.remui %v47, %v10 : index
+      %v49 = arith.muli %v48, %v12 : index
+      %v50 = arith.divui %v43, %v13 : index
+      %v51 = arith.remui %v50, %v10 : index
+      %v52 = arith.muli %v51, %v14 : index
+      %v53 = arith.divui %v43, %v15 : index
+      %v54 = arith.remui %v53, %v9 : index
+      %v55 = arith.muli %v54, %v13 : index
+      %v56 = arith.divui %v43, %v16 : index
+      %v57 = arith.remui %v56, %v9 : index
+      %v58 = arith.muli %v57, %v16 : index
+      %v59 = arith.divui %v43, %v17 : index
+      %v60 = arith.remui %v59, %v11 : index
+      %v61 = arith.muli %v60, %v17 : index
+      %v62 = arith.addi %v46, %v49 : index
+      %v63 = arith.addi %v62, %v52 : index
+      %v64 = arith.addi %v63, %v55 : index
+      %v65 = arith.addi %v64, %v58 : index
+      %v66 = arith.addi %v65, %v61 : index
+      %v67 = memref.load %v0[%v66] : memref<752640xf32>
+      memref.store %v67, %v4[%v28] : memref<752640xf32>
+    }
+    return
+  }
+}
+""",
+    '205af4e5176b4a6ba51529f17933b2470f0df072ba0a8bffac227f8744897552': """\
+module {
+  func.func @s107_archived_elementwise_in106(%v0: memref<752640xf32>, %v1: memref<752640xf32>, %v2: index, %v3: memref<752640xf32>, %v4: memref<752640xf32>, %v5: memref<752640xf32>, %v6: index) {
+    %v7 = arith.constant 0 : index
+    %v8 = arith.constant 1 : index
+    %v9 = arith.constant 1 : index
+    %v10 = arith.constant 12 : index
+    %v11 = arith.constant 32 : index
+    %v12 = arith.constant 40 : index
+    %v13 = arith.constant 49 : index
+    %v14 = arith.constant 384 : index
+    %v15 = arith.constant 1568 : index
+    %v16 = arith.constant 18816 : index
+    %v17 = arith.constant 0 : index
+    %v18 = arith.constant 1 : index
+    %v19 = arith.constant 1 : index
+    %v20 = arith.constant 2 : index
+    %v21 = arith.constant 7 : index
+    %v22 = arith.constant 10 : index
+    %v23 = arith.constant 384 : index
+    %v24 = arith.constant 2688 : index
+    %v25 = arith.constant 5376 : index
+    %v26 = arith.constant 18816 : index
+    %v27 = arith.constant 37632 : index
+    %v28 = arith.constant 75264 : index
+    scf.for %v29 = %v17 to %v6 step %v18 {
+      %v30 = arith.addi %v29, %v17 : index
+      %v31 = arith.remui %v30, %v23 : index
+      %v32 = arith.muli %v31, %v19 : index
+      %v33 = arith.divui %v29, %v23 : index
+      %v34 = arith.remui %v33, %v21 : index
+      %v35 = arith.muli %v34, %v23 : index
+      %v36 = arith.divui %v29, %v24 : index
+      %v37 = arith.remui %v36, %v20 : index
+      %v38 = arith.muli %v37, %v26 : index
+      %v39 = arith.divui %v29, %v25 : index
+      %v40 = arith.remui %v39, %v21 : index
+      %v41 = arith.muli %v40, %v24 : index
+      %v42 = arith.divui %v29, %v27 : index
+      %v43 = arith.remui %v42, %v20 : index
+      %v44 = arith.muli %v43, %v27 : index
+      %v45 = arith.divui %v29, %v28 : index
+      %v46 = arith.remui %v45, %v22 : index
+      %v47 = arith.muli %v46, %v28 : index
+      %v48 = arith.addi %v32, %v35 : index
+      %v49 = arith.addi %v48, %v38 : index
+      %v50 = arith.addi %v49, %v41 : index
+      %v51 = arith.addi %v50, %v44 : index
+      %v52 = arith.addi %v51, %v47 : index
+      %v53 = arith.addi %v52, %v7 : index
+      %v54 = arith.remui %v53, %v11 : index
+      %v55 = arith.muli %v54, %v9 : index
+      %v56 = arith.divui %v52, %v11 : index
+      %v57 = arith.remui %v56, %v10 : index
+      %v58 = arith.muli %v57, %v15 : index
+      %v59 = arith.divui %v52, %v14 : index
+      %v60 = arith.remui %v59, %v13 : index
+      %v61 = arith.muli %v60, %v11 : index
+      %v62 = arith.divui %v52, %v16 : index
+      %v63 = arith.remui %v62, %v12 : index
+      %v64 = arith.muli %v63, %v16 : index
+      %v65 = arith.addi %v55, %v58 : index
+      %v66 = arith.addi %v65, %v61 : index
+      %v67 = arith.addi %v66, %v64 : index
+      %v68 = memref.load %v0[%v67] : memref<752640xf32>
+      %v69 = memref.load %v4[%v29] : memref<752640xf32>
+      %v70 = memref.load %v4[%v29] : memref<752640xf32>
+      %v71 = arith.addf %v70, %v68 : f32
+      memref.store %v71, %v5[%v29] : memref<752640xf32>
+    }
+    return
+  }
+}
+""",
+    'cb2c5b4f4eed89ad71e3e0fdd73cf311340fd1d97c0417f51986adebb87118c9': """\
+module {
+  func.func @s119_archived_elementwise_in118(%v0: memref<1693440xf32>, %v1: memref<1693440xf32>, %v2: index, %v3: memref<1693440xf32>, %v4: memref<1693440xf32>, %v5: index) {
+    %v6 = arith.constant 0 : index
+    %v7 = arith.constant 1 : index
+    %v8 = arith.constant 1 : index
+    %v9 = arith.constant 3 : index
+    %v10 = arith.constant 7 : index
+    %v11 = arith.constant 10 : index
+    %v12 = arith.constant 384 : index
+    %v13 = arith.constant 2688 : index
+    %v14 = arith.constant 8064 : index
+    %v15 = arith.constant 18816 : index
+    %v16 = arith.constant 56448 : index
+    %v17 = arith.constant 169344 : index
+    %v18 = arith.constant 0 : index
+    %v19 = arith.constant 1 : index
+    %v20 = arith.constant 1 : index
+    %v21 = arith.constant 12 : index
+    %v22 = arith.constant 32 : index
+    %v23 = arith.constant 49 : index
+    %v24 = arith.constant 90 : index
+    %v25 = arith.constant 384 : index
+    %v26 = arith.constant 1568 : index
+    %v27 = arith.constant 18816 : index
+    scf.for %v28 = %v18 to %v5 step %v19 {
+      %v29 = arith.addi %v28, %v18 : index
+      %v30 = arith.remui %v29, %v22 : index
+      %v31 = arith.muli %v30, %v20 : index
+      %v32 = arith.divui %v28, %v22 : index
+      %v33 = arith.remui %v32, %v23 : index
+      %v34 = arith.muli %v33, %v25 : index
+      %v35 = arith.divui %v28, %v26 : index
+      %v36 = arith.remui %v35, %v21 : index
+      %v37 = arith.muli %v36, %v22 : index
+      %v38 = arith.divui %v28, %v27 : index
+      %v39 = arith.remui %v38, %v24 : index
+      %v40 = arith.muli %v39, %v27 : index
+      %v41 = arith.addi %v31, %v34 : index
+      %v42 = arith.addi %v41, %v37 : index
+      %v43 = arith.addi %v42, %v40 : index
+      %v44 = arith.addi %v43, %v6 : index
+      %v45 = arith.remui %v44, %v12 : index
+      %v46 = arith.muli %v45, %v8 : index
+      %v47 = arith.divui %v43, %v12 : index
+      %v48 = arith.remui %v47, %v10 : index
+      %v49 = arith.muli %v48, %v12 : index
+      %v50 = arith.divui %v43, %v13 : index
+      %v51 = arith.remui %v50, %v10 : index
+      %v52 = arith.muli %v51, %v14 : index
+      %v53 = arith.divui %v43, %v15 : index
+      %v54 = arith.remui %v53, %v9 : index
+      %v55 = arith.muli %v54, %v13 : index
+      %v56 = arith.divui %v43, %v16 : index
+      %v57 = arith.remui %v56, %v9 : index
+      %v58 = arith.muli %v57, %v16 : index
+      %v59 = arith.divui %v43, %v17 : index
+      %v60 = arith.remui %v59, %v11 : index
+      %v61 = arith.muli %v60, %v17 : index
+      %v62 = arith.addi %v46, %v49 : index
+      %v63 = arith.addi %v62, %v52 : index
+      %v64 = arith.addi %v63, %v55 : index
+      %v65 = arith.addi %v64, %v58 : index
+      %v66 = arith.addi %v65, %v61 : index
+      %v67 = memref.load %v0[%v66] : memref<1693440xf32>
+      memref.store %v67, %v4[%v28] : memref<1693440xf32>
+    }
+    return
+  }
+}
+""",
+    '38e9ab0f222d4d49ef581653abb25a9f2c8125af5b6f70fc86e553f78fa39894': """\
+module {
+  func.func @s122_archived_elementwise_in121(%v0: memref<1693440xf32>, %v1: memref<1693440xf32>, %v2: index, %v3: memref<1693440xf32>, %v4: memref<1693440xf32>, %v5: index) {
+    %v6 = arith.constant 0 : index
+    %v7 = arith.constant 1 : index
+    %v8 = arith.constant 1 : index
+    %v9 = arith.constant 12 : index
+    %v10 = arith.constant 32 : index
+    %v11 = arith.constant 49 : index
+    %v12 = arith.constant 90 : index
+    %v13 = arith.constant 384 : index
+    %v14 = arith.constant 1568 : index
+    %v15 = arith.constant 18816 : index
+    %v16 = arith.constant 0 : index
+    %v17 = arith.constant 1 : index
+    %v18 = arith.constant 1 : index
+    %v19 = arith.constant 3 : index
+    %v20 = arith.constant 7 : index
+    %v21 = arith.constant 10 : index
+    %v22 = arith.constant 384 : index
+    %v23 = arith.constant 2688 : index
+    %v24 = arith.constant 8064 : index
+    %v25 = arith.constant 18816 : index
+    %v26 = arith.constant 56448 : index
+    %v27 = arith.constant 169344 : index
+    scf.for %v28 = %v16 to %v5 step %v17 {
+      %v29 = arith.addi %v28, %v16 : index
+      %v30 = arith.remui %v29, %v22 : index
+      %v31 = arith.muli %v30, %v18 : index
+      %v32 = arith.divui %v28, %v22 : index
+      %v33 = arith.remui %v32, %v20 : index
+      %v34 = arith.muli %v33, %v22 : index
+      %v35 = arith.divui %v28, %v23 : index
+      %v36 = arith.remui %v35, %v19 : index
+      %v37 = arith.muli %v36, %v25 : index
+      %v38 = arith.divui %v28, %v24 : index
+      %v39 = arith.remui %v38, %v20 : index
+      %v40 = arith.muli %v39, %v23 : index
+      %v41 = arith.divui %v28, %v26 : index
+      %v42 = arith.remui %v41, %v19 : index
+      %v43 = arith.muli %v42, %v26 : index
+      %v44 = arith.divui %v28, %v27 : index
+      %v45 = arith.remui %v44, %v21 : index
+      %v46 = arith.muli %v45, %v27 : index
+      %v47 = arith.addi %v31, %v34 : index
+      %v48 = arith.addi %v47, %v37 : index
+      %v49 = arith.addi %v48, %v40 : index
+      %v50 = arith.addi %v49, %v43 : index
+      %v51 = arith.addi %v50, %v46 : index
+      %v52 = arith.addi %v51, %v6 : index
+      %v53 = arith.remui %v52, %v10 : index
+      %v54 = arith.muli %v53, %v8 : index
+      %v55 = arith.divui %v51, %v10 : index
+      %v56 = arith.remui %v55, %v9 : index
+      %v57 = arith.muli %v56, %v14 : index
+      %v58 = arith.divui %v51, %v13 : index
+      %v59 = arith.remui %v58, %v11 : index
+      %v60 = arith.muli %v59, %v10 : index
+      %v61 = arith.divui %v51, %v15 : index
+      %v62 = arith.remui %v61, %v12 : index
+      %v63 = arith.muli %v62, %v15 : index
+      %v64 = arith.addi %v54, %v57 : index
+      %v65 = arith.addi %v64, %v60 : index
+      %v66 = arith.addi %v65, %v63 : index
+      %v67 = memref.load %v0[%v66] : memref<1693440xf32>
+      memref.store %v67, %v4[%v28] : memref<1693440xf32>
+    }
+    return
+  }
+}
+""",
+    '54f0a71efb3a0397b68fceebbc8662f028556ccacf3049b09ff63ab5e9333c9d': """\
+module {
+  func.func @s134_archived_elementwise_in133(%v0: memref<752640xf32>, %v1: memref<752640xf32>, %v2: index, %v3: memref<752640xf32>, %v4: memref<752640xf32>, %v5: index) {
+    %v6 = arith.constant 0 : index
+    %v7 = arith.constant 1 : index
+    %v8 = arith.constant 1 : index
+    %v9 = arith.constant 2 : index
+    %v10 = arith.constant 7 : index
+    %v11 = arith.constant 10 : index
+    %v12 = arith.constant 384 : index
+    %v13 = arith.constant 2688 : index
+    %v14 = arith.constant 5376 : index
+    %v15 = arith.constant 18816 : index
+    %v16 = arith.constant 37632 : index
+    %v17 = arith.constant 75264 : index
+    %v18 = arith.constant 0 : index
+    %v19 = arith.constant 1 : index
+    %v20 = arith.constant 1 : index
+    %v21 = arith.constant 12 : index
+    %v22 = arith.constant 32 : index
+    %v23 = arith.constant 40 : index
+    %v24 = arith.constant 49 : index
+    %v25 = arith.constant 384 : index
+    %v26 = arith.constant 1568 : index
+    %v27 = arith.constant 18816 : index
+    scf.for %v28 = %v18 to %v5 step %v19 {
+      %v29 = arith.addi %v28, %v18 : index
+      %v30 = arith.remui %v29, %v22 : index
+      %v31 = arith.muli %v30, %v20 : index
+      %v32 = arith.divui %v28, %v22 : index
+      %v33 = arith.remui %v32, %v24 : index
+      %v34 = arith.muli %v33, %v25 : index
+      %v35 = arith.divui %v28, %v26 : index
+      %v36 = arith.remui %v35, %v21 : index
+      %v37 = arith.muli %v36, %v22 : index
+      %v38 = arith.divui %v28, %v27 : index
+      %v39 = arith.remui %v38, %v23 : index
+      %v40 = arith.muli %v39, %v27 : index
+      %v41 = arith.addi %v31, %v34 : index
+      %v42 = arith.addi %v41, %v37 : index
+      %v43 = arith.addi %v42, %v40 : index
+      %v44 = arith.addi %v43, %v6 : index
+      %v45 = arith.remui %v44, %v12 : index
+      %v46 = arith.muli %v45, %v8 : index
+      %v47 = arith.divui %v43, %v12 : index
+      %v48 = arith.remui %v47, %v10 : index
+      %v49 = arith.muli %v48, %v12 : index
+      %v50 = arith.divui %v43, %v13 : index
+      %v51 = arith.remui %v50, %v10 : index
+      %v52 = arith.muli %v51, %v14 : index
+      %v53 = arith.divui %v43, %v15 : index
+      %v54 = arith.remui %v53, %v9 : index
+      %v55 = arith.muli %v54, %v13 : index
+      %v56 = arith.divui %v43, %v16 : index
+      %v57 = arith.remui %v56, %v9 : index
+      %v58 = arith.muli %v57, %v16 : index
+      %v59 = arith.divui %v43, %v17 : index
+      %v60 = arith.remui %v59, %v11 : index
+      %v61 = arith.muli %v60, %v17 : index
+      %v62 = arith.addi %v46, %v49 : index
+      %v63 = arith.addi %v62, %v52 : index
+      %v64 = arith.addi %v63, %v55 : index
+      %v65 = arith.addi %v64, %v58 : index
+      %v66 = arith.addi %v65, %v61 : index
+      %v67 = memref.load %v0[%v66] : memref<752640xf32>
+      memref.store %v67, %v4[%v28] : memref<752640xf32>
+    }
+    return
+  }
+}
+""",
+    '5f901f9708a5c28dee270ae282c9ec9f1e24b25499672a3c8dd1d029380285d0': """\
+module {
+  func.func @s137_archived_elementwise_in136(%v0: memref<752640xf32>, %v1: memref<752640xf32>, %v2: index, %v3: memref<752640xf32>, %v4: memref<752640xf32>, %v5: memref<752640xf32>, %v6: index) {
+    %v7 = arith.constant 0 : index
+    %v8 = arith.constant 1 : index
+    %v9 = arith.constant 1 : index
+    %v10 = arith.constant 12 : index
+    %v11 = arith.constant 32 : index
+    %v12 = arith.constant 40 : index
+    %v13 = arith.constant 49 : index
+    %v14 = arith.constant 384 : index
+    %v15 = arith.constant 1568 : index
+    %v16 = arith.constant 18816 : index
+    %v17 = arith.constant 0 : index
+    %v18 = arith.constant 1 : index
+    %v19 = arith.constant 1 : index
+    %v20 = arith.constant 2 : index
+    %v21 = arith.constant 7 : index
+    %v22 = arith.constant 10 : index
+    %v23 = arith.constant 384 : index
+    %v24 = arith.constant 2688 : index
+    %v25 = arith.constant 5376 : index
+    %v26 = arith.constant 18816 : index
+    %v27 = arith.constant 37632 : index
+    %v28 = arith.constant 75264 : index
+    scf.for %v29 = %v17 to %v6 step %v18 {
+      %v30 = arith.addi %v29, %v17 : index
+      %v31 = arith.remui %v30, %v23 : index
+      %v32 = arith.muli %v31, %v19 : index
+      %v33 = arith.divui %v29, %v23 : index
+      %v34 = arith.remui %v33, %v21 : index
+      %v35 = arith.muli %v34, %v23 : index
+      %v36 = arith.divui %v29, %v24 : index
+      %v37 = arith.remui %v36, %v20 : index
+      %v38 = arith.muli %v37, %v26 : index
+      %v39 = arith.divui %v29, %v25 : index
+      %v40 = arith.remui %v39, %v21 : index
+      %v41 = arith.muli %v40, %v24 : index
+      %v42 = arith.divui %v29, %v27 : index
+      %v43 = arith.remui %v42, %v20 : index
+      %v44 = arith.muli %v43, %v27 : index
+      %v45 = arith.divui %v29, %v28 : index
+      %v46 = arith.remui %v45, %v22 : index
+      %v47 = arith.muli %v46, %v28 : index
+      %v48 = arith.addi %v32, %v35 : index
+      %v49 = arith.addi %v48, %v38 : index
+      %v50 = arith.addi %v49, %v41 : index
+      %v51 = arith.addi %v50, %v44 : index
+      %v52 = arith.addi %v51, %v47 : index
+      %v53 = arith.addi %v52, %v7 : index
+      %v54 = arith.remui %v53, %v11 : index
+      %v55 = arith.muli %v54, %v9 : index
+      %v56 = arith.divui %v52, %v11 : index
+      %v57 = arith.remui %v56, %v10 : index
+      %v58 = arith.muli %v57, %v15 : index
+      %v59 = arith.divui %v52, %v14 : index
+      %v60 = arith.remui %v59, %v13 : index
+      %v61 = arith.muli %v60, %v11 : index
+      %v62 = arith.divui %v52, %v16 : index
+      %v63 = arith.remui %v62, %v12 : index
+      %v64 = arith.muli %v63, %v16 : index
+      %v65 = arith.addi %v55, %v58 : index
+      %v66 = arith.addi %v65, %v61 : index
+      %v67 = arith.addi %v66, %v64 : index
+      %v68 = memref.load %v0[%v67] : memref<752640xf32>
+      %v69 = memref.load %v4[%v29] : memref<752640xf32>
+      %v70 = memref.load %v4[%v29] : memref<752640xf32>
+      %v71 = arith.addf %v70, %v68 : f32
+      memref.store %v71, %v5[%v29] : memref<752640xf32>
+    }
+    return
+  }
+}
+""",
+    '020088ef88249f1f3d14949a4be3b034b4d4f54db87e046be52c020c9af66e0c': """\
+module {
+  func.func @s149_archived_elementwise_in148(%v0: memref<1693440xf32>, %v1: memref<1693440xf32>, %v2: index, %v3: memref<1693440xf32>, %v4: memref<1693440xf32>, %v5: index) {
+    %v6 = arith.constant 0 : index
+    %v7 = arith.constant 1 : index
+    %v8 = arith.constant 1 : index
+    %v9 = arith.constant 3 : index
+    %v10 = arith.constant 7 : index
+    %v11 = arith.constant 10 : index
+    %v12 = arith.constant 384 : index
+    %v13 = arith.constant 2688 : index
+    %v14 = arith.constant 8064 : index
+    %v15 = arith.constant 18816 : index
+    %v16 = arith.constant 56448 : index
+    %v17 = arith.constant 169344 : index
+    %v18 = arith.constant 0 : index
+    %v19 = arith.constant 1 : index
+    %v20 = arith.constant 1 : index
+    %v21 = arith.constant 12 : index
+    %v22 = arith.constant 32 : index
+    %v23 = arith.constant 49 : index
+    %v24 = arith.constant 90 : index
+    %v25 = arith.constant 384 : index
+    %v26 = arith.constant 1568 : index
+    %v27 = arith.constant 18816 : index
+    scf.for %v28 = %v18 to %v5 step %v19 {
+      %v29 = arith.addi %v28, %v18 : index
+      %v30 = arith.remui %v29, %v22 : index
+      %v31 = arith.muli %v30, %v20 : index
+      %v32 = arith.divui %v28, %v22 : index
+      %v33 = arith.remui %v32, %v23 : index
+      %v34 = arith.muli %v33, %v25 : index
+      %v35 = arith.divui %v28, %v26 : index
+      %v36 = arith.remui %v35, %v21 : index
+      %v37 = arith.muli %v36, %v22 : index
+      %v38 = arith.divui %v28, %v27 : index
+      %v39 = arith.remui %v38, %v24 : index
+      %v40 = arith.muli %v39, %v27 : index
+      %v41 = arith.addi %v31, %v34 : index
+      %v42 = arith.addi %v41, %v37 : index
+      %v43 = arith.addi %v42, %v40 : index
+      %v44 = arith.addi %v43, %v6 : index
+      %v45 = arith.remui %v44, %v12 : index
+      %v46 = arith.muli %v45, %v8 : index
+      %v47 = arith.divui %v43, %v12 : index
+      %v48 = arith.remui %v47, %v10 : index
+      %v49 = arith.muli %v48, %v12 : index
+      %v50 = arith.divui %v43, %v13 : index
+      %v51 = arith.remui %v50, %v10 : index
+      %v52 = arith.muli %v51, %v14 : index
+      %v53 = arith.divui %v43, %v15 : index
+      %v54 = arith.remui %v53, %v9 : index
+      %v55 = arith.muli %v54, %v13 : index
+      %v56 = arith.divui %v43, %v16 : index
+      %v57 = arith.remui %v56, %v9 : index
+      %v58 = arith.muli %v57, %v16 : index
+      %v59 = arith.divui %v43, %v17 : index
+      %v60 = arith.remui %v59, %v11 : index
+      %v61 = arith.muli %v60, %v17 : index
+      %v62 = arith.addi %v46, %v49 : index
+      %v63 = arith.addi %v62, %v52 : index
+      %v64 = arith.addi %v63, %v55 : index
+      %v65 = arith.addi %v64, %v58 : index
+      %v66 = arith.addi %v65, %v61 : index
+      %v67 = memref.load %v0[%v66] : memref<1693440xf32>
+      memref.store %v67, %v4[%v28] : memref<1693440xf32>
+    }
+    return
+  }
+}
+""",
+    '4f5af6ff61c29612671554ea6e21d00a4d2d2c572e6b5c1d79cd3567b2add8d6': """\
+module {
+  func.func @s152_archived_elementwise_in151(%v0: memref<1693440xf32>, %v1: memref<1693440xf32>, %v2: index, %v3: memref<1693440xf32>, %v4: memref<1693440xf32>, %v5: index) {
+    %v6 = arith.constant 0 : index
+    %v7 = arith.constant 1 : index
+    %v8 = arith.constant 1 : index
+    %v9 = arith.constant 12 : index
+    %v10 = arith.constant 32 : index
+    %v11 = arith.constant 49 : index
+    %v12 = arith.constant 90 : index
+    %v13 = arith.constant 384 : index
+    %v14 = arith.constant 1568 : index
+    %v15 = arith.constant 18816 : index
+    %v16 = arith.constant 0 : index
+    %v17 = arith.constant 1 : index
+    %v18 = arith.constant 1 : index
+    %v19 = arith.constant 3 : index
+    %v20 = arith.constant 7 : index
+    %v21 = arith.constant 10 : index
+    %v22 = arith.constant 384 : index
+    %v23 = arith.constant 2688 : index
+    %v24 = arith.constant 8064 : index
+    %v25 = arith.constant 18816 : index
+    %v26 = arith.constant 56448 : index
+    %v27 = arith.constant 169344 : index
+    scf.for %v28 = %v16 to %v5 step %v17 {
+      %v29 = arith.addi %v28, %v16 : index
+      %v30 = arith.remui %v29, %v22 : index
+      %v31 = arith.muli %v30, %v18 : index
+      %v32 = arith.divui %v28, %v22 : index
+      %v33 = arith.remui %v32, %v20 : index
+      %v34 = arith.muli %v33, %v22 : index
+      %v35 = arith.divui %v28, %v23 : index
+      %v36 = arith.remui %v35, %v19 : index
+      %v37 = arith.muli %v36, %v25 : index
+      %v38 = arith.divui %v28, %v24 : index
+      %v39 = arith.remui %v38, %v20 : index
+      %v40 = arith.muli %v39, %v23 : index
+      %v41 = arith.divui %v28, %v26 : index
+      %v42 = arith.remui %v41, %v19 : index
+      %v43 = arith.muli %v42, %v26 : index
+      %v44 = arith.divui %v28, %v27 : index
+      %v45 = arith.remui %v44, %v21 : index
+      %v46 = arith.muli %v45, %v27 : index
+      %v47 = arith.addi %v31, %v34 : index
+      %v48 = arith.addi %v47, %v37 : index
+      %v49 = arith.addi %v48, %v40 : index
+      %v50 = arith.addi %v49, %v43 : index
+      %v51 = arith.addi %v50, %v46 : index
+      %v52 = arith.addi %v51, %v6 : index
+      %v53 = arith.remui %v52, %v10 : index
+      %v54 = arith.muli %v53, %v8 : index
+      %v55 = arith.divui %v51, %v10 : index
+      %v56 = arith.remui %v55, %v9 : index
+      %v57 = arith.muli %v56, %v14 : index
+      %v58 = arith.divui %v51, %v13 : index
+      %v59 = arith.remui %v58, %v11 : index
+      %v60 = arith.muli %v59, %v10 : index
+      %v61 = arith.divui %v51, %v15 : index
+      %v62 = arith.remui %v61, %v12 : index
+      %v63 = arith.muli %v62, %v15 : index
+      %v64 = arith.addi %v54, %v57 : index
+      %v65 = arith.addi %v64, %v60 : index
+      %v66 = arith.addi %v65, %v63 : index
+      %v67 = memref.load %v0[%v66] : memref<1693440xf32>
+      memref.store %v67, %v4[%v28] : memref<1693440xf32>
+    }
+    return
+  }
+}
+""",
+}
+
+
+def apply(session: Session) -> Session:
+    """Apply the KCert optimization pass schedule."""
+    session = session.fuse(['s5_archived_elementwise', 's6_archived_elementwise'], via='same_index', name='s6_archived_elementwise_in5', mode='drop', candidate=CANDIDATES['f3dbd044540b2d0561e18c8d64ccd42a09885e09dbccbf2a9d426c028c153a06'])
+    session = session.lower('s6_archived_elementwise_in5', 'loop.parallelize', at=[22], integers=[1728, 512])
+    session = session.lower('s6_archived_elementwise_in5', 'loop.vectorize', at=[29], integers=[4])
+    session = session.fuse(['s8_archived_elementwise', 's9_archived_elementwise'], via='same_index', name='s9_archived_elementwise_in8', mode='drop', candidate=CANDIDATES['3127010d4a979c82d06087151d40dcffe382ccf754da2a60fff35095adf9060b'])
+    session = session.lower('s9_archived_elementwise_in8', 'loop.parallelize', at=[22], integers=[11760, 256])
+    session = session.lower('s9_archived_elementwise_in8', 'loop.vectorize', at=[29], integers=[4])
+    session = session.fuse(['s20_archived_elementwise', 's21_archived_elementwise'], via='same_index', name='s21_archived_elementwise_in20', mode='drop', candidate=CANDIDATES['6c77966accbac5a2630c617b54743ccf620506e97f280b1c9d909f9e5f1cd7a9'])
+    session = session.lower('s21_archived_elementwise_in20', 'loop.parallelize', at=[22], integers=[14884, 256])
+    session = session.lower('s21_archived_elementwise_in20', 'loop.vectorize', at=[29], integers=[4])
+    session = session.fuse(['s23_archived_elementwise', 's24_archived_elementwise'], via='same_index', name='s24_archived_elementwise_in23', mode='drop', candidate=CANDIDATES['349979754535fc071daaebf2c9748c0425c641c3c6e024b0d3e7d0624c1ba205'])
+    session = session.lower('s24_archived_elementwise_in23', 'loop.parallelize', at=[22], integers=[14884, 256])
+    session = session.lower('s24_archived_elementwise_in23', 'loop.vectorize', at=[29], integers=[4])
+    session = session.fuse(['s39_archived_elementwise', 's40_archived_elementwise'], via='same_index', name='s40_archived_elementwise_in39', mode='drop', candidate=CANDIDATES['1a98a5e8dda393b637b4d20362b7e5d3c05340ac3ee9d589cf36f61aa991d130'])
+    session = session.lower('s40_archived_elementwise_in39', 'loop.parallelize', at=[22], integers=[1728, 128])
+    session = session.lower('s40_archived_elementwise_in39', 'loop.vectorize', at=[29], integers=[4])
+    session = session.fuse(['s42_archived_elementwise', 's43_archived_elementwise'], via='same_index', name='s43_archived_elementwise_in42', mode='drop', candidate=CANDIDATES['622618416ca4a5d4a9d04d408c8d97cf29dfa08ef2aed5178896ac4b59780f07'])
+    session = session.lower('s43_archived_elementwise_in42', 'loop.parallelize', at=[22], integers=[5880, 256])
+    session = session.lower('s43_archived_elementwise_in42', 'loop.vectorize', at=[29], integers=[4])
+    session = session.fuse(['s54_archived_elementwise', 's55_archived_elementwise'], via='same_index', name='s55_archived_elementwise_in54', mode='drop', candidate=CANDIDATES['e006178a7f688d42ceaadbfa46c1d5679cbe7741d0d8c25570dd32a089a97e90'])
+    session = session.lower('s55_archived_elementwise_in54', 'loop.parallelize', at=[22], integers=[864, 256])
+    session = session.lower('s55_archived_elementwise_in54', 'loop.vectorize', at=[29], integers=[4])
+    session = session.fuse(['s57_archived_elementwise', 's58_archived_elementwise'], via='same_index', name='s58_archived_elementwise_in57', mode='drop', candidate=CANDIDATES['fcf9c2bc208434a1197289b6032eb7222fccc253cff3e95d5e755d48d2e7c011'])
+    session = session.lower('s58_archived_elementwise_in57', 'loop.parallelize', at=[22], integers=[864, 256])
+    session = session.lower('s58_archived_elementwise_in57', 'loop.vectorize', at=[29], integers=[4])
+    session = session.fuse(['s73_archived_elementwise', 's74_archived_elementwise'], via='same_index', name='s74_archived_elementwise_in73', mode='drop', candidate=CANDIDATES['881d525bb3e7ccfbe11818754bad88d21c3920b2fe9125d77efea0952cb8bed5'])
+    session = session.lower('s74_archived_elementwise_in73', 'loop.parallelize', at=[22], integers=[2940, 256])
+    session = session.lower('s74_archived_elementwise_in73', 'loop.vectorize', at=[29], integers=[4])
+    session = session.fuse(['s76_archived_elementwise', 's77_archived_elementwise'], via='same_index', name='s77_archived_elementwise_in76', mode='drop', candidate=CANDIDATES['73358169192284df43bed7ea36239b92c3efa435418f3d0d266021b6eb2fc46e'])
+    session = session.lower('s77_archived_elementwise_in76', 'loop.parallelize', at=[22], integers=[1728, 128])
+    session = session.lower('s77_archived_elementwise_in76', 'loop.vectorize', at=[29], integers=[4])
+    session = session.fuse(['s88_archived_elementwise', 's89_archived_elementwise'], via='same_index', name='s89_archived_elementwise_in88', mode='drop', candidate=CANDIDATES['54b1515a4771ad10ce0de91138e73a5a3ee32b46350d8d2deab94f7d03322f96'])
+    session = session.lower('s89_archived_elementwise_in88', 'loop.parallelize', at=[22], integers=[6615, 256])
+    session = session.lower('s89_archived_elementwise_in88', 'loop.vectorize', at=[29], integers=[4])
+    session = session.fuse(['s91_archived_elementwise', 's92_archived_elementwise'], via='same_index', name='s92_archived_elementwise_in91', mode='drop', candidate=CANDIDATES['53e589f0cc3c731dec2f1070f9ed5e42680a93f000d45dd1fc26f6ce552dea91'])
+    session = session.lower('s92_archived_elementwise_in91', 'loop.parallelize', at=[22], integers=[6615, 256])
+    session = session.lower('s92_archived_elementwise_in91', 'loop.vectorize', at=[29], integers=[4])
+    session = session.fuse(['s103_archived_elementwise', 's104_archived_elementwise'], via='same_index', name='s104_archived_elementwise_in103', mode='drop', candidate=CANDIDATES['edb930626e8b43636632ce0f25869c80c60fcfab8cd1ddb9ce78fd26bf4453c4'])
+    session = session.lower('s104_archived_elementwise_in103', 'loop.parallelize', at=[22], integers=[2940, 256])
+    session = session.lower('s104_archived_elementwise_in103', 'loop.vectorize', at=[29], integers=[4])
+    session = session.fuse(['s106_archived_elementwise', 's107_archived_elementwise'], via='same_index', name='s107_archived_elementwise_in106', mode='drop', candidate=CANDIDATES['205af4e5176b4a6ba51529f17933b2470f0df072ba0a8bffac227f8744897552'])
+    session = session.lower('s107_archived_elementwise_in106', 'loop.parallelize', at=[22], integers=[1728, 128])
+    session = session.lower('s107_archived_elementwise_in106', 'loop.vectorize', at=[29], integers=[4])
+    session = session.fuse(['s118_archived_elementwise', 's119_archived_elementwise'], via='same_index', name='s119_archived_elementwise_in118', mode='drop', candidate=CANDIDATES['cb2c5b4f4eed89ad71e3e0fdd73cf311340fd1d97c0417f51986adebb87118c9'])
+    session = session.lower('s119_archived_elementwise_in118', 'loop.parallelize', at=[22], integers=[6615, 256])
+    session = session.lower('s119_archived_elementwise_in118', 'loop.vectorize', at=[29], integers=[4])
+    session = session.fuse(['s121_archived_elementwise', 's122_archived_elementwise'], via='same_index', name='s122_archived_elementwise_in121', mode='drop', candidate=CANDIDATES['38e9ab0f222d4d49ef581653abb25a9f2c8125af5b6f70fc86e553f78fa39894'])
+    session = session.lower('s122_archived_elementwise_in121', 'loop.parallelize', at=[22], integers=[6615, 256])
+    session = session.lower('s122_archived_elementwise_in121', 'loop.vectorize', at=[29], integers=[4])
+    session = session.fuse(['s133_archived_elementwise', 's134_archived_elementwise'], via='same_index', name='s134_archived_elementwise_in133', mode='drop', candidate=CANDIDATES['54f0a71efb3a0397b68fceebbc8662f028556ccacf3049b09ff63ab5e9333c9d'])
+    session = session.lower('s134_archived_elementwise_in133', 'loop.parallelize', at=[22], integers=[2940, 256])
+    session = session.lower('s134_archived_elementwise_in133', 'loop.vectorize', at=[29], integers=[4])
+    session = session.fuse(['s136_archived_elementwise', 's137_archived_elementwise'], via='same_index', name='s137_archived_elementwise_in136', mode='drop', candidate=CANDIDATES['5f901f9708a5c28dee270ae282c9ec9f1e24b25499672a3c8dd1d029380285d0'])
+    session = session.lower('s137_archived_elementwise_in136', 'loop.parallelize', at=[22], integers=[1728, 128])
+    session = session.lower('s137_archived_elementwise_in136', 'loop.vectorize', at=[29], integers=[4])
+    session = session.fuse(['s148_archived_elementwise', 's149_archived_elementwise'], via='same_index', name='s149_archived_elementwise_in148', mode='drop', candidate=CANDIDATES['020088ef88249f1f3d14949a4be3b034b4d4f54db87e046be52c020c9af66e0c'])
+    session = session.lower('s149_archived_elementwise_in148', 'loop.parallelize', at=[22], integers=[6615, 256])
+    session = session.lower('s149_archived_elementwise_in148', 'loop.vectorize', at=[29], integers=[4])
+    session = session.fuse(['s151_archived_elementwise', 's152_archived_elementwise'], via='same_index', name='s152_archived_elementwise_in151', mode='drop', candidate=CANDIDATES['4f5af6ff61c29612671554ea6e21d00a4d2d2c572e6b5c1d79cd3567b2add8d6'])
+    session = session.lower('s152_archived_elementwise_in151', 'loop.parallelize', at=[22], integers=[6615, 256])
+    session = session.lower('s152_archived_elementwise_in151', 'loop.vectorize', at=[29], integers=[4])
+    session = session.lower('s0_archived_conv_gemm_0', 'loop.parallelize', at=[10], integers=[5880, 256])
+    session = session.lower('s0_archived_conv_gemm_1', 'contraction.split_tf32_mma', at=[], integers=[216], policy='a100-tf32-mma/v1')
+    session = session.lower('s0_archived_conv_gemm_2', 'loop.parallelize', at=[4], integers=[11760, 256])
+    session = session.lower('s1_archived_layernorm_stats_0', 'loop.parallelize', at=[7], integers=[11760, 256])
+    session = session.lower('s1_archived_layernorm_stats_1', 'loop.map_output_folds', at=[7], integers=[980, 32])
+    session = session.lower('s2_archived_layernorm_apply_0', 'loop.parallelize', at=[7], integers=[11760, 256])
+    session = session.lower('s2_archived_layernorm_apply_1', 'loop.parallelize', at=[3], integers=[2940, 256])
+    session = session.lower('s2_archived_layernorm_apply_1', 'loop.vectorize', at=[10], integers=[4])
+    session = session.lower('s3_archived_layernorm_row', 'loop.warp_row_layernorm', at=[], integers=[32, 4])
+    session = session.lower('s7_archived_conv_folds', 'loop.map_output_folds', at=[9], integers=[47040, 64])
+    session = session.lower('s11_archived_layernorm_row', 'loop.warp_row_layernorm', at=[], integers=[32, 4])
+    session = session.lower('s13_archived_gemm_splitk', 'contraction.tf32_mma_gemm_epilogue', at=[], integers=[735], policy='a100-tf32-mma/v1')
+    session = session.lower('s14_archived_elementwise', 'loop.parallelize', at=[5], integers=[47040, 256])
+    session = session.lower('s14_archived_elementwise', 'loop.vectorize', at=[12], integers=[4])
+    session = session.lower('s15_archived_gemm_splitk_0', 'contraction.split_tf32_mma', at=[], integers=[864], policy='a100-tf32-mma/v1')
+    session = session.lower('s15_archived_gemm_splitk_1', 'index.narrow_readonly', at=[7, 1, 0], integers=[32])
+    session = session.lower('s15_archived_gemm_splitk_1', 'loop.unroll_hint', at=[7, 1, 0], integers=[2])
+    session = session.lower('s15_archived_gemm_splitk_1', 'loop.map_output_folds', at=[7], integers=[23520, 128])
+    session = session.lower('s16_archived_elementwise', 'loop.parallelize', at=[2], integers=[5880, 512])
+    session = session.lower('s16_archived_elementwise', 'loop.vectorize', at=[9], integers=[4])
+    session = session.lower('s17_archived_layernorm_row', 'loop.warp_row_layernorm', at=[], integers=[32, 4])
+    session = session.lower('s19_archived_misc', 'loop.parallelize', at=[11], integers=[14884, 256])
+    session = session.lower('s22_archived_conv_folds', 'loop.map_output_folds', at=[9], integers=[59535, 64])
+    session = session.lower('s25_archived_elementwise', 'loop.parallelize', at=[10], integers=[11760, 256])
+    session = session.lower('s25_archived_elementwise', 'loop.vectorize', at=[17], integers=[4])
+    session = session.lower('s27_archived_layernorm_row', 'loop.warp_row_layernorm', at=[], integers=[32, 4])
+    session = session.lower('s29_archived_gemm_splitk', 'contraction.tf32_mma_gemm_epilogue', at=[], integers=[735], policy='a100-tf32-mma/v1')
+    session = session.lower('s30_archived_elementwise', 'loop.parallelize', at=[5], integers=[47040, 256])
+    session = session.lower('s30_archived_elementwise', 'loop.vectorize', at=[12], integers=[4])
+    session = session.lower('s31_archived_gemm_splitk_0', 'contraction.split_tf32_mma', at=[], integers=[864], policy='a100-tf32-mma/v1')
+    session = session.lower('s31_archived_gemm_splitk_1', 'index.narrow_readonly', at=[7, 1, 0], integers=[32])
+    session = session.lower('s31_archived_gemm_splitk_1', 'loop.unroll_hint', at=[7, 1, 0], integers=[2])
+    session = session.lower('s31_archived_gemm_splitk_1', 'loop.map_output_folds', at=[7], integers=[23520, 128])
+    session = session.lower('s32_archived_elementwise', 'loop.parallelize', at=[2], integers=[5880, 512])
+    session = session.lower('s32_archived_elementwise', 'loop.vectorize', at=[9], integers=[4])
+    session = session.lower('s33_archived_cat', 'loop.parallelize', at=[9], integers=[11760, 256])
+    session = session.lower('s34_archived_layernorm_row', 'loop.warp_row_layernorm', at=[], integers=[32, 2])
+    session = session.lower('s36_archived_bmm_single', 'contraction.tf32_mma_gemm', at=[], integers=[124], policy='a100-tf32-mma/v1')
+    session = session.lower('s37_archived_layernorm_row', 'loop.warp_row_layernorm', at=[], integers=[32, 2])
+    session = session.lower('s41_archived_conv_folds', 'loop.map_output_folds', at=[9], integers=[3456, 64])
+    session = session.lower('s45_archived_layernorm_row', 'loop.warp_row_layernorm', at=[], integers=[32, 4])
+    session = session.lower('s47_archived_gemm_splitk', 'contraction.tf32_mma_gemm_epilogue', at=[], integers=[372], policy='a100-tf32-mma/v1')
+    session = session.lower('s48_archived_elementwise', 'loop.parallelize', at=[5], integers=[1728, 512])
+    session = session.lower('s48_archived_elementwise', 'loop.vectorize', at=[12], integers=[4])
+    session = session.lower('s49_archived_gemm_splitk', 'contraction.tf32_mma_gemm_epilogue', at=[], integers=[124], policy='a100-tf32-mma/v1')
+    session = session.lower('s50_archived_elementwise', 'loop.parallelize', at=[2], integers=[864, 256])
+    session = session.lower('s50_archived_elementwise', 'loop.vectorize', at=[9], integers=[4])
+    session = session.lower('s51_archived_layernorm_row', 'loop.warp_row_layernorm', at=[], integers=[32, 4])
+    session = session.lower('s53_archived_misc', 'loop.parallelize', at=[11], integers=[9188, 256])
+    session = session.lower('s56_archived_conv_folds', 'loop.map_output_folds', at=[9], integers=[36750, 64])
+    session = session.lower('s59_archived_elementwise', 'loop.parallelize', at=[10], integers=[5880, 256])
+    session = session.lower('s59_archived_elementwise', 'loop.vectorize', at=[17], integers=[4])
+    session = session.lower('s61_archived_layernorm_row', 'loop.warp_row_layernorm', at=[], integers=[32, 4])
+    session = session.lower('s63_archived_gemm_splitk', 'contraction.tf32_mma_gemm_epilogue', at=[], integers=[372], policy='a100-tf32-mma/v1')
+    session = session.lower('s64_archived_elementwise', 'loop.parallelize', at=[5], integers=[1728, 512])
+    session = session.lower('s64_archived_elementwise', 'loop.vectorize', at=[12], integers=[4])
+    session = session.lower('s65_archived_gemm_splitk', 'contraction.tf32_mma_gemm_epilogue', at=[], integers=[124], policy='a100-tf32-mma/v1')
+    session = session.lower('s66_archived_elementwise', 'loop.parallelize', at=[2], integers=[864, 256])
+    session = session.lower('s66_archived_elementwise', 'loop.vectorize', at=[9], integers=[4])
+    session = session.lower('s67_archived_cat', 'loop.parallelize', at=[9], integers=[5880, 256])
+    session = session.lower('s68_archived_layernorm_row', 'loop.warp_row_layernorm', at=[], integers=[32, 4])
+    session = session.lower('s70_archived_bmm_single', 'contraction.tf32_mma_gemm', at=[], integers=[48], policy='a100-tf32-mma/v1')
+    session = session.lower('s71_archived_layernorm_row', 'loop.warp_row_layernorm', at=[], integers=[32, 4])
+    session = session.lower('s75_archived_conv_folds', 'loop.map_output_folds', at=[9], integers=[3456, 64])
+    session = session.lower('s79_archived_layernorm_row', 'loop.warp_row_layernorm', at=[], integers=[32, 4])
+    session = session.lower('s81_archived_gemm_splitk', 'contraction.tf32_mma_gemm_epilogue', at=[], integers=[192], policy='a100-tf32-mma/v1')
+    session = session.lower('s82_archived_elementwise', 'loop.parallelize', at=[5], integers=[864, 512])
+    session = session.lower('s82_archived_elementwise', 'loop.vectorize', at=[12], integers=[4])
+    session = session.lower('s83_archived_gemm_splitk', 'contraction.tf32_mma_gemm_epilogue', at=[], integers=[48], policy='a100-tf32-mma/v1')
+    session = session.lower('s84_archived_elementwise', 'loop.parallelize', at=[2], integers=[1728, 128])
+    session = session.lower('s84_archived_elementwise', 'loop.vectorize', at=[9], integers=[4])
+    session = session.lower('s85_archived_layernorm_row', 'loop.warp_row_layernorm', at=[], integers=[32, 4])
+    session = session.lower('s87_archived_misc', 'loop.parallelize', at=[11], integers=[6615, 256])
+    session = session.lower('s90_archived_conv_folds', 'loop.map_output_folds', at=[9], integers=[3456, 64])
+    session = session.lower('s93_archived_elementwise', 'loop.parallelize', at=[10], integers=[1728, 128])
+    session = session.lower('s93_archived_elementwise', 'loop.vectorize', at=[17], integers=[4])
+    session = session.lower('s95_archived_layernorm_row', 'loop.warp_row_layernorm', at=[], integers=[32, 4])
+    session = session.lower('s97_archived_gemm_splitk', 'contraction.tf32_mma_gemm_epilogue', at=[], integers=[192], policy='a100-tf32-mma/v1')
+    session = session.lower('s98_archived_elementwise', 'loop.parallelize', at=[5], integers=[864, 512])
+    session = session.lower('s98_archived_elementwise', 'loop.vectorize', at=[12], integers=[4])
+    session = session.lower('s99_archived_gemm_splitk', 'contraction.tf32_mma_gemm_epilogue', at=[], integers=[48], policy='a100-tf32-mma/v1')
+    session = session.lower('s100_archived_elementwise', 'loop.parallelize', at=[2], integers=[1728, 128])
+    session = session.lower('s100_archived_elementwise', 'loop.vectorize', at=[9], integers=[4])
+    session = session.lower('s101_archived_layernorm_row', 'loop.warp_row_layernorm', at=[], integers=[32, 4])
+    session = session.lower('s105_archived_conv_folds', 'loop.map_output_folds', at=[9], integers=[3456, 64])
+    session = session.lower('s109_archived_layernorm_row', 'loop.warp_row_layernorm', at=[], integers=[32, 4])
+    session = session.lower('s111_archived_gemm_splitk', 'contraction.tf32_mma_gemm_epilogue', at=[], integers=[192], policy='a100-tf32-mma/v1')
+    session = session.lower('s112_archived_elementwise', 'loop.parallelize', at=[5], integers=[864, 512])
+    session = session.lower('s112_archived_elementwise', 'loop.vectorize', at=[12], integers=[4])
+    session = session.lower('s113_archived_gemm_splitk', 'contraction.tf32_mma_gemm_epilogue', at=[], integers=[48], policy='a100-tf32-mma/v1')
+    session = session.lower('s114_archived_elementwise', 'loop.parallelize', at=[2], integers=[1728, 128])
+    session = session.lower('s114_archived_elementwise', 'loop.vectorize', at=[9], integers=[4])
+    session = session.lower('s115_archived_layernorm_row', 'loop.warp_row_layernorm', at=[], integers=[32, 4])
+    session = session.lower('s117_archived_misc', 'loop.parallelize', at=[11], integers=[6615, 256])
+    session = session.lower('s120_archived_conv_folds', 'loop.map_output_folds', at=[9], integers=[3456, 64])
+    session = session.lower('s123_archived_elementwise', 'loop.parallelize', at=[10], integers=[1728, 128])
+    session = session.lower('s123_archived_elementwise', 'loop.vectorize', at=[17], integers=[4])
+    session = session.lower('s125_archived_layernorm_row', 'loop.warp_row_layernorm', at=[], integers=[32, 4])
+    session = session.lower('s127_archived_gemm_splitk', 'contraction.tf32_mma_gemm_epilogue', at=[], integers=[192], policy='a100-tf32-mma/v1')
+    session = session.lower('s128_archived_elementwise', 'loop.parallelize', at=[5], integers=[864, 512])
+    session = session.lower('s128_archived_elementwise', 'loop.vectorize', at=[12], integers=[4])
+    session = session.lower('s129_archived_gemm_splitk', 'contraction.tf32_mma_gemm_epilogue', at=[], integers=[48], policy='a100-tf32-mma/v1')
+    session = session.lower('s130_archived_elementwise', 'loop.parallelize', at=[2], integers=[1728, 128])
+    session = session.lower('s130_archived_elementwise', 'loop.vectorize', at=[9], integers=[4])
+    session = session.lower('s131_archived_layernorm_row', 'loop.warp_row_layernorm', at=[], integers=[32, 4])
+    session = session.lower('s135_archived_conv_folds', 'loop.map_output_folds', at=[9], integers=[3456, 64])
+    session = session.lower('s139_archived_layernorm_row', 'loop.warp_row_layernorm', at=[], integers=[32, 4])
+    session = session.lower('s141_archived_gemm_splitk', 'contraction.tf32_mma_gemm_epilogue', at=[], integers=[192], policy='a100-tf32-mma/v1')
+    session = session.lower('s142_archived_elementwise', 'loop.parallelize', at=[5], integers=[864, 512])
+    session = session.lower('s142_archived_elementwise', 'loop.vectorize', at=[12], integers=[4])
+    session = session.lower('s143_archived_gemm_splitk', 'contraction.tf32_mma_gemm_epilogue', at=[], integers=[48], policy='a100-tf32-mma/v1')
+    session = session.lower('s144_archived_elementwise', 'loop.parallelize', at=[2], integers=[1728, 128])
+    session = session.lower('s144_archived_elementwise', 'loop.vectorize', at=[9], integers=[4])
+    session = session.lower('s145_archived_layernorm_row', 'loop.warp_row_layernorm', at=[], integers=[32, 4])
+    session = session.lower('s147_archived_misc', 'loop.parallelize', at=[11], integers=[6615, 256])
+    session = session.lower('s150_archived_conv_folds', 'loop.map_output_folds', at=[9], integers=[3456, 64])
+    session = session.lower('s153_archived_elementwise', 'loop.parallelize', at=[10], integers=[1728, 128])
+    session = session.lower('s153_archived_elementwise', 'loop.vectorize', at=[17], integers=[4])
+    session = session.lower('s155_archived_layernorm_row', 'loop.warp_row_layernorm', at=[], integers=[32, 4])
+    session = session.lower('s157_archived_gemm_splitk', 'contraction.tf32_mma_gemm_epilogue', at=[], integers=[192], policy='a100-tf32-mma/v1')
+    session = session.lower('s158_archived_elementwise', 'loop.parallelize', at=[5], integers=[864, 512])
+    session = session.lower('s158_archived_elementwise', 'loop.vectorize', at=[12], integers=[4])
+    session = session.lower('s159_archived_gemm_splitk', 'contraction.tf32_mma_gemm_epilogue', at=[], integers=[48], policy='a100-tf32-mma/v1')
+    session = session.lower('s160_archived_elementwise', 'loop.parallelize', at=[2], integers=[1728, 128])
+    session = session.lower('s160_archived_elementwise', 'loop.vectorize', at=[9], integers=[4])
+    session = session.lower('s161_archived_cat', 'loop.parallelize', at=[9], integers=[2940, 256])
+    session = session.lower('s162_archived_layernorm_row', 'loop.warp_row_layernorm', at=[], integers=[32, 2])
+    session = session.lower('s164_archived_bmm_single', 'contraction.tf32_mma_gemm', at=[], integers=[24], policy='a100-tf32-mma/v1')
+    session = session.lower('s165_archived_layernorm_row', 'loop.warp_row_layernorm', at=[], integers=[32, 4])
+    session = session.lower('s167_archived_elementwise', 'loop.parallelize', at=[10], integers=[1470, 256])
+    session = session.lower('s167_archived_elementwise', 'loop.vectorize', at=[17], integers=[4])
+    session = session.lower('s168_archived_conv_folds', 'loop.map_output_folds', at=[9], integers=[3456, 64])
+    session = session.lower('s169_archived_elementwise', 'loop.parallelize', at=[10], integers=[432, 256])
+    session = session.lower('s169_archived_elementwise', 'loop.vectorize', at=[17], integers=[4])
+    session = session.lower('s171_archived_layernorm_row', 'loop.warp_row_layernorm', at=[], integers=[32, 4])
+    session = session.lower('s173_archived_gemm_splitk', 'contraction.tf32_mma_gemm_epilogue', at=[], integers=[96], policy='a100-tf32-mma/v1')
+    session = session.lower('s174_archived_elementwise', 'loop.parallelize', at=[5], integers=[1728, 128])
+    session = session.lower('s174_archived_elementwise', 'loop.vectorize', at=[12], integers=[4])
+    session = session.lower('s175_archived_gemm_splitk', 'contraction.tf32_mma_gemm_epilogue', at=[], integers=[24], policy='a100-tf32-mma/v1')
+    session = session.lower('s176_archived_elementwise', 'loop.parallelize', at=[2], integers=[1470, 256])
+    session = session.lower('s176_archived_elementwise', 'loop.vectorize', at=[9], integers=[4])
+    session = session.lower('s177_archived_layernorm_row', 'loop.warp_row_layernorm', at=[], integers=[32, 2])
+    session = session.lower('s179_archived_elementwise', 'loop.parallelize', at=[10], integers=[1470, 256])
+    session = session.lower('s179_archived_elementwise', 'loop.vectorize', at=[17], integers=[4])
+    session = session.lower('s180_archived_conv_folds', 'loop.map_output_folds', at=[9], integers=[3456, 64])
+    session = session.lower('s181_archived_elementwise', 'loop.parallelize', at=[10], integers=[432, 256])
+    session = session.lower('s181_archived_elementwise', 'loop.vectorize', at=[17], integers=[4])
+    session = session.lower('s183_archived_layernorm_row', 'loop.warp_row_layernorm', at=[], integers=[32, 4])
+    session = session.lower('s185_archived_gemm_splitk', 'contraction.tf32_mma_gemm_epilogue', at=[], integers=[96], policy='a100-tf32-mma/v1')
+    session = session.lower('s186_archived_elementwise', 'loop.parallelize', at=[5], integers=[1728, 128])
+    session = session.lower('s186_archived_elementwise', 'loop.vectorize', at=[12], integers=[4])
+    session = session.lower('s187_archived_gemm_splitk', 'contraction.tf32_mma_gemm_epilogue', at=[], integers=[24], policy='a100-tf32-mma/v1')
+    session = session.lower('s188_archived_elementwise', 'loop.parallelize', at=[2], integers=[1470, 256])
+    session = session.lower('s188_archived_elementwise', 'loop.vectorize', at=[9], integers=[4])
+    session = session.lower('s189_archived_layernorm_row', 'loop.warp_row_layernorm', at=[], integers=[32, 2])
+    session = session.lower('s191_archived_reduce', 'loop.map_output_folds_tiled', at=[11], integers=[1, 64, 64], strings=['static_launch'])
+    session = session.lower('s192_archived_gemm_warp', 'loop.warp_fold_tree', at=[], integers=[32, 4])
+    return session
+
+
+def run(*, executable: Path | str | None = None, device: str = "kcert-materialize") -> Session:
+    """Admit `source.mlir` + `contract.json` and apply the pass schedule."""
+    contract = json.loads((HERE / "contract.json").read_text(encoding="utf-8"))
+    kwargs = {"target": TARGET, "allowed_policies": ALLOWED_POLICIES, "device": device}
+    if executable is not None:
+        kwargs["executable"] = executable
+    session = Session(HERE / "source.mlir", contract, **kwargs)
+    return apply(session)
+
+
+if __name__ == "__main__":
+    print(run().mlir())

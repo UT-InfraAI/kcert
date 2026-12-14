@@ -1,0 +1,105 @@
+{
+ "n": 33,
+ "name": "VanillaRNN",
+ "track": "strict",
+ "window": "sweep-integ-next",
+ "source": "outputs:sweep-integ-next/33/beam.json",
+ "compiler": {
+  "label": "g2-main-a53eb7e7",
+  "sha256": null
+ },
+ "env": {},
+ "decision": "win",
+ "model_tier": "tight",
+ "ratios": {
+  "1907": {
+   "graphs": 1.0961,
+   "events": 1.0975,
+   "host": 1.0919
+  },
+  "1234": {
+   "graphs": 1.0982,
+   "events": 1.1048,
+   "host": 1.0877
+  }
+ },
+ "medians_ms": {
+  "1907": {
+   "graphs": {
+    "kdsl": 20.304384,
+    "eager_fp32": 22.255616,
+    "compile_fp32": 23.760896
+   },
+   "events": {
+    "kdsl": 20.338688,
+    "eager_fp32": 22.321152,
+    "compile_fp32": 24.085504
+   },
+   "host": {
+    "kdsl": 20.365202,
+    "eager_fp32": 22.236654,
+    "compile_fp32": 24.289821
+   }
+  },
+  "1234": {
+   "graphs": {
+    "kdsl": 20.465152,
+    "eager_fp32": 22.475264,
+    "compile_fp32": 23.969279
+   },
+   "events": {
+    "kdsl": 20.391424,
+    "eager_fp32": 22.528512,
+    "compile_fp32": 24.267264
+   },
+   "host": {
+    "kdsl": 20.568221,
+    "eager_fp32": 22.372008,
+    "compile_fp32": 24.341626
+   }
+  }
+ },
+ "errors": [
+  {
+   "seed": 1907,
+   "guards_intact": true,
+   "class": {
+    "fp32": 0.037618,
+    "compile_fp32": 0.037277
+   },
+   "fp64": 0.015877,
+   "state_class": {
+    "fp32": 0.066642
+   },
+   "fp32_vs_fp64": 0.037604,
+   "eager_tf32_vs_fp64": 3.487041,
+   "state_fp64": 0.024049,
+   "state_fp32_vs_fp64": 0.063963,
+   "state_eager_tf32_vs_fp64": 4.2477
+  },
+  {
+   "seed": 1234,
+   "guards_intact": true,
+   "class": {
+    "fp32": 0.046948,
+    "compile_fp32": 0.039086
+   },
+   "fp64": 0.017617,
+   "state_class": {
+    "fp32": 0.088887
+   },
+   "fp32_vs_fp64": 0.049141,
+   "eager_tf32_vs_fp64": 3.217819,
+   "state_fp64": 0.023486,
+   "state_fp32_vs_fp64": 0.085884,
+   "state_eager_tf32_vs_fp64": 4.95186
+  }
+ ],
+ "groups": [
+ {"count":1,"first":0,"plan":{"block":256,"grid":1728,"kind":"elementwise"}},
+ {"count":1,"first":1,"plan":{"block":256,"grid":6912,"kind":"cat","mode":"gather"}},
+ {"count":1,"first":2,"plan":{"body":"fma","kind":"gemm_splitk","partials":[128,128,16,32,64,4,2],"reduce":[8,512],"slices":8}},
+ {"count":1,"first":3,"plan":{"block":512,"grid":1728,"kind":"elementwise"}},
+ {"count":1,"first":4,"plan":{"body":"fma","kind":"gemm_splitk","partials":[64,64,16,32,32,4,2],"reduce":[1,256],"slices":4}}
+ ]
+}

@@ -1,0 +1,130 @@
+{
+ "n": 21,
+ "name": "EfficientNetMBConv",
+ "track": "tf32",
+ "class": "tf32",
+ "window": "i1517/l3",
+ "source": "i1517/l3/21/beam.json",
+ "compiler": {
+  "executable_sha256": "03f5cfdd372f8acf37723445e864f374df7fbbab01dcf55196d04ee24b60bee9",
+  "profile": "h100@v0"
+ },
+ "code": "11b710e3b-main+08b9fc58f",
+ "decision": "below",
+ "model_tier": "loose",
+ "ratios": {
+  "1907": {
+   "events": 0.9758,
+   "graphs": 0.948,
+   "host": 0.9726
+  },
+  "1234": {
+   "events": 0.9743,
+   "graphs": 0.948,
+   "host": 0.9719
+  }
+ },
+ "medians_ms": {
+  "1907": {
+   "events": {
+    "kdsl": 3.347856,
+    "eager": 5.046176,
+    "eager_tf32": 5.056864,
+    "compile": 3.266752
+   },
+   "graphs": {
+    "kdsl": 3.32176,
+    "eager": 4.973968,
+    "eager_tf32": 4.973008,
+    "compile": 3.149152
+   },
+   "host": {
+    "kdsl": 3.358198,
+    "eager": 5.050705,
+    "eager_tf32": 5.059472,
+    "compile": 3.26623
+   }
+  },
+  "1234": {
+   "events": {
+    "kdsl": 3.345344,
+    "eager": 5.043712,
+    "eager_tf32": 5.05176,
+    "compile": 3.259376
+   },
+   "graphs": {
+    "kdsl": 3.318928,
+    "eager": 4.97112,
+    "eager_tf32": 4.973488,
+    "compile": 3.146224
+   },
+   "host": {
+    "kdsl": 3.359477,
+    "eager": 5.052688,
+    "eager_tf32": 5.060112,
+    "compile": 3.265206
+   }
+  }
+ },
+ "errors": [
+  {
+   "seed": 1907,
+   "guards_intact": true,
+   "class": {
+    "eager_tf32": 7.967812
+   },
+   "state_class": {
+    "eager_tf32": 0.030176
+   },
+   "fp64": 35.473969,
+   "state_fp64": 0.192125,
+   "fp32_vs_fp64": 0.046151,
+   "state_fp32_vs_fp64": 0.000307,
+   "eager_tf32_vs_fp64": 35.284519,
+   "state_eager_tf32_vs_fp64": 0.192125
+  },
+  {
+   "seed": 1234,
+   "guards_intact": true,
+   "class": {
+    "eager_tf32": 7.639496
+   },
+   "state_class": {
+    "eager_tf32": 0.030167
+   },
+   "fp64": 36.61058,
+   "state_fp64": 0.192117,
+   "fp32_vs_fp64": 0.038749,
+   "state_fp32_vs_fp64": 0.000295,
+   "eager_tf32_vs_fp64": 35.922909,
+   "state_eager_tf32_vs_fp64": 0.192103
+  }
+ ],
+ "arithmetic": [
+  "tf32"
+ ],
+ "run": {
+  "env": {
+   "KDSL_L3_INLINE": "1"
+  },
+  "beam_py": "beam.py --problem 21 --tracks tf32 --start <path> --rounds 2 --budget-minutes 12 --class-references"
+ },
+ "rewrites": {
+  "hoisted": 0,
+  "counters": 3,
+  "concat_recurrences": 0,
+  "dead": 0
+ },
+ "groups": [
+ {"count":1,"first":0,"plan":{"block":256,"fold":true,"grid":23520,"kind":"conv_1x1_tf32"}},
+ {"count":1,"first":1,"plan":{"block":1024,"grid":216,"kind":"elementwise"}},
+ {"count":1,"first":2,"plan":{"base":[256,"two_pass","contiguous"],"block":64,"chunking":"strided4","fused_update":false,"kind":"bn_stats","map":"tiled","moments":"shifted","reduce_unroll":0,"split":256,"unroll":8}},
+ {"count":2,"first":3,"plan":{"block":512,"grid":65535,"kind":"bn_apply","vector":true}},
+ {"count":1,"first":5,"plan":{"block":128,"groups":6720,"kind":"conv_folds","map":"tiled","narrow":false,"tiles":1,"unroll":25}},
+ {"count":1,"first":6,"plan":{"base":[256,"two_pass","contiguous"],"block":256,"chunking":"strided","kind":"bn_stats","map":"folds","moments":"shifted","reduce_unroll":0,"split":256,"unroll":16}},
+ {"count":2,"first":7,"plan":{"block":128,"grid":65535,"kind":"bn_apply","vector":true}},
+ {"count":1,"first":9,"plan":{"block":256,"fold":true,"grid":1960,"kind":"conv_1x1_tf32"}},
+ {"count":1,"first":10,"plan":{"base":[256,"two_pass","contiguous"],"block":32,"chunking":"strided","fused_update":true,"kind":"bn_stats","map":"tiled","moments":"shifted","reduce_unroll":0,"split":256,"unroll":0}},
+ {"count":1,"first":11,"plan":{"block":512,"grid":11760,"kind":"bn_apply","vector":true}}
+ ]
+}

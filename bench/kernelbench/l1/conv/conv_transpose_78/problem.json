@@ -1,0 +1,287 @@
+{
+  "schema": "kcert.kernelbench-problem/v1",
+  "problem_id": "kernelbench/level1/78_conv_transposed_2D_asymmetric_input_asymmetric_kernel___padded__",
+  "upstream": {
+    "repository": "https://github.com/ScalingIntelligence/KernelBench",
+    "commit": "423217d9fda91e0c2d67e4a43bf62f96f6d104f1",
+    "source_path": "KernelBench/level1/78_conv_transposed_2D_asymmetric_input_asymmetric_kernel___padded__.py",
+    "source_sha256": "0044003d489f732f5679fe7ea162d4a8a10a647503d097826b53fc3e255a8a51",
+    "license": "MIT",
+    "license_sha256": "fb5917dd8e4476fa75e89ef6f03dccf07d4859636bc23c7db50e6c0413887b9e",
+    "evaluator_path": "src/kernelbench/eval.py",
+    "evaluator_sha256": "b42ce1268ec64ee7274db307ab98945c1e868792b54689554014b28c41787ee6",
+    "evaluator_copy": "../kernelbench_conv_standard/upstream/eval.py"
+  },
+  "benchmark": {
+    "dtype": "float32",
+    "module": "nn.ConvTranspose2d(32, 32, (3, 7), stride=(1, 1), padding=(1, 3), bias=False) (output_padding 0, dilation 1, groups 1)",
+    "module_repr": "ConvTranspose2d(32, 32, kernel_size=(3, 7), stride=(1, 1), padding=(1, 3), bias=False)",
+    "init_inputs": [
+      32,
+      32,
+      [
+        3,
+        7
+      ],
+      [
+        1,
+        1
+      ],
+      [
+        1,
+        3
+      ]
+    ],
+    "configuration": {
+      "in_channels": 32,
+      "out_channels": 32,
+      "kernel": [
+        3,
+        7
+      ],
+      "stride": [
+        1,
+        1
+      ],
+      "padding": [
+        1,
+        3
+      ],
+      "output_padding": [
+        0,
+        0
+      ],
+      "dilation": [
+        1,
+        1
+      ],
+      "groups": 1,
+      "bias": false,
+      "padding_mode": "zeros"
+    },
+    "input_shape": [
+      8,
+      32,
+      512,
+      1024
+    ],
+    "weight_shape": [
+      32,
+      32,
+      3,
+      7
+    ],
+    "bias_shape": null,
+    "output_shape": [
+      8,
+      32,
+      512,
+      1024
+    ],
+    "input_distribution": "torch.rand (uniform [0,1))",
+    "weight_state": {
+      "initialization": "default ConvTranspose2d initialization on the CPU after eval.set_seed(42); then moved to the device; passed to the source as a runtime input in the original [IC, OC/G, K...] layout",
+      "weight": {
+        "shape": [
+          32,
+          32,
+          3,
+          7
+        ],
+        "dtype": "torch.float32",
+        "bytes": 86016,
+        "sha256": "00ee7637a26f92c72e6507d8c892d08eb5abb5d6532f100d54ab6d11287807f5"
+      },
+      "bias": null
+    },
+    "input_bytes": 536870912,
+    "output_bytes": 536870912,
+    "fma_count": 89926074368,
+    "terms_per_output": 672,
+    "pinned_precision_modes": {
+      "evaluator_sets": "nothing: no allow_tf32, cudnn.benchmark, cudnn.deterministic or float32 matmul precision setting anywhere in KernelBench 423217d9",
+      "recorded_on": "CPU, torch 2.11.0+cu128 / cuDNN 91900",
+      "torch.backends.cudnn.allow_tf32": true,
+      "torch.backends.cudnn.conv.fp32_precision": "tf32",
+      "torch.backends.cuda.matmul.allow_tf32": false,
+      "torch.backends.cudnn.benchmark": false,
+      "torch.backends.cudnn.deterministic": false
+    },
+    "reference_kernels": {
+      "evidence": "../kernelbench_conv_transpose_common/evidence/reference-kernels.json",
+      "class": "tf32",
+      "compile_tf32_allowed": {
+        "class": "TF32 tensor core",
+        "convolution_kernels": [
+          "triton_poi_fused_convolution_0",
+          "triton_poi_fused_convolution_1",
+          "void cutlass__5x_cudnn::Kernel<cutlass_tensorop_s1688dgrad_optimized_tf32_128x64_32x3_nhwc_unity_stride_align4>(cutlass_tensorop_s1688dgrad_optimized_tf32_128x64_32x3_nhwc_unity_stride_align4::Params)",
+          "triton_poi_fused_convolution_2"
+        ],
+        "median_ms": [
+          6.249,
+          6.3
+        ],
+        "allclose_violations_vs_pinned_eager": 0
+      },
+      "compile_tf32_off": {
+        "class": "FP32 (no TF32 marker)",
+        "convolution_kernels": [
+          "triton_poi_fused_convolution_0",
+          "triton_poi_fused_convolution_1",
+          "void cudnn::engines_precompiled::scalePackedTensor_kernel<float, float>(long, float*, float)",
+          "void cudnn::detail::dgrad_engine<float, 512, 6, 5, 3, 3, 3, false>(int, int, int, float const*, int, float const*, int, float*, kernel_grad_params, unsigned long long, int, unsigned long long, int, float, int, int, int)",
+          "triton_poi_fused_convolution_2"
+        ],
+        "median_ms": [
+          39.4658,
+          39.4878
+        ],
+        "allclose_violations_vs_pinned_eager": 22544577
+      },
+      "eager_tf32_allowed": {
+        "class": "TF32 tensor core",
+        "convolution_kernels": [
+          "void cutlass__5x_cudnn::Kernel<cutlass_tensorop_s1688dgrad_optimized_tf32_128x128_16x4_nhwc_unity_stride_align4>(cutlass_tensorop_s1688dgrad_optimized_tf32_128x128_16x4_nhwc_unity_stride_align4::Params)"
+        ],
+        "median_ms": [
+          7.1684,
+          7.1698
+        ],
+        "allclose_violations_vs_pinned_eager": 0
+      },
+      "eager_tf32_off": {
+        "class": "FP32 (no TF32 marker)",
+        "convolution_kernels": [
+          "void cudnn::engines_precompiled::scalePackedTensor_kernel<float, float>(long, float*, float)",
+          "void cudnn::detail::dgrad_engine<float, 512, 6, 5, 3, 3, 3, false>(int, int, int, float const*, int, float const*, int, float*, kernel_grad_params, unsigned long long, int, unsigned long long, int, float, int, int, int)"
+        ],
+        "median_ms": [
+          36.6337,
+          36.7521
+        ],
+        "allclose_violations_vs_pinned_eager": 22544531
+      }
+    }
+  },
+  "numerical_contract": {
+    "tf32_source": "per output, a +0 FP32 accumulator updated by 672 single-rounding FP32 FMAs acc = fma(rna(w[ic, oc mod OCg, K-1-k']), rna(x[b, ic, (o + k'*d - P)/s]), acc), ic within the group outer and the flipped taps k' row-major inside, P = d*(K-1)-p = [1, 3]; absent terms (not a non-negative multiple of s below s*L) skipped with select; rna is tf32-rna/v1 spelled as integer operations",
+    "strict_source": "the same chain without operand rounding (workload.source(g, rounded=False))",
+    "relation_for_this_problem": "tf32_source (cuDNN picks TF32 tensor-core kernels)",
+    "policy": "a100-tf32-mma/v1",
+    "upstream_criterion": {
+      "rtol": 0.0001,
+      "atol": 0.0001,
+      "equal_nan": false
+    },
+    "criterion_viability": {
+      "evidence": "../kernelbench_conv_transpose_common/evidence/viability.json",
+      "violations": {
+        "tf32_source": 0,
+        "strict_fp32": 22544449
+      },
+      "elements": 134217728
+    },
+    "boundary": "No universal PyTorch implementation equivalence is claimed; finite comparisons are separate from the KDSL refinement proof."
+  },
+  "formal_scope": {
+    "small_source_capacities": [
+      {
+        "rows": 4,
+        "out_channels": 2,
+        "in_channels": 2,
+        "spatial": [
+          2,
+          2
+        ],
+        "kernel": [
+          3,
+          7
+        ],
+        "stride": [
+          1,
+          1
+        ],
+        "padding": [
+          1,
+          3
+        ],
+        "output_padding": [
+          0,
+          0
+        ],
+        "dilation": [
+          1,
+          1
+        ],
+        "groups": 1,
+        "output": [
+          2,
+          2
+        ]
+      },
+      {
+        "rows": 6,
+        "out_channels": 3,
+        "in_channels": 3,
+        "spatial": [
+          2,
+          3
+        ],
+        "kernel": [
+          3,
+          7
+        ],
+        "stride": [
+          1,
+          1
+        ],
+        "padding": [
+          1,
+          3
+        ],
+        "output_padding": [
+          0,
+          0
+        ],
+        "dilation": [
+          1,
+          1
+        ],
+        "groups": 1,
+        "output": [
+          2,
+          3
+        ]
+      }
+    ],
+    "fixture": "source-tf32.mlir (the first capacity)",
+    "full_fixture_generator": "bench/problems/kernelbench_conv_transpose_common/workload.py (ConvTranspose.original)",
+    "contract": "contract.json",
+    "witness": "witness.json",
+    "kernel_specific_production_proofs": false
+  },
+  "tf32_mma": {
+    "pass": "contraction.tf32_mma/v1 [216]",
+    "outcome": "mapped (flipped weight layout, #431)",
+    "evidence": "evidence/tf32-original.json",
+    "refused_on_main_8f0357f8_by": [
+      "transposed-weight-address",
+      "padding"
+    ],
+    "ceiling_proxy": {
+      "evidence": "../kernelbench_conv_transpose_common/evidence/tf32-ceiling-proxy.json",
+      "status": "ceiling proxy with a hidden narrower caller (padded input and flipped weight copies outside the timed scope); never an accepted result",
+      "device_event_median_ms": {
+        "kdsl_tf32_proxy": 5.257216215133667,
+        "torch_eager_pinned": 7.1838719844818115,
+        "torch_compile_pinned": 6.268928050994873
+      }
+    }
+  },
+  "label": {
+    "label": "win 1.09x",
+    "summary": "seed 20261026: KDSL 5.82 ms, eager 7.42, compile 6.39; seed 20261027: KDSL 5.87 ms, eager 7.46, compile 6.41"
+  },
+  "starting_revision": "8f0357f86ee3fbd8fa2b41e64e9cbdbac8d37a55"
+}

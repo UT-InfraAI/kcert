@@ -1,0 +1,29 @@
+test_all_half_operand_classes (test_mma_contract.MmaContractTests.test_all_half_operand_classes) ... ok
+test_endpoint_ceiling (test_mma_contract.MmaContractTests.test_endpoint_ceiling) ... ok
+test_exact_products_and_seed (test_mma_contract.MmaContractTests.test_exact_products_and_seed) ... ok
+test_flush_noise_is_larger_than_half_subnormal_range (test_mma_contract.MmaContractTests.test_flush_noise_is_larger_than_half_subnormal_range) ... ok
+test_golden_budgets (test_mma_contract.MmaContractTests.test_golden_budgets) ... ok
+test_guard_boundary_and_monotonicity (test_mma_contract.MmaContractTests.test_guard_boundary_and_monotonicity) ... ok
+test_invalid_bits (test_mma_contract.MmaContractTests.test_invalid_bits) ... ok
+test_nonfinite_outputs_rejected (test_mma_contract.MmaContractTests.test_nonfinite_outputs_rejected) ... ok
+test_overflow_and_cancellation_headroom (test_mma_contract.MmaContractTests.test_overflow_and_cancellation_headroom) ... ok
+test_parameter_domains (test_mma_contract.MmaContractTests.test_parameter_domains) ... ok
+test_signed_zeros (test_mma_contract.MmaContractTests.test_signed_zeros) ... ok
+test_subnormal_intermediates_are_supported (test_mma_contract.MmaContractTests.test_subnormal_intermediates_are_supported) ... ok
+test_subnormal_operands_and_nonfinite_inputs_fall_back (test_mma_contract.MmaContractTests.test_subnormal_operands_and_nonfinite_inputs_fall_back) ... ok
+test_wrong_shape (test_mma_contract.MmaContractTests.test_wrong_shape) ... ok
+test_endpoint_units_and_conversion_error (test_mma_single_contract.SingleMmaContractTests.test_endpoint_units_and_conversion_error) ... ok
+test_exact_product_and_seed_units (test_mma_single_contract.SingleMmaContractTests.test_exact_product_and_seed_units) ... ok
+test_finite_headroom_uses_term_norm (test_mma_single_contract.SingleMmaContractTests.test_finite_headroom_uses_term_norm) ... ok
+test_guard_operand_domain_and_shape (test_mma_single_contract.SingleMmaContractTests.test_guard_operand_domain_and_shape) ... ok
+test_other_parameter_instance (test_mma_single_contract.SingleMmaContractTests.test_other_parameter_instance) ... ok
+test_parameter_and_storage_validation (test_mma_single_contract.SingleMmaContractTests.test_parameter_and_storage_validation) ... ok
+test_reviewed_golden_budgets (test_mma_single_contract.SingleMmaContractTests.test_reviewed_golden_budgets) ... ok
+test_signed_zeros_and_small_products (test_mma_single_contract.SingleMmaContractTests.test_signed_zeros_and_small_products) ... ok
+test_single_precision_budget_boundary (test_mma_single_contract.SingleMmaContractTests.test_single_precision_budget_boundary) ... ok
+test_single_seed_classes (test_mma_single_contract.SingleMmaContractTests.test_single_seed_classes) ... ok
+
+----------------------------------------------------------------------
+Ran 24 tests in 0.049s
+
+OK

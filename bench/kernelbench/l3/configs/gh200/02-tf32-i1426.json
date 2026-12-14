@@ -1,0 +1,123 @@
+{
+ "n": 2,
+ "name": "ShallowWideMLP",
+ "track": "tf32",
+ "class": "tf32",
+ "window": "i1426/l3",
+ "source": "i1426/l3/2/beam.json",
+ "compiler": {
+  "executable_sha256": "825936fe43fe42866857a162ae11e9cffd4d4870331b97f7901696466b7bbf54",
+  "profile": "h100@v0"
+ },
+ "code": "c9b0e36ff-main+2a99725b7",
+ "decision": "below",
+ "model_tier": "tight",
+ "ratios": {
+  "1907": {
+   "events": 0.9492,
+   "graphs": 0.9296,
+   "host": 0.9451
+  },
+  "1234": {
+   "events": 0.9496,
+   "graphs": 0.9299,
+   "host": 0.946
+  }
+ },
+ "medians_ms": {
+  "1907": {
+   "events": {
+    "kdsl": 2.75576,
+    "eager": 10.81048,
+    "eager_tf32": 2.615856,
+    "compile": 10.871024
+   },
+   "graphs": {
+    "kdsl": 2.73376,
+    "eager": 10.782736,
+    "eager_tf32": 2.541376,
+    "compile": 10.78288
+   },
+   "host": {
+    "kdsl": 2.770577,
+    "eager": 10.827687,
+    "eager_tf32": 2.618514,
+    "compile": 10.88279
+   }
+  },
+  "1234": {
+   "events": {
+    "kdsl": 2.752768,
+    "eager": 10.801872,
+    "eager_tf32": 2.61392,
+    "compile": 10.856816
+   },
+   "graphs": {
+    "kdsl": 2.732384,
+    "eager": 10.775968,
+    "eager_tf32": 2.540752,
+    "compile": 10.772016
+   },
+   "host": {
+    "kdsl": 2.769009,
+    "eager": 10.812392,
+    "eager_tf32": 2.619571,
+    "compile": 10.864614
+   }
+  }
+ },
+ "errors": [
+  {
+   "seed": 1907,
+   "guards_intact": true,
+   "class": {
+    "eager_tf32": 0.0
+   },
+   "state_class": {
+    "eager_tf32": 0.0
+   },
+   "fp64": 1.406498,
+   "state_fp64": 0.0,
+   "fp32_vs_fp64": 0.016157,
+   "state_fp32_vs_fp64": 0.0,
+   "eager_tf32_vs_fp64": 1.406498,
+   "state_eager_tf32_vs_fp64": 0.0
+  },
+  {
+   "seed": 1234,
+   "guards_intact": true,
+   "class": {
+    "eager_tf32": 0.0
+   },
+   "state_class": {
+    "eager_tf32": 0.0
+   },
+   "fp64": 1.443247,
+   "state_fp64": 0.0,
+   "fp32_vs_fp64": 0.016447,
+   "state_fp32_vs_fp64": 0.0,
+   "eager_tf32_vs_fp64": 1.443247,
+   "state_eager_tf32_vs_fp64": 0.0
+  }
+ ],
+ "arithmetic": [
+  "tf32"
+ ],
+ "run": {
+  "env": {
+   "KDSL_L3_WGMMA": "1"
+  },
+  "beam_py": "beam.py --problem 2 --tracks tf32 --strict-from <path> --class-references --rounds 3 --budget-minutes 30"
+ },
+ "rewrites": {
+  "hoisted": 0,
+  "counters": 0,
+  "concat_recurrences": 0,
+  "dead": 0
+ },
+ "groups": [
+ {"count":2,"first":0,"plan":{"block":1024,"grid":132,"kind":"gemm_rne"}},
+ {"count":2,"first":2,"plan":{"block":1024,"grid":256,"kind":"gemm_rne"}},
+ {"count":1,"first":4,"plan":{"block":1024,"grid":128,"kind":"gemm_rne"}}
+ ]
+}

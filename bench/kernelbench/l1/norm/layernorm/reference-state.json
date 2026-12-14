@@ -1,0 +1,26 @@
+{
+  "schema": "kcert.layernorm-reference-state/v1",
+  "torch": "2.11.0+cu128",
+  "input_shape": [
+    16,
+    64,
+    256,
+    256
+  ],
+  "normalized_shape": [
+    64,
+    256,
+    256
+  ],
+  "normalized_elements": 4194304,
+  "eps": 1e-05,
+  "elementwise_affine": true,
+  "bias_present": true,
+  "weight_dtype": "torch.float32",
+  "initial_weight_all_one": true,
+  "initial_bias_all_zero": true,
+  "variance_convention": "population/biased; correction=0, as specified by the installed LayerNorm source docstring",
+  "installed_layernorm_source_sha256": "5e6e671697eeabfd20bde5c4bd28f0e5967b9852ef1b46568db3d4d931e16a8a",
+  "source_sha256": "8d975d7cee6946513dcfb6ba84c971e53a890f9d9c6f0a4fb828904941f25975",
+  "evaluator_sha256": "b42ce1268ec64ee7274db307ab98945c1e868792b54689554014b28c41787ee6"
+}

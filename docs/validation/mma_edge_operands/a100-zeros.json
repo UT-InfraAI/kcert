@@ -1,0 +1,204 @@
+{
+ "device": "NVIDIA A100 80GB PCIe",
+ "uuid": "a473e021-97fb-64b8-74ba-471825808bed",
+ "driver": "NVRM version: NVIDIA UNIX Open Kernel Module for x86_64  580.178.04  Release Build  (dvs-builder@U22-I3-AE18-16-4)  Tue Jul  7 12:18:12 UTC 2026",
+ "seed": 1648,
+ "scale": 8,
+ "cubin_sha256": "788f90e2c8487f3b8c645f2579bc6322473d41e674042ced41f921131daf6281",
+ "runner_sha256": "16de1cdc57a47bb7937b548d87ed4ba72f741719988e301a8b20cfcf1866ac33",
+ "tests": {
+  "bf16_sync": {
+   "role": "premise a100_mma_bf16_numerical_conformance",
+   "allowances": 18,
+   "families": {
+    "zeros": {
+     "model": {
+      "tested": 31873758,
+      "bound_exceeded": 34,
+      "max_bound_ratio": 1.735013380189545,
+      "words": 21244023,
+      "word_differs": 3272594,
+      "example": {
+       "a": [
+        "0xb5f7",
+        "0xd4b0",
+        "0xdce5",
+        "0x33b1",
+        "0xd811",
+        "0xcb40",
+        "0x73f8",
+        "0xd6f7",
+        "0xdaac",
+        "0x0",
+        "0x30f5",
+        "0x646c",
+        "0xcabf",
+        "0x525b",
+        "0xcb03",
+        "0x4d64"
+       ],
+       "b": [
+        "0x7931",
+        "0xda77",
+        "0xd23e",
+        "0x7b4d",
+        "0x56c6",
+        "0xe384",
+        "0x3b29",
+        "0x584a",
+        "0xd429",
+        "0x5fba",
+        "0xfe24",
+        "0xcae3",
+        "0x646b",
+        "0x5ca7",
+        "0x0",
+        "0x61c2"
+       ],
+       "seed": "0x70cd2c0b",
+       "result": "0x70f3af0a",
+       "model": "0x70f3af0b"
+      }
+     },
+     "guarded": 33403614,
+     "excluded": 150818,
+     "violations": 0,
+     "max_ratio": 0.27186847972212563,
+     "half_budget_violations": 0,
+     "flush_detectable": 0,
+     "no_subnormal": {
+      "guarded": 33403614,
+      "violations": 0,
+      "max_ratio": 0.2718684797221257
+     },
+     "smallest_violating_partner": null,
+     "exact_checks": 512,
+     "exact_disagreements": 0,
+     "worst": {
+      "a": [
+       "0x1e08",
+       "0xcefc",
+       "0x3b3",
+       "0xa580",
+       "0x454d",
+       "0x542b",
+       "0x9746",
+       "0x238b",
+       "0x86e9",
+       "0x493e",
+       "0x518a",
+       "0xb808",
+       "0xca2b",
+       "0x4176",
+       "0x610c",
+       "0x4c8f"
+      ],
+      "b": [
+       "0x328b",
+       "0x81f8",
+       "0x4de2",
+       "0xabfe",
+       "0xb18",
+       "0x0",
+       "0xbb7a",
+       "0x2ea2",
+       "0x4a45",
+       "0x801",
+       "0xdb",
+       "0x9963",
+       "0x8825",
+       "0x910e",
+       "0x0",
+       "0x3de"
+      ],
+      "seed": "0x1d092c6a",
+      "result": "0x1d092c85",
+      "ratio": 0.27186847972212563,
+      "subnormal_operand": false
+     }
+    }
+   }
+  },
+  "tf32_sync": {
+   "role": "positive control",
+   "allowances": 10,
+   "families": {
+    "zeros": {
+     "model": {
+      "tested": 7437441,
+      "bound_exceeded": 158,
+      "max_bound_ratio": 1.5601728466984524,
+      "words": 4906004,
+      "word_differs": 803657,
+      "example": {
+       "a": [
+        "0x619bf",
+        "0x684bc",
+        "0x22d8d",
+        "0x89e9",
+        "0x73916",
+        "0x6ebf4",
+        "0x5ea4d",
+        "0x3a0f5"
+       ],
+       "b": [
+        "0x0",
+        "0xa8aa",
+        "0x40000",
+        "0x29123",
+        "0x40000",
+        "0x44b3b",
+        "0x53c2b",
+        "0x0"
+       ],
+       "seed": "0x9aa97a67",
+       "result": "0x2748e275",
+       "model": "0x2748e274"
+      }
+     },
+     "guarded": 8354305,
+     "excluded": 34303,
+     "violations": 0,
+     "max_ratio": 0.3390297871288907,
+     "half_budget_violations": 0,
+     "flush_detectable": 0,
+     "no_subnormal": {
+      "guarded": 8354305,
+      "violations": 0,
+      "max_ratio": 0.3390297871288907
+     },
+     "smallest_violating_partner": null,
+     "exact_checks": 128,
+     "exact_disagreements": 0,
+     "worst": {
+      "a": [
+       "0x6bf8b",
+       "0x65d6e",
+       "0x2ea45",
+       "0x2fd43",
+       "0x28eaf",
+       "0x1c6a2",
+       "0x6c02d",
+       "0x23820"
+      ],
+      "b": [
+       "0x298cc",
+       "0x2f93a",
+       "0x66f68",
+       "0x65b42",
+       "0x6cb0f",
+       "0x7902f",
+       "0x2951e",
+       "0x71d5d"
+      ],
+      "seed": "0xf30fc615",
+      "result": "0xf30fce6e",
+      "ratio": 0.3390297871288907,
+      "subnormal_operand": false
+     }
+    }
+   }
+  }
+ },
+ "seconds": 1.3
+}

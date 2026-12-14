@@ -1,0 +1,109 @@
+{
+ "device": "NVIDIA A100 80GB PCIe",
+ "cubin_sha256": "922575844b7bbf672a3352e541d24644ae1dfc9113a646a7fa291d7d08bea9a0",
+ "P1_order": {
+  "launches": 200,
+  "violations": 0,
+  "warp_generations": 343353600,
+  "launches_with_violations": 0
+ },
+ "P2_bar0_full_block": {
+  "launches": 200,
+  "violations": 0,
+  "warp_generations": 459648000,
+  "launches_with_violations": 0
+ },
+ "P1_control_one_warp_skips": {
+  "launches": 20,
+  "violations": 282211712,
+  "warp_generations": 41817600,
+  "launches_with_violations": 20
+ },
+ "P1_count": [
+  {
+   "warps": 4,
+   "count": 32,
+   "released_early": 0,
+   "saw_exactly_count": 1125760,
+   "releases": 11059200
+  },
+  {
+   "warps": 4,
+   "count": 64,
+   "released_early": 0,
+   "saw_exactly_count": 2390912,
+   "releases": 11059200
+  },
+  {
+   "warps": 8,
+   "count": 64,
+   "released_early": 0,
+   "saw_exactly_count": 1117760,
+   "releases": 22118400
+  },
+  {
+   "warps": 8,
+   "count": 128,
+   "released_early": 0,
+   "saw_exactly_count": 2318752,
+   "releases": 22118400
+  },
+  {
+   "warps": 12,
+   "count": 128,
+   "released_early": 0,
+   "saw_exactly_count": 330048,
+   "releases": 33177600
+  },
+  {
+   "warps": 12,
+   "count": 192,
+   "released_early": 0,
+   "saw_exactly_count": 548960,
+   "releases": 33177600
+  },
+  {
+   "warps": 16,
+   "count": 256,
+   "released_early": 0,
+   "saw_exactly_count": 696000,
+   "releases": 44236800
+  },
+  {
+   "warps": 32,
+   "count": 512,
+   "released_early": 0,
+   "saw_exactly_count": 40896,
+   "releases": 88473600
+  },
+  {
+   "warps": 12,
+   "count": 384,
+   "released_early": 0,
+   "saw_exactly_count": 33177600,
+   "releases": 33177600
+  }
+ ],
+ "P5_tids": [
+  {
+   "block": 128,
+   "bad": 0,
+   "each_tid_once_per_block": true
+  },
+  {
+   "block": 384,
+   "bad": 0,
+   "each_tid_once_per_block": true
+  },
+  {
+   "block": 32,
+   "bad": 0,
+   "each_tid_once_per_block": true
+  },
+  {
+   "block": 1024,
+   "bad": 0,
+   "each_tid_once_per_block": true
+  }
+ ]
+}

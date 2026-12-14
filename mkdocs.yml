@@ -1,0 +1,101 @@
+site_name: KCert
+site_description: A verified compiler for GPU kernels
+repo_url: https://github.com/ut-infraai/kcert
+repo_name: ut-infraai/kcert
+edit_uri: edit/main/docs/
+docs_dir: docs
+site_dir: outputs/site
+strict: true
+
+exclude_docs: |
+  validation/
+  passes/build_reference.py
+  passes/__pycache__/
+  examples/
+  hosts/
+  assets/
+  results/*.json
+  *.json
+  *.py
+  *.tex
+  *.txt
+  /README.md
+  /[A-Z]*.md
+
+theme:
+  name: material
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - content.code.copy
+    - search.suggest
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      toggle: {icon: material/weather-night, name: Dark mode}
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      toggle: {icon: material/weather-sunny, name: Light mode}
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
+  - tables
+  - toc: {permalink: true}
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.highlight
+  - pymdownx.inlinehilite
+  - pymdownx.tabbed: {alternate_style: true}
+
+validation:
+  links:
+    absolute_links: warn
+    unrecognized_links: warn
+    anchors: warn
+
+nav:
+  - Home:
+      - index.md
+      - Why verified kernels: why.md
+  - Get started:
+      - Installation: get-started/installation.md
+      - Quickstart: get-started/quickstart.md
+      - Your first FP32 kernel: get-started/fp32.md
+      - Bring your own kernel: get-started/your-kernel.md
+  - Concepts:
+      - Background: concepts/background.md
+      - Caller contracts: concepts/contracts.md
+      - Admission and refinement: concepts/admission.md
+      - Numerical correctness: concepts/numerics.md
+      - GPU execution model: concepts/execution-model.md
+      - Trust boundary: concepts/trust-boundary.md
+  - Guides:
+      - Loops, folds and reductions: guides/loops-and-folds.md
+      - Low precision (FP16, INT4): guides/low-precision.md
+      - Math functions: guides/math-functions.md
+      - Tensor cores and GEMM: guides/tensor-cores.md
+      - Pass pipelines: guides/pipelines.md
+      - "Targets: A100, H100, GH200": guides/targets.md
+      - Benchmarking methodology: guides/benchmarking.md
+  - Reference:
+      - Python API and CLI: reference/api.md
+      - Pipeline Session API: reference/pipeline-session.md
+      - Pass catalogue: reference/passes.md
+      - Supported features and limits: reference/support.md
+      - Glossary: reference/glossary.md
+  - Project:
+      - KernelBench results: project/results.md
+      - Benchmark records:
+          - Overview: results/README.md
+          - A100 L1 & L2: results/a100_l1_l2.md
+          - A100 L3: results/a100_l3.md
+          - GH200 L1 & L2: results/gh200_l1_l2.md
+          - GH200 L3: results/gh200_l3.md
+      - Contributing and citing: project/contributing.md

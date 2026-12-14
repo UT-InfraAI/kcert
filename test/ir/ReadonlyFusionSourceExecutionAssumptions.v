@@ -1,0 +1,67 @@
+
+From Kcert.Analyses Require Import fusion.FusedExportLookup.
+Print Assumptions Kcert.Analyses.fusion.FusedExportLookup.fusion_exported_id_outside.
+Print Assumptions Kcert.Analyses.fusion.FusedExportLookup.fusion_export_lookup_inside.
+Print Assumptions Kcert.Analyses.fusion.FusedExportLookup.fusion_export_lookup_below.
+Print Assumptions Kcert.Analyses.fusion.FusedExportLookup.fusion_remapped_bindings.
+Print Assumptions Kcert.Analyses.fusion.FusedExportLookup.fusion_remapped_scalar.
+
+From Kcert.Analyses Require Import fusion.FusedStaticLoop.
+Print Assumptions Kcert.Analyses.fusion.FusedStaticLoop.fusion_bind_runtime_values_append.
+Print Assumptions Kcert.Analyses.fusion.FusedStaticLoop.fusion_static_loop_from_bound_source.
+Print Assumptions Kcert.Analyses.fusion.FusedStaticLoop.completed_source_for_static_captures.
+
+From Kcert.Analyses Require Import fusion.FusedJointSource.
+Print Assumptions Kcert.Analyses.fusion.FusedJointSource.fusion_checked_member_operand_bounds.
+Print Assumptions Kcert.Analyses.fusion.FusedJointSource.fusion_control_bounds.
+Print Assumptions Kcert.Analyses.fusion.FusedJointSource.fusion_outer_results_length.
+Print Assumptions Kcert.Analyses.fusion.FusedJointSource.fusion_outer_results_unique.
+Print Assumptions Kcert.Analyses.fusion.FusedJointSource.generated_joint_from_source_loops.
+
+From Kcert.Analyses Require Import fusion.FusedSetupFrames.
+Print Assumptions Kcert.Analyses.fusion.FusedSetupFrames.fusion_environment_bounded.
+Print Assumptions Kcert.Analyses.fusion.FusedSetupFrames.fusion_chain_existing.
+Print Assumptions Kcert.Analyses.fusion.FusedSetupFrames.fusion_chain_outside.
+Print Assumptions Kcert.Analyses.fusion.FusedSetupFrames.fusion_chain_fresh.
+Print Assumptions Kcert.Analyses.fusion.FusedSetupFrames.fusion_chain_below.
+Print Assumptions Kcert.Analyses.fusion.FusedSetupFrames.fusion_chain_bounded.
+Print Assumptions Kcert.Analyses.fusion.FusedSetupFrames.fusion_pure_completed_chain.
+Print Assumptions Kcert.Analyses.fusion.FusedSetupFrames.fusion_truth_completed.
+Print Assumptions Kcert.Analyses.fusion.FusedSetupFrames.fusion_pure_chain_memory_transport.
+
+From Kcert.Analyses Require Import fusion.FusedControlTypes.
+Print Assumptions Kcert.Analyses.fusion.FusedControlTypes.fusion_canonical_control.
+Print Assumptions Kcert.Analyses.fusion.FusedControlTypes.fusion_runtime_for_control_check.
+Print Assumptions Kcert.Analyses.fusion.FusedControlTypes.fusion_scalar_concrete.
+Print Assumptions Kcert.Analyses.fusion.FusedControlTypes.fusion_runtime_for_concrete.
+Print Assumptions Kcert.Analyses.fusion.FusedControlTypes.fusion_canonical_from_lookup.
+Print Assumptions Kcert.Analyses.fusion.FusedControlTypes.fusion_source_loop_controls.
+Print Assumptions Kcert.Analyses.fusion.FusedControlTypes.fusion_exported_canonical_controls.
+Print Assumptions Kcert.Analyses.fusion.FusedControlTypes.fusion_guard_values_from_controls.
+
+From Kcert.Analyses Require Import fusion.FusedGeneratedSetup.
+Print Assumptions Kcert.Analyses.fusion.FusedGeneratedSetup.fusion_setup_head.
+Print Assumptions Kcert.Analyses.fusion.FusedGeneratedSetup.fusion_reserved_ids.
+Print Assumptions Kcert.Analyses.fusion.FusedGeneratedSetup.fusion_guard_pure.
+Print Assumptions Kcert.Analyses.fusion.FusedGeneratedSetup.fusion_export_lengths.
+Print Assumptions Kcert.Analyses.fusion.FusedGeneratedSetup.generated_fusion_setup.
+
+From Kcert.Analyses Require Import fusion.FusedPublicationArguments.
+Print Assumptions Kcert.Analyses.fusion.FusedPublicationArguments.fusion_publication_source_arguments.
+Print Assumptions Kcert.Analyses.fusion.FusedPublicationArguments.fusion_joint_publication_readback.
+Print Assumptions Kcert.Analyses.fusion.FusedPublicationArguments.generated_member_publication_plan.
+
+From Kcert.Analyses Require Import fusion.FusedSetupLayout.
+Print Assumptions Kcert.Analyses.fusion.FusedSetupLayout.fusion_setup_layout_checkb.
+Print Assumptions Kcert.Analyses.fusion.FusedSetupLayout.fusion_setup_layout_facts.
+Print Assumptions Kcert.Analyses.fusion.FusedSetupLayout.fusion_setup_layout_sound.
+
+From Kcert.Test.ir Require Import FusedSetupLayoutRegression.
+Print Assumptions Kcert.Test.ir.FusedSetupLayoutRegression.generated_equal_control_setup_has_all_execution_identity_facts.
+Print Assumptions Kcert.Test.ir.FusedSetupLayoutRegression.generated_fallback_setup_has_all_execution_identity_facts.
+Print Assumptions Kcert.Test.ir.FusedSetupLayoutRegression.source_identifiers_cannot_overlap_the_fresh_setup.
+
+From Kcert.Test.ir Require Import FusedOwnedSetupLayoutRegression.
+Print Assumptions Kcert.Test.ir.FusedOwnedSetupLayoutRegression.actual_awq_fusion_setup_layout_checkb.
+Print Assumptions Kcert.Test.ir.FusedOwnedSetupLayoutRegression.actual_awq_setup_has_all_checked_launch_identity_facts.
+Print Assumptions Kcert.Test.ir.FusedOwnedSetupLayoutRegression.four_members_still_refuse_the_paired_setup_adapter.

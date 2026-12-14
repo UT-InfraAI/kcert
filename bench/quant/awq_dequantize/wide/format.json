@@ -1,0 +1,62 @@
+{
+  "schema": "kcert.awq-format/v1",
+  "status": "performance-intake",
+  "shape": {
+    "K": 4096,
+    "N": 4096,
+    "group_size": 128
+  },
+  "qweight": {
+    "shape": [
+      4096,
+      512
+    ],
+    "storage": "i32"
+  },
+  "qzeros": {
+    "shape": [
+      32,
+      512
+    ],
+    "storage": "i32",
+    "encoding": "direct unsigned zero point, without offset"
+  },
+  "scales": {
+    "shape": [
+      32,
+      4096
+    ],
+    "storage": "f16"
+  },
+  "output": {
+    "shape": [
+      4096,
+      4096
+    ],
+    "storage": "f16"
+  },
+  "logical_lane_to_nibble": [
+    0,
+    4,
+    1,
+    5,
+    2,
+    6,
+    3,
+    7
+  ],
+  "rounding": "integer difference converted exactly; nearest-even multiplication in output format; empty fast-math flags",
+  "reference": {
+    "repository": "https://github.com/vllm-project/vllm",
+    "revision": "93d2cab35e8ae66bbaa1dea1c077986d5a79eb80",
+    "path": "vllm/model_executor/layers/quantization/awq_triton.py",
+    "sha256": "7d11fdad7e630d2a90b5d99cad7c31b4fb501222b14d474f900266b6f5bfce78"
+  },
+  "traversal": {
+    "kind": "flat-packed-word",
+    "active_count_argument": 4,
+    "capacity": 2097152,
+    "output_elements_per_word": 8,
+    "zero_index": "(word / 65536) * 512 + (word % 512)"
+  }
+}
