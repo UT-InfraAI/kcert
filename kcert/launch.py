@@ -1092,6 +1092,7 @@ class CompiledPipeline:
         self._scratch_ptr: int = 0
         self._internal_addrs: dict[int, int] = {}
         self._owned_tma_ptrs: list[int] = []
+        self._owned_primary_dev: int | None = None
         self._loaded = False
 
     @classmethod
@@ -1126,6 +1127,35 @@ class CompiledPipeline:
             raise RuntimeError("CUDA driver unavailable")
         return cuda, check_cuda, configure_dynamic_shared_memory
 
+    def _ensure_cuda_context(self, cuda: Any, check_cuda: Any) -> None:
+        """Ensure a CUDA context is current on this thread, retaining device 0's primary context if needed."""
+        ctx = ctypes.c_void_p()
+        cuda.cuCtxGetCurrent.argtypes = [ctypes.POINTER(ctypes.c_void_p)]
+        cuda.cuCtxGetCurrent.restype = ctypes.c_int
+        rc = cuda.cuCtxGetCurrent(ctypes.byref(ctx))
+        if rc == 0 and ctx.value:
+            return
+        if rc == 3:  # CUDA_ERROR_NOT_INITIALIZED
+            cuda.cuInit.argtypes = [ctypes.c_uint]
+            cuda.cuInit.restype = ctypes.c_int
+            check_cuda(cuda.cuInit(0), "initialize CUDA driver")
+            rc = cuda.cuCtxGetCurrent(ctypes.byref(ctx))
+            if rc == 0 and ctx.value:
+                return
+        elif rc != 0:
+            check_cuda(rc, "query current CUDA context")
+        dev = ctypes.c_int()
+        cuda.cuDeviceGet.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.c_int]
+        cuda.cuDeviceGet.restype = ctypes.c_int
+        check_cuda(cuda.cuDeviceGet(ctypes.byref(dev), 0), "get CUDA device 0")
+        cuda.cuDevicePrimaryCtxRetain.argtypes = [ctypes.POINTER(ctypes.c_void_p), ctypes.c_int]
+        cuda.cuDevicePrimaryCtxRetain.restype = ctypes.c_int
+        check_cuda(cuda.cuDevicePrimaryCtxRetain(ctypes.byref(ctx), dev.value), "retain CUDA primary context")
+        cuda.cuCtxSetCurrent.argtypes = [ctypes.c_void_p]
+        cuda.cuCtxSetCurrent.restype = ctypes.c_int
+        check_cuda(cuda.cuCtxSetCurrent(ctx), "set CUDA primary context")
+        self._owned_primary_dev = int(dev.value)
+
     def load(self) -> None:
         """Load compiled cubins into the current CUDA context and allocate persistent scratch arena once."""
         if self._loaded:
@@ -1133,6 +1163,7 @@ class CompiledPipeline:
         cuda, check_cuda, configure_dynamic_shared_memory = self._require_cuda()
         if not self.cubins:
             raise RuntimeError("No cubins compiled; call CompiledPipeline.from_build(..., compile_cubins=True)")
+        self._ensure_cuda_context(cuda, check_cuda)
         cuda.cuModuleLoadData.argtypes = [ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p]
         cuda.cuModuleLoadData.restype = ctypes.c_int
         cuda.cuModuleGetFunction.argtypes = [ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p, ctypes.c_char_p]
@@ -1376,6 +1407,17 @@ class CompiledPipeline:
             cuda.cuMemFree_v2(ptr)
         self._owned_tma_ptrs.clear()
         self._loaded = False
+        if self._owned_primary_dev is not None:
+            dev = self._owned_primary_dev
+            self._owned_primary_dev = None
+            try:
+                cuda.cuDevicePrimaryCtxRelease_v2.argtypes = [ctypes.c_int]
+                cuda.cuDevicePrimaryCtxRelease_v2.restype = ctypes.c_int
+                cuda.cuDevicePrimaryCtxRelease_v2(dev)
+            except AttributeError:
+                cuda.cuDevicePrimaryCtxRelease.argtypes = [ctypes.c_int]
+                cuda.cuDevicePrimaryCtxRelease.restype = ctypes.c_int
+                cuda.cuDevicePrimaryCtxRelease(dev)
 
     def __enter__(self) -> CompiledPipeline:
         return self

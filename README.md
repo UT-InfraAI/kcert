@@ -36,24 +36,55 @@ See [Installation](docs/get-started/installation.md) for full prerequisites (LLV
 
 ### 2. Optimize and replay a kernel
 
+This snippet is self-contained and runs directly after `pip install` (no git clone required):
+
 ```python
-import json
-from pathlib import Path
 from kcert import Session
 
-pkg = Path("bench/micro/pointwise_fp32_add/kcert/a100/default")
-contract = json.loads((pkg / "contract.json").read_text())
+MLIR = """
+module attributes {kcert.schema = "kcert.program/v1"} {
+  func.func @pipeline(%a: memref<256xf32>, %b: memref<256xf32>, %out: memref<256xf32>, %n: index) {
+    func.call @add(%a, %b, %out, %n) {kcert.stage = "add"}
+      : (memref<256xf32>, memref<256xf32>, memref<256xf32>, index) -> ()
+    return
+  }
+  func.func @add(%a: memref<256xf32>, %b: memref<256xf32>, %out: memref<256xf32>, %n: index) {
+    %c0 = arith.constant 0 : index
+    %c1 = arith.constant 1 : index
+    scf.for %i = %c0 to %n step %c1 {
+      %x = memref.load %a[%i] : memref<256xf32>
+      %y = memref.load %b[%i] : memref<256xf32>
+      %z = arith.addf %x, %y : f32
+      memref.store %z, %out[%i] : memref<256xf32>
+    }
+    return
+  }
+}
+"""
 
-s = Session(pkg / "source.mlir", contract, target="a100@v0")
-s = s.lower("pointwise_add", "loop.parallelize", at=[2], integers=[65535, 256])
-s = s.lower("pointwise_add", "loop.vectorize", at=[9], integers=[4])
+CONTRACT = {
+    "schema": "kcert.program-contract/v1",
+    "buffers": [
+        {"argument": 0, "role": "input", "alignment": 4, "readable": True, "writable": False,
+         "initialized": [{"start": ["view_offset", 0], "length": ["constant", 1024]}]},
+        {"argument": 1, "role": "input", "alignment": 4, "readable": True, "writable": False,
+         "initialized": [{"start": ["view_offset", 1], "length": ["constant", 1024]}]},
+        {"argument": 2, "role": "output", "alignment": 4, "readable": False, "writable": True, "initialized": []},
+    ],
+    "scalars": [{"argument": 3, "lower": 0, "upper": 256}],
+    "separations": [[0, 2], [1, 2]],
+}
+
+s = Session(MLIR, CONTRACT, target="a100@v0")
+s = s.lower("add", "loop.parallelize", at=[2], integers=[65535, 256])
+s = s.lower("add", "loop.vectorize", at=[9], integers=[4])
 
 emitted = s.mlir()
 recipe = s.recipe()
-assert Session.replay(pkg / "source.mlir", contract, recipe).mlir() == emitted
+assert Session.replay(MLIR, CONTRACT, recipe).mlir() == emitted
 ```
 
-Run the end-to-end tutorials (including optional `--native` GPU execution):
+From a cloned repository, you can also run the end-to-end tutorials (including optional `--native` GPU execution):
 
 ```sh
 PYTHONPATH=. python3 docs/examples/quickstart.py

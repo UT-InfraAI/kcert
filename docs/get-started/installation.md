@@ -62,9 +62,9 @@ These versions match the recorded environment:
 | CUDA toolkit | 12.3 Update 1 (`ptxas` 12.3.107) |
 | NVIDIA driver | 580.178.04 |
 
-The file [`docs/toolchain_pins.json`](https://github.com/ut-infraai/kcert/blob/main/docs/toolchain_pins.json) records the tool version checks and numerical settings.
-The native backend also checks the contents of `mlir-opt`, `ptxas` and `cuobjdump`, and the SHA-256 hash of CUDA libdevice.
-A different tool version is a different toolchain, and the backend rejects it.
+The file [`docs/toolchain_pins.json`](https://github.com/ut-infraai/kcert/blob/main/docs/toolchain_pins.json) (also bundled inside prebuilt wheels as `runtime/toolchain_pins.json`) records the tested tool versions and numerical settings.
+By default (`policy: recorded`), the backend hashes and records whichever `mlir-opt` (22.x), `ptxas` (≥ 12.3), `cuobjdump`, and libdevice are installed, labeling them `tested` (exact pinned SHA-256) or `untested` (with a warning — for example, when `pip` installs a newer `nvidia-cuda-nvcc-cu12` wheel).
+Set `KCERT_STRICT_TOOLCHAIN=1` (or pass `kcert doctor --strict`) to refuse any untested tool version.
 
 ## 1. Install system prerequisites
 

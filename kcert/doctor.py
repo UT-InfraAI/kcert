@@ -274,9 +274,16 @@ def render(report: Report) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="kcert doctor", description=__doc__.split("\n\n")[0])
-    parser.add_argument("--pins", type=Path, default=default_pins(),
-                        help="toolchain pins file (default: KCERT_TOOLCHAIN_PINS, else docs/toolchain_pins.json)")
+    parser = argparse.ArgumentParser(
+        prog="kcert doctor",
+        description="Report the checker, backend tools, and GPU this host would use, and fail clearly.",
+    )
+    parser.add_argument(
+        "--pins",
+        type=Path,
+        default=default_pins(),
+        help="toolchain pins file (default: KCERT_TOOLCHAIN_PINS, else docs/toolchain_pins.json or bundled pins)",
+    )
     parser.add_argument("--profile", default=os.environ.get("KCERT_PROFILE") or profiles.DEFAULT_PROFILE,
                         choices=profiles.PROFILE_IDS, help="target profile (default: KCERT_PROFILE, else a100@v0)")
     parser.add_argument("--strict", action="store_true", help=f"refuse untested tools (as {toolchain.STRICT_ENV}=1)")

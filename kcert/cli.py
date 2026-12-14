@@ -3,7 +3,10 @@ from __future__ import annotations
 
 import sys
 
-USAGE = "usage: kcert doctor [--json] [--strict] [--require-gpu] [--profile PROFILE] [--pins PINS]"
+USAGE = (
+    "usage: kcert [--version] <command>\n"
+    "  kcert doctor [--json] [--strict] [--require-gpu] [--profile PROFILE] [--pins PINS]"
+)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -11,6 +14,10 @@ def main(argv: list[str] | None = None) -> int:
     if not args or args[0] in ("-h", "--help"):
         print(USAGE)
         return 0 if args else 2
+    if args[0] in ("-V", "--version"):
+        from kcert import __version__
+        print(f"kcert {__version__}")
+        return 0
     if args[0] == "doctor":
         from kcert.doctor import main as doctor
         return doctor(args[1:])
