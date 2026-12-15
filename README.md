@@ -9,7 +9,7 @@
 **KCert is a formally verified compiler for GPU kernels.**
 Supply a kernel as source MLIR together with the preconditions its callers satisfy; KCert admits the source, applies Rocq-proved transformation passes, and emits a GPU kernel you can deterministically replay, compile to CUBIN, and launch.
 
-> **Paper:** [arXiv:2612.18795](https://arxiv.org/abs/2612.18795)
+For the formal design, refinement proofs, and evaluation, see our paper: [*KCert: A Verified Optimizing Compiler for GPU Kernels*](https://arxiv.org/abs/2612.18795).
 
 - **End-to-end proved passes:** 96 formally proved passes covering loop parallelization, vectorization, fusion, shared-memory tiling, warp reductions, Ampere TF32 `mma.sync` + `cp.async`, and Hopper TMA + `wgmma` (`a100@v0` / `sm_80`, `h100@v0` / `sm_90a`).
 - **Explicit numerical policies:** Bitwise-exact integer/FP32 refinement or proved error bounds for TF32, FP16, BF16, FP8, and quantized dot products.
