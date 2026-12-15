@@ -15,7 +15,7 @@
     [AsyncWgmmaPhasedKernel.pck_gate_sound]. *)
 From Stdlib Require Import Strings.String Lists.List Arith.PeanoNat ZArith.ZArith Bool.Bool.
 From Kcert.Spec.ir Require Import NormalizedTypes NormalizedPrimitive ScalarOps.
-From Kcert.Spec.machine Require Import LaunchContext EpochState EpochStep.
+From Kcert.Spec.machine Require Import LaunchContext EpochState EpochStep WgmmaTf32Contraction.
 From Kcert.Spec.target Require Import PtxEpochSched PtxMbarPhases PtxEpochBridge.
 From Kcert.Analyses.staged Require Import NvvmOps AsyncProtocolChecker AsyncOpConsistency AsyncPrimGuard
   AsyncKernelExt AsyncGenMonad PhasedRingDef AsyncWgmmaPhasedKernel
@@ -31,6 +31,7 @@ Local Notation "m ;;; k" := (bind m (fun _ => k)) (at level 61, right associativ
 
 Record wcsk_cfg : Type := mk_wcsk_cfg {
   wcsk_tile_m : nat;
+  wcsk_ch : nat;
   wcsk_oc : nat;
   wcsk_total_oc : nat;
   wcsk_ns : nat;
@@ -71,9 +72,18 @@ Definition wcsk_grp1 : nat := 7.
 Definition wcsk_groups (c : wcsk_cfg) : list nat :=
   if wcsk_is64 c then [wcsk_grp0] else [wcsk_grp0; wcsk_grp1].
 
-Definition wcsk_a_slot_bytes (c : wcsk_cfg) : nat := 128 * wcsk_tile_m c.
-Definition wcsk_b_slot_bytes (c : wcsk_cfg) : nat := 128 * wcsk_oc c.
+Definition wcsk_a_slot_bytes (c : wcsk_cfg) : nat := 4 * wcsk_ch c * wcsk_tile_m c.
+Definition wcsk_b_slot_bytes (c : wcsk_cfg) : nat := 4 * wcsk_ch c * wcsk_oc c.
 Definition wcsk_tx_bytes (c : wcsk_cfg) : nat := wcsk_a_slot_bytes c + wcsk_b_slot_bytes c.
+
+Definition wcsk_slice_const (ch q : nat) : Z :=
+  if Nat.eqb ch 32 then wcc_slice_const q
+  else wg_descriptor_encode
+         {| wg_start := Z.of_nat (2 * q);
+            wg_leading := 1%Z;
+            wg_stride := 32%Z;
+            wg_base_offset := 0%Z;
+            wg_swizzle_mode := WgSwizzle64 |}.
 
 Definition wcsk_rs_spec (c : wcsk_cfg) : ring_spec :=
   let r := wcsk_ns c in
@@ -225,7 +235,7 @@ Definition gen_wcsk_prod_chunk (c : wcsk_cfg) (iv : wcsk_init) (pk : nat) : M wc
     pkw <- imm "arith.remui" ptap (wcsk_kw c) ;;
     pkh <- imm "arith.remui" pkr (wcsk_kh c) ;;
     pkd <- imm "arith.divui" pkr (wcsk_kh c) ;;
-    pch <- imm "arith.muli" pcc 32 ;;
+    pch <- imm "arith.muli" pcc (wcsk_ch c) ;;
     pkhd <- imm "arith.muli" pkh (wcsk_dh c) ;;
     pkdd <- imm "arith.muli" pkd (wcsk_dd c) ;;
     pchi <- icast pch i32t ;;
@@ -239,7 +249,7 @@ Definition gen_wcsk_prod_chunk (c : wcsk_cfg) (iv : wcsk_init) (pk : nat) : M wc
     pcc <- imm "arith.remui" pc (wcsk_cpt c) ;;
     pkh <- imm "arith.divui" ptap (wcsk_kw c) ;;
     pkw <- imm "arith.remui" ptap (wcsk_kw c) ;;
-    pch <- imm "arith.muli" pcc 32 ;;
+    pch <- imm "arith.muli" pcc (wcsk_ch c) ;;
     pkhd <- imm "arith.muli" pkh (wcsk_dh c) ;;
     pchi <- icast pch i32t ;;
     ptapi <- icast ptap i32t ;;
@@ -250,15 +260,16 @@ Definition gen_wcsk_prod_chunk (c : wcsk_cfg) (iv : wcsk_init) (pk : nat) : M wc
 Definition wcsk_prod_tma_ops (c : wcsk_cfg) (pv : wcsk_prod_v)
     (pt : wcsk_ptile_v) (pc : wcsk_pchunk_v) : list nvvm_op :=
   let m0 := mk_mbar_ref 0 in
+  let im2col_px := (wcsk_tile_m c * wcsk_ch c / 32)%nat in
   let a_op :=
     if wcsk_v3 c then
       NvvmTmaIm2colLoad (mk_smem_slot_ref 0 0) (vreg (wskp_tmap pv)) m0
         [vreg (wskpc_pchi pc); vreg (wskpt_pcw pt); vreg (wskpt_pcy pt); vreg (wskpt_pcz pt); vreg (wskpt_pbi pt)]
-        [vreg (wskpc_pkw16 pc); vreg (wskpc_pkh16 pc); vreg (wskpc_pkd16 pc)] (wcsk_tile_m c)
+        [vreg (wskpc_pkw16 pc); vreg (wskpc_pkh16 pc); vreg (wskpc_pkd16 pc)] im2col_px
     else
       NvvmTmaIm2colLoad (mk_smem_slot_ref 0 0) (vreg (wskp_tmap pv)) m0
         [vreg (wskpc_pchi pc); vreg (wskpt_pcw pt); vreg (wskpt_pcy pt); vreg (wskpt_pbi pt)]
-        [vreg (wskpc_pkw16 pc); vreg (wskpc_pkh16 pc)] (wcsk_tile_m c) in
+        [vreg (wskpc_pkw16 pc); vreg (wskpc_pkh16 pc)] im2col_px in
   let b_op :=
     NvvmCpAsyncBulkTensorLoad (mk_smem_slot_ref 1 0) (vreg (wskp_tmbp pv)) m0
       [vreg (wskpc_pchi pc); vreg (wskpc_ptapi pc); vreg (wskpt_pochi pt)] None (wcsk_b_slot_bytes c) in
@@ -284,20 +295,22 @@ Definition gen_wcsk_cons_pre (c : wcsk_cfg) (iv : wcsk_init) : M wcsk_cons_v :=
     q2 <- imm "arith.muli" cg 2 ;;
     ret (mk_wcsk_cons_v (wsk_c0 iv) wr16g q2 (wsk_zero64 iv) (wsk_zero64 iv))
   else
+    let half_bytes := Z.of_nat (256 * wcsk_ch c) in
     j <- imm "arith.divui" tid 128 ;;
     jq <- icast j i64t ;;
-    c16384 <- kconst i64t 16384 ;;
-    c8192 <- kconst i64t 8192 ;;
-    jbytes0 <- bin "arith.muli" i64t jq c16384 ;;
-    jbytes1 <- bin "arith.addi" i64t jbytes0 c8192 ;;
+    c_wg <- kconst i64t (2 * half_bytes) ;;
+    c_half <- kconst i64t half_bytes ;;
+    jbytes0 <- bin "arith.muli" i64t jq c_wg ;;
+    jbytes1 <- bin "arith.addi" i64t jbytes0 c_half ;;
     ln <- gen_wcc_epi_lane tid ;;
     let '(wr16g, _, q2) := ln in
     ret (mk_wcsk_cons_v j wr16g q2 jbytes0 jbytes1).
 
 Definition gen_wcsk_iss64 (c : wcsk_cfg) (iv : wcsk_init) (acc0_in : nat) : M nat :=
   let oc := wcsk_oc c in
+  let ch := wcsk_ch c in
   let step (cur : nat) (u : nat) : M nat :=
-    let sc := wcc_slice_const u in
+    let sc := wcsk_slice_const ch u in
     da <- fresh ;; emit (AsyncNvvm (NvvmSmemDescSw128 da (mk_smem_slot_ref 0 0) (wsk_zero64 iv) sc)) ;;;
     db <- fresh ;; emit (AsyncNvvm (NvvmSmemDescSw128 db (mk_smem_slot_ref 1 0) (wsk_zero64 iv) sc)) ;;;
     d0 <- fresh ;;
@@ -306,13 +319,16 @@ Definition gen_wcsk_iss64 (c : wcsk_cfg) (iv : wcsk_init) (acc0_in : nat) : M na
     ret d0 in
   p1 <- step acc0_in 0 ;;
   p2 <- step p1 1 ;;
-  p3 <- step p2 2 ;;
-  step p3 3.
+  if Nat.eqb ch 16 then ret p2
+  else
+    p3 <- step p2 2 ;;
+    step p3 3.
 
 Definition gen_wcsk_iss256 (c : wcsk_cfg) (iv : wcsk_init) (cv : wcsk_cons_v) (acc0_in acc1_in : nat) : M (nat * nat) :=
   let oc := wcsk_oc c in
+  let ch := wcsk_ch c in
   let step (cur : nat * nat) (u : nat) : M (nat * nat) :=
-    let sc := wcc_slice_const u in
+    let sc := wcsk_slice_const ch u in
     let sd := if Nat.eqb (wcsk_nst_s c) 1 && Nat.eqb u 0 then 0%Z else 1%Z in
     da0 <- fresh ;; emit (AsyncNvvm (NvvmSmemDescSw128 da0 (mk_smem_slot_ref 0 0) (wskc_jbytes0 cv) sc)) ;;;
     da1 <- fresh ;; emit (AsyncNvvm (NvvmSmemDescSw128 da1 (mk_smem_slot_ref 0 0) (wskc_jbytes1 cv) sc)) ;;;
@@ -326,8 +342,10 @@ Definition gen_wcsk_iss256 (c : wcsk_cfg) (iv : wcsk_init) (cv : wcsk_cons_v) (a
     ret (d0, d1) in
   p1 <- step (acc0_in, acc1_in) 0 ;;
   p2 <- step p1 1 ;;
-  p3 <- step p2 2 ;;
-  step p3 3.
+  if Nat.eqb ch 16 then ret p2
+  else
+    p3 <- step p2 2 ;;
+    step p3 3.
 
 Definition gen_wcsk_half_stores (c : wcsk_cfg) (iv : wcsk_init) (cv : wcsk_cons_v)
     (pb_h i2oc_off : nat) (vs : list nat) : M unit :=

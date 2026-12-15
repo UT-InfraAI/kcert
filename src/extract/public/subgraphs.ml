@@ -1400,9 +1400,46 @@ let check_subgraph_lower (cache : Program.admitted_stage Cache.t) (req : J.t) : 
           | _ -> Program.fail_diag ~stages:(Some slice_ids) ~code:"template_refused"
                    ~detail:"Coq refused the TN split-K source, geometry, or caller" "TN split-K refused")
        | "direct_rne" when pint_opt "tile_columns" <> None ->
-         Program.fail_diag ~stages:(Some slice_ids) ~code:"template_refused"
-           ~detail:"The unverified legacy small_tn direct_rne printer has been retired (#1706)"
-           "small TN legacy printer retired"
+         let pol = check_policy "tf32-rne/v1" in
+         let grid = pint "grid" 132 in
+         let bm = pint "tile_rows" 64 and bn = pint "tile_columns" 64 in
+         if k_len <> 1 || pol <> "tf32-rne/v1" ||
+            List.exists (fun (key, _) -> key <> "grid" && key <> "tile_rows" && key <> "tile_columns") (J.object_fields params)
+         then Program.fail_diag ~stages:(Some slice_ids) ~code:"invalid_params"
+                ~detail:"Small direct TN requires one GEMM and grid, tile_rows, tile_columns selectors" "invalid small TN";
+         (match K.small_tn_bind target (List.hd slice_comps) powers normals grid bm bn with
+          | Some plan ->
+            if not (K.drg_caller_check plan values entries) then
+              Program.fail_diag ~stages:(Some slice_ids) ~code:"template_refused"
+                ~detail:"Coq drg_caller_check refused small direct TN witness"
+                ~extra:[("family", J.String family); ("reason", J.String "drg_caller_check_refused")]
+                "small_tn drg_caller_check refused";
+            let (lbl, text_opt) = K.small_tn_labelled_native plan in
+            let text = match text_opt with
+              | Some t -> Coq_conv.native_string t
+              | None -> Program.fail_diag ~stages:(Some slice_ids) ~code:"template_refused"
+                          ~detail:"Coq small_tn_labelled_native gate refused" "small_tn_labelled_native refused"
+            in
+            register_wrd_proved lbl text
+              "Kcert.Core.WgmmaDirectRneCompositeEmission.small_tn_labelled_native_proved";
+            register_caller_checker plan_key bt (fun vs es -> K.drg_caller_check plan vs es);
+            let args = K.drg_arguments plan in
+            let maps = K.small_tn_maps plan in
+            let abi = ["pointer"; "pointer"; "pointer"; "index64"; "index64"] @ List.map (fun _ -> "tensormap") maps in
+            let tm = wg_tensor_maps_json ~element:"tf32-rne" (List.length args) maps in
+            [make_native_launch_stage
+               ~id:(name_at 0 (List.hd slice_ids)) ~entry:(Coq_conv.native_string K.orp_small_entry)
+               ~policy:pol ~relation:"tf32-rne-wgmma-wide-output-budget/v1"
+               ~family ~variant:v ~device_premises:["h100_mma_tf32_numerical_conformance"]
+               ~grid ~block:(K.small_tn_threads plan) ~smem:0
+               ~bt ~coq_args:args ~written_bufs:[plan.K.drg_c] ~abi
+               ~tensor_maps:(Some tm) ~tensor_map_passing:(Some "grid-constant")
+               ~emission:text ~discarded:[] ~plan_key ~source_identities ~params ()]
+          | None ->
+            Program.fail_diag ~stages:(Some slice_ids) ~code:"template_refused"
+              ~detail:"Coq small_tn_bind refused contraction.strided_leaf direct_rne stage (requires small/batched TN shape & premises)"
+              ~extra:[("family", J.String family); ("reason", J.String "small_tn_bind_refused")]
+              "small_tn_bind refused")
        | "direct_rne" ->
          let pol = check_policy "tf32-rne/v1" in
          let grid = pint "grid" 132 in
@@ -1688,7 +1725,11 @@ let check_subgraph_lower (cache : Program.admitted_stage Cache.t) (req : J.t) : 
            ~detail:("Unsupported contraction.strided_leaf variant: " ^ other) "unsupported variant")
 
     | "attention.fused_online_sdpa" ->
-      require_h100 ();
+      if profile <> "h100@v0" && profile <> "a100@v0" then
+        Program.fail_diag ~stages:(Some slice_ids) ~code:"template_refused"
+          ~detail:("Subgraph family '" ^ family ^ "' requires a100@v0 or h100@v0 profile (got " ^ profile ^ ")")
+          ~extra:[("family", J.String family); ("reason", J.String "requires_ampere_or_hopper")]
+          "subgraph lowering requires a100@v0 or h100@v0";
       (* The caller checker captures retained writes, public buffer positions and the source contract. *)
       let plan_key = Coq_conv.content_hash (plan_key ^ slice_key ^ string_of_int start_idx) in
       let pruned = variant = "strict_warp" || variant = "tf32_mma_pruned" in
@@ -1792,7 +1833,10 @@ let check_subgraph_lower (cache : Program.admitted_stage Cache.t) (req : J.t) : 
          | K.SdpcAsyncSyncProved -> register_proved_launch emission_str "Kcert.Core.FusedSdpaCompositeEmission.sdpa_emit_proved"
          | K.SdpcLegacy -> refuse_legacy ~stages:slice_ids "fused_online_sdpa");
         [make_native_launch_stage ~id:(name_at 0 "fused_online_sdpa") ~entry:"fused_online_sdpa" ~policy:pol ~relation:pol
-           ~family ~variant ~device_premises:(if use_mma then ["h100_mma_tf32_numerical_conformance";"h100_mma_tf32_native_responds"] else [])
+           ~family ~variant ~device_premises:(if use_mma then
+             (if profile = "a100@v0" then ["a100_mma_tf32_numerical_conformance";"mma_tf32_native_responds"]
+              else ["h100_mma_tf32_numerical_conformance";"h100_mma_tf32_native_responds"])
+             else [])
            ~grid ~block:64 ~smem:0
            ~bt ~coq_args ~written_bufs:[out]
            ~abi:(["pointer";"pointer";"pointer";"pointer";"index64"] @ List.map (fun _ -> "pointer") mask_reads) ~tensor_maps:None

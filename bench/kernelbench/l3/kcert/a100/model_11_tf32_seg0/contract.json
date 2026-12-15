@@ -11,7 +11,7 @@
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 2,
       "role": "state"
     },
@@ -41,7 +41,7 @@
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 8,
       "role": "state"
     },
@@ -81,17 +81,17 @@
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 16,
       "role": "state"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 17,
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 18,
       "role": "state"
     },
@@ -101,17 +101,17 @@
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 20,
       "role": "state"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 21,
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 22,
       "role": "state"
     },
@@ -121,17 +121,17 @@
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 24,
       "role": "state"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 25,
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 26,
       "role": "state"
     },
@@ -141,17 +141,17 @@
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 28,
       "role": "state"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 29,
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 30,
       "role": "state"
     },
@@ -161,17 +161,17 @@
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 32,
       "role": "state"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 33,
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 34,
       "role": "state"
     },
@@ -181,98 +181,108 @@
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 36,
       "role": "state"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 37,
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 38,
       "role": "state"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 39,
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 40,
       "role": "state"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 41,
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 42,
       "role": "state"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 43,
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 44,
       "role": "state"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 45,
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 46,
       "role": "state"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 47,
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 48,
-      "role": "input"
+      "role": "state"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 49,
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 50,
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 51,
-      "role": "input"
+      "role": "state"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 52,
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 53,
       "role": "input"
     },
     {
       "alignment": 4,
       "argument": 54,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 55,
+      "role": "input"
+    },
+    {
+      "alignment": 4,
+      "argument": 56,
       "role": "output"
     }
   ],
@@ -365,7 +375,15 @@
     ],
     [
       0,
-      54
+      48
+    ],
+    [
+      0,
+      51
+    ],
+    [
+      0,
+      56
     ],
     [
       1,
@@ -453,7 +471,15 @@
     ],
     [
       1,
-      54
+      48
+    ],
+    [
+      1,
+      51
+    ],
+    [
+      1,
+      56
     ],
     [
       2,
@@ -664,6 +690,14 @@
       54
     ],
     [
+      2,
+      55
+    ],
+    [
+      2,
+      56
+    ],
+    [
       3,
       6
     ],
@@ -745,7 +779,15 @@
     ],
     [
       3,
-      54
+      48
+    ],
+    [
+      3,
+      51
+    ],
+    [
+      3,
+      56
     ],
     [
       4,
@@ -829,7 +871,15 @@
     ],
     [
       4,
-      54
+      48
+    ],
+    [
+      4,
+      51
+    ],
+    [
+      4,
+      56
     ],
     [
       5,
@@ -913,7 +963,15 @@
     ],
     [
       5,
-      54
+      48
+    ],
+    [
+      5,
+      51
+    ],
+    [
+      5,
+      56
     ],
     [
       6,
@@ -1108,6 +1166,14 @@
       54
     ],
     [
+      6,
+      55
+    ],
+    [
+      6,
+      56
+    ],
+    [
       7,
       8
     ],
@@ -1185,7 +1251,15 @@
     ],
     [
       7,
-      54
+      48
+    ],
+    [
+      7,
+      51
+    ],
+    [
+      7,
+      56
     ],
     [
       8,
@@ -1372,6 +1446,14 @@
       54
     ],
     [
+      8,
+      55
+    ],
+    [
+      8,
+      56
+    ],
+    [
       9,
       12
     ],
@@ -1445,7 +1527,15 @@
     ],
     [
       9,
-      54
+      48
+    ],
+    [
+      9,
+      51
+    ],
+    [
+      9,
+      56
     ],
     [
       10,
@@ -1521,7 +1611,15 @@
     ],
     [
       10,
-      54
+      48
+    ],
+    [
+      10,
+      51
+    ],
+    [
+      10,
+      56
     ],
     [
       11,
@@ -1597,7 +1695,15 @@
     ],
     [
       11,
-      54
+      48
+    ],
+    [
+      11,
+      51
+    ],
+    [
+      11,
+      56
     ],
     [
       12,
@@ -1768,6 +1874,14 @@
       54
     ],
     [
+      12,
+      55
+    ],
+    [
+      12,
+      56
+    ],
+    [
       13,
       14
     ],
@@ -1837,7 +1951,15 @@
     ],
     [
       13,
-      54
+      48
+    ],
+    [
+      13,
+      51
+    ],
+    [
+      13,
+      56
     ],
     [
       14,
@@ -2000,6 +2122,14 @@
       54
     ],
     [
+      14,
+      55
+    ],
+    [
+      14,
+      56
+    ],
+    [
       15,
       16
     ],
@@ -2065,7 +2195,15 @@
     ],
     [
       15,
-      54
+      48
+    ],
+    [
+      15,
+      51
+    ],
+    [
+      15,
+      56
     ],
     [
       16,
@@ -2220,6 +2358,14 @@
       54
     ],
     [
+      16,
+      55
+    ],
+    [
+      16,
+      56
+    ],
+    [
       17,
       18
     ],
@@ -2281,7 +2427,15 @@
     ],
     [
       17,
-      54
+      48
+    ],
+    [
+      17,
+      51
+    ],
+    [
+      17,
+      56
     ],
     [
       18,
@@ -2428,6 +2582,14 @@
       54
     ],
     [
+      18,
+      55
+    ],
+    [
+      18,
+      56
+    ],
+    [
       19,
       20
     ],
@@ -2485,7 +2647,15 @@
     ],
     [
       19,
-      54
+      48
+    ],
+    [
+      19,
+      51
+    ],
+    [
+      19,
+      56
     ],
     [
       20,
@@ -2624,6 +2794,14 @@
       54
     ],
     [
+      20,
+      55
+    ],
+    [
+      20,
+      56
+    ],
+    [
       21,
       22
     ],
@@ -2677,7 +2855,15 @@
     ],
     [
       21,
-      54
+      48
+    ],
+    [
+      21,
+      51
+    ],
+    [
+      21,
+      56
     ],
     [
       22,
@@ -2808,6 +2994,14 @@
       54
     ],
     [
+      22,
+      55
+    ],
+    [
+      22,
+      56
+    ],
+    [
       23,
       24
     ],
@@ -2857,7 +3051,15 @@
     ],
     [
       23,
-      54
+      48
+    ],
+    [
+      23,
+      51
+    ],
+    [
+      23,
+      56
     ],
     [
       24,
@@ -2980,6 +3182,14 @@
       54
     ],
     [
+      24,
+      55
+    ],
+    [
+      24,
+      56
+    ],
+    [
       25,
       26
     ],
@@ -3025,7 +3235,15 @@
     ],
     [
       25,
-      54
+      48
+    ],
+    [
+      25,
+      51
+    ],
+    [
+      25,
+      56
     ],
     [
       26,
@@ -3140,6 +3358,14 @@
       54
     ],
     [
+      26,
+      55
+    ],
+    [
+      26,
+      56
+    ],
+    [
       27,
       28
     ],
@@ -3181,7 +3407,15 @@
     ],
     [
       27,
-      54
+      48
+    ],
+    [
+      27,
+      51
+    ],
+    [
+      27,
+      56
     ],
     [
       28,
@@ -3288,6 +3522,14 @@
       54
     ],
     [
+      28,
+      55
+    ],
+    [
+      28,
+      56
+    ],
+    [
       29,
       30
     ],
@@ -3325,7 +3567,15 @@
     ],
     [
       29,
-      54
+      48
+    ],
+    [
+      29,
+      51
+    ],
+    [
+      29,
+      56
     ],
     [
       30,
@@ -3424,6 +3674,14 @@
       54
     ],
     [
+      30,
+      55
+    ],
+    [
+      30,
+      56
+    ],
+    [
       31,
       32
     ],
@@ -3457,7 +3715,15 @@
     ],
     [
       31,
-      54
+      48
+    ],
+    [
+      31,
+      51
+    ],
+    [
+      31,
+      56
     ],
     [
       32,
@@ -3548,6 +3814,14 @@
       54
     ],
     [
+      32,
+      55
+    ],
+    [
+      32,
+      56
+    ],
+    [
       33,
       34
     ],
@@ -3577,7 +3851,15 @@
     ],
     [
       33,
-      54
+      48
+    ],
+    [
+      33,
+      51
+    ],
+    [
+      33,
+      56
     ],
     [
       34,
@@ -3660,6 +3942,14 @@
       54
     ],
     [
+      34,
+      55
+    ],
+    [
+      34,
+      56
+    ],
+    [
       35,
       36
     ],
@@ -3685,7 +3975,15 @@
     ],
     [
       35,
-      54
+      48
+    ],
+    [
+      35,
+      51
+    ],
+    [
+      35,
+      56
     ],
     [
       36,
@@ -3760,6 +4058,14 @@
       54
     ],
     [
+      36,
+      55
+    ],
+    [
+      36,
+      56
+    ],
+    [
       37,
       38
     ],
@@ -3781,7 +4087,15 @@
     ],
     [
       37,
-      54
+      48
+    ],
+    [
+      37,
+      51
+    ],
+    [
+      37,
+      56
     ],
     [
       38,
@@ -3848,6 +4162,14 @@
       54
     ],
     [
+      38,
+      55
+    ],
+    [
+      38,
+      56
+    ],
+    [
       39,
       40
     ],
@@ -3865,7 +4187,15 @@
     ],
     [
       39,
-      54
+      48
+    ],
+    [
+      39,
+      51
+    ],
+    [
+      39,
+      56
     ],
     [
       40,
@@ -3924,6 +4254,14 @@
       54
     ],
     [
+      40,
+      55
+    ],
+    [
+      40,
+      56
+    ],
+    [
       41,
       42
     ],
@@ -3937,7 +4275,15 @@
     ],
     [
       41,
-      54
+      48
+    ],
+    [
+      41,
+      51
+    ],
+    [
+      41,
+      56
     ],
     [
       42,
@@ -3988,6 +4334,14 @@
       54
     ],
     [
+      42,
+      55
+    ],
+    [
+      42,
+      56
+    ],
+    [
       43,
       44
     ],
@@ -3997,7 +4351,15 @@
     ],
     [
       43,
-      54
+      48
+    ],
+    [
+      43,
+      51
+    ],
+    [
+      43,
+      56
     ],
     [
       44,
@@ -4040,12 +4402,28 @@
       54
     ],
     [
+      44,
+      55
+    ],
+    [
+      44,
+      56
+    ],
+    [
       45,
       46
     ],
     [
       45,
-      54
+      48
+    ],
+    [
+      45,
+      51
+    ],
+    [
+      45,
+      56
     ],
     [
       46,
@@ -4080,32 +4458,108 @@
       54
     ],
     [
+      46,
+      55
+    ],
+    [
+      46,
+      56
+    ],
+    [
       47,
-      54
+      48
+    ],
+    [
+      47,
+      51
+    ],
+    [
+      47,
+      56
+    ],
+    [
+      48,
+      49
+    ],
+    [
+      48,
+      50
+    ],
+    [
+      48,
+      51
+    ],
+    [
+      48,
+      52
+    ],
+    [
+      48,
+      53
     ],
     [
       48,
       54
     ],
     [
+      48,
+      55
+    ],
+    [
+      48,
+      56
+    ],
+    [
       49,
-      54
+      51
+    ],
+    [
+      49,
+      56
     ],
     [
       50,
-      54
+      51
+    ],
+    [
+      50,
+      56
+    ],
+    [
+      51,
+      52
+    ],
+    [
+      51,
+      53
     ],
     [
       51,
       54
     ],
     [
+      51,
+      55
+    ],
+    [
+      51,
+      56
+    ],
+    [
       52,
-      54
+      56
     ],
     [
       53,
-      54
+      56
+    ],
+    [
+      54,
+      56
+    ],
+    [
+      55,
+      56
     ]
   ],
   "values": [
@@ -4211,63 +4665,168 @@
     },
     {
       "argument": 16,
-      "flag_index": 8028160,
       "format": "f32",
-      "kind": "tf32-flagged"
+      "kind": "finite-magnitude",
+      "magnitude_below_power": 54
     },
     {
       "argument": 18,
-      "flag_index": 589824,
       "format": "f32",
-      "kind": "tf32-flagged"
+      "kind": "finite-magnitude",
+      "magnitude_below_power": 54
+    },
+    {
+      "argument": 19,
+      "format": "f32",
+      "kind": "finite-magnitude",
+      "magnitude_below_power": 54
+    },
+    {
+      "argument": 16,
+      "format": "f32",
+      "kind": "no-subnormal"
+    },
+    {
+      "argument": 18,
+      "format": "f32",
+      "kind": "no-subnormal"
+    },
+    {
+      "argument": 19,
+      "format": "f32",
+      "kind": "no-subnormal"
     },
     {
       "argument": 20,
-      "flag_index": 8028160,
       "format": "f32",
-      "kind": "tf32-flagged"
+      "kind": "finite-magnitude",
+      "magnitude_below_power": 54
     },
     {
       "argument": 22,
-      "flag_index": 589824,
       "format": "f32",
-      "kind": "tf32-flagged"
+      "kind": "finite-magnitude",
+      "magnitude_below_power": 54
+    },
+    {
+      "argument": 23,
+      "format": "f32",
+      "kind": "finite-magnitude",
+      "magnitude_below_power": 54
+    },
+    {
+      "argument": 20,
+      "format": "f32",
+      "kind": "no-subnormal"
+    },
+    {
+      "argument": 22,
+      "format": "f32",
+      "kind": "no-subnormal"
+    },
+    {
+      "argument": 23,
+      "format": "f32",
+      "kind": "no-subnormal"
     },
     {
       "argument": 24,
-      "flag_index": 2007040,
       "format": "f32",
-      "kind": "tf32-flagged"
+      "kind": "finite-magnitude",
+      "magnitude_below_power": 54
     },
     {
       "argument": 26,
-      "flag_index": 1179648,
       "format": "f32",
-      "kind": "tf32-flagged"
+      "kind": "finite-magnitude",
+      "magnitude_below_power": 54
+    },
+    {
+      "argument": 27,
+      "format": "f32",
+      "kind": "finite-magnitude",
+      "magnitude_below_power": 54
+    },
+    {
+      "argument": 24,
+      "format": "f32",
+      "kind": "no-subnormal"
+    },
+    {
+      "argument": 26,
+      "format": "f32",
+      "kind": "no-subnormal"
+    },
+    {
+      "argument": 27,
+      "format": "f32",
+      "kind": "no-subnormal"
     },
     {
       "argument": 28,
-      "flag_index": 4014080,
       "format": "f32",
-      "kind": "tf32-flagged"
+      "kind": "finite-magnitude",
+      "magnitude_below_power": 54
     },
     {
       "argument": 30,
-      "flag_index": 2359296,
       "format": "f32",
-      "kind": "tf32-flagged"
+      "kind": "finite-magnitude",
+      "magnitude_below_power": 54
+    },
+    {
+      "argument": 31,
+      "format": "f32",
+      "kind": "finite-magnitude",
+      "magnitude_below_power": 54
+    },
+    {
+      "argument": 28,
+      "format": "f32",
+      "kind": "no-subnormal"
+    },
+    {
+      "argument": 30,
+      "format": "f32",
+      "kind": "no-subnormal"
+    },
+    {
+      "argument": 31,
+      "format": "f32",
+      "kind": "no-subnormal"
     },
     {
       "argument": 32,
-      "flag_index": 4014080,
       "format": "f32",
-      "kind": "tf32-flagged"
+      "kind": "finite-magnitude",
+      "magnitude_below_power": 54
     },
     {
       "argument": 34,
-      "flag_index": 2359296,
       "format": "f32",
-      "kind": "tf32-flagged"
+      "kind": "finite-magnitude",
+      "magnitude_below_power": 54
+    },
+    {
+      "argument": 35,
+      "format": "f32",
+      "kind": "finite-magnitude",
+      "magnitude_below_power": 54
+    },
+    {
+      "argument": 32,
+      "format": "f32",
+      "kind": "no-subnormal"
+    },
+    {
+      "argument": 34,
+      "format": "f32",
+      "kind": "no-subnormal"
+    },
+    {
+      "argument": 35,
+      "format": "f32",
+      "kind": "no-subnormal"
     },
     {
       "argument": 36,
@@ -4332,6 +4891,50 @@
     },
     {
       "argument": 46,
+      "format": "f32",
+      "kind": "no-subnormal"
+    },
+    {
+      "argument": 48,
+      "format": "f32",
+      "kind": "finite-magnitude",
+      "magnitude_below_power": 54
+    },
+    {
+      "argument": 49,
+      "format": "f32",
+      "kind": "finite-magnitude",
+      "magnitude_below_power": 54
+    },
+    {
+      "argument": 48,
+      "format": "f32",
+      "kind": "no-subnormal"
+    },
+    {
+      "argument": 49,
+      "format": "f32",
+      "kind": "no-subnormal"
+    },
+    {
+      "argument": 51,
+      "format": "f32",
+      "kind": "finite-magnitude",
+      "magnitude_below_power": 54
+    },
+    {
+      "argument": 52,
+      "format": "f32",
+      "kind": "finite-magnitude",
+      "magnitude_below_power": 54
+    },
+    {
+      "argument": 51,
+      "format": "f32",
+      "kind": "no-subnormal"
+    },
+    {
+      "argument": 52,
       "format": "f32",
       "kind": "no-subnormal"
     }

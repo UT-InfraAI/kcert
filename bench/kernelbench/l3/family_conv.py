@@ -666,8 +666,17 @@ def epilogue_kernel(g, info, out, tail, block):
     source, site = epilogue_source(g, tail)
     sizes = [(g.outputs, 'inout')] + ([(g.oc, 'in')] if g.bias else [])
     arguments = [('buffer', *out)] + ([('buffer', *info['bias'])] if g.bias else []) + [('integer', g.outputs)]
-    return kernel('conv_epilogue', source, flat_contract(sizes, g.outputs), flat_witness(sizes),
-                  [('loop.parallelize', [site], [min(65535, math.ceil(g.outputs / block)), block], [])],
+    contract = flat_contract(sizes, g.outputs)
+    if g.outputs % 4 == 0 and int(out[1]) % 4 == 0:
+        contract['buffers'][0]['alignment'] = 16
+        grid = max(1, min(65535, math.ceil((g.outputs // 4) / block)))
+        steps = [
+            ('loop.parallelize', [site], [grid, block], []),
+            ('loop.vectorize', [site + 7], [4], []),
+        ]
+    else:
+        steps = [('loop.parallelize', [site], [min(65535, math.ceil(g.outputs / block)), block], [])]
+    return kernel('conv_epilogue', source, contract, flat_witness(sizes), steps,
                   arguments, {'n': g.outputs, 'oc': g.oc, 'bias': g.bias, 'tail': list(tail)})
 
 

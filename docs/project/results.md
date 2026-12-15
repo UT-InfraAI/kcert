@@ -8,7 +8,7 @@ All underlying summaries and scrubbed raw JSON records live in [`docs/results/`]
 
 Every benchmarked pipeline is built and verified through `kcert.Session` with:
 
-- **0 unverified emissions** across all A100 and GH200 stages (including all `11,854` GH200 Level 3 stages recorded in `gh200_l3.json`, across `general`, `proved`, `proved+occupancy-hint`, and `async-sync-proved` emission paths).
+- **0 unverified emissions** across all A100 and GH200 stages (including all `11,819` GH200 Level 3 stages recorded in `gh200_l3.json`, across `general`, `proved`, `proved+occupancy-hint`, and `async-sync-proved` emission paths).
 - **0 `ptxas 12.3.107` errors** and **0 `(C7515)` warnings** (`--fmad=false`).
 - **100% deterministic `Session.replay()`** identity & MLIR match.
 - **0 CUDA errors**, **0 poison-guard failures**, **0 read-only buffer mutations**, and **0 caller value-premise violations**.
@@ -68,11 +68,11 @@ All `50/50` KernelBench Level 3 whole models (`100` pipelines per target: `stric
 | `strict` vs `compile_fp32` | all (`n=50`) | Graph/Ev | 38 / 5 / 7 (`43/50`) | **1.208×** | 1.110× | [a100_l3.md](../results/a100_l3.md) |
 | `strict` vs `compile_fp32` | all (`n=50`) | Events | 39 / 5 / 6 (`44/50`) | **1.427×** | 1.360× | [a100_l3.md](../results/a100_l3.md) |
 | `strict` vs `eager_fp32` | all (`n=50`) | Graph/Ev | 46 / 1 / 3 (`47/50`) | **1.314×** | 1.175× | [a100_l3.md](../results/a100_l3.md) |
-| `tf32` vs `compile_default` | all (`n=50`) | Graph/Ev | 27 / 3 / 20 (`30/50`) | **1.338×** | 1.093× | [a100_l3.md](../results/a100_l3.md) |
-| `tf32` vs `compile_default` | all (`n=50`) | Events | 42 / 1 / 7 (`43/50`) | **1.798×** | 1.721× | [a100_l3.md](../results/a100_l3.md) |
-| `tf32` vs `compile_tf32` | all (`n=50`) | Graph/Ev | 16 / 3 / 31 (`19/50`) | **0.974×** | 0.907× | [a100_l3.md](../results/a100_l3.md) |
-| `tf32` vs `compile_tf32` | all (`n=50`) | Events | 32 / 2 / 16 (`34/50`) | **1.337×** | 1.113× | [a100_l3.md](../results/a100_l3.md) |
-| `tf32` vs `eager_tf32` | all (`n=50`) | Events | 43 / 2 / 5 (`45/50`) | **1.761×** | 1.642× | [a100_l3.md](../results/a100_l3.md) |
+| `tf32` vs `compile_default` | all (`n=50`) | Graph/Ev | 27 / 5 / 18 (`32/50`) | **1.375×** | 1.093× | [a100_l3.md](../results/a100_l3.md) |
+| `tf32` vs `compile_default` | all (`n=50`) | Events | 42 / 2 / 6 (`44/50`) | **1.850×** | 1.752× | [a100_l3.md](../results/a100_l3.md) |
+| `tf32` vs `compile_tf32` | all (`n=50`) | Graph/Ev | 16 / 5 / 29 (`21/50`) | **1.001×** | 0.926× | [a100_l3.md](../results/a100_l3.md) |
+| `tf32` vs `compile_tf32` | all (`n=50`) | Events | 33 / 1 / 16 (`34/50`) | **1.367×** | 1.127× | [a100_l3.md](../results/a100_l3.md) |
+| `tf32` vs `eager_tf32` | all (`n=50`) | Events | 44 / 2 / 4 (`46/50`) | **1.790×** | 1.729× | [a100_l3.md](../results/a100_l3.md) |
 
 ### NVIDIA GH200 120GB (`h100@v0` / `sm_90a`)
 
@@ -81,9 +81,9 @@ All `50/50` KernelBench Level 3 whole models (`100` pipelines per target: `stric
 | `strict` vs `compile_fp32` | graph (`n=47`) | Graph | 35 / 3 / 9 (`38/47`) | **1.276×** | 1.189× | [gh200_l3.md](../results/gh200_l3.md) |
 | `strict` vs `compile_fp32` | all (`n=50`) | Events | 39 / 2 / 9 (`41/50`) | **1.584×** | 1.557× | [gh200_l3.md](../results/gh200_l3.md) |
 | `strict` vs `compile_fp32` | all (`n=50`) | Host | 41 / 0 / 9 (`41/50`) | **1.592×** | 1.567× | [gh200_l3.md](../results/gh200_l3.md) |
-| `wgmma` vs `compile_tf32` | graph (`n=47`) | Graph | 17 / 2 / 28 (`19/47`) | **0.990×** | 0.906× | [gh200_l3.md](../results/gh200_l3.md) |
-| `wgmma` vs `compile_tf32` | all (`n=50`) | Events | 29 / 2 / 19 (`31/50`) | **1.665×** | 1.418× | [gh200_l3.md](../results/gh200_l3.md) |
-| `wgmma` vs `compile_tf32` | all (`n=50`) | Host | 32 / 3 / 15 (`35/50`) | **1.682×** | 1.418× | [gh200_l3.md](../results/gh200_l3.md) |
+| `wgmma` vs `compile_tf32` | graph (`n=47`) | Graph | 18 / 2 / 27 (`20/47`) | **1.020×** | 0.922× | [gh200_l3.md](../results/gh200_l3.md) |
+| `wgmma` vs `compile_tf32` | all (`n=50`) | Events | 29 / 3 / 18 (`32/50`) | **1.716×** | 1.425× | [gh200_l3.md](../results/gh200_l3.md) |
+| `wgmma` vs `compile_tf32` | all (`n=50`) | Host | 33 / 2 / 15 (`35/50`) | **1.733×** | 1.428× | [gh200_l3.md](../results/gh200_l3.md) |
 
 ## Quantization (`13/13`) & Microbenchmarks (`3/3`)
 

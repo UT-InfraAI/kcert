@@ -31,17 +31,17 @@
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 6,
       "role": "state"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 7,
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 8,
       "role": "state"
     },
@@ -51,17 +51,17 @@
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 10,
       "role": "state"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 11,
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 12,
       "role": "state"
     },
@@ -71,17 +71,17 @@
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 14,
       "role": "state"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 15,
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 16,
       "role": "state"
     },

@@ -91,16 +91,24 @@ Definition wrdc_cfg_of (rs : bool) (plan : ww_print_plan) (store col_first swap 
     (reads : list (nat * Z)) (recipe_opt : option ge_recipe) : option wrdc :=
   let shape := wwp_shape plan in
   let narrow := wwp_narrow plan in
-  let width := if narrow then 128%nat else 256%nat in
-  let half_rows := negb rs && wd_half_rows plan in
+  let n64 := negb rs && ww_n64 plan in
+  let a64 := negb rs && wd_ring64 plan in
+  let width := if n64 then 64%nat else if narrow then 128%nat else 256%nat in
+  let half_rows := negb rs && (wd_half_rows plan || wd_ring64 plan) in
+  let tr := if half_rows then 64%nat else 128%nat in
+  let rb := gt_batch_rows (gt_operands shape) in
   let chunks0 := (gt_pitch shape / 32)%nat in
   let chunks_ok :=
     if Nat.eqb splits 0 then Nat.ltb 0 chunks0
     else Nat.eqb (chunks0 mod splits) 0 && Nat.ltb 0 (chunks0 / splits) in
   let mask_ok := match gt_mask shape with GtMaskNone => true | _ => false end in
-  let rs_ok := if rs then negb narrow && negb (wd_half_rows plan) else true in
-  if mask_ok && rs_ok &&
-     negb (wd_ring64 plan) && negb (ww_n64 plan) &&
+  let is_small := wd_ring64 plan || ww_n64 plan in
+  let rs_ok := if rs then negb narrow && negb (wd_half_rows plan) && negb is_small else true in
+  let small_ok :=
+    if is_small then negb rs && Nat.eqb splits 0 && negb store else true in
+  let batch_ok :=
+    if rs || Nat.eqb rb 0 then true else Nat.eqb (rb mod tr) 0 in
+  if mask_ok && rs_ok && small_ok && batch_ok &&
      Nat.ltb 0 (gt_rows_cap shape) &&
      Nat.ltb 0 (gt_columns shape) && Nat.eqb (gt_columns shape mod width) 0 &&
      Nat.ltb 0 (gt_pitch shape) && Nat.eqb (gt_pitch shape mod 32) 0 &&
@@ -109,11 +117,11 @@ Definition wrdc_cfg_of (rs : bool) (plan : ww_print_plan) (store col_first swap 
     let bound_reads :=
       map (fun '((_, ext), arg_id) => (arg_id, wrdc_f32_memref_ty ext, wrdc_f32_memref_text ext))
           (combine reads (seq 5%nat (List.length reads))) in
-    let has_tmo := negb rs && Nat.eqb splits 0 && wd_rne_stores plan store in
+    let has_tmo := negb rs && negb is_small && Nat.eqb splits 0 && wd_rne_stores plan store in
     match recipe_opt with
     | None =>
-        Some (mk_wrdc rs narrow half_rows has_tmo col_first swap
-                (gt_batch_rows (gt_operands shape)) splits stream
+        Some (mk_wrdc rs narrow n64 half_rows a64 has_tmo col_first swap
+                rb splits stream
                 (gt_rows_cap shape) (gt_columns shape) (gt_pitch shape) (wwp_grid plan)
                 (wrdc_f32_memref_ty (wwp_a_extent plan))
                 (wrdc_f32_memref_ty (wwp_b_extent plan))
@@ -125,8 +133,8 @@ Definition wrdc_cfg_of (rs : bool) (plan : ww_print_plan) (store col_first swap 
     | Some recipe =>
         match wrdc_epi_of_recipe 5%nat reads recipe with
         | Some epi =>
-            Some (mk_wrdc rs narrow half_rows has_tmo col_first swap
-                    (gt_batch_rows (gt_operands shape)) splits stream
+            Some (mk_wrdc rs narrow n64 half_rows a64 has_tmo col_first swap
+                    rb splits stream
                     (gt_rows_cap shape) (gt_columns shape) (gt_pitch shape) (wwp_grid plan)
                     (wrdc_f32_memref_ty (wwp_a_extent plan))
                     (wrdc_f32_memref_ty (wwp_b_extent plan))

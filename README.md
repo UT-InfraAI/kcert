@@ -11,7 +11,7 @@ Supply a kernel as source MLIR together with the preconditions its callers satis
 
 > **Paper:** [arXiv:2612.18795](https://arxiv.org/abs/2612.18795)
 
-- **End-to-end proved passes:** 86 formally proved passes covering loop parallelization, vectorization, fusion, shared-memory tiling, warp reductions, Ampere TF32 `mma.sync` + `cp.async`, and Hopper TMA + `wgmma` (`a100@v0` / `sm_80`, `h100@v0` / `sm_90a`).
+- **End-to-end proved passes:** 96 formally proved passes covering loop parallelization, vectorization, fusion, shared-memory tiling, warp reductions, Ampere TF32 `mma.sync` + `cp.async`, and Hopper TMA + `wgmma` (`a100@v0` / `sm_80`, `h100@v0` / `sm_90a`).
 - **Explicit numerical policies:** Bitwise-exact integer/FP32 refinement or proved error bounds for TF32, FP16, BF16, FP8, and quantized dot products.
 - **Deterministic replay receipts:** Every optimization sequence exports a self-contained JSON recipe bound to the source, contract, target profile, and extracted checker SHA-256 (`Session.replay`).
 - **Built for both humans and coding agents:** Immutable `kcert.Session` Python API with structured diagnostics, plus an agent optimization harness ([examples/agents/](examples/agents/README.md)) and coding-agent skills ([examples/skills/](examples/skills/README.md)).
@@ -166,7 +166,7 @@ Browse the documentation starting from [docs/index.md](docs/index.md) (or previe
 | Install KCert and run your first kernel | [Installation](docs/get-started/installation.md), [Quickstart](docs/get-started/quickstart.md) |
 | Understand MLIR, contracts, and proof evidence | [Background](docs/concepts/background.md), [Caller contracts](docs/concepts/contracts.md) |
 | Use the `kcert.Session` Python API | [Pipeline Session API](docs/reference/pipeline-session.md), [API stability](docs/API_STABILITY.md) |
-| Browse all 86 verified passes | [Pass catalogue](docs/reference/passes.md), [Compiler reference](docs/COMPILER_REFERENCE.md) |
+| Browse all 96 verified passes | [Pass catalogue](docs/reference/passes.md), [Compiler reference](docs/COMPILER_REFERENCE.md) |
 | Target A100, H100, and GH200 | [Targets guide](docs/guides/targets.md), [Target profiles](docs/TARGET_PROFILES.md) |
 | Inspect live GPU benchmark results | [KernelBench results](docs/project/results.md), [Benchmarks index](bench/README.md) |
 | Author a verified pass or admission rule | [Contributing](docs/project/contributing.md), [Form authoring guide](docs/FORM_AUTHORING_GUIDE.md) |

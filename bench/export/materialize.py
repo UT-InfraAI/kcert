@@ -234,6 +234,11 @@ def apply_hints_or_auto_lower(sess: Session, exp: ExportedProgram, *, strict_hin
                              mode="inplace", candidate=candidate)
             name, _, ints, strs = hint.steps[0]
             sess = _apply_step(sess, hint.stage_id, (name, [fusion["loop"]], ints, strs), policy=hint.policy)
+            if name == "loop.parallelize" and len(hint.steps) > 1 and hint.steps[1][0] == "loop.vectorize":
+                try:
+                    sess = sess.lower(hint.stage_id, "loop.vectorize", at=[fusion["loop"] + 7], integers=[4])
+                except Exception:
+                    pass
     for st in list(sess.stages()):
         hint = hint_by_id.get(st.id)
         if hint and "direct_tn" in hint.notes:
@@ -2870,13 +2875,14 @@ def build_l2_jobs() -> tuple[list[tuple[Any, ...]], list[tuple[str, str]]]:
 # Suite 5: bench/kernelbench/l3/
 # ---------------------------------------------------------------------------
 
-def build_l3_jobs(max_models: int = 50) -> tuple[list[tuple[Any, ...]], list[tuple[str, str]]]:
+def build_l3_jobs(max_models: int = 50, *, filter_pattern: str | None = None) -> tuple[list[tuple[Any, ...]], list[tuple[str, str]]]:
     """Export the canonical schedules for each target and precision regime."""
     jobs: list[tuple[Any, ...]] = []
     errors: list[tuple[str, str]] = []
     l3_root = ROOT / "bench/kernelbench/l3"
-    constructions = ROOT / "outputs/l3-source-constructions/models"
-    graphs = ROOT / "outputs/l3-cpu-start/graphs"
+    constructions = Path(os.environ.get("KCERT_L3_CONSTRUCTIONS", ROOT / "outputs/l3-source-constructions")) / "models"
+    graphs = Path(os.environ.get("KCERT_L3_GRAPHS", ROOT / "outputs/l3-cpu-start/graphs"))
+    pat = re.compile(filter_pattern) if filter_pattern else None
     if not constructions.is_dir() or not graphs.is_dir():
         return jobs, [("bench/kernelbench/l3", "Missing outputs/l3-source-constructions or outputs/l3-cpu-start/graphs")]
 
@@ -2885,35 +2891,40 @@ def build_l3_jobs(max_models: int = 50) -> tuple[list[tuple[Any, ...]], list[tup
     unpremised = {30, 48, 49}
     a100_tf32_schedules = {
         5: {"nhwc_graph": True},
-        # #10 and #45 are also faster with nhwc_graph but miss the FP64 gate (beam.fp64_valid) on some seeds (#1746).
         7: {"nhwc_graph": True, "hopper_gemv_classifier": True},
         9: {"nhwc_graph": True, "hopper_gemv_classifier": True},
-        11: {"nhwc_graph": True, "hopper_gemv_classifier": True},
-        12: {"a100_vgg_schedule": "periodic", "fresh_workspaces": False, "hopper_gemv_classifier": True},
+        10: {"nhwc_graph": True, "hopper_gemv_classifier": True},
+        11: {"nhwc_graph": True, "hopper_gemv_classifier": True, "use_tf32_mma_bmm": True},
+        12: {"a100_vgg_schedule": "periodic", "fresh_workspaces": False, "hopper_gemv_classifier": True, "use_tf32_mma_bmm": True},
         13: {"premised_intermediates": False},  # the guarded kernel measures 4% faster
         15: {"nhwc_graph": True, "hopper_gemv_classifier": True},
         16: {"nhwc_graph": True, "hopper_gemv_classifier": True},
-        18: {"nhwc_graph": True},
-        20: {"hopper_gemv_classifier": True},
-        22: {"hopper_gemv_classifier": True},
+        18: {"nhwc_graph": True, "a100_nhwc_force": True, "auto_vec4": True},
+        20: {"nhwc_graph": True, "hopper_depthwise_nhwc": True, "hopper_gemv_classifier": True},
+        22: {"nhwc_graph": True, "hopper_depthwise_nhwc": True, "hopper_gemv_classifier": True},
+        23: {"nhwc_graph": True, "hopper_depthwise_nhwc": True, "hopper_gemv_classifier": True},
         27: {"nhwc_graph": True, "hopper_gemv_classifier": True},
-        29: {"auto_inline": True, "auto_vec4": True, "hopper_gemv_classifier": True},
+        28: {"auto_inline": True, "auto_vec4": True, "hopper_gemv_classifier": True},
+        29: {"auto_inline": True, "auto_vec4": True, "hopper_gemv_classifier": True, "use_tf32_mma_bmm": True},
         30: {"premised_intermediates": True, "unpremised_ops": ("softmax",), "auto_inline": True, "auto_inline_min_elements": 500000, "hopper_gemv_classifier": True},
-        32: {"hopper_gemv_classifier": True},
-        43: {"use_tf32_mma_bmm": True},
-        44: {"use_tf32_mma_bmm": True},
+        32: {"use_tf32_mma_bmm": True, "auto_inline": True, "auto_vec4": True, "hopper_gemv_classifier": True},
+        43: {"use_tf32_mma_bmm": True, "auto_inline": True, "auto_vec4": True},
+        44: {"use_tf32_mma_bmm": True, "auto_inline": True, "auto_vec4": True},
+        45: {"nhwc_graph": True, "use_tf32_mma_bmm": True},
         46: {"auto_inline": True, "auto_vec4": True, "use_tf32_mma_bmm": True},
         47: {"auto_inline": True, "auto_vec4": True, "use_tf32_mma_bmm": True},
-        48: {"use_tf32_mma_bmm": True},
-        49: {"use_tf32_mma_bmm": True},
-        50: {"use_tf32_mma_bmm": True, "auto_vec4": True},
+        48: {"use_tf32_mma_bmm": True, "auto_inline": True, "auto_vec4": True},
+        49: {"use_tf32_mma_bmm": True, "auto_inline": True, "auto_vec4": True},
+        50: {"use_tf32_mma_bmm": True, "auto_inline": True, "auto_vec4": True},
     }
     h100_wgmma_schedules = {
         1: {"use_archived_standing": False, "hopper_direct_tn": True},
         2: {"hopper_direct_tn": True},
         3: {"use_archived_standing": False, "hopper_direct_tn": True},
         5: {"nhwc_graph": True, "nhwc_premised_only": True, "nhwc_gemm_conv": True, "hopper_direct_tn": True},
+        6: {"nhwc_graph": True, "nhwc_premised_only": True, "nhwc_gemm_conv": True},
         7: {"nhwc_graph": True, "nhwc_premised_only": True, "nhwc_gemm_conv": True, "nhwc_stem_max_rows": 200000, "hopper_gemv_classifier": True},
+        8: {"nhwc_graph": True, "nhwc_premised_only": True, "nhwc_gemm_conv": True},
         9: {"nhwc_graph": True, "nhwc_premised_only": True, "nhwc_gemm_conv": True},
         10: {"nhwc_graph": True, "nhwc_premised_only": True, "nhwc_gemm_conv": True, "hopper_gemv_classifier": True},
         11: {"nhwc_graph": True, "nhwc_premised_only": True, "nhwc_gemm_conv": True, "hopper_gemv_classifier": True},
@@ -2922,21 +2933,22 @@ def build_l3_jobs(max_models: int = 50) -> tuple[list[tuple[Any, ...]], list[tup
         14: {"nhwc_graph": True, "nhwc_premised_only": True, "nhwc_gemm_conv": True},
         15: {"nhwc_graph": True, "nhwc_premised_only": True, "nhwc_gemm_conv": True, "hopper_gemv_classifier": True},
         16: {"nhwc_graph": True, "nhwc_premised_only": True, "nhwc_gemm_conv": True, "hopper_gemv_classifier": True},
-        18: {"nhwc_graph": True, "nhwc_premised_only": True, "nhwc_gemm_conv": True, "nhwc_stem_max_rows": 5000000},
+        18: {"nhwc_graph": True, "nhwc_premised_only": True, "nhwc_gemm_conv": True, "nhwc_stem_max_rows": 5000000, "auto_vec4": True},
         21: {"stream_1x1": True},
         27: {"nhwc_graph": True, "nhwc_premised_only": True, "nhwc_gemm_conv": True, "hopper_gemv_classifier": True},
         28: {"auto_vec4": True, "hopper_gemv_classifier": True, "hopper_direct_tn": True},
-        29: {"auto_inline": True, "auto_vec4": True, "hopper_gemv_classifier": True, "hopper_direct_tn": True},
+        29: {"auto_inline": True, "auto_vec4": True, "hopper_gemv_classifier": True, "hopper_direct_tn": True, "use_tf32_mma_bmm": True},
         30: {"premised_intermediates": True, "unpremised_ops": ("softmax",), "hopper_gemv_classifier": True, "hopper_direct_tn": True, "use_tf32_mma_bmm": True},
         31: {"hopper_direct_tn": True},
+        32: {"use_tf32_mma_bmm": True, "auto_inline": True, "auto_vec4": True, "hopper_gemv_classifier": True},
         33: {"hopper_direct_tn": True},
         43: {"use_archived_standing": False, "hopper_direct_tn": True, "auto_inline": True, "auto_vec4": True, "use_tf32_mma_bmm": True},
         44: {"hopper_direct_tn": True, "auto_inline": True, "auto_vec4": True, "use_tf32_mma_bmm": True},
         46: {"auto_inline": True, "auto_vec4": True, "use_tf32_mma_bmm": True},
         47: {"auto_inline": True, "auto_vec4": True, "use_tf32_mma_bmm": True},
-        48: {"use_tf32_mma_bmm": True},
-        49: {"use_tf32_mma_bmm": True},
-        50: {"hopper_direct_tn": True, "auto_inline": True, "auto_vec4": True, "use_tf32_mma_bmm": True},
+        48: {"use_tf32_mma_bmm": True, "auto_inline": True, "auto_vec4": True},
+        49: {"use_tf32_mma_bmm": True, "auto_inline": True, "auto_vec4": True},
+        50: {"hopper_direct_tn": True, "auto_inline": True, "auto_vec4": True},
     }
     for mid in range(1, max_models + 1):
         src_gz = constructions / f"{mid:02d}-sources.json.gz"
@@ -2971,6 +2983,11 @@ def build_l3_jobs(max_models: int = 50) -> tuple[list[tuple[Any, ...]], list[tup
             }),
         ]
         for suffix, tkeys, kw in regime_cfgs:
+            if pat is not None and not any(
+                pat.search(f"{l3_root}/{tkey}/model_{mid:02d}{suffix}") or pat.search(f"{l3_root}/{tkey}/model_{mid:02d}{suffix}_seg0")
+                for tkey in tkeys
+            ):
+                continue
             try:
                 res = export_l3_model(
                     mid,
@@ -3034,7 +3051,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.suite in ("l3", "all"):
         if args.clean:
             _clean_suite_kcert(ROOT / "bench/kernelbench/l3")
-        j, e = build_l3_jobs()
+        j, e = build_l3_jobs(filter_pattern=args.filter)
         jobs.extend(j)
         build_errors.extend(e)
 

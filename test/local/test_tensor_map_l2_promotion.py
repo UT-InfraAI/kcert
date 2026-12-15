@@ -151,5 +151,84 @@ class BFloatTensorMap(unittest.TestCase):
             tensor_map_parameters(description, caller)
 
 
+class WaveBTensorMaps(unittest.TestCase):
+    def test_im2col_64b_swizzle_and_channel_alignment(self):
+        maps = [
+            {"argument": 3, "view": 0, "operand": "X", "element": "f32",
+             "layout": "general", "mode": "im2col", "rank": 4, "box": [16, 64],
+             "shared_offset_bytes": 0,
+             "extents": [{"constant": 48}, {"constant": 16}, {"constant": 16}, {"constant": 2}],
+             "strides_bytes": [192, 3072, 49152], "element_strides": [1, 1, 1, 1],
+             "lower_corner": [-1, -1], "upper_corner": [1, 1],
+             "interleave": "none", "swizzle": "64B", "l2_promotion": "128B", "oob_fill": "zero"},
+            {"argument": 4, "view": 1, "operand": "W", "element": "f32",
+             "layout": "general", "mode": "tiled", "rank": 3, "box": [16, 1, 64],
+             "shared_offset_bytes": 4096,
+             "extents": [{"constant": 48}, {"constant": 9}, {"constant": 64}],
+             "strides_bytes": [192, 1728], "element_strides": [1, 1, 1],
+             "interleave": "none", "swizzle": "64B", "l2_promotion": "128B", "oob_fill": "zero"},
+        ]
+        description = {
+            "argument_abi": ["pointer", "pointer", "pointer", "tensormap", "tensormap"],
+            "entry_point": "wgmma_conv_nhwc_splitk",
+            "tensor_maps": {"schema": tensor_map.SCHEMA, "maps": maps},
+        }
+        caller = {
+            "arguments": [{"allocation": i} for i in range(3)],
+            "allocations": [{"identity": 0, "size": 98304}, {"identity": 1, "size": 110592}, {"identity": 2, "size": 4096}],
+        }
+        x, w = tensor_map_parameters(description, caller, {0: 4096, 1: 8192})
+        self.assertEqual(x["channels_per_pixel"], 16)
+        self.assertEqual(x["pixels_per_column"], 64)
+        self.assertEqual(x["swizzle"], tensor_map.SWIZZLE_64B)
+        self.assertEqual(w["box_dim"], [16, 1, 64])
+
+        bad_ic = copy.deepcopy(description)
+        bad_ic["tensor_maps"]["maps"][0]["extents"][0] = {"constant": 24}
+        with self.assertRaises(TensorMapRejected):
+            tensor_map_parameters(bad_ic, caller)
+
+        bad_box = copy.deepcopy(description)
+        bad_box["tensor_maps"]["maps"][0]["box"] = [32, 64]
+        with self.assertRaises(TensorMapRejected):
+            tensor_map_parameters(bad_box, caller)
+
+    def test_small_tn_proved_four_stage_arena(self):
+        for rows, cols in ((64, 64), (64, 128), (128, 64)):
+            maps = [
+                {"argument": 5, "view": 0, "operand": "A", "element": "tf32-rne",
+                 "layout": "general", "mode": "tiled", "rank": 3, "box": [32, 1, rows],
+                 "shared_offset_bytes": 0,
+                 "extents": [{"constant": 32}, {"constant": 2}, {"constant": rows}],
+                 "strides_bytes": [128, 256], "element_strides": [1, 1, 1],
+                 "interleave": "none", "swizzle": "128B", "l2_promotion": "128B", "oob_fill": "zero"},
+                {"argument": 6, "view": 1, "operand": "B", "element": "tf32-rne",
+                 "layout": "general", "mode": "tiled", "rank": 3, "box": [32, 1, cols],
+                 "shared_offset_bytes": 128 * rows,
+                 "extents": [{"constant": 32}, {"constant": 2}, {"constant": cols}],
+                 "strides_bytes": [128, 256], "element_strides": [1, 1, 1],
+                 "interleave": "none", "swizzle": "128B", "l2_promotion": "128B", "oob_fill": "zero"},
+            ]
+            description = {
+                "argument_abi": ["pointer", "pointer", "pointer", "index64", "index64", "tensormap", "tensormap"],
+                "entry_point": "wide_tma_rne_small_tn",
+                "block_dim": [128 + 2 * rows, 1, 1],
+                "dynamic_smem_bytes": 4 * (rows + cols) * 128 + 1120,
+                "tensor_maps": {"schema": tensor_map.SCHEMA, "maps": maps},
+            }
+            caller = {
+                "arguments": [{"allocation": 0}, {"allocation": 1}, {"allocation": 2}, {"integer": rows}, {"integer": 64}],
+                "allocations": [{"identity": 0, "size": 256 * rows}, {"identity": 1, "size": 256 * cols}, {"identity": 2, "size": 4 * rows * cols}],
+            }
+            a, b = tensor_map_parameters(description, caller, {0: 4096, 1: 8192})
+            self.assertEqual(a["box_dim"], [32, 1, rows])
+            self.assertEqual(b["box_dim"], [32, 1, cols])
+
+            bad_smem = copy.deepcopy(description)
+            bad_smem["dynamic_smem_bytes"] -= 16
+            with self.assertRaises(TensorMapRejected):
+                tensor_map_parameters(bad_smem, caller)
+
+
 if __name__ == '__main__':
     unittest.main()

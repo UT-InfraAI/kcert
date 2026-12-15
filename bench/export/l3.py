@@ -69,6 +69,56 @@ def _direct_tn_admits(info: dict[str, Any], premised_inputs: set[str]) -> bool:
     )
 
 
+def _b3_direct_tn_tile(
+    info: dict[str, Any],
+    premised_inputs: set[str],
+    unpremised_storages: set[str],
+) -> tuple[int, int] | None:
+    """Return `(tile_rows, tile_columns)` for Wave B3 proved Hopper WGMMA `direct_rne`
+    (small tiles `(64,64)/(64,128)/(128,64)` for unbatched TN GEMM/BMM and batched BMM;
+    or `(128, 128)` for large unbatched TN BMM), else `None`."""
+    fam = info.get("family")
+    if fam not in ("gemm", "bmm"):
+        return None
+    if info.get("a_pitch") or info.get("pack") or info.get("per_batch"):
+        return None
+    a_st, b_st = info["a"][0], info["b"][0]
+    if a_st not in premised_inputs or b_st not in premised_inputs:
+        return None
+    if a_st in unpremised_storages or b_st in unpremised_storages:
+        return None
+    m, n, k = int(info["m"]), int(info["n"]), int(info["k"])
+    if not (m >= 64 and n >= 64 and n % 64 == 0 and 0 < k <= 16384 and k % 32 == 0 and m < (1 << 31)):
+        return None
+    if fam == "gemm":
+        # Standard N % 128 == 0 GEMMs are handled by `_direct_tn_admits`; B3 unlocks N % 64 == 0 (e.g. N=192, 576).
+        if not info.get("b_transposed") or n % 128 == 0:
+            return None
+        return (128, 64) if m >= 128 else (64, 64)
+    # fam == "bmm"
+    brows = int(info.get("batch_rows") or 0)
+    if brows == 0:
+        if not info.get("b_transposed"):
+            return None
+        if n % 128 == 0:
+            tiles_128 = ((m + 127) // 128) * (n // 128)
+            if m >= 256 and m % 128 == 0 and tiles_128 >= 128:
+                return (128, 128)
+            return (64, 128)
+        return (128, 64) if m >= 128 else (64, 64)
+    # Batched BMM (native TN or NN via coalesced B transpose -> TN):
+    if m % brows != 0 or brows % 64 != 0:
+        return None
+    batches = m // brows
+    if batches * n >= (1 << 31) or batches * n * k >= (1 << 31):
+        return None
+    if n % 128 == 0:
+        return (64, 128)
+    if brows % 128 == 0:
+        return (128, 64)
+    return (64, 64)
+
+
 def _build_l3_segment(
     *,
     seg_name: str,
@@ -620,6 +670,8 @@ def export_l3_model(
     auto_inline: bool = False,
     auto_inline_min_elements: int = 0,
     auto_vec4: bool = False,
+    auto_vec4_min_elements: int = 0,
+    a100_nhwc_force: bool = False,
     upgrade_fp32_bmm: bool = False,
     use_tf32_mma_bmm: bool = False,
     unpremised_ops: tuple[str, ...] = (),
@@ -729,8 +781,8 @@ def export_l3_model(
     if wide_attention_inputs or norm_attention_inputs:
         raise ValueError('attention input contracts require an explicit attention_cut')
 
-    if hopper_depthwise_nhwc and target_profile != "h100@v0":
-        raise ValueError("The NHWC depthwise schedule requires the Hopper profile")
+    if hopper_depthwise_nhwc and target_profile not in ("a100@v0", "h100@v0"):
+        raise ValueError("The NHWC depthwise schedule requires a100@v0 or h100@v0")
     if hopper_l3_fusion and (target_profile != "h100@v0" or problem not in (8, 18, 47) or stage_slice is not None):
         raise ValueError("The Hopper fusion schedule requires a full export of model 8, 18 or 47")
     if hopper_cat_convolution and (target_profile != "h100@v0" or problem != 18 or stage_slice is not None):
@@ -1155,11 +1207,11 @@ def export_l3_model(
                 from family_conv import Geometry as _ConvGeom
                 _cg = _ConvGeom.of(_ninf)
                 _sg = standing_groups.get(abs_idx)
-                _route = None if _ninf["out"][0] in model_outputs else _l3_nhwc.a100_conv_route(
-                    _cg, resident=_ninf["a"][0] in nhwc_tracker.nhwc_storages,
-                    recorded=(_sg or {}).get("plan"))
-                if _route is not None:
+                if (hopper_depthwise_nhwc and _l3_nhwc.nhwc_depthwise_ok(_cg)
+                        and _ninf["out"][0] not in model_outputs):
                     standing_groups.pop(abs_idx, None)
+                    _x_shape = (_cg.batch, _cg.ic, _cg.spatial[0], _cg.spatial[1])
+                    _x_nhwc = nhwc_tracker.ensure_nhwc(_ninf["a"], _x_shape, nhwc_pre_ks, nhwc_pre_ws)
                     _ctail, _cout = [], _ninf["out"]
                     if rel_idx + 1 < len(active_entries) and nodes[active_entries[rel_idx + 1]["node"]]["op"] in (
                             "aten.relu.default", "aten.relu_.default"):
@@ -1169,23 +1221,45 @@ def export_l3_model(
                             _ctail, _cout = ["relu"], _rinfo["out"]
                             skip_until = abs_idx + 2
                             standing_groups.pop(abs_idx + 1, None)
-                    if _sg is not None and int(_sg.get("count", 1)) > 1 + len(_ctail):
-                        raise ValueError(f"NHWC export cannot split the recorded group at stage {abs_idx}")
-                    if _route["layout"] == "nhwc":
-                        _x = nhwc_tracker.ensure_nhwc(
-                            _ninf["a"], (_cg.batch, _cg.ic, *_cg.spatial), nhwc_pre_ks, nhwc_pre_ws)
-                        ks, ws = _l3_nhwc.a100_nhwc_conv_kernels(
-                            _cg, _ninf, _x, _cout, _ctail, slices=_route["slices"])
-                        nhwc_tracker.mark_nhwc(_cout[0], (_cg.batch, _cg.oc, *_cg.out))
-                        op_name = "nhwc_conv"
-                    else:
-                        _x = nhwc_tracker.ensure_nchw(_ninf["a"], nhwc_pre_ks, nhwc_pre_ws)
-                        ks, ws = _l3_nhwc.a100_direct_conv_kernels(_cg, _ninf, _x, _cout, _ctail, _route)
-                        nhwc_tracker.mark_nchw(_cout[0])
-                        op_name = "nchw_conv"
+                    ks, ws = _l3_nhwc.nhwc_depthwise_kernels(_cg, _ninf, _x_nhwc, _cout, tail=_ctail)
                     ks = nhwc_pre_ks + ks
                     ws = {**nhwc_pre_ws, **ws}
+                    nhwc_tracker.mark_nhwc(_cout[0], (_cg.batch, _cg.oc, _cg.out[0], _cg.out[1]))
+                    op_name = "nhwc_depthwise"
                     nhwc_handled = True
+                else:
+                    _route = None if _ninf["out"][0] in model_outputs else _l3_nhwc.a100_conv_route(
+                        _cg, resident=_ninf["a"][0] in nhwc_tracker.nhwc_storages,
+                        recorded=(_sg or {}).get("plan"),
+                        force_nhwc=a100_nhwc_force)
+                    if _route is not None:
+                        standing_groups.pop(abs_idx, None)
+                        _ctail, _cout = [], _ninf["out"]
+                        if rel_idx + 1 < len(active_entries) and nodes[active_entries[rel_idx + 1]["node"]]["op"] in (
+                                "aten.relu.default", "aten.relu_.default"):
+                            _rinfo = standing_ex.infos[abs_idx + 1]
+                            if (_rinfo["x"] == _cout and _rinfo["out"][0] not in model_outputs
+                                    and (_rinfo["out"] == _cout or reader_count[_cout[0]] == 1)):
+                                _ctail, _cout = ["relu"], _rinfo["out"]
+                                skip_until = abs_idx + 2
+                                standing_groups.pop(abs_idx + 1, None)
+                        if _sg is not None and int(_sg.get("count", 1)) > 1 + len(_ctail):
+                            raise ValueError(f"NHWC export cannot split the recorded group at stage {abs_idx}")
+                        if _route["layout"] == "nhwc":
+                            _x = nhwc_tracker.ensure_nhwc(
+                                _ninf["a"], (_cg.batch, _cg.ic, *_cg.spatial), nhwc_pre_ks, nhwc_pre_ws)
+                            ks, ws = _l3_nhwc.a100_nhwc_conv_kernels(
+                                _cg, _ninf, _x, _cout, _ctail, slices=_route["slices"])
+                            nhwc_tracker.mark_nhwc(_cout[0], (_cg.batch, _cg.oc, *_cg.out))
+                            op_name = "nhwc_conv"
+                        else:
+                            _x = nhwc_tracker.ensure_nchw(_ninf["a"], nhwc_pre_ks, nhwc_pre_ws)
+                            ks, ws = _l3_nhwc.a100_direct_conv_kernels(_cg, _ninf, _x, _cout, _ctail, _route)
+                            nhwc_tracker.mark_nchw(_cout[0])
+                            op_name = "nchw_conv"
+                        ks = nhwc_pre_ks + ks
+                        ws = {**nhwc_pre_ws, **ws}
+                        nhwc_handled = True
             elif (_nfam == "tconv" and nhwc_a100 and _ninf["a"][0] in nhwc_tracker.nhwc_storages
                     and _ninf["out"][0] not in model_outputs and _l3_nhwc.a100_nhwc_tconv_ok(_ninf)):
                 # Only on an NHWC-resident input: converting one for the up-convolution alone measured no gain on #45.
@@ -1288,11 +1362,36 @@ def export_l3_model(
                     nhwc_tracker.mark_nhwc(_cout[0], (_cg.batch, _cg.oc, _cg.out[0], _cg.out[1]), rounded=False)
                     op_name = "nhwc_depthwise"
                     nhwc_handled = True
-            elif _nfam == "bn" and _ninf["x"][0] in nhwc_tracker.nhwc_storages:
+            elif _nfam == "bn" and (
+                _ninf["x"][0] in nhwc_tracker.nhwc_storages
+                or (_ninf["x"][1] == 0 and _ninf["x"][0] in nhwc_tracker.nhwc_copy)
+                or (
+                    not nhwc_a100 and nhwc_gemm_conv and _ninf["role"] == "stats"
+                    and _ninf["x"][1] == 0 and _ninf["x"][0] in nhwc_tracker.storage_shapes
+                    and int(_ninf["c"]) % 4 == 0
+                    and any(
+                        standing_ex.infos[_look].get("family") == "conv"
+                        and _l3_nhwc.nhwc_conv_ok(
+                            __import__("family_conv").Geometry.of(standing_ex.infos[_look]),
+                            premised_only=nhwc_premised_only,
+                        )
+                        for _look in range(abs_idx + 1, min(len(standing_ex.infos), abs_idx + 5))
+                    )
+                )
+            ):
                 import family_bn as _fbn
                 _sg = standing_groups.pop(abs_idx, None)
                 _bn_info = copy.deepcopy(_ninf)
                 _bn_info["nhwc"] = True
+                _bn_orig_x = _bn_info["x"]
+                if _bn_orig_x[0] not in nhwc_tracker.nhwc_storages:
+                    _bn_x_sh = (int(_bn_info["n"]), int(_bn_info["c"]), int(_bn_info["h"]), int(_bn_info["w"]))
+                    _bn_x_nhwc = nhwc_tracker.ensure_nhwc(_bn_orig_x, _bn_x_sh, nhwc_pre_ks, nhwc_pre_ws)
+                    _bn_info["x"] = _bn_x_nhwc
+                    _bn_info["buffers"]["x"] = _bn_x_nhwc
+                    _bn_src_sh = _bn_x_sh
+                else:
+                    _bn_src_sh = nhwc_tracker.nhwc_storages[_bn_orig_x[0]]
                 if _bn_info["role"] == "stats":
                     if abs_idx in fused_bn_partials:
                         _bns, _p1, _p2, _bn_plan = fused_bn_partials.pop(abs_idx)
@@ -1309,12 +1408,12 @@ def export_l3_model(
                                 for _a in _rk.arguments
                             ]
                             _kept_ks.append(_rk)
-                        ks = _kept_ks
-                        ws = {_p1 if _k == _old_a else (_p2 if _k == _old_b else _k): _v for _k, _v in _all_ws.items()}
+                        ks = nhwc_pre_ks + _kept_ks
+                        ws = {**nhwc_pre_ws, **{_p1 if _k == _old_a else (_p2 if _k == _old_b else _k): _v for _k, _v in _all_ws.items()}}
                         op_name = "nhwc_bn_stats_fused"
                     else:
                         _bn_n, _bn_c, _bn_hw, _bn_d, _bn_total = _fbn.dims(_bn_info)
-                        _bn_cta_ok = (_bn_d <= 2048) if nhwc_a100 else (_bn_c >= 256 or _bn_d <= 2048)
+                        _bn_cta_ok = (_bn_c >= 256 or _bn_d <= 2048) if nhwc_a100 else (_bn_c >= 32 or _bn_d <= 2048)
                         if (nhwc_gemm_conv or nhwc_a100) and _bn_d > 1 and _bn_c % 4 == 0 and _bn_cta_ok:
                             _text, _site, _buffers = _fbn.ordered_stats_source(_bn_info, update=True)
                             _var = (f"ws:bn:{_bn_c}:var", 0)
@@ -1339,12 +1438,14 @@ def export_l3_model(
                                 [_b["x"], _b["save_mean"], _b["save_invstd"], _var, _b["running_mean"], _b["running_var"]],
                                 _bn_c, _bn_c, [], _cta_notes,
                             )
-                            ks = [_k]
-                            ws = {_var[0]: _bn_c}
+                            ks = nhwc_pre_ks + [_k]
+                            ws = {**nhwc_pre_ws, _var[0]: _bn_c}
                             op_name = "nhwc_bn_stats_cta"
                         else:
                             _bn_plan = _compute_nhwc_bn_stats_plan(_bn_info, _sg)
                             ks, ws = _fbn.kernels(_bn_info, _bn_plan, [], _bn_info["out"])
+                            ks = nhwc_pre_ks + ks
+                            ws = {**nhwc_pre_ws, **ws}
                             op_name = "nhwc_bn_stats"
                     nhwc_handled = True
                 elif _bn_info["role"] == "apply":
@@ -1357,8 +1458,11 @@ def export_l3_model(
                         from family_conv import Geometry as _ConvGeom
                         _ncg = _ConvGeom.of(standing_ex.infos[_after_bn])
                         _next_is_premised = (
-                            tuple(_ncg.stride) == (1, 1)
-                            and (_ncg.oc in (32, 64, 128) or (not _ncg.bias and _ncg.oc >= 256 and _ncg.oc % 128 == 0 and _ncg.oc <= 4096))
+                            nhwc_premised_only
+                            or (
+                                tuple(_ncg.stride) == (1, 1)
+                                and (_ncg.oc in (32, 64, 128) or (not _ncg.bias and _ncg.oc >= 256 and _ncg.oc % 128 == 0 and _ncg.oc <= 4096))
+                            )
                         )
                         if not nhwc_a100 and _l3_nhwc.nhwc_conv_ok(_ncg, premised_only=nhwc_premised_only) and not _next_is_premised:
                             _next_is_guarded_conv = True
@@ -1407,7 +1511,7 @@ def export_l3_model(
                         if isinstance(_top, (list, tuple)) and len(_top) == 3 and _top[0] == "addf":
                             _obuf = tuple(_top[1])
                             if _obuf[0] not in nhwc_tracker.nhwc_storages:
-                                _osh = nhwc_tracker.nhwc_storages[_bn_info["x"][0]]
+                                _osh = _bn_src_sh
                                 _obuf = nhwc_tracker.ensure_nhwc(_obuf, _osh, nhwc_pre_ks, nhwc_pre_ws)
                             _new_tail.append((_top[0], _obuf, _top[2]))
                         else:
@@ -1417,7 +1521,7 @@ def export_l3_model(
                     ws = {**nhwc_pre_ws, **ws}
                     if _bn_end > abs_idx + 1:
                         skip_until = _bn_end
-                    nhwc_tracker.mark_nhwc(_bn_out[0], nhwc_tracker.nhwc_storages[_bn_info["x"][0]], rounded=_next_is_guarded_conv)
+                    nhwc_tracker.mark_nhwc(_bn_out[0], _bn_src_sh, rounded=_next_is_guarded_conv)
                     op_name = "nhwc_bn_apply"
                     nhwc_handled = True
             elif (_nfam == "pool" and _ninf.get("op") == "max" and not _ninf.get("indices")
@@ -1449,7 +1553,8 @@ def export_l3_model(
         if stream_1x1 and abs_idx == 0:
             standing_groups.pop(abs_idx, None)
         if premised_intermediates and hopper_direct_tn and abs_idx in standing_groups and standing_ex is not None:
-            if _direct_tn_admits(standing_ex.infos[abs_idx], direct_inputs):
+            _st_inf = standing_ex.infos[abs_idx]
+            if _direct_tn_admits(_st_inf, direct_inputs) or _b3_direct_tn_tile(_st_inf, direct_inputs, unpremised_storages) is not None:
                 standing_groups.pop(abs_idx)  # the direct route is faster than the archived plan
         if not nhwc_handled and abs_idx in standing_groups and standing_ex is not None:
             import fusion_f1 as _ff1  # type: ignore
@@ -1503,6 +1608,71 @@ def export_l3_model(
                         op_name = "archived_gemm_warp"
                         _sg_ok = True
                     elif (use_tf32_mma_bmm and tf32
+                          and _inf0.get("family") == "gemm"
+                          and _sg_kind in ("gemm_splitk_t", "gemm_tiles", "gemm_padded", "gemm_folds")
+                          and _inf0.get("b_transposed")
+                          and not _inf0.get("a_pitch")
+                          and 1 <= int(_inf0.get("m", 0)) < 16
+                          and int(_inf0.get("n", 0)) >= 1024
+                          and int(_inf0.get("k", 0)) >= 2048
+                          and int(_inf0.get("n", 0)) * int(_inf0.get("k", 0)) * 4 > (16 << 20)):
+                        from bench.export import l3_nhwc as _l3_nhwc
+                        _p16_tail = list(standing_ex.tail_of(_sg))
+                        _p16_out = tuple(standing_ex.group_out(_sg)[0])
+                        _p16_prem = (
+                            premised_intermediates
+                            and problem not in (48, 49)
+                            and _inf0["a"][0] not in unpremised_storages
+                            and _inf0["b"][0] not in unpremised_storages
+                        )
+                        ks, ws = _l3_nhwc.padded_m16_bmm_kernels(_inf0, _p16_out, _p16_tail, premised=_p16_prem)
+                        _sg_kind = "gemm_pad16_bmm"
+                        skip_until = abs_idx + int(_sg.get("count", 1))
+                        op_name = "archived_gemm_pad16_bmm"
+                        _sg_ok = True
+                    elif (use_tf32_mma_bmm and tf32
+                          and _inf0.get("family") == "conv"
+                          and _sg_kind == "conv_winograd_gemm"):
+                        _wgg_prem = (
+                            premised_intermediates
+                            and _inf0["a"][0] not in unpremised_storages
+                            and _inf0["b"][0] not in unpremised_storages
+                        )
+                        _sg_eff = {**_sg, "plan": {**_sg["plan"], "tf32_bmm": "premised" if _wgg_prem else "guarded"}}
+                        ks, ws = standing_ex.group_lowering(_sg_eff)
+                        skip_until = abs_idx + int(_sg.get("count", 1))
+                        op_name = "archived_conv_winograd_bmm"
+                        _sg_ok = True
+                    elif (use_tf32_mma_bmm and tf32
+                          and _inf0.get("family") == "conv"
+                          and _sg_kind == "conv_folds"
+                          and int(_inf0.get("groups", 1)) > 1
+                          and tuple(_inf0.get("kernel", ())) == (1, 1)
+                          and tuple(_inf0.get("stride", ())) == (1, 1)
+                          and tuple(_inf0.get("padding", ())) == (0, 0)):
+                        from family_conv import Geometry as _ConvGeom
+                        from bench.export import l3_nhwc as _l3_nhwc
+                        _gcg = _ConvGeom.of(_inf0)
+                        _icg, _ocg = _gcg.ic // _gcg.groups, _gcg.oc // _gcg.groups
+                        if _icg >= 16 and _ocg >= 16 and _gcg.batch * _gcg.out_plane >= 16:
+                            _gtail = list(standing_ex.tail_of(_sg))
+                            _gout = tuple(standing_ex.group_out(_sg)[0])
+                            _gprem = (
+                                premised_intermediates
+                                and _inf0["a"][0] not in unpremised_storages
+                                and _inf0["b"][0] not in unpremised_storages
+                            )
+                            ks, ws = _l3_nhwc.grouped_1x1_bmm_kernels(_gcg, _inf0, _gout, _gtail, premised=_gprem)
+                            _sg_kind = "conv_grouped_1x1_bmm"
+                            skip_until = abs_idx + int(_sg.get("count", 1))
+                            op_name = "archived_conv_g1x1_bmm"
+                            _sg_ok = True
+                        else:
+                            ks, ws = standing_ex.group_lowering(_sg)
+                            skip_until = abs_idx + int(_sg.get("count", 1))
+                            op_name = f"archived_{_sg_kind}"
+                            _sg_ok = True
+                    elif (use_tf32_mma_bmm and tf32
                           and ((_inf0.get("family") == "bmm" and _sg_kind in ("bmm_split", "bmm_tiles", "bmm_folds", "bmm_lanes"))
                                or (_inf0.get("family") == "gemm" and _sg_kind in ("gemm_tiles", "gemm_padded", "gemm_folds")))):
                         import family_bmm as _fbmm  # type: ignore
@@ -1544,6 +1714,17 @@ def export_l3_model(
                         skip_until = abs_idx + int(_sg.get("count", 1))
                         op_name = "archived_bmm_split"
                         _sg_ok = True
+                    elif (single_pass_gemm and _sg_kind == "bmm_tn_single"
+                          and (_sg.get("plan") or {}).get("schedule") == "small-64x64w2"):
+                        _p = {k: v for k, v in (_sg.get("plan") or {}).items() if k != "schedule"}
+                        _p["rows"] = 128
+                        _p["slices"] = 1
+                        _p["grid"] = 216
+                        _sg_eff = {**_sg, "plan": _p}
+                        ks, ws = standing_ex.group_lowering(_sg_eff)
+                        skip_until = abs_idx + int(_sg.get("count", 1))
+                        op_name = "archived_bmm_tn_single"
+                        _sg_ok = True
                     elif (single_pass_gemm and _sg_kind == "gemm_splitk"
                           and (_sg.get("plan") or {}).get("schedule") == "small-64x64w2"
                           and int(_inf0.get("m", 0)) >= 128 and int(_inf0.get("n", 0)) >= 128
@@ -1574,9 +1755,10 @@ def export_l3_model(
                           and int((_sg.get("plan") or {}).get("slices", 1)) == 1
                           and (_sg.get("plan") or {}).get("body", "single") == "single"
                           and int(_inf0.get("m", 0)) >= 128 and int(_inf0.get("n", 0)) >= 128
-                          and int(_inf0.get("k", 0)) >= 1536
-                          and ((int(_inf0["m"]) + 127) // 128) * ((int(_inf0["n"]) + 127) // 128) <= 32):
-                        _slices = 4 if int(_inf0["k"]) % 64 == 0 else 2
+                          and int(_inf0.get("k", 0)) >= 1024
+                          and ((int(_inf0["m"]) + 127) // 128) * ((int(_inf0["n"]) + 127) // 128) <= 64):
+                        _tiles_cnt = ((int(_inf0["m"]) + 127) // 128) * ((int(_inf0["n"]) + 127) // 128)
+                        _slices = 4 if (_tiles_cnt <= 32 and int(_inf0["k"]) >= 1536 and int(_inf0["k"]) % 64 == 0) else 2
                         _p = {k: v for k, v in (_sg.get("plan") or {}).items() if k not in ("grid", "schedule")}
                         _p["slices"] = _slices
                         _p["body"] = "single"
@@ -1674,17 +1856,113 @@ def export_l3_model(
                             if next_info["x"] == out and next_info["n"] == info["out_elements"]:
                                 tail, out = [activation], next_info["out"]
                                 skip_until = abs_idx + 2
-                    ks, ws = plans.kernels(info, plans.baseline(info), tail, out)
-                    kernel = ks[0]
-                    kernel.contract = wgmma_rne.premised_contract(kernel.contract)
-                    direct_params = {"variant": "direct_rne_epilogue", "grid": 128}
-                    if (info["m"] <= 512 or (info["m"] % 256 != 0 and info["n"] % 256 != 0)) and info["k"] <= 16384:
-                        direct_params["tile_rows"] = 64
-                    if info["k"] > 16384:
-                        direct_params["split_k"] = 4
-                        split_workspace = "split_partials"
-                        ws[split_workspace] = 4 * info["m"] * info["n"]
-                    kernel.notes["direct_tn"] = direct_params
+                    _m, _n, _k = int(info["m"]), int(info["n"]), int(info["k"])
+                    _tiles128 = ((_m + 127) // 128) * ((_n + 127) // 128)
+                    _use_6s = False
+                    _use_cf4 = (not _use_6s and _m >= 256 and _m % 128 == 0 and _n % 128 == 0 and _n <= 16384 and _tiles128 >= 128
+                                and 3072 <= _k <= 16384 and tail in ([], ["relu"]))
+                    if (_use_6s or _use_cf4) and tail in ([], ["relu"]):
+                        from bench.export import l3_nhwc as _l3_nhwc
+                        from bench.kernelbench.l1.gemm.gemm_layouts.workload import LayoutShape as _LayoutShape
+                        _has_ep = bool(info.get("bias") is not None or tail)
+                        _gemm_out = (f"ws:direct-rne-out:{_m * _n}", 0) if _has_ep else out
+                        _lsh = _LayoutShape(_m, _n, _k, "direct_rne_gemm", b_transposed=True)
+                        _sizes = _lsh.sizes
+                        kernel = lower.Kernel(
+                            family="gemm",
+                            source=_lsh.source(),
+                            contract=wgmma_rne.premised_contract(_lsh.contract()),
+                            policy="exact",
+                            witness=lower.witness([(_sizes[0], False), (_sizes[1], False), (_sizes[2], True)], [_m, _n, _k]),
+                            steps=[("contraction.ordered_fp32_tiles", [], [128, 128, 16, 32, 64, 4, 2], [])],
+                            arguments=[("buffer", *info["a"]), ("buffer", *info["b"]), ("buffer", *_gemm_out),
+                                       ("integer", _m), ("integer", _n), ("integer", _k)],
+                            notes={"m": _m, "n": _n, "k": _k, "b_transposed": True},
+                        )
+                        if _use_6s:
+                            kernel.notes["direct_tn"] = {"variant": "direct_rne", "grid": 128, "operand_stages": 6, "operand_path": "async"}
+                        else:
+                            kernel.notes["direct_tn"] = {"variant": "direct_rne", "grid": 128, "k_unroll": 4, "raster": "column-first"}
+                        ks, ws = [kernel], {}
+                        if _has_ep:
+                            ws[_gemm_out[0]] = _m * _n
+                            ks.append(_l3_nhwc.nhwc_bias_tail_kernel(_gemm_out, info.get("bias"), out, _m, _n, tail=tail))
+                    else:
+                        ks, ws = plans.kernels(info, plans.baseline(info), tail, out)
+                        kernel = ks[0]
+                        kernel.contract = wgmma_rne.premised_contract(kernel.contract)
+                        direct_params = {"variant": "direct_rne_epilogue", "grid": 128}
+                        _tiles128 = ((_m + 127) // 128) * ((_n + 127) // 128)
+                        if (_m <= 512 or _tiles128 <= 64 or (_m % 256 != 0 and _n % 256 != 0)) and _k <= 16384:
+                            direct_params["tile_rows"] = 64
+                        if _k > 16384:
+                            direct_params["split_k"] = 4
+                            split_workspace = "split_partials"
+                            ws[split_workspace] = 4 * _m * _n
+                        kernel.notes["direct_tn"] = direct_params
+                elif direct_tn and _b3_direct_tn_tile(info, direct_inputs, unpremised_storages) is not None:
+                    import wgmma_rne
+                    from bench.export import l3_nhwc as _l3_nhwc
+                    from bench.kernelbench.l1.gemm.gemm_layouts.workload import LayoutShape as _LayoutShape
+
+                    _bm, _bn = _b3_direct_tn_tile(info, direct_inputs, unpremised_storages)  # type: ignore[misc]
+                    _m, _n, _k = int(info["m"]), int(info["n"]), int(info["k"])
+                    _brows = int(info.get("batch_rows") or 0) if info["family"] == "bmm" else 0
+                    if (info["family"] == "gemm" and rel_idx + 1 < len(active_entries)
+                            and reader_count[out[0]] == 1
+                            and out[0] not in model_outputs | model_state_after | labeled_buffer_state | labeled_inputs | prefix_writes):
+                        next_node = nodes[active_entries[rel_idx + 1]["node"]]
+                        activation = next_node["op"].removeprefix("aten.").removesuffix(".default")
+                        if activation == "relu":
+                            next_info = plans.stage_info(lower.lower(next_node, values, log={}, part=active_parts[rel_idx + 1]))
+                            if next_info["x"] == out and next_info["n"] == info["out_elements"]:
+                                tail, out = [activation], next_info["out"]
+                                skip_until = abs_idx + 2
+                    _pre_ks: list[Any] = []
+                    ws = {}
+                    _b_arg = info["b"]
+                    if info["family"] == "bmm" and not info.get("b_transposed"):
+                        import family_bmm as _fbmm  # type: ignore
+                        _batches = (_m // _brows) if _brows else 1
+                        _bt_words = _batches * _n * _k
+                        _bt_ws = f"ws:bmm-bt:{_bt_words}"
+                        _trans_k = _fbmm.clone_kernel(
+                            info["b"],
+                            {"shape": [_batches, _n, _k], "stride": [_k * _n, 1, _n]},
+                            (_bt_ws, 0),
+                            [_batches, _n, _k],
+                        )
+                        _trans_k.family = "elementwise"
+                        _trans_k.contract = copy.deepcopy(_trans_k.contract)
+                        _trans_k.contract["buffers"][1]["alignment"] = 16
+                        _pre_ks.append(_trans_k)
+                        ws[_bt_ws] = _bt_words
+                        _b_arg = (_bt_ws, 0)
+                    _has_ep = bool(info["family"] == "gemm" and (info.get("bias") is not None or tail))
+                    _gemm_out = (f"ws:direct-rne-out:{_m * _n}", 0) if _has_ep else out
+                    _lsh = _LayoutShape(_m, _n, _k, "bmm" if info["family"] == "bmm" else "direct_rne_gemm",
+                                        b_transposed=True, batch_rows=_brows)
+                    _sizes = _lsh.sizes
+                    _tile_step = [128, 128, 16, 32, 64, 4, 2] if (_bm, _bn) == (128, 128) else [64, 64, 16, 32, 32, 4, 2]
+                    kernel = lower.Kernel(
+                        family=info["family"],
+                        source=_lsh.source(),
+                        contract=wgmma_rne.premised_contract(_lsh.contract()),
+                        policy="exact",
+                        witness=lower.witness([(_sizes[0], False), (_sizes[1], False), (_sizes[2], True)], [_m, _n, _k]),
+                        steps=[("contraction.ordered_fp32_tiles", [], _tile_step, [])],
+                        arguments=[("buffer", *info["a"]), ("buffer", *_b_arg), ("buffer", *_gemm_out),
+                                   ("integer", _m), ("integer", _n), ("integer", _k)],
+                        notes={"m": _m, "n": _n, "k": _k, "batch_rows": _brows, "b_transposed": True},
+                    )
+                    if (_bm, _bn) == (128, 128):
+                        kernel.notes["direct_tn"] = {"variant": "direct_rne", "grid": 128}
+                    else:
+                        kernel.notes["direct_tn"] = {"variant": "direct_rne", "tile_rows": _bm, "tile_columns": _bn, "grid": 132}
+                    ks = _pre_ks + [kernel]
+                    if _has_ep:
+                        ws[_gemm_out[0]] = _m * _n
+                        ks.append(_l3_nhwc.nhwc_bias_tail_kernel(_gemm_out, info.get("bias"), out, _m, _n, tail=tail))
                 elif a100_alexnet_direct_stem and abs_idx == 0:
                     from family_conv import alexnet_direct_stem_kernels
 
@@ -1770,7 +2048,23 @@ def export_l3_model(
                             plan = {**plan, "grid": hopper_conv_group["plan"]["grid"]}
                             if plan != hopper_conv_group["plan"]:
                                 raise ValueError("The archived #13 TF32 convolution must differ only in its grid")
-                    if a100_vgg_schedule and relu_kernel is not None and plan["kind"] == "conv_tf32":
+                    if (use_tf32_mma_bmm and tf32
+                            and info["family"] == "gemm"
+                            and info.get("b_transposed")
+                            and not info.get("a_pitch")
+                            and 1 <= int(info.get("m", 0)) < 16
+                            and int(info.get("n", 0)) >= 1024
+                            and int(info.get("k", 0)) >= 2048
+                            and int(info.get("n", 0)) * int(info.get("k", 0)) * 4 > (16 << 20)):
+                        from bench.export import l3_nhwc as _l3_nhwc
+                        _p16_prem = (
+                            premised_intermediates
+                            and problem not in (48, 49)
+                            and info["a"][0] not in unpremised_storages
+                            and info["b"][0] not in unpremised_storages
+                        )
+                        ks, ws = _l3_nhwc.padded_m16_bmm_kernels(info, out, tail, premised=_p16_prem)
+                    elif a100_vgg_schedule and relu_kernel is not None and plan["kind"] == "conv_tf32":
                         ks, ws = plans.kernels(info, plan, [], out)
                         epilogue = ks[-1]
                         if epilogue.family != "conv_epilogue":
@@ -1974,7 +2268,9 @@ def export_l3_model(
                 k.notes["required_schedule"] = True
                 effnet_expansion_selected = True
             if auto_vec4 and k.family == "elementwise" and len(k.steps) == 1 and k.steps[0][0] == "loop.parallelize":
-                k.notes["try_vec4"] = True
+                _ints = k.steps[0][2]
+                if auto_vec4_min_elements <= 0 or (len(_ints) >= 2 and int(_ints[0]) * int(_ints[1]) >= auto_vec4_min_elements):
+                    k.notes["try_vec4"] = True
             stage_kernels.append(
                 {
                     "stage_id": sid,

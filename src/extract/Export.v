@@ -103,7 +103,7 @@ Extraction "src/extract/kcert_core.ml" winograd_prepare winograd_pack_module sou
   drg_labelled_native drg_labelled_native_with_store drg_labelled_native_with_schedule
   drg_labelled_native_with_unroll drg_labelled_native_six_stage drg_rs_labelled_native
   dre_labelled_native drer_labelled_native drg_tn_split_labelled_native drg_stream_gemm_labelled_native
-  small_tn_bind small_tn_maps small_tn_threads orp_small_entry
+  small_tn_bind small_tn_maps small_tn_threads small_tn_labelled_native orp_small_entry
   drg_bind_rs drg_rs_caller_check drg_rs_arguments drg_rs_maps drg_rs_entry
   drg_bind_nt drg_nt_caller_check drg_nt_transpose_entry drg_nt_transpose_grid drg_nt_transpose_arguments
   drg_nt_gemm_arguments drg_nt_rs_plan drg_nt_maps

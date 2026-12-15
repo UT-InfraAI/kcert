@@ -2122,11 +2122,15 @@ def apply(session: Session) -> Session:
     session = session.lower('s7_softmax_gathered', 'loop.warp_row_softmax', at=[], integers=[32, 8], strings=['single'])
     session = session.lower('s0_archived_gemm_splitk', 'contraction.tf32_mma_gemm_epilogue', at=[], integers=[9216], policy='a100-tf32-mma/v1')
     session = session.lower('s1_archived_elementwise', 'loop.parallelize', at=[11], integers=[65535, 256])
+    session = session.lower('s1_archived_elementwise', 'loop.vectorize', at=[18], integers=[4])
     session = session.lower('s2_archived_elementwise', 'loop.parallelize', at=[11], integers=[1728, 1024])
+    session = session.lower('s2_archived_elementwise', 'loop.vectorize', at=[18], integers=[4])
     session = session.lower('s3_archived_bmm_single', 'contraction.tf32_mma_gemm', at=[], integers=[16384], policy='a100-tf32-mma/v1')
     session = session.lower('s9_archived_elementwise', 'loop.parallelize', at=[11], integers=[65535, 256])
+    session = session.lower('s9_archived_elementwise', 'loop.vectorize', at=[18], integers=[4])
     session = session.lower(['s10_archived_bmm_tf32_sub'], 'contraction.tf32_mma_bmm', names=['s10_archived_bmm_tf32_sub'], policy='a100-tf32-mma/v1', version=1, **{'variant': 'premised', 'schedule': 'auto'})
     session = session.lower('s11_archived_elementwise', 'loop.parallelize', at=[10], integers=[65535, 256])
+    session = session.lower('s11_archived_elementwise', 'loop.vectorize', at=[17], integers=[4])
     session = session.lower('s12_archived_gemm_splitk', 'contraction.tf32_mma_gemm_epilogue', at=[], integers=[3072], policy='a100-tf32-mma/v1')
     return session
 

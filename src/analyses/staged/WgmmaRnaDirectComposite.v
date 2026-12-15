@@ -58,7 +58,9 @@ Record wrd_epilogue : Type := mk_wrd_epilogue {
 Record wrdc : Type := mk_wrdc {
   wrd_rs : bool;
   wrd_narrow : bool;
+  wrd_n64 : bool;
   wrd_half_rows : bool;
+  wrd_a64 : bool;
   wrd_has_tmo : bool;
   wrd_col_first : bool;
   wrd_swap : bool;
@@ -79,7 +81,7 @@ Record wrdc : Type := mk_wrdc {
   wrd_epi : option wrd_epilogue
 }.
 
-Definition wrd_width (c : wrdc) : nat := if wrd_narrow c then 128 else 256.
+Definition wrd_width (c : wrdc) : nat := if wrd_n64 c then 64 else if wrd_narrow c then 128 else 256.
 Definition wrd_tile_rows (c : wrdc) : nat := if wrd_half_rows c then 64 else 128.
 Definition wrd_n_cons (c : wrdc) : nat := if wrd_half_rows c then 1 else 2.
 Definition wrd_prod_threads : nat := 128.
@@ -91,8 +93,9 @@ Definition wrd_tmb (c : wrdc) : nat := 6 + List.length (wrd_reads c).
 Definition wrd_tmo (c : wrdc) : nat := 7 + List.length (wrd_reads c).
 Definition wrd_group (c : wrdc) : nat := (if wrd_has_tmo c then 8 else 7) + List.length (wrd_reads c).
 
-Definition wrd_b_slot_bytes (c : wrdc) : nat := if wrd_narrow c then 16384 else 32768.
-Definition wrd_tx_bytes (c : wrdc) : nat := 16384 + wrd_b_slot_bytes c.
+Definition wrd_a_slot_bytes (c : wrdc) : nat := if wrd_a64 c then 8192 else 16384.
+Definition wrd_b_slot_bytes (c : wrdc) : nat := if wrd_n64 c then 8192 else if wrd_narrow c then 16384 else 32768.
+Definition wrd_tx_bytes (c : wrdc) : nat := wrd_a_slot_bytes c + wrd_b_slot_bytes c.
 
 Definition wrd_rs_spec (c : wrdc) : ring_spec :=
   mk_ring_spec
@@ -106,10 +109,12 @@ Definition wrd_rs_spec (c : wrdc) : ring_spec :=
     (fun _ => 2).
 
 Definition wrd_plan (c : wrdc) : smem_plan :=
+  let asb := wrd_a_slot_bytes c in
   let bsb := wrd_b_slot_bytes c in
-  let mbar_off := 65536 + wrd_R * bsb in
+  let a_total := wrd_R * asb in
+  let mbar_off := a_total + wrd_R * bsb in
   mk_smem_plan
-    [mk_smem_region 0 0 16384; mk_smem_region 1 65536 bsb]
+    [mk_smem_region 0 0 asb; mk_smem_region 1 a_total bsb]
     mbar_off
     (mbar_off + 1120).
 
@@ -329,7 +334,12 @@ Definition gen_wrd_prod_tile (c : wrdc) (iv : wrd_init) (pv : wrd_prod_v) (ptiv 
               icast bk i32t) ;;
     ret (mk_wrd_ptile_v prowi pcoli pcoli1 pc0 pc1 pc2 pc3 bki pimgi)
   else
-    pcoli <- icast pcol i32t ;;
+    bcol <- (if Nat.eqb (wrd_batched_rb c) 0 then ret pcol
+             else
+               bq <- imm "arith.divui" prow (wrd_batched_rb c) ;;
+               boff <- imm "arith.muli" bq (wrd_n c) ;;
+               ib "arith.addi" boff pcol) ;;
+    pcoli <- icast bcol i32t ;;
     pcoli1 <- bin "arith.addi" i32t pcoli (wpv_i32_128 pv) ;;
     ret (mk_wrd_ptile_v prowi pcoli pcoli1 prowi prowi prowi prowi (wi_zero32 iv) (wi_zero32 iv)).
 
@@ -363,10 +373,10 @@ Definition wrd_prod_tma_ops (c : wrdc) (iv : wrd_init) (pv : wrd_prod_v) (pt : w
        (0, [z; vreg pki; vreg (wpt_pcoli pt)], 16384)
        [(16384, [z; vreg pki; vreg (wpt_pcoli1 pt)], 16384)]]
   else if wrd_narrow c then
-    [NvvmCpAsyncBulkTensorLoad (mk_smem_slot_ref 0 0) (vreg (wpv_tmap pv)) m0 [z; vreg pki; vreg (wpt_prowi pt)] None 16384;
-     NvvmCpAsyncBulkTensorLoad (mk_smem_slot_ref 1 0) (vreg (wpv_tmbp pv)) m0 [z; vreg pki; vreg (wpt_pcoli pt)] None 16384]
+    [NvvmCpAsyncBulkTensorLoad (mk_smem_slot_ref 0 0) (vreg (wpv_tmap pv)) m0 [z; vreg pki; vreg (wpt_prowi pt)] None (wrd_a_slot_bytes c);
+     NvvmCpAsyncBulkTensorLoad (mk_smem_slot_ref 1 0) (vreg (wpv_tmbp pv)) m0 [z; vreg pki; vreg (wpt_pcoli pt)] None (wrd_b_slot_bytes c)]
   else
-    [NvvmCpAsyncBulkTensorLoad (mk_smem_slot_ref 0 0) (vreg (wpv_tmap pv)) m0 [z; vreg pki; vreg (wpt_prowi pt)] None 16384;
+    [NvvmCpAsyncBulkTensorLoad (mk_smem_slot_ref 0 0) (vreg (wpv_tmap pv)) m0 [z; vreg pki; vreg (wpt_prowi pt)] None (wrd_a_slot_bytes c);
      NvvmCpAsyncBulkTensorLoadN "%pc_tma_b"%string (mk_smem_slot_ref 1 0) (vreg (wpv_tmbp pv)) m0
        (0, [z; vreg pki; vreg (wpt_pcoli pt)], 16384)
        [(16384, [z; vreg pki; vreg (wpt_pcoli1 pt)], 16384)]].

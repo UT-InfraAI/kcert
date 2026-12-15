@@ -278,3 +278,35 @@ Proof.
   destruct (wrdc_emit_module _ _ _ _ _ _ _ _ _ _) as [t|] eqn:E; [|discriminate].
   injection H as <-. exact (wrdc_emit_module_proved _ _ _ _ _ _ _ _ _ _ _ E).
 Qed.
+
+(** ** 7. Proved small-tile and batched TN direct-RNE GEMM wrapper (64x64, 64x128, 128x64) *)
+
+Definition small_tn_labelled_native (plan : drg_plan) : wrd_label * option string :=
+  let wide := gfw_rebind (drg_wide plan) in
+  match wrdc_emit_module orp_small_entry false wide false false false 0 None [] None with
+  | Some text => (WrdAsyncSyncProved, Some text)
+  | None => (WrdLegacy, None)
+  end.
+
+Theorem small_tn_labelled_native_legacy : forall plan out,
+  small_tn_labelled_native plan = (WrdLegacy, out) ->
+  out = None.
+Proof.
+  intros plan out H; unfold small_tn_labelled_native in H.
+  destruct (wrdc_emit_module _ _ _ _ _ _ _ _ _ _); [discriminate | injection H as <-; reflexivity].
+Qed.
+
+Theorem small_tn_labelled_native_proved : forall plan out,
+  small_tn_labelled_native plan = (WrdAsyncSyncProved, Some out) ->
+  exists c,
+    wrdc_cfg_of false (gfw_rebind (drg_wide plan)) false false false 0 None [] None = Some c /\
+    wrdc_gateb c (wrd_kernel c) = true /\
+    out = wrdc_module orp_small_entry (wrd_grid c) 1 (128 * wrd_n_cons c + wrd_prod_threads)%nat c (wrdc_body c (wrd_kernel c)) /\
+    (forall bo tc T C, (1 <= C)%nat ->
+      bridge_safe (pc_st0 (wrd_rp c)) (wrd_trace c bo tc T C (wrd_kernel c)) /\
+      thread_phased (pc_st0 (wrd_rp c)) (wrd_trace c bo tc T C (wrd_kernel c))).
+Proof.
+  intros plan out H; unfold small_tn_labelled_native in H.
+  destruct (wrdc_emit_module _ _ _ _ _ _ _ _ _ _) as [t|] eqn:E; [|discriminate].
+  injection H as <-. exact (wrdc_emit_module_proved _ _ _ _ _ _ _ _ _ _ _ E).
+Qed.

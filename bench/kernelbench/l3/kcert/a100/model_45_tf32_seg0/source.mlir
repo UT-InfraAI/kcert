@@ -1,40 +1,41 @@
 module attributes {kcert.schema = "kcert.program/v1"} {
-  func.func @pipeline(%s0: memref<4608xf32>, %s136: memref<2097152xf32>, %s1: memref<64xf32>, %s84: memref<1xi64>, %s87: memref<1xi64>, %s90: memref<1xi64>, %s93: memref<1xi64>, %s96: memref<1xi64>, %s99: memref<1xi64>, %s102: memref<1xi64>, %s105: memref<1xi64>, %s108: memref<1xi64>, %s111: memref<1xi64>, %s114: memref<1xi64>, %s117: memref<1xi64>, %s120: memref<1xi64>, %s123: memref<1xi64>, %s126: memref<1xi64>, %s129: memref<1xi64>, %s132: memref<1xi64>, %s135: memref<1xi64>, %s82: memref<64xf32>, %s83: memref<64xf32>, %s2: memref<64xf32>, %s3: memref<64xf32>, %s142: memref<16777216xf32>, %s4: memref<36864xf32>, %s5: memref<64xf32>, %s85: memref<64xf32>, %s86: memref<64xf32>, %s6: memref<64xf32>, %s7: memref<64xf32>, %s8: memref<73728xf32>, %s9: memref<128xf32>, %s88: memref<128xf32>, %s89: memref<128xf32>, %s10: memref<128xf32>, %s11: memref<128xf32>, %s156: memref<8388608xf32>, %s12: memref<147456xf32>, %s13: memref<128xf32>, %s91: memref<128xf32>, %s92: memref<128xf32>, %s14: memref<128xf32>, %s15: memref<128xf32>, %s16: memref<294912xf32>, %s17: memref<256xf32>, %s94: memref<256xf32>, %s95: memref<256xf32>, %s18: memref<256xf32>, %s19: memref<256xf32>, %s20: memref<589824xf32>, %s21: memref<256xf32>, %s97: memref<256xf32>, %s98: memref<256xf32>, %s22: memref<256xf32>, %s23: memref<256xf32>, %s24: memref<1179648xf32>, %s25: memref<512xf32>, %s100: memref<512xf32>, %s101: memref<512xf32>, %s26: memref<512xf32>, %s27: memref<512xf32>, %ws_conv_col_18874368_s39: memref<18874368xf32>, %s28: memref<2359296xf32>, %s29: memref<512xf32>, %s103: memref<512xf32>, %s104: memref<512xf32>, %s30: memref<512xf32>, %s31: memref<512xf32>, %s32: memref<4718592xf32>, %s33: memref<1024xf32>, %s106: memref<1024xf32>, %s107: memref<1024xf32>, %s34: memref<1024xf32>, %s35: memref<1024xf32>, %ws_conv_col_9437184_s50: memref<9437184xf32>, %s36: memref<9437184xf32>, %s37: memref<1024xf32>, %s109: memref<1024xf32>, %s110: memref<1024xf32>, %s38: memref<1024xf32>, %s39: memref<1024xf32>, %s204: memref<1048576xf32>, %s40: memref<2097152xf32>, %ws_tconv_wt_2097152_s55: memref<2097152xf32>, %s41: memref<512xf32>, %ws_conv_col_37748736_s57: memref<37748736xf32>, %s42: memref<4718592xf32>, %s43: memref<512xf32>, %s112: memref<512xf32>, %s113: memref<512xf32>, %s44: memref<512xf32>, %s45: memref<512xf32>, %ws_conv_col_18874368_s62: memref<18874368xf32>, %s46: memref<2359296xf32>, %s47: memref<512xf32>, %s115: memref<512xf32>, %s116: memref<512xf32>, %s48: memref<512xf32>, %s49: memref<512xf32>, %s218: memref<2097152xf32>, %s50: memref<524288xf32>, %ws_tconv_wt_524288_s67: memref<524288xf32>, %s51: memref<256xf32>, %ws_conv_col_75497472_s69: memref<75497472xf32>, %s52: memref<1179648xf32>, %s53: memref<256xf32>, %s118: memref<256xf32>, %s119: memref<256xf32>, %s54: memref<256xf32>, %s55: memref<256xf32>, %s56: memref<589824xf32>, %s57: memref<256xf32>, %s121: memref<256xf32>, %s122: memref<256xf32>, %s58: memref<256xf32>, %s59: memref<256xf32>, %s232: memref<4194304xf32>, %s60: memref<131072xf32>, %ws_tconv_wt_131072_s79: memref<131072xf32>, %s61: memref<128xf32>, %s234: memref<16777216xf32>, %s62: memref<294912xf32>, %s63: memref<128xf32>, %s124: memref<128xf32>, %s125: memref<128xf32>, %s64: memref<128xf32>, %s65: memref<128xf32>, %s240: memref<8388608xf32>, %s66: memref<147456xf32>, %s67: memref<128xf32>, %s127: memref<128xf32>, %s128: memref<128xf32>, %s68: memref<128xf32>, %s69: memref<128xf32>, %s246: memref<8388608xf32>, %s70: memref<32768xf32>, %ws_tconv_wt_32768_s91: memref<32768xf32>, %s71: memref<64xf32>, %s248: memref<33554432xf32>, %s72: memref<73728xf32>, %s73: memref<64xf32>, %s130: memref<64xf32>, %s131: memref<64xf32>, %s74: memref<64xf32>, %s75: memref<64xf32>, %s254: memref<16777216xf32>, %s76: memref<36864xf32>, %s77: memref<64xf32>, %s133: memref<64xf32>, %s134: memref<64xf32>, %s78: memref<64xf32>, %s79: memref<64xf32>, %s80: memref<256xf32>, %s261: memref<1048576xf32>, %s81: memref<4xf32>) {
-    %c4608 = arith.constant 4608 : index
-    %c0 = arith.constant 0 : index
-    %c256 = arith.constant 256 : index
-    %c2304 = arith.constant 2304 : index
-    %c8388608 = arith.constant 8388608 : index
+  func.func @pipeline(%s136: memref<2097152xf32>, %s0: memref<4608xf32>, %s1: memref<64xf32>, %s84: memref<1xi64>, %s87: memref<1xi64>, %s90: memref<1xi64>, %s93: memref<1xi64>, %s96: memref<1xi64>, %s99: memref<1xi64>, %s102: memref<1xi64>, %s105: memref<1xi64>, %s108: memref<1xi64>, %s111: memref<1xi64>, %s114: memref<1xi64>, %s117: memref<1xi64>, %s120: memref<1xi64>, %s123: memref<1xi64>, %s126: memref<1xi64>, %s129: memref<1xi64>, %s132: memref<1xi64>, %s135: memref<1xi64>, %s82: memref<64xf32>, %s83: memref<64xf32>, %s2: memref<64xf32>, %s3: memref<64xf32>, %s142: memref<16777216xf32>, %s4: memref<36864xf32>, %s5: memref<64xf32>, %s85: memref<64xf32>, %s86: memref<64xf32>, %s6: memref<64xf32>, %s7: memref<64xf32>, %s149: memref<4194304xf32>, %s8: memref<73728xf32>, %s9: memref<128xf32>, %s88: memref<128xf32>, %s89: memref<128xf32>, %s10: memref<128xf32>, %s11: memref<128xf32>, %s156: memref<8388608xf32>, %s12: memref<147456xf32>, %s13: memref<128xf32>, %s91: memref<128xf32>, %s92: memref<128xf32>, %s14: memref<128xf32>, %s15: memref<128xf32>, %s163: memref<2097152xf32>, %s16: memref<294912xf32>, %s17: memref<256xf32>, %s94: memref<256xf32>, %s95: memref<256xf32>, %s18: memref<256xf32>, %s19: memref<256xf32>, %ws_conv_nhwc_col_37748736_s28: memref<37748736xf32>, %s20: memref<589824xf32>, %ws_conv_nhwc_krsc_589824_s28: memref<589824xf32>, %s21: memref<256xf32>, %s97: memref<256xf32>, %s98: memref<256xf32>, %s22: memref<256xf32>, %s23: memref<256xf32>, %ws_conv_nhwc_col_9437184_s34: memref<9437184xf32>, %s24: memref<1179648xf32>, %ws_conv_nhwc_krsc_1179648_s34: memref<1179648xf32>, %s25: memref<512xf32>, %s100: memref<512xf32>, %s101: memref<512xf32>, %s26: memref<512xf32>, %s27: memref<512xf32>, %ws_conv_nhwc_col_18874368_s39: memref<18874368xf32>, %s28: memref<2359296xf32>, %ws_conv_nhwc_krsc_2359296_s39: memref<2359296xf32>, %s29: memref<512xf32>, %s103: memref<512xf32>, %s104: memref<512xf32>, %s30: memref<512xf32>, %s31: memref<512xf32>, %ws_conv_nhwc_col_4718592_s45: memref<4718592xf32>, %s32: memref<4718592xf32>, %ws_conv_nhwc_krsc_4718592_s45: memref<4718592xf32>, %s33: memref<1024xf32>, %s106: memref<1024xf32>, %s107: memref<1024xf32>, %s34: memref<1024xf32>, %s35: memref<1024xf32>, %ws_conv_nhwc_col_9437184_s50: memref<9437184xf32>, %s36: memref<9437184xf32>, %ws_conv_nhwc_krsc_9437184_s50: memref<9437184xf32>, %s37: memref<1024xf32>, %s109: memref<1024xf32>, %s110: memref<1024xf32>, %s38: memref<1024xf32>, %s39: memref<1024xf32>, %s204: memref<1048576xf32>, %s40: memref<2097152xf32>, %ws_tconv_wt_2097152_s55: memref<2097152xf32>, %s41: memref<512xf32>, %ws_conv_nhwc_col_37748736_s57: memref<37748736xf32>, %s42: memref<4718592xf32>, %ws_conv_nhwc_krsc_4718592_s57: memref<4718592xf32>, %s43: memref<512xf32>, %s112: memref<512xf32>, %s113: memref<512xf32>, %s44: memref<512xf32>, %s45: memref<512xf32>, %ws_conv_nhwc_col_18874368_s62: memref<18874368xf32>, %s46: memref<2359296xf32>, %ws_conv_nhwc_krsc_2359296_s62: memref<2359296xf32>, %s47: memref<512xf32>, %s115: memref<512xf32>, %s116: memref<512xf32>, %s48: memref<512xf32>, %s49: memref<512xf32>, %s218: memref<2097152xf32>, %s50: memref<524288xf32>, %ws_tconv_wt_524288_s67: memref<524288xf32>, %s51: memref<256xf32>, %ws_conv_nhwc_col_75497472_s69: memref<75497472xf32>, %s52: memref<1179648xf32>, %ws_conv_nhwc_krsc_1179648_s69: memref<1179648xf32>, %s53: memref<256xf32>, %s118: memref<256xf32>, %s119: memref<256xf32>, %s54: memref<256xf32>, %s55: memref<256xf32>, %ws_conv_nhwc_col_37748736_s74: memref<37748736xf32>, %s56: memref<589824xf32>, %ws_conv_nhwc_krsc_589824_s74: memref<589824xf32>, %s57: memref<256xf32>, %s121: memref<256xf32>, %s122: memref<256xf32>, %s58: memref<256xf32>, %s59: memref<256xf32>, %s232: memref<4194304xf32>, %s60: memref<131072xf32>, %ws_tconv_wt_131072_s79: memref<131072xf32>, %s61: memref<128xf32>, %s234: memref<16777216xf32>, %s62: memref<294912xf32>, %s63: memref<128xf32>, %s124: memref<128xf32>, %s125: memref<128xf32>, %s64: memref<128xf32>, %s65: memref<128xf32>, %s240: memref<8388608xf32>, %s66: memref<147456xf32>, %s67: memref<128xf32>, %s127: memref<128xf32>, %s128: memref<128xf32>, %s68: memref<128xf32>, %s69: memref<128xf32>, %s246: memref<8388608xf32>, %s70: memref<32768xf32>, %ws_tconv_wt_32768_s91: memref<32768xf32>, %s71: memref<64xf32>, %s248: memref<33554432xf32>, %s72: memref<73728xf32>, %s73: memref<64xf32>, %s130: memref<64xf32>, %s131: memref<64xf32>, %s74: memref<64xf32>, %s75: memref<64xf32>, %s254: memref<16777216xf32>, %s76: memref<36864xf32>, %s77: memref<64xf32>, %s133: memref<64xf32>, %s134: memref<64xf32>, %s78: memref<64xf32>, %s79: memref<64xf32>, %s80: memref<256xf32>, %s261: memref<1048576xf32>, %s81: memref<4xf32>) {
+    %c512 = arith.constant 512 : index
     %c16777216 = arith.constant 16777216 : index
     %c1 = arith.constant 1 : index
     %c64 = arith.constant 64 : index
     %c32768 = arith.constant 32768 : index
-    %c512 = arith.constant 512 : index
-    %c73728 = arith.constant 73728 : index
-    %c18432 = arith.constant 18432 : index
-    %c2097152 = arith.constant 2097152 : index
-    %c36864 = arith.constant 36864 : index
-    %c4194304 = arith.constant 4194304 : index
-    %c55296 = arith.constant 55296 : index
-    %c6291456 = arith.constant 6291456 : index
-    %c128 = arith.constant 128 : index
     %c1024 = arith.constant 1024 : index
-    %c524288 = arith.constant 524288 : index
-    %c4096 = arith.constant 4096 : index
-    %c1048576 = arith.constant 1048576 : index
+    %c8388608 = arith.constant 8388608 : index
+    %c128 = arith.constant 128 : index
     %c2048 = arith.constant 2048 : index
-    %c8192 = arith.constant 8192 : index
-    %c18874368 = arith.constant 18874368 : index
+    %c4194304 = arith.constant 4194304 : index
+    %c256 = arith.constant 256 : index
     %c16384 = arith.constant 16384 : index
-    %c9437184 = arith.constant 9437184 : index
     %c37748736 = arith.constant 37748736 : index
+    %c589824 = arith.constant 589824 : index
+    %c2304 = arith.constant 2304 : index
+    %c4096 = arith.constant 4096 : index
+    %c9437184 = arith.constant 9437184 : index
+    %c1179648 = arith.constant 1179648 : index
+    %c12288 = arith.constant 12288 : index
+    %c768 = arith.constant 768 : index
+    %c2097152 = arith.constant 2097152 : index
+    %c18874368 = arith.constant 18874368 : index
+    %c2359296 = arith.constant 2359296 : index
+    %c1536 = arith.constant 1536 : index
+    %c4718592 = arith.constant 4718592 : index
+    %c6144 = arith.constant 6144 : index
+    %c1048576 = arith.constant 1048576 : index
+    %c3072 = arith.constant 3072 : index
+    %c524288 = arith.constant 524288 : index
+    %c8192 = arith.constant 8192 : index
     %c75497472 = arith.constant 75497472 : index
+    %c4608 = arith.constant 4608 : index
     %c131072 = arith.constant 131072 : index
     %c33554432 = arith.constant 33554432 : index
     %c262144 = arith.constant 262144 : index
     %c4 = arith.constant 4 : index
-    %ws_conv_wgw_4608_s0 = memref.alloc() : memref<4608xf32>
-    %ws_conv_wgy_16777216_s0 = memref.alloc() : memref<16777216xf32>
     %s137 = memref.alloc() : memref<16777216xf32>
     %ws_bn_16384_a_s2 = memref.alloc() : memref<16384xf32>
     %ws_bn_16384_b_s2 = memref.alloc() : memref<16384xf32>
@@ -50,9 +51,6 @@ module attributes {kcert.schema = "kcert.program/v1"} {
     %ws_bn_64_var_s7 = memref.alloc() : memref<64xf32>
     %s145 = memref.alloc() : memref<16777216xf32>
     %s148 = memref.alloc() : memref<16777216xf32>
-    %s149 = memref.alloc() : memref<4194304xf32>
-    %ws_conv_wgw_73728_s12 = memref.alloc() : memref<73728xf32>
-    %ws_conv_wgy_8388608_s12 = memref.alloc() : memref<8388608xf32>
     %s151 = memref.alloc() : memref<8388608xf32>
     %ws_bn_32768_a_s13 = memref.alloc() : memref<32768xf32>
     %ws_bn_32768_b_s13 = memref.alloc() : memref<32768xf32>
@@ -68,10 +66,6 @@ module attributes {kcert.schema = "kcert.program/v1"} {
     %ws_bn_128_var_s18 = memref.alloc() : memref<128xf32>
     %s159 = memref.alloc() : memref<8388608xf32>
     %s162 = memref.alloc() : memref<8388608xf32>
-    %s163 = memref.alloc() : memref<2097152xf32>
-    %ws_conv_wgg_u_524288_s23 = memref.alloc() : memref<524288xf32>
-    %ws_conv_wgg_v_8388608_s23 = memref.alloc() : memref<8388608xf32>
-    %ws_conv_wgg_m_16777216_s23 = memref.alloc() : memref<16777216xf32>
     %s165 = memref.alloc() : memref<4194304xf32>
     %ws_bn_65536_a_s24 = memref.alloc() : memref<65536xf32>
     %ws_bn_65536_b_s24 = memref.alloc() : memref<65536xf32>
@@ -80,100 +74,89 @@ module attributes {kcert.schema = "kcert.program/v1"} {
     %ws_bn_256_var_s24 = memref.alloc() : memref<256xf32>
     %s167 = memref.alloc() : memref<4194304xf32>
     %s170 = memref.alloc() : memref<4194304xf32>
-    %ws_conv_wgg_u_1048576_s28 = memref.alloc() : memref<1048576xf32>
-    %ws_conv_wgg_v_16777216_s28 = memref.alloc() : memref<16777216xf32>
-    %ws_conv_wgg_m_16777216_s28 = memref.alloc() : memref<16777216xf32>
+    %ws_nhwc_s170_v1 = memref.alloc() : memref<4194304xf32>
     %s171 = memref.alloc() : memref<4194304xf32>
-    %ws_bn_65536_a_s29 = memref.alloc() : memref<65536xf32>
-    %ws_bn_65536_b_s29 = memref.alloc() : memref<65536xf32>
     %s174 = memref.alloc() : memref<256xf32>
     %s175 = memref.alloc() : memref<256xf32>
     %ws_bn_256_var_s29 = memref.alloc() : memref<256xf32>
     %s173 = memref.alloc() : memref<4194304xf32>
+    %ws_nchw_s173_v2 = memref.alloc() : memref<4194304xf32>
     %s176 = memref.alloc() : memref<4194304xf32>
     %s177 = memref.alloc() : memref<1048576xf32>
-    %ws_conv_wgg_u_2097152_s34 = memref.alloc() : memref<2097152xf32>
-    %ws_conv_wgg_v_4194304_s34 = memref.alloc() : memref<4194304xf32>
-    %ws_conv_wgg_m_8388608_s34 = memref.alloc() : memref<8388608xf32>
+    %ws_nhwc_s177_v3 = memref.alloc() : memref<1048576xf32>
+    %ws_conv_nhwc_part_6291456_s34 = memref.alloc() : memref<6291456xf32>
     %s179 = memref.alloc() : memref<2097152xf32>
-    %ws_bn_32768_a_s35 = memref.alloc() : memref<32768xf32>
-    %ws_bn_32768_b_s35 = memref.alloc() : memref<32768xf32>
     %s182 = memref.alloc() : memref<512xf32>
     %s183 = memref.alloc() : memref<512xf32>
     %ws_bn_512_var_s35 = memref.alloc() : memref<512xf32>
     %s181 = memref.alloc() : memref<2097152xf32>
+    %ws_nchw_s181_v4 = memref.alloc() : memref<2097152xf32>
     %s184 = memref.alloc() : memref<2097152xf32>
-    %ws_conv_part_4194304_s39 = memref.alloc() : memref<4194304xf32>
+    %ws_nhwc_s184_v5 = memref.alloc() : memref<2097152xf32>
+    %ws_conv_nhwc_part_6291456_s39 = memref.alloc() : memref<6291456xf32>
     %s185 = memref.alloc() : memref<2097152xf32>
-    %ws_bn_32768_a_s40 = memref.alloc() : memref<32768xf32>
-    %ws_bn_32768_b_s40 = memref.alloc() : memref<32768xf32>
     %s188 = memref.alloc() : memref<512xf32>
     %s189 = memref.alloc() : memref<512xf32>
     %ws_bn_512_var_s40 = memref.alloc() : memref<512xf32>
     %s187 = memref.alloc() : memref<2097152xf32>
+    %ws_nchw_s187_v6 = memref.alloc() : memref<2097152xf32>
     %s190 = memref.alloc() : memref<2097152xf32>
     %s191 = memref.alloc() : memref<524288xf32>
-    %ws_conv_wgg_u_8388608_s45 = memref.alloc() : memref<8388608xf32>
-    %ws_conv_wgg_v_2097152_s45 = memref.alloc() : memref<2097152xf32>
-    %ws_conv_wgg_m_4194304_s45 = memref.alloc() : memref<4194304xf32>
+    %ws_nhwc_s191_v7 = memref.alloc() : memref<524288xf32>
+    %ws_conv_nhwc_part_6291456_s45 = memref.alloc() : memref<6291456xf32>
     %s193 = memref.alloc() : memref<1048576xf32>
-    %ws_bn_32768_a_s46 = memref.alloc() : memref<32768xf32>
-    %ws_bn_32768_b_s46 = memref.alloc() : memref<32768xf32>
     %s196 = memref.alloc() : memref<1024xf32>
     %s197 = memref.alloc() : memref<1024xf32>
     %ws_bn_1024_var_s46 = memref.alloc() : memref<1024xf32>
     %s195 = memref.alloc() : memref<1048576xf32>
+    %ws_nchw_s195_v8 = memref.alloc() : memref<1048576xf32>
     %s198 = memref.alloc() : memref<1048576xf32>
-    %ws_conv_part_4194304_s50 = memref.alloc() : memref<4194304xf32>
+    %ws_nhwc_s198_v9 = memref.alloc() : memref<1048576xf32>
+    %ws_conv_nhwc_part_6291456_s50 = memref.alloc() : memref<6291456xf32>
     %s199 = memref.alloc() : memref<1048576xf32>
-    %ws_bn_32768_a_s51 = memref.alloc() : memref<32768xf32>
-    %ws_bn_32768_b_s51 = memref.alloc() : memref<32768xf32>
     %s202 = memref.alloc() : memref<1024xf32>
     %s203 = memref.alloc() : memref<1024xf32>
     %ws_bn_1024_var_s51 = memref.alloc() : memref<1024xf32>
     %s201 = memref.alloc() : memref<1048576xf32>
+    %ws_nchw_s201_v10 = memref.alloc() : memref<1048576xf32>
     %ws_tconv_c_2097152_s55 = memref.alloc() : memref<2097152xf32>
     %s205 = memref.alloc() : memref<2097152xf32>
     %s206 = memref.alloc() : memref<4194304xf32>
-    %ws_conv_part_8388608_s57 = memref.alloc() : memref<8388608xf32>
+    %ws_nhwc_s206_v11 = memref.alloc() : memref<4194304xf32>
+    %ws_conv_nhwc_part_6291456_s57 = memref.alloc() : memref<6291456xf32>
     %s207 = memref.alloc() : memref<2097152xf32>
-    %ws_bn_32768_a_s58 = memref.alloc() : memref<32768xf32>
-    %ws_bn_32768_b_s58 = memref.alloc() : memref<32768xf32>
     %s210 = memref.alloc() : memref<512xf32>
     %s211 = memref.alloc() : memref<512xf32>
     %ws_bn_512_var_s58 = memref.alloc() : memref<512xf32>
     %s209 = memref.alloc() : memref<2097152xf32>
+    %ws_nchw_s209_v12 = memref.alloc() : memref<2097152xf32>
     %s212 = memref.alloc() : memref<2097152xf32>
-    %ws_conv_part_4194304_s62 = memref.alloc() : memref<4194304xf32>
+    %ws_nhwc_s212_v13 = memref.alloc() : memref<2097152xf32>
+    %ws_conv_nhwc_part_6291456_s62 = memref.alloc() : memref<6291456xf32>
     %s213 = memref.alloc() : memref<2097152xf32>
-    %ws_bn_32768_a_s63 = memref.alloc() : memref<32768xf32>
-    %ws_bn_32768_b_s63 = memref.alloc() : memref<32768xf32>
     %s216 = memref.alloc() : memref<512xf32>
     %s217 = memref.alloc() : memref<512xf32>
     %ws_bn_512_var_s63 = memref.alloc() : memref<512xf32>
     %s215 = memref.alloc() : memref<2097152xf32>
+    %ws_nchw_s215_v14 = memref.alloc() : memref<2097152xf32>
     %ws_tconv_c_4194304_s67 = memref.alloc() : memref<4194304xf32>
     %s219 = memref.alloc() : memref<4194304xf32>
     %s220 = memref.alloc() : memref<8388608xf32>
-    %ws_conv_part_8388608_s69 = memref.alloc() : memref<8388608xf32>
+    %ws_nhwc_s220_v15 = memref.alloc() : memref<8388608xf32>
     %s221 = memref.alloc() : memref<4194304xf32>
-    %ws_bn_65536_a_s70 = memref.alloc() : memref<65536xf32>
-    %ws_bn_65536_b_s70 = memref.alloc() : memref<65536xf32>
     %s224 = memref.alloc() : memref<256xf32>
     %s225 = memref.alloc() : memref<256xf32>
     %ws_bn_256_var_s70 = memref.alloc() : memref<256xf32>
     %s223 = memref.alloc() : memref<4194304xf32>
+    %ws_nchw_s223_v16 = memref.alloc() : memref<4194304xf32>
     %s226 = memref.alloc() : memref<4194304xf32>
-    %ws_conv_wgg_u_1048576_s74 = memref.alloc() : memref<1048576xf32>
-    %ws_conv_wgg_v_16777216_s74 = memref.alloc() : memref<16777216xf32>
-    %ws_conv_wgg_m_16777216_s74 = memref.alloc() : memref<16777216xf32>
+    %ws_nhwc_s226_v17 = memref.alloc() : memref<4194304xf32>
     %s227 = memref.alloc() : memref<4194304xf32>
-    %ws_bn_65536_a_s75 = memref.alloc() : memref<65536xf32>
-    %ws_bn_65536_b_s75 = memref.alloc() : memref<65536xf32>
     %s230 = memref.alloc() : memref<256xf32>
     %s231 = memref.alloc() : memref<256xf32>
     %ws_bn_256_var_s75 = memref.alloc() : memref<256xf32>
     %s229 = memref.alloc() : memref<4194304xf32>
+    %ws_nchw_s229_v18 = memref.alloc() : memref<4194304xf32>
     %ws_tconv_c_8388608_s79 = memref.alloc() : memref<8388608xf32>
     %s233 = memref.alloc() : memref<8388608xf32>
     %s235 = memref.alloc() : memref<8388608xf32>
@@ -209,29 +192,15 @@ module attributes {kcert.schema = "kcert.program/v1"} {
     %s260 = memref.alloc() : memref<16777216xf32>
     %ws_conv_col_16777216_s103 = memref.alloc() : memref<16777216xf32>
     %ws_conv_part_1048576_s103 = memref.alloc() : memref<1048576xf32>
-    %sv_ws_conv_wgw_4608_s0_0 = memref.subview %ws_conv_wgw_4608_s0[%c0][2304][1] : memref<4608xf32> to memref<2304xf32, strided<[1], offset: ?>>
-    %sv_ws_conv_wgy_16777216_s0_0 = memref.subview %ws_conv_wgy_16777216_s0[%c0][8388608][1] : memref<16777216xf32> to memref<8388608xf32, strided<[1], offset: ?>>
-    %sv_ws_conv_wgw_4608_s0_2304 = memref.subview %ws_conv_wgw_4608_s0[%c2304][2304][1] : memref<4608xf32> to memref<2304xf32, strided<[1], offset: ?>>
-    %sv_ws_conv_wgy_16777216_s0_8388608 = memref.subview %ws_conv_wgy_16777216_s0[%c8388608][8388608][1] : memref<16777216xf32> to memref<8388608xf32, strided<[1], offset: ?>>
-    %sv_ws_conv_wgw_73728_s12_0 = memref.subview %ws_conv_wgw_73728_s12[%c0][18432][1] : memref<73728xf32> to memref<18432xf32, strided<[1], offset: ?>>
-    %sv_ws_conv_wgy_8388608_s12_0 = memref.subview %ws_conv_wgy_8388608_s12[%c0][2097152][1] : memref<8388608xf32> to memref<2097152xf32, strided<[1], offset: ?>>
-    %sv_ws_conv_wgw_73728_s12_18432 = memref.subview %ws_conv_wgw_73728_s12[%c18432][18432][1] : memref<73728xf32> to memref<18432xf32, strided<[1], offset: ?>>
-    %sv_ws_conv_wgy_8388608_s12_2097152 = memref.subview %ws_conv_wgy_8388608_s12[%c2097152][2097152][1] : memref<8388608xf32> to memref<2097152xf32, strided<[1], offset: ?>>
-    %sv_ws_conv_wgw_73728_s12_36864 = memref.subview %ws_conv_wgw_73728_s12[%c36864][18432][1] : memref<73728xf32> to memref<18432xf32, strided<[1], offset: ?>>
-    %sv_ws_conv_wgy_8388608_s12_4194304 = memref.subview %ws_conv_wgy_8388608_s12[%c4194304][2097152][1] : memref<8388608xf32> to memref<2097152xf32, strided<[1], offset: ?>>
-    %sv_ws_conv_wgw_73728_s12_55296 = memref.subview %ws_conv_wgw_73728_s12[%c55296][18432][1] : memref<73728xf32> to memref<18432xf32, strided<[1], offset: ?>>
-    %sv_ws_conv_wgy_8388608_s12_6291456 = memref.subview %ws_conv_wgy_8388608_s12[%c6291456][2097152][1] : memref<8388608xf32> to memref<2097152xf32, strided<[1], offset: ?>>
-    func.call @conv_winograd_weight(%s0, %ws_conv_wgw_4608_s0, %c4608) {kcert.stage = "s0_archived_conv_winograd_0"} : (memref<4608xf32>, memref<4608xf32>, index) -> ()
-    func.call @conv_transpose2d_winograd(%s136, %sv_ws_conv_wgw_4608_s0_0, %sv_ws_conv_wgy_16777216_s0_0, %c256) {kcert.stage = "s0_archived_conv_winograd_1"} : (memref<2097152xf32>, memref<2304xf32, strided<[1], offset: ?>>, memref<8388608xf32, strided<[1], offset: ?>>, index) -> ()
-    func.call @conv_transpose2d_winograd(%s136, %sv_ws_conv_wgw_4608_s0_2304, %sv_ws_conv_wgy_16777216_s0_8388608, %c256) {kcert.stage = "s0_archived_conv_winograd_2"} : (memref<2097152xf32>, memref<2304xf32, strided<[1], offset: ?>>, memref<8388608xf32, strided<[1], offset: ?>>, index) -> ()
-    func.call @conv_winograd_gather(%ws_conv_wgy_16777216_s0, %s137, %s1, %c16777216) {kcert.stage = "s0_archived_conv_winograd_3"} : (memref<16777216xf32>, memref<16777216xf32>, memref<64xf32>, index) -> ()
+    func.call @conv2d(%s136, %s0, %s137, %c512) {kcert.stage = "s0_nchw_conv_0"} : (memref<2097152xf32>, memref<4608xf32>, memref<16777216xf32>, index) -> ()
+    func.call @conv_epilogue(%s137, %s1, %c16777216) {kcert.stage = "s0_nchw_conv_1"} : (memref<16777216xf32>, memref<64xf32>, index) -> ()
     func.call @tensor_op(%s84, %s87, %s90, %s93, %s96, %s99, %s102, %s105, %s108, %s111, %s114, %s117, %s120, %s123, %s126, %s129, %s132, %s135, %c1) {kcert.stage = "s1_archived_elementwise"} : (memref<1xi64>, memref<1xi64>, memref<1xi64>, memref<1xi64>, memref<1xi64>, memref<1xi64>, memref<1xi64>, memref<1xi64>, memref<1xi64>, memref<1xi64>, memref<1xi64>, memref<1xi64>, memref<1xi64>, memref<1xi64>, memref<1xi64>, memref<1xi64>, memref<1xi64>, memref<1xi64>, index) -> ()
     func.call @bn_partials_shifted(%s137, %ws_bn_16384_a_s2, %ws_bn_16384_b_s2, %c64) {kcert.stage = "s2_archived_bn_stats_0"} : (memref<16777216xf32>, memref<16384xf32>, memref<16384xf32>, index) -> ()
     func.call @bn_reduce_shifted(%s137, %ws_bn_16384_a_s2, %ws_bn_16384_b_s2, %s140, %s141, %ws_bn_64_var_s2, %c64) {kcert.stage = "s2_archived_bn_stats_1"} : (memref<16777216xf32>, memref<16384xf32>, memref<16384xf32>, memref<64xf32>, memref<64xf32>, memref<64xf32>, index) -> ()
     func.call @bn_update(%s82, %s83, %s140, %ws_bn_64_var_s2, %c64) {kcert.stage = "s2_archived_bn_stats_2"} : (memref<64xf32>, memref<64xf32>, memref<64xf32>, memref<64xf32>, index) -> ()
     func.call @bn_apply(%s137, %s140, %s141, %s2, %s3, %s139, %c16777216) {kcert.stage = "s3_archived_bn_apply"} : (memref<16777216xf32>, memref<64xf32>, memref<64xf32>, memref<64xf32>, memref<64xf32>, memref<16777216xf32>, index) -> ()
     func.call @softmax_row(%s139, %s142, %c32768) {kcert.stage = "s4_archived_softmax_row"} : (memref<16777216xf32>, memref<16777216xf32>, index) -> ()
-    func.call @conv2d(%s142, %s4, %s143, %c512) {kcert.stage = "s6_archived_conv_tf32_0"} : (memref<16777216xf32>, memref<36864xf32>, memref<16777216xf32>, index) -> ()
+    func.call @conv2d_0(%s142, %s4, %s143, %c512) {kcert.stage = "s6_archived_conv_tf32_0"} : (memref<16777216xf32>, memref<36864xf32>, memref<16777216xf32>, index) -> ()
     func.call @conv_epilogue(%s143, %s5, %c16777216) {kcert.stage = "s6_archived_conv_tf32_1"} : (memref<16777216xf32>, memref<64xf32>, index) -> ()
     func.call @bn_partials_shifted(%s143, %ws_bn_16384_a_s7, %ws_bn_16384_b_s7, %c64) {kcert.stage = "s7_archived_bn_stats_0"} : (memref<16777216xf32>, memref<16384xf32>, memref<16384xf32>, index) -> ()
     func.call @bn_reduce_shifted(%s143, %ws_bn_16384_a_s7, %ws_bn_16384_b_s7, %s146, %s147, %ws_bn_64_var_s7, %c64) {kcert.stage = "s7_archived_bn_stats_1"} : (memref<16777216xf32>, memref<16384xf32>, memref<16384xf32>, memref<64xf32>, memref<64xf32>, memref<64xf32>, index) -> ()
@@ -239,18 +208,14 @@ module attributes {kcert.schema = "kcert.program/v1"} {
     func.call @bn_apply(%s143, %s146, %s147, %s6, %s7, %s145, %c16777216) {kcert.stage = "s8_archived_bn_apply"} : (memref<16777216xf32>, memref<64xf32>, memref<64xf32>, memref<64xf32>, memref<64xf32>, memref<16777216xf32>, index) -> ()
     func.call @softmax_row_0(%s145, %s148, %c32768) {kcert.stage = "s9_archived_softmax_row"} : (memref<16777216xf32>, memref<16777216xf32>, index) -> ()
     func.call @pool(%s148, %s149, %c512) {kcert.stage = "s11_archived_pool"} : (memref<16777216xf32>, memref<4194304xf32>, index) -> ()
-    func.call @conv_winograd_weight_0(%s8, %ws_conv_wgw_73728_s12, %c73728) {kcert.stage = "s12_archived_conv_winograd_0"} : (memref<73728xf32>, memref<73728xf32>, index) -> ()
-    func.call @conv_transpose2d_winograd_0(%s149, %sv_ws_conv_wgw_73728_s12_0, %sv_ws_conv_wgy_8388608_s12_0, %c256) {kcert.stage = "s12_archived_conv_winograd_1"} : (memref<4194304xf32>, memref<18432xf32, strided<[1], offset: ?>>, memref<2097152xf32, strided<[1], offset: ?>>, index) -> ()
-    func.call @conv_transpose2d_winograd_0(%s149, %sv_ws_conv_wgw_73728_s12_18432, %sv_ws_conv_wgy_8388608_s12_2097152, %c256) {kcert.stage = "s12_archived_conv_winograd_2"} : (memref<4194304xf32>, memref<18432xf32, strided<[1], offset: ?>>, memref<2097152xf32, strided<[1], offset: ?>>, index) -> ()
-    func.call @conv_transpose2d_winograd_0(%s149, %sv_ws_conv_wgw_73728_s12_36864, %sv_ws_conv_wgy_8388608_s12_4194304, %c256) {kcert.stage = "s12_archived_conv_winograd_3"} : (memref<4194304xf32>, memref<18432xf32, strided<[1], offset: ?>>, memref<2097152xf32, strided<[1], offset: ?>>, index) -> ()
-    func.call @conv_transpose2d_winograd_0(%s149, %sv_ws_conv_wgw_73728_s12_55296, %sv_ws_conv_wgy_8388608_s12_6291456, %c256) {kcert.stage = "s12_archived_conv_winograd_4"} : (memref<4194304xf32>, memref<18432xf32, strided<[1], offset: ?>>, memref<2097152xf32, strided<[1], offset: ?>>, index) -> ()
-    func.call @conv_winograd_gather_0(%ws_conv_wgy_8388608_s12, %s151, %s9, %c8388608) {kcert.stage = "s12_archived_conv_winograd_5"} : (memref<8388608xf32>, memref<8388608xf32>, memref<128xf32>, index) -> ()
+    func.call @conv2d_1(%s149, %s8, %s151, %c1024) {kcert.stage = "s12_nchw_conv_0"} : (memref<4194304xf32>, memref<73728xf32>, memref<8388608xf32>, index) -> ()
+    func.call @conv_epilogue_0(%s151, %s9, %c8388608) {kcert.stage = "s12_nchw_conv_1"} : (memref<8388608xf32>, memref<128xf32>, index) -> ()
     func.call @bn_partials_shifted_0(%s151, %ws_bn_32768_a_s13, %ws_bn_32768_b_s13, %c128) {kcert.stage = "s13_archived_bn_stats_0"} : (memref<8388608xf32>, memref<32768xf32>, memref<32768xf32>, index) -> ()
     func.call @bn_reduce_shifted_0(%s151, %ws_bn_32768_a_s13, %ws_bn_32768_b_s13, %s154, %s155, %ws_bn_128_var_s13, %c128) {kcert.stage = "s13_archived_bn_stats_1"} : (memref<8388608xf32>, memref<32768xf32>, memref<32768xf32>, memref<128xf32>, memref<128xf32>, memref<128xf32>, index) -> ()
     func.call @bn_update_0(%s88, %s89, %s154, %ws_bn_128_var_s13, %c128) {kcert.stage = "s13_archived_bn_stats_2"} : (memref<128xf32>, memref<128xf32>, memref<128xf32>, memref<128xf32>, index) -> ()
     func.call @bn_apply_0(%s151, %s154, %s155, %s10, %s11, %s153, %c8388608) {kcert.stage = "s14_archived_bn_apply"} : (memref<8388608xf32>, memref<128xf32>, memref<128xf32>, memref<128xf32>, memref<128xf32>, memref<8388608xf32>, index) -> ()
     func.call @softmax_row_1(%s153, %s156, %c32768) {kcert.stage = "s15_archived_softmax_row"} : (memref<8388608xf32>, memref<8388608xf32>, index) -> ()
-    func.call @conv2d_0(%s156, %s12, %s157, %c1024) {kcert.stage = "s17_archived_conv_tf32_0"} : (memref<8388608xf32>, memref<147456xf32>, memref<8388608xf32>, index) -> ()
+    func.call @conv2d_2(%s156, %s12, %s157, %c1024) {kcert.stage = "s17_archived_conv_tf32_0"} : (memref<8388608xf32>, memref<147456xf32>, memref<8388608xf32>, index) -> ()
     func.call @conv_epilogue_0(%s157, %s13, %c8388608) {kcert.stage = "s17_archived_conv_tf32_1"} : (memref<8388608xf32>, memref<128xf32>, index) -> ()
     func.call @bn_partials_shifted_0(%s157, %ws_bn_32768_a_s18, %ws_bn_32768_b_s18, %c128) {kcert.stage = "s18_archived_bn_stats_0"} : (memref<8388608xf32>, memref<32768xf32>, memref<32768xf32>, index) -> ()
     func.call @bn_reduce_shifted_0(%s157, %ws_bn_32768_a_s18, %ws_bn_32768_b_s18, %s160, %s161, %ws_bn_128_var_s18, %c128) {kcert.stage = "s18_archived_bn_stats_1"} : (memref<8388608xf32>, memref<32768xf32>, memref<32768xf32>, memref<128xf32>, memref<128xf32>, memref<128xf32>, index) -> ()
@@ -258,113 +223,113 @@ module attributes {kcert.schema = "kcert.program/v1"} {
     func.call @bn_apply_0(%s157, %s160, %s161, %s14, %s15, %s159, %c8388608) {kcert.stage = "s19_archived_bn_apply"} : (memref<8388608xf32>, memref<128xf32>, memref<128xf32>, memref<128xf32>, memref<128xf32>, memref<8388608xf32>, index) -> ()
     func.call @softmax_row_2(%s159, %s162, %c32768) {kcert.stage = "s20_archived_softmax_row"} : (memref<8388608xf32>, memref<8388608xf32>, index) -> ()
     func.call @pool_0(%s162, %s163, %c1024) {kcert.stage = "s22_archived_pool"} : (memref<8388608xf32>, memref<2097152xf32>, index) -> ()
-    func.call @conv_wgg_weight(%s16, %ws_conv_wgg_u_524288_s23, %c524288) {kcert.stage = "s23_archived_conv_winograd_gemm_0"} : (memref<294912xf32>, memref<524288xf32>, index) -> ()
-    func.call @conv_wgg_input(%s163, %ws_conv_wgg_v_8388608_s23, %c8388608) {kcert.stage = "s23_archived_conv_winograd_gemm_1"} : (memref<2097152xf32>, memref<8388608xf32>, index) -> ()
-    func.call @conv_wgg_gemm(%ws_conv_wgg_u_524288_s23, %ws_conv_wgg_v_8388608_s23, %ws_conv_wgg_m_16777216_s23, %c4096, %c4096, %c128) {kcert.stage = "s23_archived_conv_winograd_gemm_2"} : (memref<524288xf32>, memref<8388608xf32>, memref<16777216xf32>, index, index, index) -> ()
-    func.call @conv_wgg_output(%ws_conv_wgg_m_16777216_s23, %s165, %s17, %c4194304) {kcert.stage = "s23_archived_conv_winograd_gemm_3"} : (memref<16777216xf32>, memref<4194304xf32>, memref<256xf32>, index) -> ()
+    func.call @conv2d_3(%s163, %s16, %s165, %c2048) {kcert.stage = "s23_nchw_conv_0"} : (memref<2097152xf32>, memref<294912xf32>, memref<4194304xf32>, index) -> ()
+    func.call @conv_epilogue_1(%s165, %s17, %c4194304) {kcert.stage = "s23_nchw_conv_1"} : (memref<4194304xf32>, memref<256xf32>, index) -> ()
     func.call @bn_partials_shifted_1(%s165, %ws_bn_65536_a_s24, %ws_bn_65536_b_s24, %c256) {kcert.stage = "s24_archived_bn_stats_0"} : (memref<4194304xf32>, memref<65536xf32>, memref<65536xf32>, index) -> ()
     func.call @bn_reduce_shifted_1(%s165, %ws_bn_65536_a_s24, %ws_bn_65536_b_s24, %s168, %s169, %ws_bn_256_var_s24, %c256) {kcert.stage = "s24_archived_bn_stats_1"} : (memref<4194304xf32>, memref<65536xf32>, memref<65536xf32>, memref<256xf32>, memref<256xf32>, memref<256xf32>, index) -> ()
     func.call @bn_update_1(%s94, %s95, %s168, %ws_bn_256_var_s24, %c256) {kcert.stage = "s24_archived_bn_stats_2"} : (memref<256xf32>, memref<256xf32>, memref<256xf32>, memref<256xf32>, index) -> ()
     func.call @bn_apply_1(%s165, %s168, %s169, %s18, %s19, %s167, %c4194304) {kcert.stage = "s25_archived_bn_apply"} : (memref<4194304xf32>, memref<256xf32>, memref<256xf32>, memref<256xf32>, memref<256xf32>, memref<4194304xf32>, index) -> ()
     func.call @softmax_row_3(%s167, %s170, %c32768) {kcert.stage = "s26_archived_softmax_row"} : (memref<4194304xf32>, memref<4194304xf32>, index) -> ()
-    func.call @conv_wgg_weight_0(%s20, %ws_conv_wgg_u_1048576_s28, %c1048576) {kcert.stage = "s28_archived_conv_winograd_gemm_0"} : (memref<589824xf32>, memref<1048576xf32>, index) -> ()
-    func.call @conv_wgg_input_0(%s170, %ws_conv_wgg_v_16777216_s28, %c16777216) {kcert.stage = "s28_archived_conv_winograd_gemm_1"} : (memref<4194304xf32>, memref<16777216xf32>, index) -> ()
-    func.call @conv_wgg_gemm_0(%ws_conv_wgg_u_1048576_s28, %ws_conv_wgg_v_16777216_s28, %ws_conv_wgg_m_16777216_s28, %c4096, %c4096, %c256) {kcert.stage = "s28_archived_conv_winograd_gemm_2"} : (memref<1048576xf32>, memref<16777216xf32>, memref<16777216xf32>, index, index, index) -> ()
-    func.call @conv_wgg_output(%ws_conv_wgg_m_16777216_s28, %s171, %s21, %c4194304) {kcert.stage = "s28_archived_conv_winograd_gemm_3"} : (memref<16777216xf32>, memref<4194304xf32>, memref<256xf32>, index) -> ()
-    func.call @bn_partials_shifted_1(%s171, %ws_bn_65536_a_s29, %ws_bn_65536_b_s29, %c256) {kcert.stage = "s29_archived_bn_stats_0"} : (memref<4194304xf32>, memref<65536xf32>, memref<65536xf32>, index) -> ()
-    func.call @bn_reduce_shifted_1(%s171, %ws_bn_65536_a_s29, %ws_bn_65536_b_s29, %s174, %s175, %ws_bn_256_var_s29, %c256) {kcert.stage = "s29_archived_bn_stats_1"} : (memref<4194304xf32>, memref<65536xf32>, memref<65536xf32>, memref<256xf32>, memref<256xf32>, memref<256xf32>, index) -> ()
-    func.call @bn_update_1(%s97, %s98, %s174, %ws_bn_256_var_s29, %c256) {kcert.stage = "s29_archived_bn_stats_2"} : (memref<256xf32>, memref<256xf32>, memref<256xf32>, memref<256xf32>, index) -> ()
-    func.call @bn_apply_1(%s171, %s174, %s175, %s22, %s23, %s173, %c4194304) {kcert.stage = "s30_archived_bn_apply"} : (memref<4194304xf32>, memref<256xf32>, memref<256xf32>, memref<256xf32>, memref<256xf32>, memref<4194304xf32>, index) -> ()
-    func.call @softmax_row_4(%s173, %s176, %c32768) {kcert.stage = "s31_archived_softmax_row"} : (memref<4194304xf32>, memref<4194304xf32>, index) -> ()
+    func.call @to_nhwc(%s170, %ws_nhwc_s170_v1, %c16384) {kcert.stage = "s28_nhwc_conv_0"} : (memref<4194304xf32>, memref<4194304xf32>, index) -> ()
+    func.call @nhwc_im2col(%ws_nhwc_s170_v1, %ws_conv_nhwc_col_37748736_s28, %c37748736) {kcert.stage = "s28_nhwc_conv_1"} : (memref<4194304xf32>, memref<37748736xf32>, index) -> ()
+    func.call @conv_krsc(%s20, %ws_conv_nhwc_krsc_589824_s28, %c589824) {kcert.stage = "s28_nhwc_conv_2"} : (memref<589824xf32>, memref<589824xf32>, index) -> ()
+    func.call @conv_nhwc_gemm(%ws_conv_nhwc_col_37748736_s28, %ws_conv_nhwc_krsc_589824_s28, %s171, %s21, %c16384, %c256, %c2304) {kcert.stage = "s28_nhwc_conv_3"} : (memref<37748736xf32>, memref<589824xf32>, memref<4194304xf32>, memref<256xf32>, index, index, index) -> ()
+    func.call @bn_stats(%s171, %s174, %s175, %ws_bn_256_var_s29, %s97, %s98, %c256) {kcert.stage = "s29_nhwc_bn_stats_cta"} : (memref<4194304xf32>, memref<256xf32>, memref<256xf32>, memref<256xf32>, memref<256xf32>, memref<256xf32>, index) -> ()
+    func.call @bn_apply_2(%s171, %s174, %s175, %s22, %s23, %s173, %c4194304) {kcert.stage = "s30_nhwc_bn_apply"} : (memref<4194304xf32>, memref<256xf32>, memref<256xf32>, memref<256xf32>, memref<256xf32>, memref<4194304xf32>, index) -> ()
+    func.call @nhwc_to_nchw(%s173, %ws_nchw_s173_v2, %c4194304) {kcert.stage = "s31_archived_softmax_row_0"} : (memref<4194304xf32>, memref<4194304xf32>, index) -> ()
+    func.call @softmax_row_4(%ws_nchw_s173_v2, %s176, %c32768) {kcert.stage = "s31_archived_softmax_row_1"} : (memref<4194304xf32>, memref<4194304xf32>, index) -> ()
     func.call @pool_1(%s176, %s177, %c2048) {kcert.stage = "s33_archived_pool"} : (memref<4194304xf32>, memref<1048576xf32>, index) -> ()
-    func.call @conv_wgg_weight_1(%s24, %ws_conv_wgg_u_2097152_s34, %c2097152) {kcert.stage = "s34_archived_conv_winograd_gemm_0"} : (memref<1179648xf32>, memref<2097152xf32>, index) -> ()
-    func.call @conv_wgg_input_1(%s177, %ws_conv_wgg_v_4194304_s34, %c4194304) {kcert.stage = "s34_archived_conv_winograd_gemm_1"} : (memref<1048576xf32>, memref<4194304xf32>, index) -> ()
-    func.call @conv_wgg_gemm_1(%ws_conv_wgg_u_2097152_s34, %ws_conv_wgg_v_4194304_s34, %ws_conv_wgg_m_8388608_s34, %c8192, %c1024, %c256) {kcert.stage = "s34_archived_conv_winograd_gemm_2"} : (memref<2097152xf32>, memref<4194304xf32>, memref<8388608xf32>, index, index, index) -> ()
-    func.call @conv_wgg_output_0(%ws_conv_wgg_m_8388608_s34, %s179, %s25, %c2097152) {kcert.stage = "s34_archived_conv_winograd_gemm_3"} : (memref<8388608xf32>, memref<2097152xf32>, memref<512xf32>, index) -> ()
-    func.call @bn_partials_shifted_2(%s179, %ws_bn_32768_a_s35, %ws_bn_32768_b_s35, %c512) {kcert.stage = "s35_archived_bn_stats_0"} : (memref<2097152xf32>, memref<32768xf32>, memref<32768xf32>, index) -> ()
-    func.call @bn_reduce_shifted_2(%s179, %ws_bn_32768_a_s35, %ws_bn_32768_b_s35, %s182, %s183, %ws_bn_512_var_s35, %c512) {kcert.stage = "s35_archived_bn_stats_1"} : (memref<2097152xf32>, memref<32768xf32>, memref<32768xf32>, memref<512xf32>, memref<512xf32>, memref<512xf32>, index) -> ()
-    func.call @bn_update_2(%s100, %s101, %s182, %ws_bn_512_var_s35, %c512) {kcert.stage = "s35_archived_bn_stats_2"} : (memref<512xf32>, memref<512xf32>, memref<512xf32>, memref<512xf32>, index) -> ()
-    func.call @bn_apply_2(%s179, %s182, %s183, %s26, %s27, %s181, %c2097152) {kcert.stage = "s36_archived_bn_apply"} : (memref<2097152xf32>, memref<512xf32>, memref<512xf32>, memref<512xf32>, memref<512xf32>, memref<2097152xf32>, index) -> ()
-    func.call @softmax_row_5(%s181, %s184, %c32768) {kcert.stage = "s37_archived_softmax_row"} : (memref<2097152xf32>, memref<2097152xf32>, index) -> ()
-    func.call @conv_im2col(%s184, %ws_conv_col_18874368_s39, %c18874368) {kcert.stage = "s39_archived_conv_gemm_0"} : (memref<2097152xf32>, memref<18874368xf32>, index) -> ()
-    func.call @split_partials(%ws_conv_col_18874368_s39, %s28, %ws_conv_part_4194304_s39, %c8192, %c512, %c2304) {kcert.stage = "s39_archived_conv_gemm_1"} : (memref<18874368xf32>, memref<2359296xf32>, memref<4194304xf32>, index, index, index) -> ()
-    func.call @conv_reduce(%ws_conv_part_4194304_s39, %s185, %s29, %c4096) {kcert.stage = "s39_archived_conv_gemm_2"} : (memref<4194304xf32>, memref<2097152xf32>, memref<512xf32>, index) -> ()
-    func.call @bn_partials_shifted_2(%s185, %ws_bn_32768_a_s40, %ws_bn_32768_b_s40, %c512) {kcert.stage = "s40_archived_bn_stats_0"} : (memref<2097152xf32>, memref<32768xf32>, memref<32768xf32>, index) -> ()
-    func.call @bn_reduce_shifted_2(%s185, %ws_bn_32768_a_s40, %ws_bn_32768_b_s40, %s188, %s189, %ws_bn_512_var_s40, %c512) {kcert.stage = "s40_archived_bn_stats_1"} : (memref<2097152xf32>, memref<32768xf32>, memref<32768xf32>, memref<512xf32>, memref<512xf32>, memref<512xf32>, index) -> ()
-    func.call @bn_update_2(%s103, %s104, %s188, %ws_bn_512_var_s40, %c512) {kcert.stage = "s40_archived_bn_stats_2"} : (memref<512xf32>, memref<512xf32>, memref<512xf32>, memref<512xf32>, index) -> ()
-    func.call @bn_apply_2(%s185, %s188, %s189, %s30, %s31, %s187, %c2097152) {kcert.stage = "s41_archived_bn_apply"} : (memref<2097152xf32>, memref<512xf32>, memref<512xf32>, memref<512xf32>, memref<512xf32>, memref<2097152xf32>, index) -> ()
-    func.call @softmax_row_6(%s187, %s190, %c32768) {kcert.stage = "s42_archived_softmax_row"} : (memref<2097152xf32>, memref<2097152xf32>, index) -> ()
+    func.call @to_nhwc_0(%s177, %ws_nhwc_s177_v3, %c4096) {kcert.stage = "s34_nhwc_conv_0"} : (memref<1048576xf32>, memref<1048576xf32>, index) -> ()
+    func.call @nhwc_im2col_0(%ws_nhwc_s177_v3, %ws_conv_nhwc_col_9437184_s34, %c9437184) {kcert.stage = "s34_nhwc_conv_1"} : (memref<1048576xf32>, memref<9437184xf32>, index) -> ()
+    func.call @conv_krsc_0(%s24, %ws_conv_nhwc_krsc_1179648_s34, %c1179648) {kcert.stage = "s34_nhwc_conv_2"} : (memref<1179648xf32>, memref<1179648xf32>, index) -> ()
+    func.call @split_partials(%ws_conv_nhwc_col_9437184_s34, %ws_conv_nhwc_krsc_1179648_s34, %ws_conv_nhwc_part_6291456_s34, %c12288, %c512, %c768) {kcert.stage = "s34_nhwc_conv_3"} : (memref<9437184xf32>, memref<1179648xf32>, memref<6291456xf32>, index, index, index) -> ()
+    func.call @conv_nhwc_reduce(%ws_conv_nhwc_part_6291456_s34, %s25, %s179, %c2097152) {kcert.stage = "s34_nhwc_conv_4"} : (memref<6291456xf32>, memref<512xf32>, memref<2097152xf32>, index) -> ()
+    func.call @bn_stats_0(%s179, %s182, %s183, %ws_bn_512_var_s35, %s100, %s101, %c512) {kcert.stage = "s35_nhwc_bn_stats_cta"} : (memref<2097152xf32>, memref<512xf32>, memref<512xf32>, memref<512xf32>, memref<512xf32>, memref<512xf32>, index) -> ()
+    func.call @bn_apply_3(%s179, %s182, %s183, %s26, %s27, %s181, %c2097152) {kcert.stage = "s36_nhwc_bn_apply"} : (memref<2097152xf32>, memref<512xf32>, memref<512xf32>, memref<512xf32>, memref<512xf32>, memref<2097152xf32>, index) -> ()
+    func.call @nhwc_to_nchw_0(%s181, %ws_nchw_s181_v4, %c2097152) {kcert.stage = "s37_archived_softmax_row_0"} : (memref<2097152xf32>, memref<2097152xf32>, index) -> ()
+    func.call @softmax_row_5(%ws_nchw_s181_v4, %s184, %c32768) {kcert.stage = "s37_archived_softmax_row_1"} : (memref<2097152xf32>, memref<2097152xf32>, index) -> ()
+    func.call @to_nhwc_1(%s184, %ws_nhwc_s184_v5, %c4096) {kcert.stage = "s39_nhwc_conv_0"} : (memref<2097152xf32>, memref<2097152xf32>, index) -> ()
+    func.call @nhwc_im2col_1(%ws_nhwc_s184_v5, %ws_conv_nhwc_col_18874368_s39, %c18874368) {kcert.stage = "s39_nhwc_conv_1"} : (memref<2097152xf32>, memref<18874368xf32>, index) -> ()
+    func.call @conv_krsc_1(%s28, %ws_conv_nhwc_krsc_2359296_s39, %c2359296) {kcert.stage = "s39_nhwc_conv_2"} : (memref<2359296xf32>, memref<2359296xf32>, index) -> ()
+    func.call @split_partials_0(%ws_conv_nhwc_col_18874368_s39, %ws_conv_nhwc_krsc_2359296_s39, %ws_conv_nhwc_part_6291456_s39, %c12288, %c512, %c1536) {kcert.stage = "s39_nhwc_conv_3"} : (memref<18874368xf32>, memref<2359296xf32>, memref<6291456xf32>, index, index, index) -> ()
+    func.call @conv_nhwc_reduce(%ws_conv_nhwc_part_6291456_s39, %s29, %s185, %c2097152) {kcert.stage = "s39_nhwc_conv_4"} : (memref<6291456xf32>, memref<512xf32>, memref<2097152xf32>, index) -> ()
+    func.call @bn_stats_0(%s185, %s188, %s189, %ws_bn_512_var_s40, %s103, %s104, %c512) {kcert.stage = "s40_nhwc_bn_stats_cta"} : (memref<2097152xf32>, memref<512xf32>, memref<512xf32>, memref<512xf32>, memref<512xf32>, memref<512xf32>, index) -> ()
+    func.call @bn_apply_3(%s185, %s188, %s189, %s30, %s31, %s187, %c2097152) {kcert.stage = "s41_nhwc_bn_apply"} : (memref<2097152xf32>, memref<512xf32>, memref<512xf32>, memref<512xf32>, memref<512xf32>, memref<2097152xf32>, index) -> ()
+    func.call @nhwc_to_nchw_0(%s187, %ws_nchw_s187_v6, %c2097152) {kcert.stage = "s42_archived_softmax_row_0"} : (memref<2097152xf32>, memref<2097152xf32>, index) -> ()
+    func.call @softmax_row_6(%ws_nchw_s187_v6, %s190, %c32768) {kcert.stage = "s42_archived_softmax_row_1"} : (memref<2097152xf32>, memref<2097152xf32>, index) -> ()
     func.call @pool_2(%s190, %s191, %c4096) {kcert.stage = "s44_archived_pool"} : (memref<2097152xf32>, memref<524288xf32>, index) -> ()
-    func.call @conv_wgg_weight_2(%s32, %ws_conv_wgg_u_8388608_s45, %c8388608) {kcert.stage = "s45_archived_conv_winograd_gemm_0"} : (memref<4718592xf32>, memref<8388608xf32>, index) -> ()
-    func.call @conv_wgg_input_2(%s191, %ws_conv_wgg_v_2097152_s45, %c2097152) {kcert.stage = "s45_archived_conv_winograd_gemm_1"} : (memref<524288xf32>, memref<2097152xf32>, index) -> ()
-    func.call @conv_wgg_gemm_2(%ws_conv_wgg_u_8388608_s45, %ws_conv_wgg_v_2097152_s45, %ws_conv_wgg_m_4194304_s45, %c16384, %c256, %c512) {kcert.stage = "s45_archived_conv_winograd_gemm_2"} : (memref<8388608xf32>, memref<2097152xf32>, memref<4194304xf32>, index, index, index) -> ()
-    func.call @conv_wgg_output_1(%ws_conv_wgg_m_4194304_s45, %s193, %s33, %c1048576) {kcert.stage = "s45_archived_conv_winograd_gemm_3"} : (memref<4194304xf32>, memref<1048576xf32>, memref<1024xf32>, index) -> ()
-    func.call @bn_partials_shifted_3(%s193, %ws_bn_32768_a_s46, %ws_bn_32768_b_s46, %c1024) {kcert.stage = "s46_archived_bn_stats_0"} : (memref<1048576xf32>, memref<32768xf32>, memref<32768xf32>, index) -> ()
-    func.call @bn_reduce_shifted_3(%s193, %ws_bn_32768_a_s46, %ws_bn_32768_b_s46, %s196, %s197, %ws_bn_1024_var_s46, %c1024) {kcert.stage = "s46_archived_bn_stats_1"} : (memref<1048576xf32>, memref<32768xf32>, memref<32768xf32>, memref<1024xf32>, memref<1024xf32>, memref<1024xf32>, index) -> ()
-    func.call @bn_update_3(%s106, %s107, %s196, %ws_bn_1024_var_s46, %c1024) {kcert.stage = "s46_archived_bn_stats_2"} : (memref<1024xf32>, memref<1024xf32>, memref<1024xf32>, memref<1024xf32>, index) -> ()
-    func.call @bn_apply_3(%s193, %s196, %s197, %s34, %s35, %s195, %c1048576) {kcert.stage = "s47_archived_bn_apply"} : (memref<1048576xf32>, memref<1024xf32>, memref<1024xf32>, memref<1024xf32>, memref<1024xf32>, memref<1048576xf32>, index) -> ()
-    func.call @softmax_row_7(%s195, %s198, %c32768) {kcert.stage = "s48_archived_softmax_row"} : (memref<1048576xf32>, memref<1048576xf32>, index) -> ()
-    func.call @conv_im2col_0(%s198, %ws_conv_col_9437184_s50, %c9437184) {kcert.stage = "s50_archived_conv_gemm_0"} : (memref<1048576xf32>, memref<9437184xf32>, index) -> ()
-    func.call @split_partials_0(%ws_conv_col_9437184_s50, %s36, %ws_conv_part_4194304_s50, %c4096, %c1024, %c2304) {kcert.stage = "s50_archived_conv_gemm_1"} : (memref<9437184xf32>, memref<9437184xf32>, memref<4194304xf32>, index, index, index) -> ()
-    func.call @conv_reduce_0(%ws_conv_part_4194304_s50, %s199, %s37, %c8192) {kcert.stage = "s50_archived_conv_gemm_2"} : (memref<4194304xf32>, memref<1048576xf32>, memref<1024xf32>, index) -> ()
-    func.call @bn_partials_shifted_3(%s199, %ws_bn_32768_a_s51, %ws_bn_32768_b_s51, %c1024) {kcert.stage = "s51_archived_bn_stats_0"} : (memref<1048576xf32>, memref<32768xf32>, memref<32768xf32>, index) -> ()
-    func.call @bn_reduce_shifted_3(%s199, %ws_bn_32768_a_s51, %ws_bn_32768_b_s51, %s202, %s203, %ws_bn_1024_var_s51, %c1024) {kcert.stage = "s51_archived_bn_stats_1"} : (memref<1048576xf32>, memref<32768xf32>, memref<32768xf32>, memref<1024xf32>, memref<1024xf32>, memref<1024xf32>, index) -> ()
-    func.call @bn_update_3(%s109, %s110, %s202, %ws_bn_1024_var_s51, %c1024) {kcert.stage = "s51_archived_bn_stats_2"} : (memref<1024xf32>, memref<1024xf32>, memref<1024xf32>, memref<1024xf32>, index) -> ()
-    func.call @bn_apply_3(%s199, %s202, %s203, %s38, %s39, %s201, %c1048576) {kcert.stage = "s52_archived_bn_apply"} : (memref<1048576xf32>, memref<1024xf32>, memref<1024xf32>, memref<1024xf32>, memref<1024xf32>, memref<1048576xf32>, index) -> ()
-    func.call @softmax_row_7(%s201, %s204, %c32768) {kcert.stage = "s53_archived_softmax_row"} : (memref<1048576xf32>, memref<1048576xf32>, index) -> ()
+    func.call @to_nhwc_2(%s191, %ws_nhwc_s191_v7, %c1024) {kcert.stage = "s45_nhwc_conv_0"} : (memref<524288xf32>, memref<524288xf32>, index) -> ()
+    func.call @nhwc_im2col_2(%ws_nhwc_s191_v7, %ws_conv_nhwc_col_4718592_s45, %c4718592) {kcert.stage = "s45_nhwc_conv_1"} : (memref<524288xf32>, memref<4718592xf32>, index) -> ()
+    func.call @conv_krsc_2(%s32, %ws_conv_nhwc_krsc_4718592_s45, %c4718592) {kcert.stage = "s45_nhwc_conv_2"} : (memref<4718592xf32>, memref<4718592xf32>, index) -> ()
+    func.call @split_partials_1(%ws_conv_nhwc_col_4718592_s45, %ws_conv_nhwc_krsc_4718592_s45, %ws_conv_nhwc_part_6291456_s45, %c6144, %c1024, %c768) {kcert.stage = "s45_nhwc_conv_3"} : (memref<4718592xf32>, memref<4718592xf32>, memref<6291456xf32>, index, index, index) -> ()
+    func.call @conv_nhwc_reduce_0(%ws_conv_nhwc_part_6291456_s45, %s33, %s193, %c1048576) {kcert.stage = "s45_nhwc_conv_4"} : (memref<6291456xf32>, memref<1024xf32>, memref<1048576xf32>, index) -> ()
+    func.call @bn_stats_1(%s193, %s196, %s197, %ws_bn_1024_var_s46, %s106, %s107, %c1024) {kcert.stage = "s46_nhwc_bn_stats_cta"} : (memref<1048576xf32>, memref<1024xf32>, memref<1024xf32>, memref<1024xf32>, memref<1024xf32>, memref<1024xf32>, index) -> ()
+    func.call @bn_apply_4(%s193, %s196, %s197, %s34, %s35, %s195, %c1048576) {kcert.stage = "s47_nhwc_bn_apply"} : (memref<1048576xf32>, memref<1024xf32>, memref<1024xf32>, memref<1024xf32>, memref<1024xf32>, memref<1048576xf32>, index) -> ()
+    func.call @nhwc_to_nchw_1(%s195, %ws_nchw_s195_v8, %c1048576) {kcert.stage = "s48_archived_softmax_row_0"} : (memref<1048576xf32>, memref<1048576xf32>, index) -> ()
+    func.call @softmax_row_7(%ws_nchw_s195_v8, %s198, %c32768) {kcert.stage = "s48_archived_softmax_row_1"} : (memref<1048576xf32>, memref<1048576xf32>, index) -> ()
+    func.call @to_nhwc_3(%s198, %ws_nhwc_s198_v9, %c1024) {kcert.stage = "s50_nhwc_conv_0"} : (memref<1048576xf32>, memref<1048576xf32>, index) -> ()
+    func.call @nhwc_im2col_3(%ws_nhwc_s198_v9, %ws_conv_nhwc_col_9437184_s50, %c9437184) {kcert.stage = "s50_nhwc_conv_1"} : (memref<1048576xf32>, memref<9437184xf32>, index) -> ()
+    func.call @conv_krsc_3(%s36, %ws_conv_nhwc_krsc_9437184_s50, %c9437184) {kcert.stage = "s50_nhwc_conv_2"} : (memref<9437184xf32>, memref<9437184xf32>, index) -> ()
+    func.call @split_partials_2(%ws_conv_nhwc_col_9437184_s50, %ws_conv_nhwc_krsc_9437184_s50, %ws_conv_nhwc_part_6291456_s50, %c6144, %c1024, %c1536) {kcert.stage = "s50_nhwc_conv_3"} : (memref<9437184xf32>, memref<9437184xf32>, memref<6291456xf32>, index, index, index) -> ()
+    func.call @conv_nhwc_reduce_0(%ws_conv_nhwc_part_6291456_s50, %s37, %s199, %c1048576) {kcert.stage = "s50_nhwc_conv_4"} : (memref<6291456xf32>, memref<1024xf32>, memref<1048576xf32>, index) -> ()
+    func.call @bn_stats_1(%s199, %s202, %s203, %ws_bn_1024_var_s51, %s109, %s110, %c1024) {kcert.stage = "s51_nhwc_bn_stats_cta"} : (memref<1048576xf32>, memref<1024xf32>, memref<1024xf32>, memref<1024xf32>, memref<1024xf32>, memref<1024xf32>, index) -> ()
+    func.call @bn_apply_4(%s199, %s202, %s203, %s38, %s39, %s201, %c1048576) {kcert.stage = "s52_nhwc_bn_apply"} : (memref<1048576xf32>, memref<1024xf32>, memref<1024xf32>, memref<1024xf32>, memref<1024xf32>, memref<1048576xf32>, index) -> ()
+    func.call @nhwc_to_nchw_1(%s201, %ws_nchw_s201_v10, %c1048576) {kcert.stage = "s53_archived_softmax_row_0"} : (memref<1048576xf32>, memref<1048576xf32>, index) -> ()
+    func.call @softmax_row_7(%ws_nchw_s201_v10, %s204, %c32768) {kcert.stage = "s53_archived_softmax_row_1"} : (memref<1048576xf32>, memref<1048576xf32>, index) -> ()
     func.call @tconv_weight(%s40, %ws_tconv_wt_2097152_s55, %c2097152) {kcert.stage = "s55_archived_tconv_single_0"} : (memref<2097152xf32>, memref<2097152xf32>, index) -> ()
     func.call @conv1x1_tf32_batched(%ws_tconv_wt_2097152_s55, %s204, %ws_tconv_c_2097152_s55, %c16384, %c128, %c1024) {kcert.stage = "s55_archived_tconv_single_1"} : (memref<2097152xf32>, memref<1048576xf32>, memref<2097152xf32>, index, index, index) -> ()
     func.call @tconv_gather(%ws_tconv_c_2097152_s55, %s41, %s205, %c2097152) {kcert.stage = "s55_archived_tconv_single_2"} : (memref<2097152xf32>, memref<512xf32>, memref<2097152xf32>, index) -> ()
     func.call @cat(%s205, %s190, %s206, %c4194304) {kcert.stage = "s56_archived_cat"} : (memref<2097152xf32>, memref<2097152xf32>, memref<4194304xf32>, index) -> ()
-    func.call @conv_im2col_1(%s206, %ws_conv_col_37748736_s57, %c37748736) {kcert.stage = "s57_archived_conv_gemm_0"} : (memref<4194304xf32>, memref<37748736xf32>, index) -> ()
-    func.call @split_partials_1(%ws_conv_col_37748736_s57, %s42, %ws_conv_part_8388608_s57, %c16384, %c512, %c2304) {kcert.stage = "s57_archived_conv_gemm_1"} : (memref<37748736xf32>, memref<4718592xf32>, memref<8388608xf32>, index, index, index) -> ()
-    func.call @conv_reduce_1(%ws_conv_part_8388608_s57, %s207, %s43, %c4096) {kcert.stage = "s57_archived_conv_gemm_2"} : (memref<8388608xf32>, memref<2097152xf32>, memref<512xf32>, index) -> ()
-    func.call @bn_partials_shifted_2(%s207, %ws_bn_32768_a_s58, %ws_bn_32768_b_s58, %c512) {kcert.stage = "s58_archived_bn_stats_0"} : (memref<2097152xf32>, memref<32768xf32>, memref<32768xf32>, index) -> ()
-    func.call @bn_reduce_shifted_2(%s207, %ws_bn_32768_a_s58, %ws_bn_32768_b_s58, %s210, %s211, %ws_bn_512_var_s58, %c512) {kcert.stage = "s58_archived_bn_stats_1"} : (memref<2097152xf32>, memref<32768xf32>, memref<32768xf32>, memref<512xf32>, memref<512xf32>, memref<512xf32>, index) -> ()
-    func.call @bn_update_2(%s112, %s113, %s210, %ws_bn_512_var_s58, %c512) {kcert.stage = "s58_archived_bn_stats_2"} : (memref<512xf32>, memref<512xf32>, memref<512xf32>, memref<512xf32>, index) -> ()
-    func.call @bn_apply_2(%s207, %s210, %s211, %s44, %s45, %s209, %c2097152) {kcert.stage = "s59_archived_bn_apply"} : (memref<2097152xf32>, memref<512xf32>, memref<512xf32>, memref<512xf32>, memref<512xf32>, memref<2097152xf32>, index) -> ()
-    func.call @softmax_row_8(%s209, %s212, %c32768) {kcert.stage = "s60_archived_softmax_row"} : (memref<2097152xf32>, memref<2097152xf32>, index) -> ()
-    func.call @conv_im2col(%s212, %ws_conv_col_18874368_s62, %c18874368) {kcert.stage = "s62_archived_conv_gemm_0"} : (memref<2097152xf32>, memref<18874368xf32>, index) -> ()
-    func.call @split_partials(%ws_conv_col_18874368_s62, %s46, %ws_conv_part_4194304_s62, %c8192, %c512, %c2304) {kcert.stage = "s62_archived_conv_gemm_1"} : (memref<18874368xf32>, memref<2359296xf32>, memref<4194304xf32>, index, index, index) -> ()
-    func.call @conv_reduce(%ws_conv_part_4194304_s62, %s213, %s47, %c4096) {kcert.stage = "s62_archived_conv_gemm_2"} : (memref<4194304xf32>, memref<2097152xf32>, memref<512xf32>, index) -> ()
-    func.call @bn_partials_shifted_2(%s213, %ws_bn_32768_a_s63, %ws_bn_32768_b_s63, %c512) {kcert.stage = "s63_archived_bn_stats_0"} : (memref<2097152xf32>, memref<32768xf32>, memref<32768xf32>, index) -> ()
-    func.call @bn_reduce_shifted_2(%s213, %ws_bn_32768_a_s63, %ws_bn_32768_b_s63, %s216, %s217, %ws_bn_512_var_s63, %c512) {kcert.stage = "s63_archived_bn_stats_1"} : (memref<2097152xf32>, memref<32768xf32>, memref<32768xf32>, memref<512xf32>, memref<512xf32>, memref<512xf32>, index) -> ()
-    func.call @bn_update_2(%s115, %s116, %s216, %ws_bn_512_var_s63, %c512) {kcert.stage = "s63_archived_bn_stats_2"} : (memref<512xf32>, memref<512xf32>, memref<512xf32>, memref<512xf32>, index) -> ()
-    func.call @bn_apply_2(%s213, %s216, %s217, %s48, %s49, %s215, %c2097152) {kcert.stage = "s64_archived_bn_apply"} : (memref<2097152xf32>, memref<512xf32>, memref<512xf32>, memref<512xf32>, memref<512xf32>, memref<2097152xf32>, index) -> ()
-    func.call @softmax_row_9(%s215, %s218, %c32768) {kcert.stage = "s65_archived_softmax_row"} : (memref<2097152xf32>, memref<2097152xf32>, index) -> ()
+    func.call @to_nhwc_4(%s206, %ws_nhwc_s206_v11, %c4096) {kcert.stage = "s57_nhwc_conv_0"} : (memref<4194304xf32>, memref<4194304xf32>, index) -> ()
+    func.call @nhwc_im2col_4(%ws_nhwc_s206_v11, %ws_conv_nhwc_col_37748736_s57, %c37748736) {kcert.stage = "s57_nhwc_conv_1"} : (memref<4194304xf32>, memref<37748736xf32>, index) -> ()
+    func.call @conv_krsc_4(%s42, %ws_conv_nhwc_krsc_4718592_s57, %c4718592) {kcert.stage = "s57_nhwc_conv_2"} : (memref<4718592xf32>, memref<4718592xf32>, index) -> ()
+    func.call @split_partials_3(%ws_conv_nhwc_col_37748736_s57, %ws_conv_nhwc_krsc_4718592_s57, %ws_conv_nhwc_part_6291456_s57, %c12288, %c512, %c3072) {kcert.stage = "s57_nhwc_conv_3"} : (memref<37748736xf32>, memref<4718592xf32>, memref<6291456xf32>, index, index, index) -> ()
+    func.call @conv_nhwc_reduce(%ws_conv_nhwc_part_6291456_s57, %s43, %s207, %c2097152) {kcert.stage = "s57_nhwc_conv_4"} : (memref<6291456xf32>, memref<512xf32>, memref<2097152xf32>, index) -> ()
+    func.call @bn_stats_0(%s207, %s210, %s211, %ws_bn_512_var_s58, %s112, %s113, %c512) {kcert.stage = "s58_nhwc_bn_stats_cta"} : (memref<2097152xf32>, memref<512xf32>, memref<512xf32>, memref<512xf32>, memref<512xf32>, memref<512xf32>, index) -> ()
+    func.call @bn_apply_3(%s207, %s210, %s211, %s44, %s45, %s209, %c2097152) {kcert.stage = "s59_nhwc_bn_apply"} : (memref<2097152xf32>, memref<512xf32>, memref<512xf32>, memref<512xf32>, memref<512xf32>, memref<2097152xf32>, index) -> ()
+    func.call @nhwc_to_nchw_0(%s209, %ws_nchw_s209_v12, %c2097152) {kcert.stage = "s60_archived_softmax_row_0"} : (memref<2097152xf32>, memref<2097152xf32>, index) -> ()
+    func.call @softmax_row_8(%ws_nchw_s209_v12, %s212, %c32768) {kcert.stage = "s60_archived_softmax_row_1"} : (memref<2097152xf32>, memref<2097152xf32>, index) -> ()
+    func.call @to_nhwc_1(%s212, %ws_nhwc_s212_v13, %c4096) {kcert.stage = "s62_nhwc_conv_0"} : (memref<2097152xf32>, memref<2097152xf32>, index) -> ()
+    func.call @nhwc_im2col_1(%ws_nhwc_s212_v13, %ws_conv_nhwc_col_18874368_s62, %c18874368) {kcert.stage = "s62_nhwc_conv_1"} : (memref<2097152xf32>, memref<18874368xf32>, index) -> ()
+    func.call @conv_krsc_1(%s46, %ws_conv_nhwc_krsc_2359296_s62, %c2359296) {kcert.stage = "s62_nhwc_conv_2"} : (memref<2359296xf32>, memref<2359296xf32>, index) -> ()
+    func.call @split_partials_0(%ws_conv_nhwc_col_18874368_s62, %ws_conv_nhwc_krsc_2359296_s62, %ws_conv_nhwc_part_6291456_s62, %c12288, %c512, %c1536) {kcert.stage = "s62_nhwc_conv_3"} : (memref<18874368xf32>, memref<2359296xf32>, memref<6291456xf32>, index, index, index) -> ()
+    func.call @conv_nhwc_reduce(%ws_conv_nhwc_part_6291456_s62, %s47, %s213, %c2097152) {kcert.stage = "s62_nhwc_conv_4"} : (memref<6291456xf32>, memref<512xf32>, memref<2097152xf32>, index) -> ()
+    func.call @bn_stats_0(%s213, %s216, %s217, %ws_bn_512_var_s63, %s115, %s116, %c512) {kcert.stage = "s63_nhwc_bn_stats_cta"} : (memref<2097152xf32>, memref<512xf32>, memref<512xf32>, memref<512xf32>, memref<512xf32>, memref<512xf32>, index) -> ()
+    func.call @bn_apply_3(%s213, %s216, %s217, %s48, %s49, %s215, %c2097152) {kcert.stage = "s64_nhwc_bn_apply"} : (memref<2097152xf32>, memref<512xf32>, memref<512xf32>, memref<512xf32>, memref<512xf32>, memref<2097152xf32>, index) -> ()
+    func.call @nhwc_to_nchw_0(%s215, %ws_nchw_s215_v14, %c2097152) {kcert.stage = "s65_archived_softmax_row_0"} : (memref<2097152xf32>, memref<2097152xf32>, index) -> ()
+    func.call @softmax_row_9(%ws_nchw_s215_v14, %s218, %c32768) {kcert.stage = "s65_archived_softmax_row_1"} : (memref<2097152xf32>, memref<2097152xf32>, index) -> ()
     func.call @tconv_weight_0(%s50, %ws_tconv_wt_524288_s67, %c524288) {kcert.stage = "s67_archived_tconv_single_0"} : (memref<524288xf32>, memref<524288xf32>, index) -> ()
     func.call @conv1x1_tf32_batched_0(%ws_tconv_wt_524288_s67, %s218, %ws_tconv_c_4194304_s67, %c8192, %c512, %c512) {kcert.stage = "s67_archived_tconv_single_1"} : (memref<524288xf32>, memref<2097152xf32>, memref<4194304xf32>, index, index, index) -> ()
     func.call @tconv_gather_0(%ws_tconv_c_4194304_s67, %s51, %s219, %c4194304) {kcert.stage = "s67_archived_tconv_single_2"} : (memref<4194304xf32>, memref<256xf32>, memref<4194304xf32>, index) -> ()
     func.call @cat_0(%s219, %s176, %s220, %c8388608) {kcert.stage = "s68_archived_cat"} : (memref<4194304xf32>, memref<4194304xf32>, memref<8388608xf32>, index) -> ()
-    func.call @conv_im2col_2(%s220, %ws_conv_col_75497472_s69, %c75497472) {kcert.stage = "s69_archived_conv_gemm_0"} : (memref<8388608xf32>, memref<75497472xf32>, index) -> ()
-    func.call @split_partials_2(%ws_conv_col_75497472_s69, %s52, %ws_conv_part_8388608_s69, %c32768, %c256, %c2304) {kcert.stage = "s69_archived_conv_gemm_1"} : (memref<75497472xf32>, memref<1179648xf32>, memref<8388608xf32>, index, index, index) -> ()
-    func.call @conv_reduce_2(%ws_conv_part_8388608_s69, %s221, %s53, %c2048) {kcert.stage = "s69_archived_conv_gemm_2"} : (memref<8388608xf32>, memref<4194304xf32>, memref<256xf32>, index) -> ()
-    func.call @bn_partials_shifted_1(%s221, %ws_bn_65536_a_s70, %ws_bn_65536_b_s70, %c256) {kcert.stage = "s70_archived_bn_stats_0"} : (memref<4194304xf32>, memref<65536xf32>, memref<65536xf32>, index) -> ()
-    func.call @bn_reduce_shifted_1(%s221, %ws_bn_65536_a_s70, %ws_bn_65536_b_s70, %s224, %s225, %ws_bn_256_var_s70, %c256) {kcert.stage = "s70_archived_bn_stats_1"} : (memref<4194304xf32>, memref<65536xf32>, memref<65536xf32>, memref<256xf32>, memref<256xf32>, memref<256xf32>, index) -> ()
-    func.call @bn_update_1(%s118, %s119, %s224, %ws_bn_256_var_s70, %c256) {kcert.stage = "s70_archived_bn_stats_2"} : (memref<256xf32>, memref<256xf32>, memref<256xf32>, memref<256xf32>, index) -> ()
-    func.call @bn_apply_1(%s221, %s224, %s225, %s54, %s55, %s223, %c4194304) {kcert.stage = "s71_archived_bn_apply"} : (memref<4194304xf32>, memref<256xf32>, memref<256xf32>, memref<256xf32>, memref<256xf32>, memref<4194304xf32>, index) -> ()
-    func.call @softmax_row_3(%s223, %s226, %c32768) {kcert.stage = "s72_archived_softmax_row"} : (memref<4194304xf32>, memref<4194304xf32>, index) -> ()
-    func.call @conv_wgg_weight_0(%s56, %ws_conv_wgg_u_1048576_s74, %c1048576) {kcert.stage = "s74_archived_conv_winograd_gemm_0"} : (memref<589824xf32>, memref<1048576xf32>, index) -> ()
-    func.call @conv_wgg_input_0(%s226, %ws_conv_wgg_v_16777216_s74, %c16777216) {kcert.stage = "s74_archived_conv_winograd_gemm_1"} : (memref<4194304xf32>, memref<16777216xf32>, index) -> ()
-    func.call @conv_wgg_gemm_0(%ws_conv_wgg_u_1048576_s74, %ws_conv_wgg_v_16777216_s74, %ws_conv_wgg_m_16777216_s74, %c4096, %c4096, %c256) {kcert.stage = "s74_archived_conv_winograd_gemm_2"} : (memref<1048576xf32>, memref<16777216xf32>, memref<16777216xf32>, index, index, index) -> ()
-    func.call @conv_wgg_output(%ws_conv_wgg_m_16777216_s74, %s227, %s57, %c4194304) {kcert.stage = "s74_archived_conv_winograd_gemm_3"} : (memref<16777216xf32>, memref<4194304xf32>, memref<256xf32>, index) -> ()
-    func.call @bn_partials_shifted_1(%s227, %ws_bn_65536_a_s75, %ws_bn_65536_b_s75, %c256) {kcert.stage = "s75_archived_bn_stats_0"} : (memref<4194304xf32>, memref<65536xf32>, memref<65536xf32>, index) -> ()
-    func.call @bn_reduce_shifted_1(%s227, %ws_bn_65536_a_s75, %ws_bn_65536_b_s75, %s230, %s231, %ws_bn_256_var_s75, %c256) {kcert.stage = "s75_archived_bn_stats_1"} : (memref<4194304xf32>, memref<65536xf32>, memref<65536xf32>, memref<256xf32>, memref<256xf32>, memref<256xf32>, index) -> ()
-    func.call @bn_update_1(%s121, %s122, %s230, %ws_bn_256_var_s75, %c256) {kcert.stage = "s75_archived_bn_stats_2"} : (memref<256xf32>, memref<256xf32>, memref<256xf32>, memref<256xf32>, index) -> ()
-    func.call @bn_apply_1(%s227, %s230, %s231, %s58, %s59, %s229, %c4194304) {kcert.stage = "s76_archived_bn_apply"} : (memref<4194304xf32>, memref<256xf32>, memref<256xf32>, memref<256xf32>, memref<256xf32>, memref<4194304xf32>, index) -> ()
-    func.call @softmax_row_3(%s229, %s232, %c32768) {kcert.stage = "s77_archived_softmax_row"} : (memref<4194304xf32>, memref<4194304xf32>, index) -> ()
+    func.call @to_nhwc_5(%s220, %ws_nhwc_s220_v15, %c16384) {kcert.stage = "s69_nhwc_conv_0"} : (memref<8388608xf32>, memref<8388608xf32>, index) -> ()
+    func.call @nhwc_im2col_5(%ws_nhwc_s220_v15, %ws_conv_nhwc_col_75497472_s69, %c75497472) {kcert.stage = "s69_nhwc_conv_1"} : (memref<8388608xf32>, memref<75497472xf32>, index) -> ()
+    func.call @conv_krsc_5(%s52, %ws_conv_nhwc_krsc_1179648_s69, %c1179648) {kcert.stage = "s69_nhwc_conv_2"} : (memref<1179648xf32>, memref<1179648xf32>, index) -> ()
+    func.call @conv_nhwc_gemm_0(%ws_conv_nhwc_col_75497472_s69, %ws_conv_nhwc_krsc_1179648_s69, %s221, %s53, %c16384, %c256, %c4608) {kcert.stage = "s69_nhwc_conv_3"} : (memref<75497472xf32>, memref<1179648xf32>, memref<4194304xf32>, memref<256xf32>, index, index, index) -> ()
+    func.call @bn_stats(%s221, %s224, %s225, %ws_bn_256_var_s70, %s118, %s119, %c256) {kcert.stage = "s70_nhwc_bn_stats_cta"} : (memref<4194304xf32>, memref<256xf32>, memref<256xf32>, memref<256xf32>, memref<256xf32>, memref<256xf32>, index) -> ()
+    func.call @bn_apply_2(%s221, %s224, %s225, %s54, %s55, %s223, %c4194304) {kcert.stage = "s71_nhwc_bn_apply"} : (memref<4194304xf32>, memref<256xf32>, memref<256xf32>, memref<256xf32>, memref<256xf32>, memref<4194304xf32>, index) -> ()
+    func.call @nhwc_to_nchw(%s223, %ws_nchw_s223_v16, %c4194304) {kcert.stage = "s72_archived_softmax_row_0"} : (memref<4194304xf32>, memref<4194304xf32>, index) -> ()
+    func.call @softmax_row_3(%ws_nchw_s223_v16, %s226, %c32768) {kcert.stage = "s72_archived_softmax_row_1"} : (memref<4194304xf32>, memref<4194304xf32>, index) -> ()
+    func.call @to_nhwc(%s226, %ws_nhwc_s226_v17, %c16384) {kcert.stage = "s74_nhwc_conv_0"} : (memref<4194304xf32>, memref<4194304xf32>, index) -> ()
+    func.call @nhwc_im2col(%ws_nhwc_s226_v17, %ws_conv_nhwc_col_37748736_s74, %c37748736) {kcert.stage = "s74_nhwc_conv_1"} : (memref<4194304xf32>, memref<37748736xf32>, index) -> ()
+    func.call @conv_krsc(%s56, %ws_conv_nhwc_krsc_589824_s74, %c589824) {kcert.stage = "s74_nhwc_conv_2"} : (memref<589824xf32>, memref<589824xf32>, index) -> ()
+    func.call @conv_nhwc_gemm(%ws_conv_nhwc_col_37748736_s74, %ws_conv_nhwc_krsc_589824_s74, %s227, %s57, %c16384, %c256, %c2304) {kcert.stage = "s74_nhwc_conv_3"} : (memref<37748736xf32>, memref<589824xf32>, memref<4194304xf32>, memref<256xf32>, index, index, index) -> ()
+    func.call @bn_stats(%s227, %s230, %s231, %ws_bn_256_var_s75, %s121, %s122, %c256) {kcert.stage = "s75_nhwc_bn_stats_cta"} : (memref<4194304xf32>, memref<256xf32>, memref<256xf32>, memref<256xf32>, memref<256xf32>, memref<256xf32>, index) -> ()
+    func.call @bn_apply_2(%s227, %s230, %s231, %s58, %s59, %s229, %c4194304) {kcert.stage = "s76_nhwc_bn_apply"} : (memref<4194304xf32>, memref<256xf32>, memref<256xf32>, memref<256xf32>, memref<256xf32>, memref<4194304xf32>, index) -> ()
+    func.call @nhwc_to_nchw(%s229, %ws_nchw_s229_v18, %c4194304) {kcert.stage = "s77_archived_softmax_row_0"} : (memref<4194304xf32>, memref<4194304xf32>, index) -> ()
+    func.call @softmax_row_3(%ws_nchw_s229_v18, %s232, %c32768) {kcert.stage = "s77_archived_softmax_row_1"} : (memref<4194304xf32>, memref<4194304xf32>, index) -> ()
     func.call @tconv_weight_1(%s60, %ws_tconv_wt_131072_s79, %c131072) {kcert.stage = "s79_archived_tconv_single_0"} : (memref<131072xf32>, memref<131072xf32>, index) -> ()
     func.call @conv1x1_tf32_batched_1(%ws_tconv_wt_131072_s79, %s232, %ws_tconv_c_8388608_s79, %c4096, %c2048, %c256) {kcert.stage = "s79_archived_tconv_single_1"} : (memref<131072xf32>, memref<4194304xf32>, memref<8388608xf32>, index, index, index) -> ()
     func.call @tconv_gather_1(%ws_tconv_c_8388608_s79, %s61, %s233, %c8388608) {kcert.stage = "s79_archived_tconv_single_2"} : (memref<8388608xf32>, memref<128xf32>, memref<8388608xf32>, index) -> ()
     func.call @cat_1(%s233, %s162, %s234, %c16777216) {kcert.stage = "s80_archived_cat"} : (memref<8388608xf32>, memref<8388608xf32>, memref<16777216xf32>, index) -> ()
-    func.call @conv2d_1(%s234, %s62, %s235, %c1024) {kcert.stage = "s81_archived_conv_tf32_0"} : (memref<16777216xf32>, memref<294912xf32>, memref<8388608xf32>, index) -> ()
+    func.call @conv2d_4(%s234, %s62, %s235, %c1024) {kcert.stage = "s81_archived_conv_tf32_0"} : (memref<16777216xf32>, memref<294912xf32>, memref<8388608xf32>, index) -> ()
     func.call @conv_epilogue_0(%s235, %s63, %c8388608) {kcert.stage = "s81_archived_conv_tf32_1"} : (memref<8388608xf32>, memref<128xf32>, index) -> ()
     func.call @bn_partials_shifted_0(%s235, %ws_bn_32768_a_s82, %ws_bn_32768_b_s82, %c128) {kcert.stage = "s82_archived_bn_stats_0"} : (memref<8388608xf32>, memref<32768xf32>, memref<32768xf32>, index) -> ()
     func.call @bn_reduce_shifted_0(%s235, %ws_bn_32768_a_s82, %ws_bn_32768_b_s82, %s238, %s239, %ws_bn_128_var_s82, %c128) {kcert.stage = "s82_archived_bn_stats_1"} : (memref<8388608xf32>, memref<32768xf32>, memref<32768xf32>, memref<128xf32>, memref<128xf32>, memref<128xf32>, index) -> ()
     func.call @bn_update_0(%s124, %s125, %s238, %ws_bn_128_var_s82, %c128) {kcert.stage = "s82_archived_bn_stats_2"} : (memref<128xf32>, memref<128xf32>, memref<128xf32>, memref<128xf32>, index) -> ()
     func.call @bn_apply_0(%s235, %s238, %s239, %s64, %s65, %s237, %c8388608) {kcert.stage = "s83_archived_bn_apply"} : (memref<8388608xf32>, memref<128xf32>, memref<128xf32>, memref<128xf32>, memref<128xf32>, memref<8388608xf32>, index) -> ()
     func.call @softmax_row_10(%s237, %s240, %c32768) {kcert.stage = "s84_archived_softmax_row"} : (memref<8388608xf32>, memref<8388608xf32>, index) -> ()
-    func.call @conv2d_0(%s240, %s66, %s241, %c1024) {kcert.stage = "s86_archived_conv_tf32_0"} : (memref<8388608xf32>, memref<147456xf32>, memref<8388608xf32>, index) -> ()
+    func.call @conv2d_2(%s240, %s66, %s241, %c1024) {kcert.stage = "s86_archived_conv_tf32_0"} : (memref<8388608xf32>, memref<147456xf32>, memref<8388608xf32>, index) -> ()
     func.call @conv_epilogue_0(%s241, %s67, %c8388608) {kcert.stage = "s86_archived_conv_tf32_1"} : (memref<8388608xf32>, memref<128xf32>, index) -> ()
     func.call @bn_partials_shifted_0(%s241, %ws_bn_32768_a_s87, %ws_bn_32768_b_s87, %c128) {kcert.stage = "s87_archived_bn_stats_0"} : (memref<8388608xf32>, memref<32768xf32>, memref<32768xf32>, index) -> ()
     func.call @bn_reduce_shifted_0(%s241, %ws_bn_32768_a_s87, %ws_bn_32768_b_s87, %s244, %s245, %ws_bn_128_var_s87, %c128) {kcert.stage = "s87_archived_bn_stats_1"} : (memref<8388608xf32>, memref<32768xf32>, memref<32768xf32>, memref<128xf32>, memref<128xf32>, memref<128xf32>, index) -> ()
@@ -375,68 +340,38 @@ module attributes {kcert.schema = "kcert.program/v1"} {
     func.call @conv1x1_tf32_batched_2(%ws_tconv_wt_32768_s91, %s246, %ws_tconv_c_16777216_s91, %c2048, %c8192, %c128) {kcert.stage = "s91_archived_tconv_single_1"} : (memref<32768xf32>, memref<8388608xf32>, memref<16777216xf32>, index, index, index) -> ()
     func.call @tconv_gather_2(%ws_tconv_c_16777216_s91, %s71, %s247, %c16777216) {kcert.stage = "s91_archived_tconv_single_2"} : (memref<16777216xf32>, memref<64xf32>, memref<16777216xf32>, index) -> ()
     func.call @cat_2(%s247, %s148, %s248, %c33554432) {kcert.stage = "s92_archived_cat"} : (memref<16777216xf32>, memref<16777216xf32>, memref<33554432xf32>, index) -> ()
-    func.call @conv2d_2(%s248, %s72, %s249, %c512) {kcert.stage = "s93_archived_conv_tf32_0"} : (memref<33554432xf32>, memref<73728xf32>, memref<16777216xf32>, index) -> ()
+    func.call @conv2d_5(%s248, %s72, %s249, %c512) {kcert.stage = "s93_archived_conv_tf32_0"} : (memref<33554432xf32>, memref<73728xf32>, memref<16777216xf32>, index) -> ()
     func.call @conv_epilogue(%s249, %s73, %c16777216) {kcert.stage = "s93_archived_conv_tf32_1"} : (memref<16777216xf32>, memref<64xf32>, index) -> ()
     func.call @bn_partials_shifted(%s249, %ws_bn_16384_a_s94, %ws_bn_16384_b_s94, %c64) {kcert.stage = "s94_archived_bn_stats_0"} : (memref<16777216xf32>, memref<16384xf32>, memref<16384xf32>, index) -> ()
     func.call @bn_reduce_shifted(%s249, %ws_bn_16384_a_s94, %ws_bn_16384_b_s94, %s252, %s253, %ws_bn_64_var_s94, %c64) {kcert.stage = "s94_archived_bn_stats_1"} : (memref<16777216xf32>, memref<16384xf32>, memref<16384xf32>, memref<64xf32>, memref<64xf32>, memref<64xf32>, index) -> ()
     func.call @bn_update(%s130, %s131, %s252, %ws_bn_64_var_s94, %c64) {kcert.stage = "s94_archived_bn_stats_2"} : (memref<64xf32>, memref<64xf32>, memref<64xf32>, memref<64xf32>, index) -> ()
     func.call @bn_apply(%s249, %s252, %s253, %s74, %s75, %s251, %c16777216) {kcert.stage = "s95_archived_bn_apply"} : (memref<16777216xf32>, memref<64xf32>, memref<64xf32>, memref<64xf32>, memref<64xf32>, memref<16777216xf32>, index) -> ()
     func.call @softmax_row_0(%s251, %s254, %c32768) {kcert.stage = "s96_archived_softmax_row"} : (memref<16777216xf32>, memref<16777216xf32>, index) -> ()
-    func.call @conv2d(%s254, %s76, %s255, %c512) {kcert.stage = "s98_archived_conv_tf32_0"} : (memref<16777216xf32>, memref<36864xf32>, memref<16777216xf32>, index) -> ()
+    func.call @conv2d_0(%s254, %s76, %s255, %c512) {kcert.stage = "s98_archived_conv_tf32_0"} : (memref<16777216xf32>, memref<36864xf32>, memref<16777216xf32>, index) -> ()
     func.call @conv_epilogue(%s255, %s77, %c16777216) {kcert.stage = "s98_archived_conv_tf32_1"} : (memref<16777216xf32>, memref<64xf32>, index) -> ()
     func.call @bn_partials_shifted(%s255, %ws_bn_16384_a_s99, %ws_bn_16384_b_s99, %c64) {kcert.stage = "s99_archived_bn_stats_0"} : (memref<16777216xf32>, memref<16384xf32>, memref<16384xf32>, index) -> ()
     func.call @bn_reduce_shifted(%s255, %ws_bn_16384_a_s99, %ws_bn_16384_b_s99, %s258, %s259, %ws_bn_64_var_s99, %c64) {kcert.stage = "s99_archived_bn_stats_1"} : (memref<16777216xf32>, memref<16384xf32>, memref<16384xf32>, memref<64xf32>, memref<64xf32>, memref<64xf32>, index) -> ()
     func.call @bn_update(%s133, %s134, %s258, %ws_bn_64_var_s99, %c64) {kcert.stage = "s99_archived_bn_stats_2"} : (memref<64xf32>, memref<64xf32>, memref<64xf32>, memref<64xf32>, index) -> ()
     func.call @bn_apply(%s255, %s258, %s259, %s78, %s79, %s257, %c16777216) {kcert.stage = "s100_archived_bn_apply"} : (memref<16777216xf32>, memref<64xf32>, memref<64xf32>, memref<64xf32>, memref<64xf32>, memref<16777216xf32>, index) -> ()
     func.call @softmax_row_0(%s257, %s260, %c32768) {kcert.stage = "s101_archived_softmax_row"} : (memref<16777216xf32>, memref<16777216xf32>, index) -> ()
-    func.call @conv_im2col_3(%s260, %ws_conv_col_16777216_s103, %c16777216) {kcert.stage = "s103_archived_conv_gemm_0"} : (memref<16777216xf32>, memref<16777216xf32>, index) -> ()
-    func.call @split_partials_3(%ws_conv_col_16777216_s103, %s80, %ws_conv_part_1048576_s103, %c262144, %c4, %c64) {kcert.stage = "s103_archived_conv_gemm_1"} : (memref<16777216xf32>, memref<256xf32>, memref<1048576xf32>, index, index, index) -> ()
-    func.call @conv_reduce_3(%ws_conv_part_1048576_s103, %s261, %s81, %c1048576) {kcert.stage = "s103_archived_conv_gemm_2"} : (memref<1048576xf32>, memref<1048576xf32>, memref<4xf32>, index) -> ()
+    func.call @conv_im2col(%s260, %ws_conv_col_16777216_s103, %c16777216) {kcert.stage = "s103_archived_conv_gemm_0"} : (memref<16777216xf32>, memref<16777216xf32>, index) -> ()
+    func.call @split_partials_4(%ws_conv_col_16777216_s103, %s80, %ws_conv_part_1048576_s103, %c262144, %c4, %c64) {kcert.stage = "s103_archived_conv_gemm_1"} : (memref<16777216xf32>, memref<256xf32>, memref<1048576xf32>, index, index, index) -> ()
+    func.call @conv_reduce(%ws_conv_part_1048576_s103, %s261, %s81, %c1048576) {kcert.stage = "s103_archived_conv_gemm_2"} : (memref<1048576xf32>, memref<1048576xf32>, memref<4xf32>, index) -> ()
     return
   }
 
-  func.func @conv_winograd_weight(%input: memref<4608xf32>, %output: memref<4608xf32>, %count: index) {
+  func.func @conv2d(%input: memref<2097152xf32>, %weight: memref<4608xf32>, %output: memref<16777216xf32>, %rows: index) {
     %zero = arith.constant 0 : index
     %one = arith.constant 1 : index
-    %c32 = arith.constant 32 : index
-    %c9 = arith.constant 9 : index
-    %c8 = arith.constant 8 : index
-    scf.for %i = %zero to %count step %one {
-      %t = arith.remui %i, %c9 : index
-      %r1 = arith.divui %i, %c9 : index
-      %o = arith.remui %r1, %c32 : index
-      %r2 = arith.divui %r1, %c32 : index
-      %icl = arith.remui %r2, %c8 : index
-      %s = arith.divui %r2, %c8 : index
-      %oc0 = arith.muli %s, %c32 : index
-      %oc = arith.addi %oc0, %o : index
-      %a0 = arith.muli %oc, %c8 : index
-      %a1 = arith.addi %a0, %icl : index
-      %a2 = arith.muli %a1, %c9 : index
-      %t1 = arith.addi %t, %one : index
-      %t8 = arith.muli %t1, %c8 : index
-      %ft = arith.remui %t8, %c9 : index
-      %src = arith.addi %a2, %ft : index
-      %v = memref.load %input[%src] : memref<4608xf32>
-      memref.store %v, %output[%i] : memref<4608xf32>
-    } {kcert.id = "elem"}
-    return
-  }
-
-  func.func @conv_transpose2d_winograd(%input: memref<2097152xf32>, %weight: memref<2304xf32, strided<[1], offset: ?>>, %output: memref<8388608xf32, strided<[1], offset: ?>>, %rows: index) {
-    %zero = arith.constant 0 : index
-    %one = arith.constant 1 : index
-    %two = arith.constant 2 : index
-    %three = arith.constant 3 : index
-    %out_channels = arith.constant 32 : index
-    %in_channels = arith.constant 8 : index
+    %out_channels = arith.constant 64 : index
     %plane = arith.constant 32768 : index
-    %width = arith.constant 512 : index
     %batch_stride = arith.constant 262144 : index
     %out_length = arith.constant 32768 : index
-    %out_w = arith.constant 512 : index
+    %terms = arith.constant 72 : index
     %taps = arith.constant 9 : index
-    %weight_stride = arith.constant 288 : index
+    %kernel_w = arith.constant 3 : index
+    %out_w = arith.constant 512 : index
+    %stride_h = arith.constant 512 : index
     %pad_h = arith.constant 1 : index
     %limit_h = arith.constant 64 : index
     %extent_h = arith.constant 64 : index
@@ -445,333 +380,84 @@ module attributes {kcert.schema = "kcert.program/v1"} {
     %limit_w = arith.constant 512 : index
     %extent_w = arith.constant 512 : index
     %shift_w = arith.constant 511 : index
-    %tap4 = arith.constant 4 : index
-    %tap5 = arith.constant 5 : index
-    %tap6 = arith.constant 6 : index
-    %tap7 = arith.constant 7 : index
-    %tap8 = arith.constant 8 : index
     %zero_float = arith.constant 0.0 : f32
-    %half = arith.constant 0.5 : f32
+    %magnitude = arith.constant 2147483647 : i32
+    %infinity = arith.constant 2139095040 : i32
+    %half = arith.constant 4096 : i32
+    %keep = arith.constant -8192 : i32
+    %canonical = arith.constant 2143289344 : i32
     scf.for %r = %zero to %rows step %one {
       %batch = arith.divui %r, %out_channels : index
       %channel = arith.remui %r, %out_channels : index
       %base = arith.muli %batch, %batch_stride : index
-      %weight_base = arith.muli %channel, %taps : index
+      %weight_base = arith.muli %channel, %terms : index
       %out_base = arith.muli %r, %out_length : index
       scf.for %position = %zero to %out_length step %one {
-        %ow = arith.remui %position, %out_w : index
-        %oh = arith.divui %position, %out_w : index
-        %th = arith.divui %oh, %two : index
-        %h0 = arith.muli %th, %two : index
-        %tw = arith.divui %ow, %two : index
-        %w0 = arith.muli %tw, %two : index
-        %ph0 = arith.addi %h0, %zero : index
-        %loh0 = arith.cmpi uge, %ph0, %pad_h : index
-        %hih0 = arith.cmpi ule, %ph0, %limit_h : index
-        %inh0 = arith.andi %loh0, %hih0 : i1
-        %sh0 = arith.addi %ph0, %shift_h : index
-        %ch0 = arith.remui %sh0, %extent_h : index
-        %oh0 = arith.muli %ch0, %width : index
-        %ph1 = arith.addi %h0, %one : index
-        %loh1 = arith.cmpi uge, %ph1, %pad_h : index
-        %hih1 = arith.cmpi ule, %ph1, %limit_h : index
-        %inh1 = arith.andi %loh1, %hih1 : i1
-        %sh1 = arith.addi %ph1, %shift_h : index
-        %ch1 = arith.remui %sh1, %extent_h : index
-        %oh1 = arith.muli %ch1, %width : index
-        %ph2 = arith.addi %h0, %two : index
-        %loh2 = arith.cmpi uge, %ph2, %pad_h : index
-        %hih2 = arith.cmpi ule, %ph2, %limit_h : index
-        %inh2 = arith.andi %loh2, %hih2 : i1
-        %sh2 = arith.addi %ph2, %shift_h : index
-        %ch2 = arith.remui %sh2, %extent_h : index
-        %oh2 = arith.muli %ch2, %width : index
-        %ph3 = arith.addi %h0, %three : index
-        %loh3 = arith.cmpi uge, %ph3, %pad_h : index
-        %hih3 = arith.cmpi ule, %ph3, %limit_h : index
-        %inh3 = arith.andi %loh3, %hih3 : i1
-        %sh3 = arith.addi %ph3, %shift_h : index
-        %ch3 = arith.remui %sh3, %extent_h : index
-        %oh3 = arith.muli %ch3, %width : index
-        %pw0 = arith.addi %w0, %zero : index
-        %low0 = arith.cmpi uge, %pw0, %pad_w : index
-        %hiw0 = arith.cmpi ule, %pw0, %limit_w : index
-        %inw0 = arith.andi %low0, %hiw0 : i1
-        %sw0 = arith.addi %pw0, %shift_w : index
-        %cw0 = arith.remui %sw0, %extent_w : index
-        %pw1 = arith.addi %w0, %one : index
-        %low1 = arith.cmpi uge, %pw1, %pad_w : index
-        %hiw1 = arith.cmpi ule, %pw1, %limit_w : index
-        %inw1 = arith.andi %low1, %hiw1 : i1
-        %sw1 = arith.addi %pw1, %shift_w : index
-        %cw1 = arith.remui %sw1, %extent_w : index
-        %pw2 = arith.addi %w0, %two : index
-        %low2 = arith.cmpi uge, %pw2, %pad_w : index
-        %hiw2 = arith.cmpi ule, %pw2, %limit_w : index
-        %inw2 = arith.andi %low2, %hiw2 : i1
-        %sw2 = arith.addi %pw2, %shift_w : index
-        %cw2 = arith.remui %sw2, %extent_w : index
-        %pw3 = arith.addi %w0, %three : index
-        %low3 = arith.cmpi uge, %pw3, %pad_w : index
-        %hiw3 = arith.cmpi ule, %pw3, %limit_w : index
-        %inw3 = arith.andi %low3, %hiw3 : i1
-        %sw3 = arith.addi %pw3, %shift_w : index
-        %cw3 = arith.remui %sw3, %extent_w : index
-        %in00 = arith.andi %inh0, %inw0 : i1
-        %off00 = arith.addi %oh0, %cw0 : index
-        %in01 = arith.andi %inh0, %inw1 : i1
-        %off01 = arith.addi %oh0, %cw1 : index
-        %in02 = arith.andi %inh0, %inw2 : i1
-        %off02 = arith.addi %oh0, %cw2 : index
-        %in03 = arith.andi %inh0, %inw3 : i1
-        %off03 = arith.addi %oh0, %cw3 : index
-        %in10 = arith.andi %inh1, %inw0 : i1
-        %off10 = arith.addi %oh1, %cw0 : index
-        %in11 = arith.andi %inh1, %inw1 : i1
-        %off11 = arith.addi %oh1, %cw1 : index
-        %in12 = arith.andi %inh1, %inw2 : i1
-        %off12 = arith.addi %oh1, %cw2 : index
-        %in13 = arith.andi %inh1, %inw3 : i1
-        %off13 = arith.addi %oh1, %cw3 : index
-        %in20 = arith.andi %inh2, %inw0 : i1
-        %off20 = arith.addi %oh2, %cw0 : index
-        %in21 = arith.andi %inh2, %inw1 : i1
-        %off21 = arith.addi %oh2, %cw1 : index
-        %in22 = arith.andi %inh2, %inw2 : i1
-        %off22 = arith.addi %oh2, %cw2 : index
-        %in23 = arith.andi %inh2, %inw3 : i1
-        %off23 = arith.addi %oh2, %cw3 : index
-        %in30 = arith.andi %inh3, %inw0 : i1
-        %off30 = arith.addi %oh3, %cw0 : index
-        %in31 = arith.andi %inh3, %inw1 : i1
-        %off31 = arith.addi %oh3, %cw1 : index
-        %in32 = arith.andi %inh3, %inw2 : i1
-        %off32 = arith.addi %oh3, %cw2 : index
-        %in33 = arith.andi %inh3, %inw3 : i1
-        %off33 = arith.addi %oh3, %cw3 : index
-        %m00, %m01, %m02, %m03, %m10, %m11, %m12, %m13, %m20, %m21, %m22, %m23, %m30, %m31, %m32, %m33 = scf.for %ic = %zero to %in_channels step %one iter_args(%acc00 = %zero_float, %acc01 = %zero_float, %acc02 = %zero_float, %acc03 = %zero_float, %acc10 = %zero_float, %acc11 = %zero_float, %acc12 = %zero_float, %acc13 = %zero_float, %acc20 = %zero_float, %acc21 = %zero_float, %acc22 = %zero_float, %acc23 = %zero_float, %acc30 = %zero_float, %acc31 = %zero_float, %acc32 = %zero_float, %acc33 = %zero_float) -> (f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32) {
-          %xr = arith.muli %ic, %plane : index
-          %xb = arith.addi %base, %xr : index
-          %wr = arith.muli %ic, %weight_stride : index
-          %wb = arith.addi %weight_base, %wr : index
-          %a00 = arith.addi %xb, %off00 : index
-          %l00 = memref.load %input[%a00] : memref<2097152xf32>
-          %d00 = arith.select %in00, %l00, %zero_float : f32
-          %a01 = arith.addi %xb, %off01 : index
-          %l01 = memref.load %input[%a01] : memref<2097152xf32>
-          %d01 = arith.select %in01, %l01, %zero_float : f32
-          %a02 = arith.addi %xb, %off02 : index
-          %l02 = memref.load %input[%a02] : memref<2097152xf32>
-          %d02 = arith.select %in02, %l02, %zero_float : f32
-          %a03 = arith.addi %xb, %off03 : index
-          %l03 = memref.load %input[%a03] : memref<2097152xf32>
-          %d03 = arith.select %in03, %l03, %zero_float : f32
-          %a10 = arith.addi %xb, %off10 : index
-          %l10 = memref.load %input[%a10] : memref<2097152xf32>
-          %d10 = arith.select %in10, %l10, %zero_float : f32
-          %a11 = arith.addi %xb, %off11 : index
-          %l11 = memref.load %input[%a11] : memref<2097152xf32>
-          %d11 = arith.select %in11, %l11, %zero_float : f32
-          %a12 = arith.addi %xb, %off12 : index
-          %l12 = memref.load %input[%a12] : memref<2097152xf32>
-          %d12 = arith.select %in12, %l12, %zero_float : f32
-          %a13 = arith.addi %xb, %off13 : index
-          %l13 = memref.load %input[%a13] : memref<2097152xf32>
-          %d13 = arith.select %in13, %l13, %zero_float : f32
-          %a20 = arith.addi %xb, %off20 : index
-          %l20 = memref.load %input[%a20] : memref<2097152xf32>
-          %d20 = arith.select %in20, %l20, %zero_float : f32
-          %a21 = arith.addi %xb, %off21 : index
-          %l21 = memref.load %input[%a21] : memref<2097152xf32>
-          %d21 = arith.select %in21, %l21, %zero_float : f32
-          %a22 = arith.addi %xb, %off22 : index
-          %l22 = memref.load %input[%a22] : memref<2097152xf32>
-          %d22 = arith.select %in22, %l22, %zero_float : f32
-          %a23 = arith.addi %xb, %off23 : index
-          %l23 = memref.load %input[%a23] : memref<2097152xf32>
-          %d23 = arith.select %in23, %l23, %zero_float : f32
-          %a30 = arith.addi %xb, %off30 : index
-          %l30 = memref.load %input[%a30] : memref<2097152xf32>
-          %d30 = arith.select %in30, %l30, %zero_float : f32
-          %a31 = arith.addi %xb, %off31 : index
-          %l31 = memref.load %input[%a31] : memref<2097152xf32>
-          %d31 = arith.select %in31, %l31, %zero_float : f32
-          %a32 = arith.addi %xb, %off32 : index
-          %l32 = memref.load %input[%a32] : memref<2097152xf32>
-          %d32 = arith.select %in32, %l32, %zero_float : f32
-          %a33 = arith.addi %xb, %off33 : index
-          %l33 = memref.load %input[%a33] : memref<2097152xf32>
-          %d33 = arith.select %in33, %l33, %zero_float : f32
-          %s00 = arith.subf %d00, %d20 : f32
-          %s01 = arith.subf %d01, %d21 : f32
-          %s02 = arith.subf %d02, %d22 : f32
-          %s03 = arith.subf %d03, %d23 : f32
-          %s10 = arith.addf %d10, %d20 : f32
-          %s11 = arith.addf %d11, %d21 : f32
-          %s12 = arith.addf %d12, %d22 : f32
-          %s13 = arith.addf %d13, %d23 : f32
-          %s20 = arith.subf %d20, %d10 : f32
-          %s21 = arith.subf %d21, %d11 : f32
-          %s22 = arith.subf %d22, %d12 : f32
-          %s23 = arith.subf %d23, %d13 : f32
-          %s30 = arith.subf %d10, %d30 : f32
-          %s31 = arith.subf %d11, %d31 : f32
-          %s32 = arith.subf %d12, %d32 : f32
-          %s33 = arith.subf %d13, %d33 : f32
-          %v00 = arith.subf %s00, %s02 : f32
-          %v01 = arith.addf %s01, %s02 : f32
-          %v02 = arith.subf %s02, %s01 : f32
-          %v03 = arith.subf %s01, %s03 : f32
-          %v10 = arith.subf %s10, %s12 : f32
-          %v11 = arith.addf %s11, %s12 : f32
-          %v12 = arith.subf %s12, %s11 : f32
-          %v13 = arith.subf %s11, %s13 : f32
-          %v20 = arith.subf %s20, %s22 : f32
-          %v21 = arith.addf %s21, %s22 : f32
-          %v22 = arith.subf %s22, %s21 : f32
-          %v23 = arith.subf %s21, %s23 : f32
-          %v30 = arith.subf %s30, %s32 : f32
-          %v31 = arith.addf %s31, %s32 : f32
-          %v32 = arith.subf %s32, %s31 : f32
-          %v33 = arith.subf %s31, %s33 : f32
-          %ga00 = arith.addi %wb, %tap8 : index
-          %g00 = memref.load %weight[%ga00] : memref<2304xf32, strided<[1], offset: ?>>
-          %ga01 = arith.addi %wb, %tap7 : index
-          %g01 = memref.load %weight[%ga01] : memref<2304xf32, strided<[1], offset: ?>>
-          %ga02 = arith.addi %wb, %tap6 : index
-          %g02 = memref.load %weight[%ga02] : memref<2304xf32, strided<[1], offset: ?>>
-          %ga10 = arith.addi %wb, %tap5 : index
-          %g10 = memref.load %weight[%ga10] : memref<2304xf32, strided<[1], offset: ?>>
-          %ga11 = arith.addi %wb, %tap4 : index
-          %g11 = memref.load %weight[%ga11] : memref<2304xf32, strided<[1], offset: ?>>
-          %ga12 = arith.addi %wb, %three : index
-          %g12 = memref.load %weight[%ga12] : memref<2304xf32, strided<[1], offset: ?>>
-          %ga20 = arith.addi %wb, %two : index
-          %g20 = memref.load %weight[%ga20] : memref<2304xf32, strided<[1], offset: ?>>
-          %ga21 = arith.addi %wb, %one : index
-          %g21 = memref.load %weight[%ga21] : memref<2304xf32, strided<[1], offset: ?>>
-          %ga22 = arith.addi %wb, %zero : index
-          %g22 = memref.load %weight[%ga22] : memref<2304xf32, strided<[1], offset: ?>>
-          %te0 = arith.addf %g00, %g20 : f32
-          %tf10 = arith.addf %te0, %g10 : f32
-          %t10 = arith.mulf %tf10, %half : f32
-          %tf20 = arith.subf %te0, %g10 : f32
-          %t20 = arith.mulf %tf20, %half : f32
-          %te1 = arith.addf %g01, %g21 : f32
-          %tf11 = arith.addf %te1, %g11 : f32
-          %t11 = arith.mulf %tf11, %half : f32
-          %tf21 = arith.subf %te1, %g11 : f32
-          %t21 = arith.mulf %tf21, %half : f32
-          %te2 = arith.addf %g02, %g22 : f32
-          %tf12 = arith.addf %te2, %g12 : f32
-          %t12 = arith.mulf %tf12, %half : f32
-          %tf22 = arith.subf %te2, %g12 : f32
-          %t22 = arith.mulf %tf22, %half : f32
-          %ue0 = arith.addf %g00, %g02 : f32
-          %uf01 = arith.addf %ue0, %g01 : f32
-          %u01 = arith.mulf %uf01, %half : f32
-          %uf02 = arith.subf %ue0, %g01 : f32
-          %u02 = arith.mulf %uf02, %half : f32
-          %ue1 = arith.addf %t10, %t12 : f32
-          %uf11 = arith.addf %ue1, %t11 : f32
-          %u11 = arith.mulf %uf11, %half : f32
-          %uf12 = arith.subf %ue1, %t11 : f32
-          %u12 = arith.mulf %uf12, %half : f32
-          %ue2 = arith.addf %t20, %t22 : f32
-          %uf21 = arith.addf %ue2, %t21 : f32
-          %u21 = arith.mulf %uf21, %half : f32
-          %uf22 = arith.subf %ue2, %t21 : f32
-          %u22 = arith.mulf %uf22, %half : f32
-          %ue3 = arith.addf %g20, %g22 : f32
-          %uf31 = arith.addf %ue3, %g21 : f32
-          %u31 = arith.mulf %uf31, %half : f32
-          %uf32 = arith.subf %ue3, %g21 : f32
-          %u32 = arith.mulf %uf32, %half : f32
-          %n00 = math.fma %v00, %g00, %acc00 : f32
-          %n01 = math.fma %v01, %u01, %acc01 : f32
-          %n02 = math.fma %v02, %u02, %acc02 : f32
-          %n03 = math.fma %v03, %g02, %acc03 : f32
-          %n10 = math.fma %v10, %t10, %acc10 : f32
-          %n11 = math.fma %v11, %u11, %acc11 : f32
-          %n12 = math.fma %v12, %u12, %acc12 : f32
-          %n13 = math.fma %v13, %t12, %acc13 : f32
-          %n20 = math.fma %v20, %t20, %acc20 : f32
-          %n21 = math.fma %v21, %u21, %acc21 : f32
-          %n22 = math.fma %v22, %u22, %acc22 : f32
-          %n23 = math.fma %v23, %t22, %acc23 : f32
-          %n30 = math.fma %v30, %g20, %acc30 : f32
-          %n31 = math.fma %v31, %u31, %acc31 : f32
-          %n32 = math.fma %v32, %u32, %acc32 : f32
-          %n33 = math.fma %v33, %g22, %acc33 : f32
-          scf.yield %n00, %n01, %n02, %n03, %n10, %n11, %n12, %n13, %n20, %n21, %n22, %n23, %n30, %n31, %n32, %n33 : f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32
+        %sum = scf.for %t = %zero to %terms step %one iter_args(%acc = %zero_float) -> (f32) {
+          %ic = arith.divui %t, %taps : index
+          %tap = arith.remui %t, %taps : index
+          %row = arith.muli %ic, %plane : index
+          %kw = arith.remui %tap, %kernel_w : index
+          %kh = arith.divui %tap, %kernel_w : index
+          %ow = arith.remui %position, %out_w : index
+          %oh = arith.divui %position, %out_w : index
+          %padded_h = arith.addi %oh, %kh : index
+          %low_h = arith.cmpi uge, %padded_h, %pad_h : index
+          %high_h = arith.cmpi ule, %padded_h, %limit_h : index
+          %inside_h = arith.andi %low_h, %high_h : i1
+          %shifted_h = arith.addi %padded_h, %shift_h : index
+          %ch = arith.remui %shifted_h, %extent_h : index
+          %padded_w = arith.addi %ow, %kw : index
+          %low_w = arith.cmpi uge, %padded_w, %pad_w : index
+          %high_w = arith.cmpi ule, %padded_w, %limit_w : index
+          %inside_w = arith.andi %low_w, %high_w : i1
+          %shifted_w = arith.addi %padded_w, %shift_w : index
+          %cw = arith.remui %shifted_w, %extent_w : index
+          %inside = arith.andi %inside_h, %inside_w : i1
+          %offset_h = arith.muli %ch, %stride_h : index
+          %column = arith.addi %offset_h, %cw : index
+          %local = arith.addi %row, %column : index
+          %address = arith.addi %base, %local : index
+          %x = memref.load %input[%address] : memref<2097152xf32>
+          %weight_index = arith.addi %weight_base, %t : index
+          %w = memref.load %weight[%weight_index] : memref<4608xf32>
+          %wb = arith.bitcast %w : f32 to i32
+          %wm = arith.andi %wb, %magnitude : i32
+          %wn = arith.cmpi ugt, %wm, %infinity : i32
+          %wa = arith.addi %wb, %half : i32
+          %wk = arith.andi %wa, %keep : i32
+          %ws = arith.select %wn, %canonical, %wk : i32
+          %wr = arith.bitcast %ws : i32 to f32
+          %xb = arith.bitcast %x : f32 to i32
+          %xm = arith.andi %xb, %magnitude : i32
+          %xn = arith.cmpi ugt, %xm, %infinity : i32
+          %xa = arith.addi %xb, %half : i32
+          %xk = arith.andi %xa, %keep : i32
+          %xs = arith.select %xn, %canonical, %xk : i32
+          %xr = arith.bitcast %xs : i32 to f32
+          %product = math.fma %wr, %xr, %acc : f32
+          %next = arith.select %inside, %product, %acc : f32
+          scf.yield %next : f32
         } {kcert.id = "k"}
-        %r0e0 = arith.addf %m00, %m10 : f32
-        %r00 = arith.addf %r0e0, %m20 : f32
-        %r1e0 = arith.subf %m10, %m20 : f32
-        %r10 = arith.subf %r1e0, %m30 : f32
-        %r0e1 = arith.addf %m01, %m11 : f32
-        %r01 = arith.addf %r0e1, %m21 : f32
-        %r1e1 = arith.subf %m11, %m21 : f32
-        %r11 = arith.subf %r1e1, %m31 : f32
-        %r0e2 = arith.addf %m02, %m12 : f32
-        %r02 = arith.addf %r0e2, %m22 : f32
-        %r1e2 = arith.subf %m12, %m22 : f32
-        %r12 = arith.subf %r1e2, %m32 : f32
-        %r0e3 = arith.addf %m03, %m13 : f32
-        %r03 = arith.addf %r0e3, %m23 : f32
-        %r1e3 = arith.subf %m13, %m23 : f32
-        %r13 = arith.subf %r1e3, %m33 : f32
-        %y00e = arith.addf %r00, %r01 : f32
-        %y00 = arith.addf %y00e, %r02 : f32
-        %y01e = arith.subf %r01, %r02 : f32
-        %y01 = arith.subf %y01e, %r03 : f32
-        %y10e = arith.addf %r10, %r11 : f32
-        %y10 = arith.addf %y10e, %r12 : f32
-        %y11e = arith.subf %r11, %r12 : f32
-        %y11 = arith.subf %y11e, %r13 : f32
-        %pr = arith.remui %oh, %two : index
-        %qr = arith.remui %ow, %two : index
-        %p0 = arith.cmpi eq, %pr, %zero : index
-        %q0 = arith.cmpi eq, %qr, %zero : index
-        %yr0 = arith.select %q0, %y00, %y01 : f32
-        %yr1 = arith.select %q0, %y10, %y11 : f32
-        %y = arith.select %p0, %yr0, %yr1 : f32
         %out_index = arith.addi %out_base, %position : index
-        memref.store %y, %output[%out_index] : memref<8388608xf32, strided<[1], offset: ?>>
+        memref.store %sum, %output[%out_index] : memref<16777216xf32>
       } {kcert.id = "col"}
     } {kcert.id = "row"}
     return
   }
 
-  func.func @conv_winograd_gather(%y: memref<16777216xf32>, %out: memref<16777216xf32>, %bias: memref<64xf32>, %count: index) {
+  func.func @conv_epilogue(%output: memref<16777216xf32>, %bias: memref<64xf32>, %count: index) {
     %zero = arith.constant 0 : index
     %one = arith.constant 1 : index
-    %c512 = arith.constant 512 : index
-    %c64 = arith.constant 64 : index
-    %c32 = arith.constant 32 : index
-    %c256 = arith.constant 256 : index
     %c32768 = arith.constant 32768 : index
+    %c64 = arith.constant 64 : index
     scf.for %i = %zero to %count step %one {
-      %ow = arith.remui %i, %c512 : index
-      %r1 = arith.divui %i, %c512 : index
-      %oh = arith.remui %r1, %c64 : index
-      %r2 = arith.divui %r1, %c64 : index
-      %channel = arith.remui %r2, %c64 : index
-      %b = arith.divui %r2, %c64 : index
-      %s = arith.divui %channel, %c32 : index
-      %o = arith.remui %channel, %c32 : index
-      %q0 = arith.muli %s, %c256 : index
-      %q1 = arith.muli %b, %c32 : index
-      %q2 = arith.addi %q0, %q1 : index
-      %row = arith.addi %q2, %o : index
-      %p0 = arith.muli %row, %c32768 : index
-      %p1 = arith.muli %oh, %c512 : index
-      %p2 = arith.addi %p0, %p1 : index
-      %src = arith.addi %p2, %ow : index
-      %v = memref.load %y[%src] : memref<16777216xf32>
+      %v = memref.load %output[%i] : memref<16777216xf32>
+      %plane = arith.divui %i, %c32768 : index
+      %channel = arith.remui %plane, %c64 : index
       %bv = memref.load %bias[%channel] : memref<64xf32>
       %biased = arith.addf %v, %bv : f32
-      memref.store %biased, %out[%i] : memref<16777216xf32>
+      memref.store %biased, %output[%i] : memref<16777216xf32>
     } {kcert.id = "elem"}
     return
   }
@@ -1561,7 +1247,7 @@ module attributes {kcert.schema = "kcert.program/v1"} {
     return
   }
 
-  func.func @conv2d(%input: memref<16777216xf32>, %weight: memref<36864xf32>, %output: memref<16777216xf32>, %rows: index) {
+  func.func @conv2d_0(%input: memref<16777216xf32>, %weight: memref<36864xf32>, %output: memref<16777216xf32>, %rows: index) {
     %zero = arith.constant 0 : index
     %one = arith.constant 1 : index
     %out_channels = arith.constant 64 : index
@@ -1644,22 +1330,6 @@ module attributes {kcert.schema = "kcert.program/v1"} {
         memref.store %sum, %output[%out_index] : memref<16777216xf32>
       } {kcert.id = "col"}
     } {kcert.id = "row"}
-    return
-  }
-
-  func.func @conv_epilogue(%output: memref<16777216xf32>, %bias: memref<64xf32>, %count: index) {
-    %zero = arith.constant 0 : index
-    %one = arith.constant 1 : index
-    %c32768 = arith.constant 32768 : index
-    %c64 = arith.constant 64 : index
-    scf.for %i = %zero to %count step %one {
-      %v = memref.load %output[%i] : memref<16777216xf32>
-      %plane = arith.divui %i, %c32768 : index
-      %channel = arith.remui %plane, %c64 : index
-      %bv = memref.load %bias[%channel] : memref<64xf32>
-      %biased = arith.addf %v, %bv : f32
-      memref.store %biased, %output[%i] : memref<16777216xf32>
-    } {kcert.id = "elem"}
     return
   }
 
@@ -2287,49 +1957,18 @@ module attributes {kcert.schema = "kcert.program/v1"} {
     return
   }
 
-  func.func @conv_winograd_weight_0(%input: memref<73728xf32>, %output: memref<73728xf32>, %count: index) {
+  func.func @conv2d_1(%input: memref<4194304xf32>, %weight: memref<73728xf32>, %output: memref<8388608xf32>, %rows: index) {
     %zero = arith.constant 0 : index
     %one = arith.constant 1 : index
-    %c32 = arith.constant 32 : index
-    %c9 = arith.constant 9 : index
-    %c64 = arith.constant 64 : index
-    %c8 = arith.constant 8 : index
-    scf.for %i = %zero to %count step %one {
-      %t = arith.remui %i, %c9 : index
-      %r1 = arith.divui %i, %c9 : index
-      %o = arith.remui %r1, %c32 : index
-      %r2 = arith.divui %r1, %c32 : index
-      %icl = arith.remui %r2, %c64 : index
-      %s = arith.divui %r2, %c64 : index
-      %oc0 = arith.muli %s, %c32 : index
-      %oc = arith.addi %oc0, %o : index
-      %a0 = arith.muli %oc, %c64 : index
-      %a1 = arith.addi %a0, %icl : index
-      %a2 = arith.muli %a1, %c9 : index
-      %t1 = arith.addi %t, %one : index
-      %t8 = arith.muli %t1, %c8 : index
-      %ft = arith.remui %t8, %c9 : index
-      %src = arith.addi %a2, %ft : index
-      %v = memref.load %input[%src] : memref<73728xf32>
-      memref.store %v, %output[%i] : memref<73728xf32>
-    } {kcert.id = "elem"}
-    return
-  }
-
-  func.func @conv_transpose2d_winograd_0(%input: memref<4194304xf32>, %weight: memref<18432xf32, strided<[1], offset: ?>>, %output: memref<2097152xf32, strided<[1], offset: ?>>, %rows: index) {
-    %zero = arith.constant 0 : index
-    %one = arith.constant 1 : index
-    %two = arith.constant 2 : index
-    %three = arith.constant 3 : index
-    %out_channels = arith.constant 32 : index
-    %in_channels = arith.constant 64 : index
+    %out_channels = arith.constant 128 : index
     %plane = arith.constant 8192 : index
-    %width = arith.constant 256 : index
     %batch_stride = arith.constant 524288 : index
     %out_length = arith.constant 8192 : index
-    %out_w = arith.constant 256 : index
+    %terms = arith.constant 576 : index
     %taps = arith.constant 9 : index
-    %weight_stride = arith.constant 288 : index
+    %kernel_w = arith.constant 3 : index
+    %out_w = arith.constant 256 : index
+    %stride_h = arith.constant 256 : index
     %pad_h = arith.constant 1 : index
     %limit_h = arith.constant 32 : index
     %extent_h = arith.constant 32 : index
@@ -2338,332 +1977,84 @@ module attributes {kcert.schema = "kcert.program/v1"} {
     %limit_w = arith.constant 256 : index
     %extent_w = arith.constant 256 : index
     %shift_w = arith.constant 255 : index
-    %tap4 = arith.constant 4 : index
-    %tap5 = arith.constant 5 : index
-    %tap6 = arith.constant 6 : index
-    %tap7 = arith.constant 7 : index
-    %tap8 = arith.constant 8 : index
     %zero_float = arith.constant 0.0 : f32
-    %half = arith.constant 0.5 : f32
+    %magnitude = arith.constant 2147483647 : i32
+    %infinity = arith.constant 2139095040 : i32
+    %half = arith.constant 4096 : i32
+    %keep = arith.constant -8192 : i32
+    %canonical = arith.constant 2143289344 : i32
     scf.for %r = %zero to %rows step %one {
       %batch = arith.divui %r, %out_channels : index
       %channel = arith.remui %r, %out_channels : index
       %base = arith.muli %batch, %batch_stride : index
-      %weight_base = arith.muli %channel, %taps : index
+      %weight_base = arith.muli %channel, %terms : index
       %out_base = arith.muli %r, %out_length : index
       scf.for %position = %zero to %out_length step %one {
-        %ow = arith.remui %position, %out_w : index
-        %oh = arith.divui %position, %out_w : index
-        %th = arith.divui %oh, %two : index
-        %h0 = arith.muli %th, %two : index
-        %tw = arith.divui %ow, %two : index
-        %w0 = arith.muli %tw, %two : index
-        %ph0 = arith.addi %h0, %zero : index
-        %loh0 = arith.cmpi uge, %ph0, %pad_h : index
-        %hih0 = arith.cmpi ule, %ph0, %limit_h : index
-        %inh0 = arith.andi %loh0, %hih0 : i1
-        %sh0 = arith.addi %ph0, %shift_h : index
-        %ch0 = arith.remui %sh0, %extent_h : index
-        %oh0 = arith.muli %ch0, %width : index
-        %ph1 = arith.addi %h0, %one : index
-        %loh1 = arith.cmpi uge, %ph1, %pad_h : index
-        %hih1 = arith.cmpi ule, %ph1, %limit_h : index
-        %inh1 = arith.andi %loh1, %hih1 : i1
-        %sh1 = arith.addi %ph1, %shift_h : index
-        %ch1 = arith.remui %sh1, %extent_h : index
-        %oh1 = arith.muli %ch1, %width : index
-        %ph2 = arith.addi %h0, %two : index
-        %loh2 = arith.cmpi uge, %ph2, %pad_h : index
-        %hih2 = arith.cmpi ule, %ph2, %limit_h : index
-        %inh2 = arith.andi %loh2, %hih2 : i1
-        %sh2 = arith.addi %ph2, %shift_h : index
-        %ch2 = arith.remui %sh2, %extent_h : index
-        %oh2 = arith.muli %ch2, %width : index
-        %ph3 = arith.addi %h0, %three : index
-        %loh3 = arith.cmpi uge, %ph3, %pad_h : index
-        %hih3 = arith.cmpi ule, %ph3, %limit_h : index
-        %inh3 = arith.andi %loh3, %hih3 : i1
-        %sh3 = arith.addi %ph3, %shift_h : index
-        %ch3 = arith.remui %sh3, %extent_h : index
-        %oh3 = arith.muli %ch3, %width : index
-        %pw0 = arith.addi %w0, %zero : index
-        %low0 = arith.cmpi uge, %pw0, %pad_w : index
-        %hiw0 = arith.cmpi ule, %pw0, %limit_w : index
-        %inw0 = arith.andi %low0, %hiw0 : i1
-        %sw0 = arith.addi %pw0, %shift_w : index
-        %cw0 = arith.remui %sw0, %extent_w : index
-        %pw1 = arith.addi %w0, %one : index
-        %low1 = arith.cmpi uge, %pw1, %pad_w : index
-        %hiw1 = arith.cmpi ule, %pw1, %limit_w : index
-        %inw1 = arith.andi %low1, %hiw1 : i1
-        %sw1 = arith.addi %pw1, %shift_w : index
-        %cw1 = arith.remui %sw1, %extent_w : index
-        %pw2 = arith.addi %w0, %two : index
-        %low2 = arith.cmpi uge, %pw2, %pad_w : index
-        %hiw2 = arith.cmpi ule, %pw2, %limit_w : index
-        %inw2 = arith.andi %low2, %hiw2 : i1
-        %sw2 = arith.addi %pw2, %shift_w : index
-        %cw2 = arith.remui %sw2, %extent_w : index
-        %pw3 = arith.addi %w0, %three : index
-        %low3 = arith.cmpi uge, %pw3, %pad_w : index
-        %hiw3 = arith.cmpi ule, %pw3, %limit_w : index
-        %inw3 = arith.andi %low3, %hiw3 : i1
-        %sw3 = arith.addi %pw3, %shift_w : index
-        %cw3 = arith.remui %sw3, %extent_w : index
-        %in00 = arith.andi %inh0, %inw0 : i1
-        %off00 = arith.addi %oh0, %cw0 : index
-        %in01 = arith.andi %inh0, %inw1 : i1
-        %off01 = arith.addi %oh0, %cw1 : index
-        %in02 = arith.andi %inh0, %inw2 : i1
-        %off02 = arith.addi %oh0, %cw2 : index
-        %in03 = arith.andi %inh0, %inw3 : i1
-        %off03 = arith.addi %oh0, %cw3 : index
-        %in10 = arith.andi %inh1, %inw0 : i1
-        %off10 = arith.addi %oh1, %cw0 : index
-        %in11 = arith.andi %inh1, %inw1 : i1
-        %off11 = arith.addi %oh1, %cw1 : index
-        %in12 = arith.andi %inh1, %inw2 : i1
-        %off12 = arith.addi %oh1, %cw2 : index
-        %in13 = arith.andi %inh1, %inw3 : i1
-        %off13 = arith.addi %oh1, %cw3 : index
-        %in20 = arith.andi %inh2, %inw0 : i1
-        %off20 = arith.addi %oh2, %cw0 : index
-        %in21 = arith.andi %inh2, %inw1 : i1
-        %off21 = arith.addi %oh2, %cw1 : index
-        %in22 = arith.andi %inh2, %inw2 : i1
-        %off22 = arith.addi %oh2, %cw2 : index
-        %in23 = arith.andi %inh2, %inw3 : i1
-        %off23 = arith.addi %oh2, %cw3 : index
-        %in30 = arith.andi %inh3, %inw0 : i1
-        %off30 = arith.addi %oh3, %cw0 : index
-        %in31 = arith.andi %inh3, %inw1 : i1
-        %off31 = arith.addi %oh3, %cw1 : index
-        %in32 = arith.andi %inh3, %inw2 : i1
-        %off32 = arith.addi %oh3, %cw2 : index
-        %in33 = arith.andi %inh3, %inw3 : i1
-        %off33 = arith.addi %oh3, %cw3 : index
-        %m00, %m01, %m02, %m03, %m10, %m11, %m12, %m13, %m20, %m21, %m22, %m23, %m30, %m31, %m32, %m33 = scf.for %ic = %zero to %in_channels step %one iter_args(%acc00 = %zero_float, %acc01 = %zero_float, %acc02 = %zero_float, %acc03 = %zero_float, %acc10 = %zero_float, %acc11 = %zero_float, %acc12 = %zero_float, %acc13 = %zero_float, %acc20 = %zero_float, %acc21 = %zero_float, %acc22 = %zero_float, %acc23 = %zero_float, %acc30 = %zero_float, %acc31 = %zero_float, %acc32 = %zero_float, %acc33 = %zero_float) -> (f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32) {
-          %xr = arith.muli %ic, %plane : index
-          %xb = arith.addi %base, %xr : index
-          %wr = arith.muli %ic, %weight_stride : index
-          %wb = arith.addi %weight_base, %wr : index
-          %a00 = arith.addi %xb, %off00 : index
-          %l00 = memref.load %input[%a00] : memref<4194304xf32>
-          %d00 = arith.select %in00, %l00, %zero_float : f32
-          %a01 = arith.addi %xb, %off01 : index
-          %l01 = memref.load %input[%a01] : memref<4194304xf32>
-          %d01 = arith.select %in01, %l01, %zero_float : f32
-          %a02 = arith.addi %xb, %off02 : index
-          %l02 = memref.load %input[%a02] : memref<4194304xf32>
-          %d02 = arith.select %in02, %l02, %zero_float : f32
-          %a03 = arith.addi %xb, %off03 : index
-          %l03 = memref.load %input[%a03] : memref<4194304xf32>
-          %d03 = arith.select %in03, %l03, %zero_float : f32
-          %a10 = arith.addi %xb, %off10 : index
-          %l10 = memref.load %input[%a10] : memref<4194304xf32>
-          %d10 = arith.select %in10, %l10, %zero_float : f32
-          %a11 = arith.addi %xb, %off11 : index
-          %l11 = memref.load %input[%a11] : memref<4194304xf32>
-          %d11 = arith.select %in11, %l11, %zero_float : f32
-          %a12 = arith.addi %xb, %off12 : index
-          %l12 = memref.load %input[%a12] : memref<4194304xf32>
-          %d12 = arith.select %in12, %l12, %zero_float : f32
-          %a13 = arith.addi %xb, %off13 : index
-          %l13 = memref.load %input[%a13] : memref<4194304xf32>
-          %d13 = arith.select %in13, %l13, %zero_float : f32
-          %a20 = arith.addi %xb, %off20 : index
-          %l20 = memref.load %input[%a20] : memref<4194304xf32>
-          %d20 = arith.select %in20, %l20, %zero_float : f32
-          %a21 = arith.addi %xb, %off21 : index
-          %l21 = memref.load %input[%a21] : memref<4194304xf32>
-          %d21 = arith.select %in21, %l21, %zero_float : f32
-          %a22 = arith.addi %xb, %off22 : index
-          %l22 = memref.load %input[%a22] : memref<4194304xf32>
-          %d22 = arith.select %in22, %l22, %zero_float : f32
-          %a23 = arith.addi %xb, %off23 : index
-          %l23 = memref.load %input[%a23] : memref<4194304xf32>
-          %d23 = arith.select %in23, %l23, %zero_float : f32
-          %a30 = arith.addi %xb, %off30 : index
-          %l30 = memref.load %input[%a30] : memref<4194304xf32>
-          %d30 = arith.select %in30, %l30, %zero_float : f32
-          %a31 = arith.addi %xb, %off31 : index
-          %l31 = memref.load %input[%a31] : memref<4194304xf32>
-          %d31 = arith.select %in31, %l31, %zero_float : f32
-          %a32 = arith.addi %xb, %off32 : index
-          %l32 = memref.load %input[%a32] : memref<4194304xf32>
-          %d32 = arith.select %in32, %l32, %zero_float : f32
-          %a33 = arith.addi %xb, %off33 : index
-          %l33 = memref.load %input[%a33] : memref<4194304xf32>
-          %d33 = arith.select %in33, %l33, %zero_float : f32
-          %s00 = arith.subf %d00, %d20 : f32
-          %s01 = arith.subf %d01, %d21 : f32
-          %s02 = arith.subf %d02, %d22 : f32
-          %s03 = arith.subf %d03, %d23 : f32
-          %s10 = arith.addf %d10, %d20 : f32
-          %s11 = arith.addf %d11, %d21 : f32
-          %s12 = arith.addf %d12, %d22 : f32
-          %s13 = arith.addf %d13, %d23 : f32
-          %s20 = arith.subf %d20, %d10 : f32
-          %s21 = arith.subf %d21, %d11 : f32
-          %s22 = arith.subf %d22, %d12 : f32
-          %s23 = arith.subf %d23, %d13 : f32
-          %s30 = arith.subf %d10, %d30 : f32
-          %s31 = arith.subf %d11, %d31 : f32
-          %s32 = arith.subf %d12, %d32 : f32
-          %s33 = arith.subf %d13, %d33 : f32
-          %v00 = arith.subf %s00, %s02 : f32
-          %v01 = arith.addf %s01, %s02 : f32
-          %v02 = arith.subf %s02, %s01 : f32
-          %v03 = arith.subf %s01, %s03 : f32
-          %v10 = arith.subf %s10, %s12 : f32
-          %v11 = arith.addf %s11, %s12 : f32
-          %v12 = arith.subf %s12, %s11 : f32
-          %v13 = arith.subf %s11, %s13 : f32
-          %v20 = arith.subf %s20, %s22 : f32
-          %v21 = arith.addf %s21, %s22 : f32
-          %v22 = arith.subf %s22, %s21 : f32
-          %v23 = arith.subf %s21, %s23 : f32
-          %v30 = arith.subf %s30, %s32 : f32
-          %v31 = arith.addf %s31, %s32 : f32
-          %v32 = arith.subf %s32, %s31 : f32
-          %v33 = arith.subf %s31, %s33 : f32
-          %ga00 = arith.addi %wb, %tap8 : index
-          %g00 = memref.load %weight[%ga00] : memref<18432xf32, strided<[1], offset: ?>>
-          %ga01 = arith.addi %wb, %tap7 : index
-          %g01 = memref.load %weight[%ga01] : memref<18432xf32, strided<[1], offset: ?>>
-          %ga02 = arith.addi %wb, %tap6 : index
-          %g02 = memref.load %weight[%ga02] : memref<18432xf32, strided<[1], offset: ?>>
-          %ga10 = arith.addi %wb, %tap5 : index
-          %g10 = memref.load %weight[%ga10] : memref<18432xf32, strided<[1], offset: ?>>
-          %ga11 = arith.addi %wb, %tap4 : index
-          %g11 = memref.load %weight[%ga11] : memref<18432xf32, strided<[1], offset: ?>>
-          %ga12 = arith.addi %wb, %three : index
-          %g12 = memref.load %weight[%ga12] : memref<18432xf32, strided<[1], offset: ?>>
-          %ga20 = arith.addi %wb, %two : index
-          %g20 = memref.load %weight[%ga20] : memref<18432xf32, strided<[1], offset: ?>>
-          %ga21 = arith.addi %wb, %one : index
-          %g21 = memref.load %weight[%ga21] : memref<18432xf32, strided<[1], offset: ?>>
-          %ga22 = arith.addi %wb, %zero : index
-          %g22 = memref.load %weight[%ga22] : memref<18432xf32, strided<[1], offset: ?>>
-          %te0 = arith.addf %g00, %g20 : f32
-          %tf10 = arith.addf %te0, %g10 : f32
-          %t10 = arith.mulf %tf10, %half : f32
-          %tf20 = arith.subf %te0, %g10 : f32
-          %t20 = arith.mulf %tf20, %half : f32
-          %te1 = arith.addf %g01, %g21 : f32
-          %tf11 = arith.addf %te1, %g11 : f32
-          %t11 = arith.mulf %tf11, %half : f32
-          %tf21 = arith.subf %te1, %g11 : f32
-          %t21 = arith.mulf %tf21, %half : f32
-          %te2 = arith.addf %g02, %g22 : f32
-          %tf12 = arith.addf %te2, %g12 : f32
-          %t12 = arith.mulf %tf12, %half : f32
-          %tf22 = arith.subf %te2, %g12 : f32
-          %t22 = arith.mulf %tf22, %half : f32
-          %ue0 = arith.addf %g00, %g02 : f32
-          %uf01 = arith.addf %ue0, %g01 : f32
-          %u01 = arith.mulf %uf01, %half : f32
-          %uf02 = arith.subf %ue0, %g01 : f32
-          %u02 = arith.mulf %uf02, %half : f32
-          %ue1 = arith.addf %t10, %t12 : f32
-          %uf11 = arith.addf %ue1, %t11 : f32
-          %u11 = arith.mulf %uf11, %half : f32
-          %uf12 = arith.subf %ue1, %t11 : f32
-          %u12 = arith.mulf %uf12, %half : f32
-          %ue2 = arith.addf %t20, %t22 : f32
-          %uf21 = arith.addf %ue2, %t21 : f32
-          %u21 = arith.mulf %uf21, %half : f32
-          %uf22 = arith.subf %ue2, %t21 : f32
-          %u22 = arith.mulf %uf22, %half : f32
-          %ue3 = arith.addf %g20, %g22 : f32
-          %uf31 = arith.addf %ue3, %g21 : f32
-          %u31 = arith.mulf %uf31, %half : f32
-          %uf32 = arith.subf %ue3, %g21 : f32
-          %u32 = arith.mulf %uf32, %half : f32
-          %n00 = math.fma %v00, %g00, %acc00 : f32
-          %n01 = math.fma %v01, %u01, %acc01 : f32
-          %n02 = math.fma %v02, %u02, %acc02 : f32
-          %n03 = math.fma %v03, %g02, %acc03 : f32
-          %n10 = math.fma %v10, %t10, %acc10 : f32
-          %n11 = math.fma %v11, %u11, %acc11 : f32
-          %n12 = math.fma %v12, %u12, %acc12 : f32
-          %n13 = math.fma %v13, %t12, %acc13 : f32
-          %n20 = math.fma %v20, %t20, %acc20 : f32
-          %n21 = math.fma %v21, %u21, %acc21 : f32
-          %n22 = math.fma %v22, %u22, %acc22 : f32
-          %n23 = math.fma %v23, %t22, %acc23 : f32
-          %n30 = math.fma %v30, %g20, %acc30 : f32
-          %n31 = math.fma %v31, %u31, %acc31 : f32
-          %n32 = math.fma %v32, %u32, %acc32 : f32
-          %n33 = math.fma %v33, %g22, %acc33 : f32
-          scf.yield %n00, %n01, %n02, %n03, %n10, %n11, %n12, %n13, %n20, %n21, %n22, %n23, %n30, %n31, %n32, %n33 : f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32
+        %sum = scf.for %t = %zero to %terms step %one iter_args(%acc = %zero_float) -> (f32) {
+          %ic = arith.divui %t, %taps : index
+          %tap = arith.remui %t, %taps : index
+          %row = arith.muli %ic, %plane : index
+          %kw = arith.remui %tap, %kernel_w : index
+          %kh = arith.divui %tap, %kernel_w : index
+          %ow = arith.remui %position, %out_w : index
+          %oh = arith.divui %position, %out_w : index
+          %padded_h = arith.addi %oh, %kh : index
+          %low_h = arith.cmpi uge, %padded_h, %pad_h : index
+          %high_h = arith.cmpi ule, %padded_h, %limit_h : index
+          %inside_h = arith.andi %low_h, %high_h : i1
+          %shifted_h = arith.addi %padded_h, %shift_h : index
+          %ch = arith.remui %shifted_h, %extent_h : index
+          %padded_w = arith.addi %ow, %kw : index
+          %low_w = arith.cmpi uge, %padded_w, %pad_w : index
+          %high_w = arith.cmpi ule, %padded_w, %limit_w : index
+          %inside_w = arith.andi %low_w, %high_w : i1
+          %shifted_w = arith.addi %padded_w, %shift_w : index
+          %cw = arith.remui %shifted_w, %extent_w : index
+          %inside = arith.andi %inside_h, %inside_w : i1
+          %offset_h = arith.muli %ch, %stride_h : index
+          %column = arith.addi %offset_h, %cw : index
+          %local = arith.addi %row, %column : index
+          %address = arith.addi %base, %local : index
+          %x = memref.load %input[%address] : memref<4194304xf32>
+          %weight_index = arith.addi %weight_base, %t : index
+          %w = memref.load %weight[%weight_index] : memref<73728xf32>
+          %wb = arith.bitcast %w : f32 to i32
+          %wm = arith.andi %wb, %magnitude : i32
+          %wn = arith.cmpi ugt, %wm, %infinity : i32
+          %wa = arith.addi %wb, %half : i32
+          %wk = arith.andi %wa, %keep : i32
+          %ws = arith.select %wn, %canonical, %wk : i32
+          %wr = arith.bitcast %ws : i32 to f32
+          %xb = arith.bitcast %x : f32 to i32
+          %xm = arith.andi %xb, %magnitude : i32
+          %xn = arith.cmpi ugt, %xm, %infinity : i32
+          %xa = arith.addi %xb, %half : i32
+          %xk = arith.andi %xa, %keep : i32
+          %xs = arith.select %xn, %canonical, %xk : i32
+          %xr = arith.bitcast %xs : i32 to f32
+          %product = math.fma %wr, %xr, %acc : f32
+          %next = arith.select %inside, %product, %acc : f32
+          scf.yield %next : f32
         } {kcert.id = "k"}
-        %r0e0 = arith.addf %m00, %m10 : f32
-        %r00 = arith.addf %r0e0, %m20 : f32
-        %r1e0 = arith.subf %m10, %m20 : f32
-        %r10 = arith.subf %r1e0, %m30 : f32
-        %r0e1 = arith.addf %m01, %m11 : f32
-        %r01 = arith.addf %r0e1, %m21 : f32
-        %r1e1 = arith.subf %m11, %m21 : f32
-        %r11 = arith.subf %r1e1, %m31 : f32
-        %r0e2 = arith.addf %m02, %m12 : f32
-        %r02 = arith.addf %r0e2, %m22 : f32
-        %r1e2 = arith.subf %m12, %m22 : f32
-        %r12 = arith.subf %r1e2, %m32 : f32
-        %r0e3 = arith.addf %m03, %m13 : f32
-        %r03 = arith.addf %r0e3, %m23 : f32
-        %r1e3 = arith.subf %m13, %m23 : f32
-        %r13 = arith.subf %r1e3, %m33 : f32
-        %y00e = arith.addf %r00, %r01 : f32
-        %y00 = arith.addf %y00e, %r02 : f32
-        %y01e = arith.subf %r01, %r02 : f32
-        %y01 = arith.subf %y01e, %r03 : f32
-        %y10e = arith.addf %r10, %r11 : f32
-        %y10 = arith.addf %y10e, %r12 : f32
-        %y11e = arith.subf %r11, %r12 : f32
-        %y11 = arith.subf %y11e, %r13 : f32
-        %pr = arith.remui %oh, %two : index
-        %qr = arith.remui %ow, %two : index
-        %p0 = arith.cmpi eq, %pr, %zero : index
-        %q0 = arith.cmpi eq, %qr, %zero : index
-        %yr0 = arith.select %q0, %y00, %y01 : f32
-        %yr1 = arith.select %q0, %y10, %y11 : f32
-        %y = arith.select %p0, %yr0, %yr1 : f32
         %out_index = arith.addi %out_base, %position : index
-        memref.store %y, %output[%out_index] : memref<2097152xf32, strided<[1], offset: ?>>
+        memref.store %sum, %output[%out_index] : memref<8388608xf32>
       } {kcert.id = "col"}
     } {kcert.id = "row"}
     return
   }
 
-  func.func @conv_winograd_gather_0(%y: memref<8388608xf32>, %out: memref<8388608xf32>, %bias: memref<128xf32>, %count: index) {
+  func.func @conv_epilogue_0(%output: memref<8388608xf32>, %bias: memref<128xf32>, %count: index) {
     %zero = arith.constant 0 : index
     %one = arith.constant 1 : index
-    %c256 = arith.constant 256 : index
-    %c32 = arith.constant 32 : index
-    %c128 = arith.constant 128 : index
     %c8192 = arith.constant 8192 : index
+    %c128 = arith.constant 128 : index
     scf.for %i = %zero to %count step %one {
-      %ow = arith.remui %i, %c256 : index
-      %r1 = arith.divui %i, %c256 : index
-      %oh = arith.remui %r1, %c32 : index
-      %r2 = arith.divui %r1, %c32 : index
-      %channel = arith.remui %r2, %c128 : index
-      %b = arith.divui %r2, %c128 : index
-      %s = arith.divui %channel, %c32 : index
-      %o = arith.remui %channel, %c32 : index
-      %q0 = arith.muli %s, %c256 : index
-      %q1 = arith.muli %b, %c32 : index
-      %q2 = arith.addi %q0, %q1 : index
-      %row = arith.addi %q2, %o : index
-      %p0 = arith.muli %row, %c8192 : index
-      %p1 = arith.muli %oh, %c256 : index
-      %p2 = arith.addi %p0, %p1 : index
-      %src = arith.addi %p2, %ow : index
-      %v = memref.load %y[%src] : memref<8388608xf32>
+      %v = memref.load %output[%i] : memref<8388608xf32>
+      %plane = arith.divui %i, %c8192 : index
+      %channel = arith.remui %plane, %c128 : index
       %bv = memref.load %bias[%channel] : memref<128xf32>
       %biased = arith.addf %v, %bv : f32
-      memref.store %biased, %out[%i] : memref<8388608xf32>
+      memref.store %biased, %output[%i] : memref<8388608xf32>
     } {kcert.id = "elem"}
     return
   }
@@ -4526,7 +3917,7 @@ module attributes {kcert.schema = "kcert.program/v1"} {
     return
   }
 
-  func.func @conv2d_0(%input: memref<8388608xf32>, %weight: memref<147456xf32>, %output: memref<8388608xf32>, %rows: index) {
+  func.func @conv2d_2(%input: memref<8388608xf32>, %weight: memref<147456xf32>, %output: memref<8388608xf32>, %rows: index) {
     %zero = arith.constant 0 : index
     %one = arith.constant 1 : index
     %out_channels = arith.constant 128 : index
@@ -4609,22 +4000,6 @@ module attributes {kcert.schema = "kcert.program/v1"} {
         memref.store %sum, %output[%out_index] : memref<8388608xf32>
       } {kcert.id = "col"}
     } {kcert.id = "row"}
-    return
-  }
-
-  func.func @conv_epilogue_0(%output: memref<8388608xf32>, %bias: memref<128xf32>, %count: index) {
-    %zero = arith.constant 0 : index
-    %one = arith.constant 1 : index
-    %c8192 = arith.constant 8192 : index
-    %c128 = arith.constant 128 : index
-    scf.for %i = %zero to %count step %one {
-      %v = memref.load %output[%i] : memref<8388608xf32>
-      %plane = arith.divui %i, %c8192 : index
-      %channel = arith.remui %plane, %c128 : index
-      %bv = memref.load %bias[%channel] : memref<128xf32>
-      %biased = arith.addf %v, %bv : f32
-      memref.store %biased, %output[%i] : memref<8388608xf32>
-    } {kcert.id = "elem"}
     return
   }
 
@@ -5556,331 +4931,104 @@ module attributes {kcert.schema = "kcert.program/v1"} {
     return
   }
 
-  func.func @conv_wgg_weight(%w: memref<294912xf32>, %u: memref<524288xf32>, %count: index) {
+  func.func @conv2d_3(%input: memref<2097152xf32>, %weight: memref<294912xf32>, %output: memref<4194304xf32>, %rows: index) {
     %zero = arith.constant 0 : index
     %one = arith.constant 1 : index
-    %c0 = arith.constant 0 : index
-    %c1 = arith.constant 1 : index
-    %c2 = arith.constant 2 : index
-    %c3 = arith.constant 3 : index
-    %c32768 = arith.constant 32768 : index
-    %c4 = arith.constant 4 : index
-    %c9 = arith.constant 9 : index
-    %c5 = arith.constant 5 : index
-    %c6 = arith.constant 6 : index
-    %c7 = arith.constant 7 : index
-    %c8 = arith.constant 8 : index
-    %f3f000000 = arith.constant 0x3F000000 : f32
-    scf.for %i = %zero to %count step %one {
-      %xi = arith.divui %i, %c32768 : index
-      %elem = arith.remui %i, %c32768 : index
-      %a = arith.divui %xi, %c4 : index
-      %b_xi = arith.remui %xi, %c4 : index
-      %wb = arith.muli %elem, %c9 : index
-      %eq0_a = arith.cmpi eq, %a, %c0 : index
-      %eq2_a = arith.cmpi eq, %a, %c2 : index
-      %eq3_a = arith.cmpi eq, %a, %c3 : index
-      %eq0_b = arith.cmpi eq, %b_xi, %c0 : index
-      %eq2_b = arith.cmpi eq, %b_xi, %c2 : index
-      %eq3_b = arith.cmpi eq, %b_xi, %c3 : index
-      %g00 = memref.load %w[%wb] : memref<294912xf32>
-      %ga01 = arith.addi %wb, %c1 : index
-      %g01 = memref.load %w[%ga01] : memref<294912xf32>
-      %ga02 = arith.addi %wb, %c2 : index
-      %g02 = memref.load %w[%ga02] : memref<294912xf32>
-      %ga10 = arith.addi %wb, %c3 : index
-      %g10 = memref.load %w[%ga10] : memref<294912xf32>
-      %ga11 = arith.addi %wb, %c4 : index
-      %g11 = memref.load %w[%ga11] : memref<294912xf32>
-      %ga12 = arith.addi %wb, %c5 : index
-      %g12 = memref.load %w[%ga12] : memref<294912xf32>
-      %ga20 = arith.addi %wb, %c6 : index
-      %g20 = memref.load %w[%ga20] : memref<294912xf32>
-      %ga21 = arith.addi %wb, %c7 : index
-      %g21 = memref.load %w[%ga21] : memref<294912xf32>
-      %ga22 = arith.addi %wb, %c8 : index
-      %g22 = memref.load %w[%ga22] : memref<294912xf32>
-      %te0 = arith.addf %g00, %g20 : f32
-      %t1f0 = arith.addf %te0, %g10 : f32
-      %t2f0 = arith.subf %te0, %g10 : f32
-      %tmidf0 = arith.select %eq2_a, %t2f0, %t1f0 : f32
-      %tmid0 = arith.mulf %tmidf0, %f3f000000 : f32
-      %ta00 = arith.select %eq0_a, %g00, %tmid0 : f32
-      %ta0 = arith.select %eq3_a, %g20, %ta00 : f32
-      %te1 = arith.addf %g01, %g21 : f32
-      %t1f1 = arith.addf %te1, %g11 : f32
-      %t2f1 = arith.subf %te1, %g11 : f32
-      %tmidf1 = arith.select %eq2_a, %t2f1, %t1f1 : f32
-      %tmid1 = arith.mulf %tmidf1, %f3f000000 : f32
-      %ta01 = arith.select %eq0_a, %g01, %tmid1 : f32
-      %ta1 = arith.select %eq3_a, %g21, %ta01 : f32
-      %te2 = arith.addf %g02, %g22 : f32
-      %t1f2 = arith.addf %te2, %g12 : f32
-      %t2f2 = arith.subf %te2, %g12 : f32
-      %tmidf2 = arith.select %eq2_a, %t2f2, %t1f2 : f32
-      %tmid2 = arith.mulf %tmidf2, %f3f000000 : f32
-      %ta02 = arith.select %eq0_a, %g02, %tmid2 : f32
-      %ta2 = arith.select %eq3_a, %g22, %ta02 : f32
-      %ue = arith.addf %ta0, %ta2 : f32
-      %u1f = arith.addf %ue, %ta1 : f32
-      %u2f = arith.subf %ue, %ta1 : f32
-      %umidf = arith.select %eq2_b, %u2f, %u1f : f32
-      %umid = arith.mulf %umidf, %f3f000000 : f32
-      %u0 = arith.select %eq0_b, %ta0, %umid : f32
-      %u_res = arith.select %eq3_b, %ta2, %u0 : f32
-      memref.store %u_res, %u[%i] : memref<524288xf32>
-    } {kcert.id = "elem"}
-    return
-  }
-
-  func.func @conv_wgg_input(%x: memref<2097152xf32>, %v: memref<8388608xf32>, %count: index) {
-    %zero = arith.constant 0 : index
-    %one = arith.constant 1 : index
-    %c524288 = arith.constant 524288 : index
-    %c4 = arith.constant 4 : index
-    %c4096 = arith.constant 4096 : index
-    %c64 = arith.constant 64 : index
-    %c8 = arith.constant 8 : index
-    %c128 = arith.constant 128 : index
-    %c2048 = arith.constant 2048 : index
-    %c2 = arith.constant 2 : index
-    %c0 = arith.constant 0 : index
-    %c1 = arith.constant 1 : index
-    %c3 = arith.constant 3 : index
-    %c17 = arith.constant 17 : index
-    %c15 = arith.constant 15 : index
-    %c16 = arith.constant 16 : index
-    %c129 = arith.constant 129 : index
-    %c127 = arith.constant 127 : index
-    %f00000000 = arith.constant 0x00000000 : f32
-    scf.for %i = %zero to %count step %one {
-      %xi = arith.divui %i, %c524288 : index
-      %elem = arith.remui %i, %c524288 : index
-      %a = arith.divui %xi, %c4 : index
-      %b_xi = arith.remui %xi, %c4 : index
-      %t = arith.remui %elem, %c4096 : index
-      %ic = arith.divui %elem, %c4096 : index
-      %tw = arith.remui %t, %c64 : index
-      %r1 = arith.divui %t, %c64 : index
-      %th = arith.remui %r1, %c8 : index
-      %b = arith.divui %r1, %c8 : index
-      %bc0 = arith.muli %b, %c128 : index
-      %bc = arith.addi %bc0, %ic : index
-      %base = arith.muli %bc, %c2048 : index
-      %h0 = arith.muli %th, %c2 : index
-      %w0 = arith.muli %tw, %c2 : index
-      %eq0_h = arith.cmpi eq, %a, %c0 : index
-      %eq1_h = arith.cmpi eq, %a, %c1 : index
-      %eq2_h = arith.cmpi eq, %a, %c2 : index
-      %eq3_h = arith.cmpi eq, %a, %c3 : index
-      %i1a_h = arith.select %eq0_h, %c0, %c1 : index
-      %i1_h = arith.select %eq2_h, %c2, %i1a_h : index
-      %i2a_h = arith.select %eq2_h, %c1, %c2 : index
-      %i2_h = arith.select %eq3_h, %c3, %i2a_h : index
-      %ph1 = arith.addi %h0, %i1_h : index
-      %loh1 = arith.cmpi uge, %ph1, %c1 : index
-      %hih1 = arith.cmpi ult, %ph1, %c17 : index
-      %inh1 = arith.andi %loh1, %hih1 : i1
-      %sh1 = arith.addi %ph1, %c15 : index
-      %ch1 = arith.remui %sh1, %c16 : index
-      %oh1 = arith.muli %ch1, %c128 : index
-      %ph2 = arith.addi %h0, %i2_h : index
-      %loh2 = arith.cmpi uge, %ph2, %c1 : index
-      %hih2 = arith.cmpi ult, %ph2, %c17 : index
-      %inh2 = arith.andi %loh2, %hih2 : i1
-      %sh2 = arith.addi %ph2, %c15 : index
-      %ch2 = arith.remui %sh2, %c16 : index
-      %oh2 = arith.muli %ch2, %c128 : index
-      %eq0_w = arith.cmpi eq, %b_xi, %c0 : index
-      %eq1_w = arith.cmpi eq, %b_xi, %c1 : index
-      %eq2_w = arith.cmpi eq, %b_xi, %c2 : index
-      %eq3_w = arith.cmpi eq, %b_xi, %c3 : index
-      %i1a_w = arith.select %eq0_w, %c0, %c1 : index
-      %i1_w = arith.select %eq2_w, %c2, %i1a_w : index
-      %i2a_w = arith.select %eq2_w, %c1, %c2 : index
-      %i2_w = arith.select %eq3_w, %c3, %i2a_w : index
-      %pw1 = arith.addi %w0, %i1_w : index
-      %low1 = arith.cmpi uge, %pw1, %c1 : index
-      %hiw1 = arith.cmpi ult, %pw1, %c129 : index
-      %inw1 = arith.andi %low1, %hiw1 : i1
-      %sw1 = arith.addi %pw1, %c127 : index
-      %cw1 = arith.remui %sw1, %c128 : index
-      %pw2 = arith.addi %w0, %i2_w : index
-      %low2 = arith.cmpi uge, %pw2, %c1 : index
-      %hiw2 = arith.cmpi ult, %pw2, %c129 : index
-      %inw2 = arith.andi %low2, %hiw2 : i1
-      %sw2 = arith.addi %pw2, %c127 : index
-      %cw2 = arith.remui %sw2, %c128 : index
-      %in_11 = arith.andi %inh1, %inw1 : i1
-      %off_11 = arith.addi %oh1, %cw1 : index
-      %addr_11 = arith.addi %base, %off_11 : index
-      %ld_11 = memref.load %x[%addr_11] : memref<2097152xf32>
-      %d_11 = arith.select %in_11, %ld_11, %f00000000 : f32
-      %in_12 = arith.andi %inh1, %inw2 : i1
-      %off_12 = arith.addi %oh1, %cw2 : index
-      %addr_12 = arith.addi %base, %off_12 : index
-      %ld_12 = memref.load %x[%addr_12] : memref<2097152xf32>
-      %d_12 = arith.select %in_12, %ld_12, %f00000000 : f32
-      %in_21 = arith.andi %inh2, %inw1 : i1
-      %off_21 = arith.addi %oh2, %cw1 : index
-      %addr_21 = arith.addi %base, %off_21 : index
-      %ld_21 = memref.load %x[%addr_21] : memref<2097152xf32>
-      %d_21 = arith.select %in_21, %ld_21, %f00000000 : f32
-      %in_22 = arith.andi %inh2, %inw2 : i1
-      %off_22 = arith.addi %oh2, %cw2 : index
-      %addr_22 = arith.addi %base, %off_22 : index
-      %ld_22 = memref.load %x[%addr_22] : memref<2097152xf32>
-      %d_22 = arith.select %in_22, %ld_22, %f00000000 : f32
-      %s1_add = arith.addf %d_11, %d_21 : f32
-      %s1_sub = arith.subf %d_11, %d_21 : f32
-      %s1 = arith.select %eq1_h, %s1_add, %s1_sub : f32
-      %s2_add = arith.addf %d_12, %d_22 : f32
-      %s2_sub = arith.subf %d_12, %d_22 : f32
-      %s2 = arith.select %eq1_h, %s2_add, %s2_sub : f32
-      %v_add = arith.addf %s1, %s2 : f32
-      %v_sub = arith.subf %s1, %s2 : f32
-      %v_res = arith.select %eq1_w, %v_add, %v_sub : f32
-      memref.store %v_res, %v[%i] : memref<8388608xf32>
-    } {kcert.id = "elem"}
-    return
-  }
-
-  func.func @conv_wgg_gemm(%a: memref<524288xf32>, %b: memref<8388608xf32>, %c: memref<16777216xf32>, %active_m: index, %active_n: index, %active_k: index) attributes {known_grid_size = array<i32: 1, 1, 1>, known_block_size = array<i32: 1, 1, 1>} {
-    %zero = arith.constant 0 : index
-    %one = arith.constant 1 : index
-    %k = arith.constant 128 : index
-    %n = arith.constant 4096 : index
-    %rb = arith.constant 256 : index
-    %sb = arith.constant 524288 : index
-    %initial = arith.constant 0.0 : f32
-    scf.for %row = %zero to %active_m step %one {
-      %bq = arith.divui %row, %rb : index
-      %bbat = arith.muli %bq, %sb : index
-      %a_base = arith.muli %row, %k : index
-      %c_base = arith.muli %row, %n : index
-      scf.for %column = %zero to %n step %one {
-        %dot = scf.for %inner = %zero to %active_k step %one iter_args(%carry = %initial) -> (f32) {
-          %a_index = arith.addi %a_base, %inner : index
-          %b_base = arith.muli %inner, %n : index
-          %b_in = arith.addi %b_base, %column : index
-          %b_index = arith.addi %bbat, %b_in : index
-          %av = memref.load %a[%a_index] : memref<524288xf32>
-          %bv = memref.load %b[%b_index] : memref<8388608xf32>
-          %next = math.fma %av, %bv, %carry : f32
+    %out_channels = arith.constant 256 : index
+    %plane = arith.constant 2048 : index
+    %batch_stride = arith.constant 262144 : index
+    %out_length = arith.constant 2048 : index
+    %terms = arith.constant 1152 : index
+    %taps = arith.constant 9 : index
+    %kernel_w = arith.constant 3 : index
+    %out_w = arith.constant 128 : index
+    %stride_h = arith.constant 128 : index
+    %pad_h = arith.constant 1 : index
+    %limit_h = arith.constant 16 : index
+    %extent_h = arith.constant 16 : index
+    %shift_h = arith.constant 15 : index
+    %pad_w = arith.constant 1 : index
+    %limit_w = arith.constant 128 : index
+    %extent_w = arith.constant 128 : index
+    %shift_w = arith.constant 127 : index
+    %zero_float = arith.constant 0.0 : f32
+    %magnitude = arith.constant 2147483647 : i32
+    %infinity = arith.constant 2139095040 : i32
+    %half = arith.constant 4096 : i32
+    %keep = arith.constant -8192 : i32
+    %canonical = arith.constant 2143289344 : i32
+    scf.for %r = %zero to %rows step %one {
+      %batch = arith.divui %r, %out_channels : index
+      %channel = arith.remui %r, %out_channels : index
+      %base = arith.muli %batch, %batch_stride : index
+      %weight_base = arith.muli %channel, %terms : index
+      %out_base = arith.muli %r, %out_length : index
+      scf.for %position = %zero to %out_length step %one {
+        %sum = scf.for %t = %zero to %terms step %one iter_args(%acc = %zero_float) -> (f32) {
+          %ic = arith.divui %t, %taps : index
+          %tap = arith.remui %t, %taps : index
+          %row = arith.muli %ic, %plane : index
+          %kw = arith.remui %tap, %kernel_w : index
+          %kh = arith.divui %tap, %kernel_w : index
+          %ow = arith.remui %position, %out_w : index
+          %oh = arith.divui %position, %out_w : index
+          %padded_h = arith.addi %oh, %kh : index
+          %low_h = arith.cmpi uge, %padded_h, %pad_h : index
+          %high_h = arith.cmpi ule, %padded_h, %limit_h : index
+          %inside_h = arith.andi %low_h, %high_h : i1
+          %shifted_h = arith.addi %padded_h, %shift_h : index
+          %ch = arith.remui %shifted_h, %extent_h : index
+          %padded_w = arith.addi %ow, %kw : index
+          %low_w = arith.cmpi uge, %padded_w, %pad_w : index
+          %high_w = arith.cmpi ule, %padded_w, %limit_w : index
+          %inside_w = arith.andi %low_w, %high_w : i1
+          %shifted_w = arith.addi %padded_w, %shift_w : index
+          %cw = arith.remui %shifted_w, %extent_w : index
+          %inside = arith.andi %inside_h, %inside_w : i1
+          %offset_h = arith.muli %ch, %stride_h : index
+          %column = arith.addi %offset_h, %cw : index
+          %local = arith.addi %row, %column : index
+          %address = arith.addi %base, %local : index
+          %x = memref.load %input[%address] : memref<2097152xf32>
+          %weight_index = arith.addi %weight_base, %t : index
+          %w = memref.load %weight[%weight_index] : memref<294912xf32>
+          %wb = arith.bitcast %w : f32 to i32
+          %wm = arith.andi %wb, %magnitude : i32
+          %wn = arith.cmpi ugt, %wm, %infinity : i32
+          %wa = arith.addi %wb, %half : i32
+          %wk = arith.andi %wa, %keep : i32
+          %ws = arith.select %wn, %canonical, %wk : i32
+          %wr = arith.bitcast %ws : i32 to f32
+          %xb = arith.bitcast %x : f32 to i32
+          %xm = arith.andi %xb, %magnitude : i32
+          %xn = arith.cmpi ugt, %xm, %infinity : i32
+          %xa = arith.addi %xb, %half : i32
+          %xk = arith.andi %xa, %keep : i32
+          %xs = arith.select %xn, %canonical, %xk : i32
+          %xr = arith.bitcast %xs : i32 to f32
+          %product = math.fma %wr, %xr, %acc : f32
+          %next = arith.select %inside, %product, %acc : f32
           scf.yield %next : f32
         } {kcert.id = "k"}
-        %c_index = arith.addi %c_base, %column : index
-        memref.store %dot, %c[%c_index] : memref<16777216xf32>
+        %out_index = arith.addi %out_base, %position : index
+        memref.store %sum, %output[%out_index] : memref<4194304xf32>
       } {kcert.id = "col"}
     } {kcert.id = "row"}
     return
   }
 
-  func.func @conv_wgg_output(%mws: memref<16777216xf32>, %out: memref<4194304xf32>, %bias: memref<256xf32>, %count: index) {
+  func.func @conv_epilogue_1(%output: memref<4194304xf32>, %bias: memref<256xf32>, %count: index) {
     %zero = arith.constant 0 : index
     %one = arith.constant 1 : index
-    %c128 = arith.constant 128 : index
-    %c16 = arith.constant 16 : index
+    %c2048 = arith.constant 2048 : index
     %c256 = arith.constant 256 : index
-    %c2 = arith.constant 2 : index
-    %c8 = arith.constant 8 : index
-    %c64 = arith.constant 64 : index
-    %c4096 = arith.constant 4096 : index
-    %c1048576 = arith.constant 1048576 : index
-    %c2097152 = arith.constant 2097152 : index
-    %c3145728 = arith.constant 3145728 : index
-    %c4194304 = arith.constant 4194304 : index
-    %c5242880 = arith.constant 5242880 : index
-    %c6291456 = arith.constant 6291456 : index
-    %c7340032 = arith.constant 7340032 : index
-    %c8388608 = arith.constant 8388608 : index
-    %c9437184 = arith.constant 9437184 : index
-    %c10485760 = arith.constant 10485760 : index
-    %c11534336 = arith.constant 11534336 : index
-    %c12582912 = arith.constant 12582912 : index
-    %c13631488 = arith.constant 13631488 : index
-    %c14680064 = arith.constant 14680064 : index
-    %c15728640 = arith.constant 15728640 : index
     scf.for %i = %zero to %count step %one {
-      %ow = arith.remui %i, %c128 : index
-      %r1 = arith.divui %i, %c128 : index
-      %oh = arith.remui %r1, %c16 : index
-      %r2 = arith.divui %r1, %c16 : index
-      %ch = arith.remui %r2, %c256 : index
-      %b = arith.divui %r2, %c256 : index
-      %th = arith.divui %oh, %c2 : index
-      %tw = arith.divui %ow, %c2 : index
-      %t0 = arith.muli %b, %c8 : index
-      %t1 = arith.addi %t0, %th : index
-      %t2 = arith.muli %t1, %c64 : index
-      %t = arith.addi %t2, %tw : index
-      %mo = arith.muli %ch, %c4096 : index
-      %mb = arith.addi %mo, %t : index
-      %m00 = memref.load %mws[%mb] : memref<16777216xf32>
-      %ma01 = arith.addi %mb, %c1048576 : index
-      %m01 = memref.load %mws[%ma01] : memref<16777216xf32>
-      %ma02 = arith.addi %mb, %c2097152 : index
-      %m02 = memref.load %mws[%ma02] : memref<16777216xf32>
-      %ma03 = arith.addi %mb, %c3145728 : index
-      %m03 = memref.load %mws[%ma03] : memref<16777216xf32>
-      %ma10 = arith.addi %mb, %c4194304 : index
-      %m10 = memref.load %mws[%ma10] : memref<16777216xf32>
-      %ma11 = arith.addi %mb, %c5242880 : index
-      %m11 = memref.load %mws[%ma11] : memref<16777216xf32>
-      %ma12 = arith.addi %mb, %c6291456 : index
-      %m12 = memref.load %mws[%ma12] : memref<16777216xf32>
-      %ma13 = arith.addi %mb, %c7340032 : index
-      %m13 = memref.load %mws[%ma13] : memref<16777216xf32>
-      %ma20 = arith.addi %mb, %c8388608 : index
-      %m20 = memref.load %mws[%ma20] : memref<16777216xf32>
-      %ma21 = arith.addi %mb, %c9437184 : index
-      %m21 = memref.load %mws[%ma21] : memref<16777216xf32>
-      %ma22 = arith.addi %mb, %c10485760 : index
-      %m22 = memref.load %mws[%ma22] : memref<16777216xf32>
-      %ma23 = arith.addi %mb, %c11534336 : index
-      %m23 = memref.load %mws[%ma23] : memref<16777216xf32>
-      %ma30 = arith.addi %mb, %c12582912 : index
-      %m30 = memref.load %mws[%ma30] : memref<16777216xf32>
-      %ma31 = arith.addi %mb, %c13631488 : index
-      %m31 = memref.load %mws[%ma31] : memref<16777216xf32>
-      %ma32 = arith.addi %mb, %c14680064 : index
-      %m32 = memref.load %mws[%ma32] : memref<16777216xf32>
-      %ma33 = arith.addi %mb, %c15728640 : index
-      %m33 = memref.load %mws[%ma33] : memref<16777216xf32>
-      %r0e0 = arith.addf %m00, %m10 : f32
-      %r00 = arith.addf %r0e0, %m20 : f32
-      %r1e0 = arith.subf %m10, %m20 : f32
-      %r10 = arith.subf %r1e0, %m30 : f32
-      %r0e1 = arith.addf %m01, %m11 : f32
-      %r01 = arith.addf %r0e1, %m21 : f32
-      %r1e1 = arith.subf %m11, %m21 : f32
-      %r11 = arith.subf %r1e1, %m31 : f32
-      %r0e2 = arith.addf %m02, %m12 : f32
-      %r02 = arith.addf %r0e2, %m22 : f32
-      %r1e2 = arith.subf %m12, %m22 : f32
-      %r12 = arith.subf %r1e2, %m32 : f32
-      %r0e3 = arith.addf %m03, %m13 : f32
-      %r03 = arith.addf %r0e3, %m23 : f32
-      %r1e3 = arith.subf %m13, %m23 : f32
-      %r13 = arith.subf %r1e3, %m33 : f32
-      %y00e = arith.addf %r00, %r01 : f32
-      %y00 = arith.addf %y00e, %r02 : f32
-      %y01e = arith.subf %r01, %r02 : f32
-      %y01 = arith.subf %y01e, %r03 : f32
-      %y10e = arith.addf %r10, %r11 : f32
-      %y10 = arith.addf %y10e, %r12 : f32
-      %y11e = arith.subf %r11, %r12 : f32
-      %y11 = arith.subf %y11e, %r13 : f32
-      %pr = arith.remui %oh, %c2 : index
-      %qr = arith.remui %ow, %c2 : index
-      %p0 = arith.cmpi eq, %pr, %zero : index
-      %q0 = arith.cmpi eq, %qr, %zero : index
-      %yr0 = arith.select %q0, %y00, %y01 : f32
-      %yr1 = arith.select %q0, %y10, %y11 : f32
-      %y = arith.select %p0, %yr0, %yr1 : f32
-      %bv = memref.load %bias[%ch] : memref<256xf32>
-      %biased = arith.addf %y, %bv : f32
-      memref.store %biased, %out[%i] : memref<4194304xf32>
+      %v = memref.load %output[%i] : memref<4194304xf32>
+      %plane = arith.divui %i, %c2048 : index
+      %channel = arith.remui %plane, %c256 : index
+      %bv = memref.load %bias[%channel] : memref<256xf32>
+      %biased = arith.addf %v, %bv : f32
+      memref.store %biased, %output[%i] : memref<4194304xf32>
     } {kcert.id = "elem"}
     return
   }
@@ -6895,224 +6043,280 @@ module attributes {kcert.schema = "kcert.program/v1"} {
     return
   }
 
-  func.func @conv_wgg_weight_0(%w: memref<589824xf32>, %u: memref<1048576xf32>, %count: index) {
+  func.func @to_nhwc(%input: memref<4194304xf32>, %nhwc: memref<4194304xf32>, %rows: index) {
     %zero = arith.constant 0 : index
     %one = arith.constant 1 : index
-    %c0 = arith.constant 0 : index
-    %c1 = arith.constant 1 : index
-    %c2 = arith.constant 2 : index
-    %c3 = arith.constant 3 : index
-    %c65536 = arith.constant 65536 : index
-    %c4 = arith.constant 4 : index
-    %c9 = arith.constant 9 : index
-    %c5 = arith.constant 5 : index
-    %c6 = arith.constant 6 : index
-    %c7 = arith.constant 7 : index
-    %c8 = arith.constant 8 : index
-    %f3f000000 = arith.constant 0x3F000000 : f32
-    scf.for %i = %zero to %count step %one {
-      %xi = arith.divui %i, %c65536 : index
-      %elem = arith.remui %i, %c65536 : index
-      %a = arith.divui %xi, %c4 : index
-      %b_xi = arith.remui %xi, %c4 : index
-      %wb = arith.muli %elem, %c9 : index
-      %eq0_a = arith.cmpi eq, %a, %c0 : index
-      %eq2_a = arith.cmpi eq, %a, %c2 : index
-      %eq3_a = arith.cmpi eq, %a, %c3 : index
-      %eq0_b = arith.cmpi eq, %b_xi, %c0 : index
-      %eq2_b = arith.cmpi eq, %b_xi, %c2 : index
-      %eq3_b = arith.cmpi eq, %b_xi, %c3 : index
-      %g00 = memref.load %w[%wb] : memref<589824xf32>
-      %ga01 = arith.addi %wb, %c1 : index
-      %g01 = memref.load %w[%ga01] : memref<589824xf32>
-      %ga02 = arith.addi %wb, %c2 : index
-      %g02 = memref.load %w[%ga02] : memref<589824xf32>
-      %ga10 = arith.addi %wb, %c3 : index
-      %g10 = memref.load %w[%ga10] : memref<589824xf32>
-      %ga11 = arith.addi %wb, %c4 : index
-      %g11 = memref.load %w[%ga11] : memref<589824xf32>
-      %ga12 = arith.addi %wb, %c5 : index
-      %g12 = memref.load %w[%ga12] : memref<589824xf32>
-      %ga20 = arith.addi %wb, %c6 : index
-      %g20 = memref.load %w[%ga20] : memref<589824xf32>
-      %ga21 = arith.addi %wb, %c7 : index
-      %g21 = memref.load %w[%ga21] : memref<589824xf32>
-      %ga22 = arith.addi %wb, %c8 : index
-      %g22 = memref.load %w[%ga22] : memref<589824xf32>
-      %te0 = arith.addf %g00, %g20 : f32
-      %t1f0 = arith.addf %te0, %g10 : f32
-      %t2f0 = arith.subf %te0, %g10 : f32
-      %tmidf0 = arith.select %eq2_a, %t2f0, %t1f0 : f32
-      %tmid0 = arith.mulf %tmidf0, %f3f000000 : f32
-      %ta00 = arith.select %eq0_a, %g00, %tmid0 : f32
-      %ta0 = arith.select %eq3_a, %g20, %ta00 : f32
-      %te1 = arith.addf %g01, %g21 : f32
-      %t1f1 = arith.addf %te1, %g11 : f32
-      %t2f1 = arith.subf %te1, %g11 : f32
-      %tmidf1 = arith.select %eq2_a, %t2f1, %t1f1 : f32
-      %tmid1 = arith.mulf %tmidf1, %f3f000000 : f32
-      %ta01 = arith.select %eq0_a, %g01, %tmid1 : f32
-      %ta1 = arith.select %eq3_a, %g21, %ta01 : f32
-      %te2 = arith.addf %g02, %g22 : f32
-      %t1f2 = arith.addf %te2, %g12 : f32
-      %t2f2 = arith.subf %te2, %g12 : f32
-      %tmidf2 = arith.select %eq2_a, %t2f2, %t1f2 : f32
-      %tmid2 = arith.mulf %tmidf2, %f3f000000 : f32
-      %ta02 = arith.select %eq0_a, %g02, %tmid2 : f32
-      %ta2 = arith.select %eq3_a, %g22, %ta02 : f32
-      %ue = arith.addf %ta0, %ta2 : f32
-      %u1f = arith.addf %ue, %ta1 : f32
-      %u2f = arith.subf %ue, %ta1 : f32
-      %umidf = arith.select %eq2_b, %u2f, %u1f : f32
-      %umid = arith.mulf %umidf, %f3f000000 : f32
-      %u0 = arith.select %eq0_b, %ta0, %umid : f32
-      %u_res = arith.select %eq3_b, %ta2, %u0 : f32
-      memref.store %u_res, %u[%i] : memref<1048576xf32>
-    } {kcert.id = "elem"}
+    %pixels = arith.constant 2048 : index
+    %bstride = arith.constant 524288 : index
+    %unit = arith.constant 1 : index
+    %channels = arith.constant 256 : index
+    %fz = arith.constant 0.0 : f32
+    %magnitude = arith.constant 2147483647 : i32
+    %infinity = arith.constant 2139095040 : i32
+    %half = arith.constant 4096 : i32
+    %keep = arith.constant -8192 : i32
+    %canonical = arith.constant 2143289344 : i32
+    scf.for %r = %zero to %rows step %one {
+      %batch = arith.divui %r, %pixels : index
+      %pixel = arith.remui %r, %pixels : index
+      %base = arith.muli %batch, %bstride : index
+      %wbase = arith.muli %pixel, %unit : index
+      %obase = arith.muli %r, %channels : index
+      scf.for %c = %zero to %channels step %one {
+        %v = scf.for %t = %zero to %one step %one iter_args(%acc = %fz) -> (f32) {
+          %rowv = arith.muli %c, %pixels : index
+          %local = arith.addi %rowv, %wbase : index
+          %addr = arith.addi %base, %local : index
+          %x = memref.load %input[%addr] : memref<4194304xf32>
+          %xb = arith.bitcast %x : f32 to i32
+          %xm = arith.andi %xb, %magnitude : i32
+          %xn = arith.cmpi ugt, %xm, %infinity : i32
+          %xa = arith.addi %xb, %half : i32
+          %xk = arith.andi %xa, %keep : i32
+          %xs = arith.select %xn, %canonical, %xk : i32
+          %xr = arith.bitcast %xs : i32 to f32
+          scf.yield %xr : f32
+        } {kcert.id = "k"}
+        %outidx = arith.addi %obase, %c : index
+        memref.store %v, %nhwc[%outidx] : memref<4194304xf32>
+      } {kcert.id = "col"}
+    } {kcert.id = "row"}
     return
   }
 
-  func.func @conv_wgg_input_0(%x: memref<4194304xf32>, %v: memref<16777216xf32>, %count: index) {
+  func.func @nhwc_im2col(%x: memref<4194304xf32>, %col: memref<37748736xf32>, %count: index) {
     %zero = arith.constant 0 : index
     %one = arith.constant 1 : index
-    %c1048576 = arith.constant 1048576 : index
     %c4 = arith.constant 4 : index
-    %c4096 = arith.constant 4096 : index
     %c64 = arith.constant 64 : index
-    %c8 = arith.constant 8 : index
-    %c256 = arith.constant 256 : index
-    %c2048 = arith.constant 2048 : index
-    %c2 = arith.constant 2 : index
-    %c0 = arith.constant 0 : index
-    %c1 = arith.constant 1 : index
     %c3 = arith.constant 3 : index
+    %c128 = arith.constant 128 : index
+    %c16 = arith.constant 16 : index
+    %c8 = arith.constant 8 : index
+    %c1 = arith.constant 1 : index
     %c17 = arith.constant 17 : index
     %c15 = arith.constant 15 : index
-    %c16 = arith.constant 16 : index
-    %c128 = arith.constant 128 : index
     %c129 = arith.constant 129 : index
     %c127 = arith.constant 127 : index
+    %c256 = arith.constant 256 : index
     %f00000000 = arith.constant 0x00000000 : f32
     scf.for %i = %zero to %count step %one {
-      %xi = arith.divui %i, %c1048576 : index
-      %elem = arith.remui %i, %c1048576 : index
-      %a = arith.divui %xi, %c4 : index
-      %b_xi = arith.remui %xi, %c4 : index
-      %t = arith.remui %elem, %c4096 : index
-      %ic = arith.divui %elem, %c4096 : index
-      %tw = arith.remui %t, %c64 : index
-      %r1 = arith.divui %t, %c64 : index
-      %th = arith.remui %r1, %c8 : index
-      %b = arith.divui %r1, %c8 : index
-      %bc0 = arith.muli %b, %c256 : index
-      %bc = arith.addi %bc0, %ic : index
-      %base = arith.muli %bc, %c2048 : index
-      %h0 = arith.muli %th, %c2 : index
-      %w0 = arith.muli %tw, %c2 : index
-      %eq0_h = arith.cmpi eq, %a, %c0 : index
-      %eq1_h = arith.cmpi eq, %a, %c1 : index
-      %eq2_h = arith.cmpi eq, %a, %c2 : index
-      %eq3_h = arith.cmpi eq, %a, %c3 : index
-      %i1a_h = arith.select %eq0_h, %c0, %c1 : index
-      %i1_h = arith.select %eq2_h, %c2, %i1a_h : index
-      %i2a_h = arith.select %eq2_h, %c1, %c2 : index
-      %i2_h = arith.select %eq3_h, %c3, %i2a_h : index
-      %ph1 = arith.addi %h0, %i1_h : index
-      %loh1 = arith.cmpi uge, %ph1, %c1 : index
-      %hih1 = arith.cmpi ult, %ph1, %c17 : index
-      %inh1 = arith.andi %loh1, %hih1 : i1
-      %sh1 = arith.addi %ph1, %c15 : index
-      %ch1 = arith.remui %sh1, %c16 : index
-      %oh1 = arith.muli %ch1, %c128 : index
-      %ph2 = arith.addi %h0, %i2_h : index
-      %loh2 = arith.cmpi uge, %ph2, %c1 : index
-      %hih2 = arith.cmpi ult, %ph2, %c17 : index
-      %inh2 = arith.andi %loh2, %hih2 : i1
-      %sh2 = arith.addi %ph2, %c15 : index
-      %ch2 = arith.remui %sh2, %c16 : index
-      %oh2 = arith.muli %ch2, %c128 : index
-      %eq0_w = arith.cmpi eq, %b_xi, %c0 : index
-      %eq1_w = arith.cmpi eq, %b_xi, %c1 : index
-      %eq2_w = arith.cmpi eq, %b_xi, %c2 : index
-      %eq3_w = arith.cmpi eq, %b_xi, %c3 : index
-      %i1a_w = arith.select %eq0_w, %c0, %c1 : index
-      %i1_w = arith.select %eq2_w, %c2, %i1a_w : index
-      %i2a_w = arith.select %eq2_w, %c1, %c2 : index
-      %i2_w = arith.select %eq3_w, %c3, %i2a_w : index
-      %pw1 = arith.addi %w0, %i1_w : index
-      %low1 = arith.cmpi uge, %pw1, %c1 : index
-      %hiw1 = arith.cmpi ult, %pw1, %c129 : index
-      %inw1 = arith.andi %low1, %hiw1 : i1
-      %sw1 = arith.addi %pw1, %c127 : index
-      %cw1 = arith.remui %sw1, %c128 : index
-      %pw2 = arith.addi %w0, %i2_w : index
-      %low2 = arith.cmpi uge, %pw2, %c1 : index
-      %hiw2 = arith.cmpi ult, %pw2, %c129 : index
-      %inw2 = arith.andi %low2, %hiw2 : i1
-      %sw2 = arith.addi %pw2, %c127 : index
-      %cw2 = arith.remui %sw2, %c128 : index
-      %in_11 = arith.andi %inh1, %inw1 : i1
-      %off_11 = arith.addi %oh1, %cw1 : index
-      %addr_11 = arith.addi %base, %off_11 : index
-      %ld_11 = memref.load %x[%addr_11] : memref<4194304xf32>
-      %d_11 = arith.select %in_11, %ld_11, %f00000000 : f32
-      %in_12 = arith.andi %inh1, %inw2 : i1
-      %off_12 = arith.addi %oh1, %cw2 : index
-      %addr_12 = arith.addi %base, %off_12 : index
-      %ld_12 = memref.load %x[%addr_12] : memref<4194304xf32>
-      %d_12 = arith.select %in_12, %ld_12, %f00000000 : f32
-      %in_21 = arith.andi %inh2, %inw1 : i1
-      %off_21 = arith.addi %oh2, %cw1 : index
-      %addr_21 = arith.addi %base, %off_21 : index
-      %ld_21 = memref.load %x[%addr_21] : memref<4194304xf32>
-      %d_21 = arith.select %in_21, %ld_21, %f00000000 : f32
-      %in_22 = arith.andi %inh2, %inw2 : i1
-      %off_22 = arith.addi %oh2, %cw2 : index
-      %addr_22 = arith.addi %base, %off_22 : index
-      %ld_22 = memref.load %x[%addr_22] : memref<4194304xf32>
-      %d_22 = arith.select %in_22, %ld_22, %f00000000 : f32
-      %s1_add = arith.addf %d_11, %d_21 : f32
-      %s1_sub = arith.subf %d_11, %d_21 : f32
-      %s1 = arith.select %eq1_h, %s1_add, %s1_sub : f32
-      %s2_add = arith.addf %d_12, %d_22 : f32
-      %s2_sub = arith.subf %d_12, %d_22 : f32
-      %s2 = arith.select %eq1_h, %s2_add, %s2_sub : f32
-      %v_add = arith.addf %s1, %s2 : f32
-      %v_sub = arith.subf %s1, %s2 : f32
-      %v_res = arith.select %eq1_w, %v_add, %v_sub : f32
-      memref.store %v_res, %v[%i] : memref<16777216xf32>
+      %g4 = arith.divui %i, %c4 : index
+      %l4 = arith.remui %i, %c4 : index
+      %cp = arith.remui %g4, %c64 : index
+      %cbase = arith.muli %cp, %c4 : index
+      %r0 = arith.divui %g4, %c64 : index
+      %kw_i = arith.remui %r0, %c3 : index
+      %r1 = arith.divui %r0, %c3 : index
+      %kh_i = arith.remui %r1, %c3 : index
+      %r2 = arith.divui %r1, %c3 : index
+      %ox = arith.remui %r2, %c128 : index
+      %r3 = arith.divui %r2, %c128 : index
+      %oy = arith.remui %r3, %c16 : index
+      %nb_raw = arith.divui %r3, %c16 : index
+      %nb = arith.remui %nb_raw, %c8 : index
+      %y0 = arith.muli %oy, %c1 : index
+      %yd = arith.muli %kh_i, %c1 : index
+      %py = arith.addi %y0, %yd : index
+      %x0 = arith.muli %ox, %c1 : index
+      %xd = arith.muli %kw_i, %c1 : index
+      %px = arith.addi %x0, %xd : index
+      %loy = arith.cmpi uge, %py, %c1 : index
+      %hiy = arith.cmpi ult, %py, %c17 : index
+      %iny = arith.andi %loy, %hiy : i1
+      %sy = arith.addi %py, %c15 : index
+      %iy = arith.remui %sy, %c16 : index
+      %lox = arith.cmpi uge, %px, %c1 : index
+      %hix = arith.cmpi ult, %px, %c129 : index
+      %inx = arith.andi %lox, %hix : i1
+      %sx = arith.addi %px, %c127 : index
+      %ix = arith.remui %sx, %c128 : index
+      %in_b = arith.andi %iny, %inx : i1
+      %bh = arith.muli %nb, %c16 : index
+      %bhi = arith.addi %bh, %iy : index
+      %bhw = arith.muli %bhi, %c128 : index
+      %pix = arith.addi %bhw, %ix : index
+      %pc = arith.muli %pix, %c256 : index
+      %pbase = arith.addi %pc, %cbase : index
+      %addr = arith.addi %pbase, %l4 : index
+      %ld = memref.load %x[%addr] : memref<4194304xf32>
+      %v = arith.select %in_b, %ld, %f00000000 : f32
+      memref.store %v, %col[%i] : memref<37748736xf32>
     } {kcert.id = "elem"}
     return
   }
 
-  func.func @conv_wgg_gemm_0(%a: memref<1048576xf32>, %b: memref<16777216xf32>, %c: memref<16777216xf32>, %active_m: index, %active_n: index, %active_k: index) attributes {known_grid_size = array<i32: 1, 1, 1>, known_block_size = array<i32: 1, 1, 1>} {
+  func.func @conv_krsc(%w: memref<589824xf32>, %out: memref<589824xf32>, %count: index) {
     %zero = arith.constant 0 : index
     %one = arith.constant 1 : index
-    %k = arith.constant 256 : index
-    %n = arith.constant 4096 : index
-    %rb = arith.constant 256 : index
-    %sb = arith.constant 1048576 : index
+    %c4 = arith.constant 4 : index
+    %c64 = arith.constant 64 : index
+    %c9 = arith.constant 9 : index
+    %c256 = arith.constant 256 : index
+    scf.for %i = %zero to %count step %one {
+      %g4 = arith.divui %i, %c4 : index
+      %l4 = arith.remui %i, %c4 : index
+      %cp = arith.remui %g4, %c64 : index
+      %cbase = arith.muli %cp, %c4 : index
+      %c = arith.addi %cbase, %l4 : index
+      %r = arith.divui %g4, %c64 : index
+      %tap = arith.remui %r, %c9 : index
+      %o = arith.divui %r, %c9 : index
+      %oi = arith.muli %o, %c256 : index
+      %oc = arith.addi %oi, %c : index
+      %ot = arith.muli %oc, %c9 : index
+      %address = arith.addi %ot, %tap : index
+      %wl = memref.load %w[%address] : memref<589824xf32>
+      memref.store %wl, %out[%i] : memref<589824xf32>
+    } {kcert.id = "elem"}
+    return
+  }
+
+  func.func @conv_nhwc_gemm(%a: memref<37748736xf32>, %b: memref<589824xf32>, %c: memref<4194304xf32>, %bias: memref<256xf32>, %active_m: index, %active_n: index, %active_k: index) attributes {known_grid_size = array<i32: 1, 1, 1>, known_block_size = array<i32: 1, 1, 1>} {
+    %zero = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %k = arith.constant 2304 : index
+    %n = arith.constant 256 : index
+    %pb = arith.constant 2304 : index
+    %magnitude = arith.constant 2147483647 : i32
+    %infinity = arith.constant 2139095040 : i32
+    %half = arith.constant 4096 : i32
+    %keep = arith.constant -8192 : i32
+    %canonical = arith.constant 2143289344 : i32
     %initial = arith.constant 0.0 : f32
     scf.for %row = %zero to %active_m step %one {
-      %bq = arith.divui %row, %rb : index
-      %bbat = arith.muli %bq, %sb : index
       %a_base = arith.muli %row, %k : index
       %c_base = arith.muli %row, %n : index
       scf.for %column = %zero to %n step %one {
         %dot = scf.for %inner = %zero to %active_k step %one iter_args(%carry = %initial) -> (f32) {
           %a_index = arith.addi %a_base, %inner : index
-          %b_base = arith.muli %inner, %n : index
-          %b_in = arith.addi %b_base, %column : index
-          %b_index = arith.addi %bbat, %b_in : index
-          %av = memref.load %a[%a_index] : memref<1048576xf32>
-          %bv = memref.load %b[%b_index] : memref<16777216xf32>
-          %next = math.fma %av, %bv, %carry : f32
+          %b_base = arith.muli %column, %pb : index
+          %b_index = arith.addi %b_base, %inner : index
+          %av = memref.load %a[%a_index] : memref<37748736xf32>
+          %bv = memref.load %b[%b_index] : memref<589824xf32>
+          %arb = arith.bitcast %av : f32 to i32
+          %arm = arith.andi %arb, %magnitude : i32
+          %arn = arith.cmpi ugt, %arm, %infinity : i32
+          %ara = arith.addi %arb, %half : i32
+          %ark = arith.andi %ara, %keep : i32
+          %ars = arith.select %arn, %canonical, %ark : i32
+          %ar = arith.bitcast %ars : i32 to f32
+          %brb = arith.bitcast %bv : f32 to i32
+          %brm = arith.andi %brb, %magnitude : i32
+          %brn = arith.cmpi ugt, %brm, %infinity : i32
+          %bra = arith.addi %brb, %half : i32
+          %brk = arith.andi %bra, %keep : i32
+          %brs = arith.select %brn, %canonical, %brk : i32
+          %br = arith.bitcast %brs : i32 to f32
+          %next = math.fma %ar, %br, %carry : f32
           scf.yield %next : f32
         } {kcert.id = "k"}
+        %e_b = memref.load %bias[%column] : memref<256xf32>
+        %e_v = arith.addf %dot, %e_b : f32
         %c_index = arith.addi %c_base, %column : index
-        memref.store %dot, %c[%c_index] : memref<16777216xf32>
+        memref.store %e_v, %c[%c_index] : memref<4194304xf32>
       } {kcert.id = "col"}
     } {kcert.id = "row"}
+    return
+  }
+
+  func.func @bn_stats(%x: memref<4194304xf32>, %save_mean: memref<256xf32>, %save_invstd: memref<256xf32>, %variance: memref<256xf32>, %running_mean: memref<256xf32>, %running_var: memref<256xf32>, %count: index) {
+    %zero = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %hw = arith.constant 2048 : index
+    %chw = arith.constant 524288 : index
+    %channels = arith.constant 256 : index
+    %d = arith.constant 16384 : index
+    %fzero = arith.constant 0x00000000 : f32
+    %fone = arith.constant 0x3F800000 : f32
+    %fcount = arith.constant 0x46800000 : f32
+    %fdegrees = arith.constant 0x467FFC00 : f32
+    %feps = arith.constant 0x3727C5AC : f32
+    %fkeep = arith.constant 0x3F666666 : f32
+    %fmomentum = arith.constant 0x3DCCCCCD : f32
+    scf.for %channel = %zero to %count step %one {
+      %plane = arith.muli %channel, %hw : index
+      scf.for %slot = %zero to %one step %one {
+        %sum = scf.for %k = %zero to %d step %one iter_args(%acc = %fzero) -> (f32) {
+          %s_kc = arith.muli %k, %channels : index
+          %s_a = arith.addi %s_kc, %channel : index
+          %s_v = memref.load %x[%s_a] : memref<4194304xf32>
+          %s_next = arith.addf %acc, %s_v : f32
+          scf.yield %s_next : f32
+        } {kcert.id = "loop0.0.0"}
+        %mean = arith.divf %sum, %fcount : f32
+        %sq = scf.for %k = %zero to %d step %one iter_args(%acc = %fzero) -> (f32) {
+          %q_kc = arith.muli %k, %channels : index
+          %q_a = arith.addi %q_kc, %channel : index
+          %q_v = memref.load %x[%q_a] : memref<4194304xf32>
+          %q_d = arith.subf %q_v, %mean : f32
+          %q_p = arith.mulf %q_d, %q_d : f32
+          %q_next = arith.addf %acc, %q_p : f32
+          scf.yield %q_next : f32
+        } {kcert.id = "loop0.0.1"}
+        %var = arith.divf %sq, %fcount : f32
+        %shifted = arith.addf %var, %feps : f32
+        %root = math.sqrt %shifted : f32
+        %invstd = arith.divf %fone, %root : f32
+        %slot_index = arith.addi %channel, %slot : index
+        memref.store %mean, %save_mean[%slot_index] : memref<256xf32>
+        memref.store %invstd, %save_invstd[%slot_index] : memref<256xf32>
+        memref.store %var, %variance[%slot_index] : memref<256xf32>
+        %total_var = arith.mulf %var, %fcount : f32
+        %unbiased = arith.divf %total_var, %fdegrees : f32
+        %old_mean = memref.load %running_mean[%slot_index] : memref<256xf32>
+        %kept_mean = arith.mulf %old_mean, %fkeep : f32
+        %moved_mean = arith.mulf %mean, %fmomentum : f32
+        %new_mean = arith.addf %kept_mean, %moved_mean : f32
+        memref.store %new_mean, %running_mean[%slot_index] : memref<256xf32>
+        %old_var = memref.load %running_var[%slot_index] : memref<256xf32>
+        %kept_var = arith.mulf %old_var, %fkeep : f32
+        %moved_var = arith.mulf %unbiased, %fmomentum : f32
+        %new_var = arith.addf %kept_var, %moved_var : f32
+        memref.store %new_var, %running_var[%slot_index] : memref<256xf32>
+      } {kcert.id = "loop0.0"}
+    } {kcert.id = "loop0"}
+    return
+  }
+
+  func.func @bn_apply_2(%x: memref<4194304xf32>, %save_mean: memref<256xf32>, %save_invstd: memref<256xf32>, %weight: memref<256xf32>, %bias: memref<256xf32>, %y: memref<4194304xf32>, %count: index) {
+    %zero = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %hw = arith.constant 2048 : index
+    %channels = arith.constant 256 : index
+    scf.for %i = %zero to %count step %one {
+      %channel = arith.remui %i, %channels : index
+      %xv = memref.load %x[%i] : memref<4194304xf32>
+      %mean = memref.load %save_mean[%channel] : memref<256xf32>
+      %centered = arith.subf %xv, %mean : f32
+      %invstd = memref.load %save_invstd[%channel] : memref<256xf32>
+      %normed = arith.mulf %centered, %invstd : f32
+      %w = memref.load %weight[%channel] : memref<256xf32>
+      %scaled = arith.mulf %normed, %w : f32
+      %b = memref.load %bias[%channel] : memref<256xf32>
+      %affine = arith.addf %scaled, %b : f32
+      memref.store %affine, %y[%i] : memref<4194304xf32>
+    } {kcert.id = "elem"}
+    return
+  }
+
+  func.func @nhwc_to_nchw(%src: memref<4194304xf32>, %dst: memref<4194304xf32>, %count: index) {
+    %zero = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %plane = arith.constant 2048 : index
+    %channels = arith.constant 256 : index
+    scf.for %i = %zero to %count step %one {
+      %pix = arith.remui %i, %plane : index
+      %r1 = arith.divui %i, %plane : index
+      %ch = arith.remui %r1, %channels : index
+      %batch = arith.divui %r1, %channels : index
+      %bp = arith.muli %batch, %plane : index
+      %p_all = arith.addi %bp, %pix : index
+      %pc = arith.muli %p_all, %channels : index
+      %s_idx = arith.addi %pc, %ch : index
+      %v = memref.load %src[%s_idx] : memref<4194304xf32>
+      memref.store %v, %dst[%i] : memref<4194304xf32>
+    } {kcert.id = "elem"}
     return
   }
 
@@ -7660,378 +6864,222 @@ module attributes {kcert.schema = "kcert.program/v1"} {
     return
   }
 
-  func.func @conv_wgg_weight_1(%w: memref<1179648xf32>, %u: memref<2097152xf32>, %count: index) {
+  func.func @to_nhwc_0(%input: memref<1048576xf32>, %nhwc: memref<1048576xf32>, %rows: index) {
     %zero = arith.constant 0 : index
     %one = arith.constant 1 : index
-    %c0 = arith.constant 0 : index
-    %c1 = arith.constant 1 : index
-    %c2 = arith.constant 2 : index
-    %c3 = arith.constant 3 : index
-    %c131072 = arith.constant 131072 : index
-    %c4 = arith.constant 4 : index
-    %c9 = arith.constant 9 : index
-    %c5 = arith.constant 5 : index
-    %c6 = arith.constant 6 : index
-    %c7 = arith.constant 7 : index
-    %c8 = arith.constant 8 : index
-    %f3f000000 = arith.constant 0x3F000000 : f32
-    scf.for %i = %zero to %count step %one {
-      %xi = arith.divui %i, %c131072 : index
-      %elem = arith.remui %i, %c131072 : index
-      %a = arith.divui %xi, %c4 : index
-      %b_xi = arith.remui %xi, %c4 : index
-      %wb = arith.muli %elem, %c9 : index
-      %eq0_a = arith.cmpi eq, %a, %c0 : index
-      %eq2_a = arith.cmpi eq, %a, %c2 : index
-      %eq3_a = arith.cmpi eq, %a, %c3 : index
-      %eq0_b = arith.cmpi eq, %b_xi, %c0 : index
-      %eq2_b = arith.cmpi eq, %b_xi, %c2 : index
-      %eq3_b = arith.cmpi eq, %b_xi, %c3 : index
-      %g00 = memref.load %w[%wb] : memref<1179648xf32>
-      %ga01 = arith.addi %wb, %c1 : index
-      %g01 = memref.load %w[%ga01] : memref<1179648xf32>
-      %ga02 = arith.addi %wb, %c2 : index
-      %g02 = memref.load %w[%ga02] : memref<1179648xf32>
-      %ga10 = arith.addi %wb, %c3 : index
-      %g10 = memref.load %w[%ga10] : memref<1179648xf32>
-      %ga11 = arith.addi %wb, %c4 : index
-      %g11 = memref.load %w[%ga11] : memref<1179648xf32>
-      %ga12 = arith.addi %wb, %c5 : index
-      %g12 = memref.load %w[%ga12] : memref<1179648xf32>
-      %ga20 = arith.addi %wb, %c6 : index
-      %g20 = memref.load %w[%ga20] : memref<1179648xf32>
-      %ga21 = arith.addi %wb, %c7 : index
-      %g21 = memref.load %w[%ga21] : memref<1179648xf32>
-      %ga22 = arith.addi %wb, %c8 : index
-      %g22 = memref.load %w[%ga22] : memref<1179648xf32>
-      %te0 = arith.addf %g00, %g20 : f32
-      %t1f0 = arith.addf %te0, %g10 : f32
-      %t2f0 = arith.subf %te0, %g10 : f32
-      %tmidf0 = arith.select %eq2_a, %t2f0, %t1f0 : f32
-      %tmid0 = arith.mulf %tmidf0, %f3f000000 : f32
-      %ta00 = arith.select %eq0_a, %g00, %tmid0 : f32
-      %ta0 = arith.select %eq3_a, %g20, %ta00 : f32
-      %te1 = arith.addf %g01, %g21 : f32
-      %t1f1 = arith.addf %te1, %g11 : f32
-      %t2f1 = arith.subf %te1, %g11 : f32
-      %tmidf1 = arith.select %eq2_a, %t2f1, %t1f1 : f32
-      %tmid1 = arith.mulf %tmidf1, %f3f000000 : f32
-      %ta01 = arith.select %eq0_a, %g01, %tmid1 : f32
-      %ta1 = arith.select %eq3_a, %g21, %ta01 : f32
-      %te2 = arith.addf %g02, %g22 : f32
-      %t1f2 = arith.addf %te2, %g12 : f32
-      %t2f2 = arith.subf %te2, %g12 : f32
-      %tmidf2 = arith.select %eq2_a, %t2f2, %t1f2 : f32
-      %tmid2 = arith.mulf %tmidf2, %f3f000000 : f32
-      %ta02 = arith.select %eq0_a, %g02, %tmid2 : f32
-      %ta2 = arith.select %eq3_a, %g22, %ta02 : f32
-      %ue = arith.addf %ta0, %ta2 : f32
-      %u1f = arith.addf %ue, %ta1 : f32
-      %u2f = arith.subf %ue, %ta1 : f32
-      %umidf = arith.select %eq2_b, %u2f, %u1f : f32
-      %umid = arith.mulf %umidf, %f3f000000 : f32
-      %u0 = arith.select %eq0_b, %ta0, %umid : f32
-      %u_res = arith.select %eq3_b, %ta2, %u0 : f32
-      memref.store %u_res, %u[%i] : memref<2097152xf32>
-    } {kcert.id = "elem"}
-    return
-  }
-
-  func.func @conv_wgg_input_1(%x: memref<1048576xf32>, %v: memref<4194304xf32>, %count: index) {
-    %zero = arith.constant 0 : index
-    %one = arith.constant 1 : index
-    %c262144 = arith.constant 262144 : index
-    %c4 = arith.constant 4 : index
-    %c1024 = arith.constant 1024 : index
-    %c32 = arith.constant 32 : index
-    %c256 = arith.constant 256 : index
-    %c512 = arith.constant 512 : index
-    %c2 = arith.constant 2 : index
-    %c0 = arith.constant 0 : index
-    %c1 = arith.constant 1 : index
-    %c3 = arith.constant 3 : index
-    %c9 = arith.constant 9 : index
-    %c7 = arith.constant 7 : index
-    %c8 = arith.constant 8 : index
-    %c64 = arith.constant 64 : index
-    %c65 = arith.constant 65 : index
-    %c63 = arith.constant 63 : index
-    %f00000000 = arith.constant 0x00000000 : f32
-    scf.for %i = %zero to %count step %one {
-      %xi = arith.divui %i, %c262144 : index
-      %elem = arith.remui %i, %c262144 : index
-      %a = arith.divui %xi, %c4 : index
-      %b_xi = arith.remui %xi, %c4 : index
-      %t = arith.remui %elem, %c1024 : index
-      %ic = arith.divui %elem, %c1024 : index
-      %tw = arith.remui %t, %c32 : index
-      %r1 = arith.divui %t, %c32 : index
-      %th = arith.remui %r1, %c4 : index
-      %b = arith.divui %r1, %c4 : index
-      %bc0 = arith.muli %b, %c256 : index
-      %bc = arith.addi %bc0, %ic : index
-      %base = arith.muli %bc, %c512 : index
-      %h0 = arith.muli %th, %c2 : index
-      %w0 = arith.muli %tw, %c2 : index
-      %eq0_h = arith.cmpi eq, %a, %c0 : index
-      %eq1_h = arith.cmpi eq, %a, %c1 : index
-      %eq2_h = arith.cmpi eq, %a, %c2 : index
-      %eq3_h = arith.cmpi eq, %a, %c3 : index
-      %i1a_h = arith.select %eq0_h, %c0, %c1 : index
-      %i1_h = arith.select %eq2_h, %c2, %i1a_h : index
-      %i2a_h = arith.select %eq2_h, %c1, %c2 : index
-      %i2_h = arith.select %eq3_h, %c3, %i2a_h : index
-      %ph1 = arith.addi %h0, %i1_h : index
-      %loh1 = arith.cmpi uge, %ph1, %c1 : index
-      %hih1 = arith.cmpi ult, %ph1, %c9 : index
-      %inh1 = arith.andi %loh1, %hih1 : i1
-      %sh1 = arith.addi %ph1, %c7 : index
-      %ch1 = arith.remui %sh1, %c8 : index
-      %oh1 = arith.muli %ch1, %c64 : index
-      %ph2 = arith.addi %h0, %i2_h : index
-      %loh2 = arith.cmpi uge, %ph2, %c1 : index
-      %hih2 = arith.cmpi ult, %ph2, %c9 : index
-      %inh2 = arith.andi %loh2, %hih2 : i1
-      %sh2 = arith.addi %ph2, %c7 : index
-      %ch2 = arith.remui %sh2, %c8 : index
-      %oh2 = arith.muli %ch2, %c64 : index
-      %eq0_w = arith.cmpi eq, %b_xi, %c0 : index
-      %eq1_w = arith.cmpi eq, %b_xi, %c1 : index
-      %eq2_w = arith.cmpi eq, %b_xi, %c2 : index
-      %eq3_w = arith.cmpi eq, %b_xi, %c3 : index
-      %i1a_w = arith.select %eq0_w, %c0, %c1 : index
-      %i1_w = arith.select %eq2_w, %c2, %i1a_w : index
-      %i2a_w = arith.select %eq2_w, %c1, %c2 : index
-      %i2_w = arith.select %eq3_w, %c3, %i2a_w : index
-      %pw1 = arith.addi %w0, %i1_w : index
-      %low1 = arith.cmpi uge, %pw1, %c1 : index
-      %hiw1 = arith.cmpi ult, %pw1, %c65 : index
-      %inw1 = arith.andi %low1, %hiw1 : i1
-      %sw1 = arith.addi %pw1, %c63 : index
-      %cw1 = arith.remui %sw1, %c64 : index
-      %pw2 = arith.addi %w0, %i2_w : index
-      %low2 = arith.cmpi uge, %pw2, %c1 : index
-      %hiw2 = arith.cmpi ult, %pw2, %c65 : index
-      %inw2 = arith.andi %low2, %hiw2 : i1
-      %sw2 = arith.addi %pw2, %c63 : index
-      %cw2 = arith.remui %sw2, %c64 : index
-      %in_11 = arith.andi %inh1, %inw1 : i1
-      %off_11 = arith.addi %oh1, %cw1 : index
-      %addr_11 = arith.addi %base, %off_11 : index
-      %ld_11 = memref.load %x[%addr_11] : memref<1048576xf32>
-      %d_11 = arith.select %in_11, %ld_11, %f00000000 : f32
-      %in_12 = arith.andi %inh1, %inw2 : i1
-      %off_12 = arith.addi %oh1, %cw2 : index
-      %addr_12 = arith.addi %base, %off_12 : index
-      %ld_12 = memref.load %x[%addr_12] : memref<1048576xf32>
-      %d_12 = arith.select %in_12, %ld_12, %f00000000 : f32
-      %in_21 = arith.andi %inh2, %inw1 : i1
-      %off_21 = arith.addi %oh2, %cw1 : index
-      %addr_21 = arith.addi %base, %off_21 : index
-      %ld_21 = memref.load %x[%addr_21] : memref<1048576xf32>
-      %d_21 = arith.select %in_21, %ld_21, %f00000000 : f32
-      %in_22 = arith.andi %inh2, %inw2 : i1
-      %off_22 = arith.addi %oh2, %cw2 : index
-      %addr_22 = arith.addi %base, %off_22 : index
-      %ld_22 = memref.load %x[%addr_22] : memref<1048576xf32>
-      %d_22 = arith.select %in_22, %ld_22, %f00000000 : f32
-      %s1_add = arith.addf %d_11, %d_21 : f32
-      %s1_sub = arith.subf %d_11, %d_21 : f32
-      %s1 = arith.select %eq1_h, %s1_add, %s1_sub : f32
-      %s2_add = arith.addf %d_12, %d_22 : f32
-      %s2_sub = arith.subf %d_12, %d_22 : f32
-      %s2 = arith.select %eq1_h, %s2_add, %s2_sub : f32
-      %v_add = arith.addf %s1, %s2 : f32
-      %v_sub = arith.subf %s1, %s2 : f32
-      %v_res = arith.select %eq1_w, %v_add, %v_sub : f32
-      memref.store %v_res, %v[%i] : memref<4194304xf32>
-    } {kcert.id = "elem"}
-    return
-  }
-
-  func.func @conv_wgg_gemm_1(%a: memref<2097152xf32>, %b: memref<4194304xf32>, %c: memref<8388608xf32>, %active_m: index, %active_n: index, %active_k: index) attributes {known_grid_size = array<i32: 1, 1, 1>, known_block_size = array<i32: 1, 1, 1>} {
-    %zero = arith.constant 0 : index
-    %one = arith.constant 1 : index
-    %k = arith.constant 256 : index
-    %n = arith.constant 1024 : index
-    %rb = arith.constant 512 : index
-    %sb = arith.constant 262144 : index
-    %initial = arith.constant 0.0 : f32
-    scf.for %row = %zero to %active_m step %one {
-      %bq = arith.divui %row, %rb : index
-      %bbat = arith.muli %bq, %sb : index
-      %a_base = arith.muli %row, %k : index
-      %c_base = arith.muli %row, %n : index
-      scf.for %column = %zero to %n step %one {
-        %dot = scf.for %inner = %zero to %active_k step %one iter_args(%carry = %initial) -> (f32) {
-          %a_index = arith.addi %a_base, %inner : index
-          %b_base = arith.muli %inner, %n : index
-          %b_in = arith.addi %b_base, %column : index
-          %b_index = arith.addi %bbat, %b_in : index
-          %av = memref.load %a[%a_index] : memref<2097152xf32>
-          %bv = memref.load %b[%b_index] : memref<4194304xf32>
-          %next = math.fma %av, %bv, %carry : f32
-          scf.yield %next : f32
+    %pixels = arith.constant 512 : index
+    %bstride = arith.constant 131072 : index
+    %unit = arith.constant 1 : index
+    %channels = arith.constant 256 : index
+    %fz = arith.constant 0.0 : f32
+    %magnitude = arith.constant 2147483647 : i32
+    %infinity = arith.constant 2139095040 : i32
+    %half = arith.constant 4096 : i32
+    %keep = arith.constant -8192 : i32
+    %canonical = arith.constant 2143289344 : i32
+    scf.for %r = %zero to %rows step %one {
+      %batch = arith.divui %r, %pixels : index
+      %pixel = arith.remui %r, %pixels : index
+      %base = arith.muli %batch, %bstride : index
+      %wbase = arith.muli %pixel, %unit : index
+      %obase = arith.muli %r, %channels : index
+      scf.for %c = %zero to %channels step %one {
+        %v = scf.for %t = %zero to %one step %one iter_args(%acc = %fz) -> (f32) {
+          %rowv = arith.muli %c, %pixels : index
+          %local = arith.addi %rowv, %wbase : index
+          %addr = arith.addi %base, %local : index
+          %x = memref.load %input[%addr] : memref<1048576xf32>
+          %xb = arith.bitcast %x : f32 to i32
+          %xm = arith.andi %xb, %magnitude : i32
+          %xn = arith.cmpi ugt, %xm, %infinity : i32
+          %xa = arith.addi %xb, %half : i32
+          %xk = arith.andi %xa, %keep : i32
+          %xs = arith.select %xn, %canonical, %xk : i32
+          %xr = arith.bitcast %xs : i32 to f32
+          scf.yield %xr : f32
         } {kcert.id = "k"}
-        %c_index = arith.addi %c_base, %column : index
-        memref.store %dot, %c[%c_index] : memref<8388608xf32>
+        %outidx = arith.addi %obase, %c : index
+        memref.store %v, %nhwc[%outidx] : memref<1048576xf32>
       } {kcert.id = "col"}
     } {kcert.id = "row"}
     return
   }
 
-  func.func @conv_wgg_output_0(%mws: memref<8388608xf32>, %out: memref<2097152xf32>, %bias: memref<512xf32>, %count: index) {
+  func.func @nhwc_im2col_0(%x: memref<1048576xf32>, %col: memref<9437184xf32>, %count: index) {
     %zero = arith.constant 0 : index
     %one = arith.constant 1 : index
-    %c64 = arith.constant 64 : index
-    %c8 = arith.constant 8 : index
-    %c512 = arith.constant 512 : index
-    %c2 = arith.constant 2 : index
     %c4 = arith.constant 4 : index
-    %c32 = arith.constant 32 : index
-    %c1024 = arith.constant 1024 : index
-    %c524288 = arith.constant 524288 : index
-    %c1048576 = arith.constant 1048576 : index
-    %c1572864 = arith.constant 1572864 : index
-    %c2097152 = arith.constant 2097152 : index
-    %c2621440 = arith.constant 2621440 : index
-    %c3145728 = arith.constant 3145728 : index
-    %c3670016 = arith.constant 3670016 : index
-    %c4194304 = arith.constant 4194304 : index
-    %c4718592 = arith.constant 4718592 : index
-    %c5242880 = arith.constant 5242880 : index
-    %c5767168 = arith.constant 5767168 : index
-    %c6291456 = arith.constant 6291456 : index
-    %c6815744 = arith.constant 6815744 : index
-    %c7340032 = arith.constant 7340032 : index
-    %c7864320 = arith.constant 7864320 : index
+    %c64 = arith.constant 64 : index
+    %c3 = arith.constant 3 : index
+    %c8 = arith.constant 8 : index
+    %c1 = arith.constant 1 : index
+    %c9 = arith.constant 9 : index
+    %c7 = arith.constant 7 : index
+    %c65 = arith.constant 65 : index
+    %c63 = arith.constant 63 : index
+    %c256 = arith.constant 256 : index
+    %f00000000 = arith.constant 0x00000000 : f32
     scf.for %i = %zero to %count step %one {
-      %ow = arith.remui %i, %c64 : index
-      %r1 = arith.divui %i, %c64 : index
-      %oh = arith.remui %r1, %c8 : index
-      %r2 = arith.divui %r1, %c8 : index
-      %ch = arith.remui %r2, %c512 : index
-      %b = arith.divui %r2, %c512 : index
-      %th = arith.divui %oh, %c2 : index
-      %tw = arith.divui %ow, %c2 : index
-      %t0 = arith.muli %b, %c4 : index
-      %t1 = arith.addi %t0, %th : index
-      %t2 = arith.muli %t1, %c32 : index
-      %t = arith.addi %t2, %tw : index
-      %mo = arith.muli %ch, %c1024 : index
-      %mb = arith.addi %mo, %t : index
-      %m00 = memref.load %mws[%mb] : memref<8388608xf32>
-      %ma01 = arith.addi %mb, %c524288 : index
-      %m01 = memref.load %mws[%ma01] : memref<8388608xf32>
-      %ma02 = arith.addi %mb, %c1048576 : index
-      %m02 = memref.load %mws[%ma02] : memref<8388608xf32>
-      %ma03 = arith.addi %mb, %c1572864 : index
-      %m03 = memref.load %mws[%ma03] : memref<8388608xf32>
-      %ma10 = arith.addi %mb, %c2097152 : index
-      %m10 = memref.load %mws[%ma10] : memref<8388608xf32>
-      %ma11 = arith.addi %mb, %c2621440 : index
-      %m11 = memref.load %mws[%ma11] : memref<8388608xf32>
-      %ma12 = arith.addi %mb, %c3145728 : index
-      %m12 = memref.load %mws[%ma12] : memref<8388608xf32>
-      %ma13 = arith.addi %mb, %c3670016 : index
-      %m13 = memref.load %mws[%ma13] : memref<8388608xf32>
-      %ma20 = arith.addi %mb, %c4194304 : index
-      %m20 = memref.load %mws[%ma20] : memref<8388608xf32>
-      %ma21 = arith.addi %mb, %c4718592 : index
-      %m21 = memref.load %mws[%ma21] : memref<8388608xf32>
-      %ma22 = arith.addi %mb, %c5242880 : index
-      %m22 = memref.load %mws[%ma22] : memref<8388608xf32>
-      %ma23 = arith.addi %mb, %c5767168 : index
-      %m23 = memref.load %mws[%ma23] : memref<8388608xf32>
-      %ma30 = arith.addi %mb, %c6291456 : index
-      %m30 = memref.load %mws[%ma30] : memref<8388608xf32>
-      %ma31 = arith.addi %mb, %c6815744 : index
-      %m31 = memref.load %mws[%ma31] : memref<8388608xf32>
-      %ma32 = arith.addi %mb, %c7340032 : index
-      %m32 = memref.load %mws[%ma32] : memref<8388608xf32>
-      %ma33 = arith.addi %mb, %c7864320 : index
-      %m33 = memref.load %mws[%ma33] : memref<8388608xf32>
-      %r0e0 = arith.addf %m00, %m10 : f32
-      %r00 = arith.addf %r0e0, %m20 : f32
-      %r1e0 = arith.subf %m10, %m20 : f32
-      %r10 = arith.subf %r1e0, %m30 : f32
-      %r0e1 = arith.addf %m01, %m11 : f32
-      %r01 = arith.addf %r0e1, %m21 : f32
-      %r1e1 = arith.subf %m11, %m21 : f32
-      %r11 = arith.subf %r1e1, %m31 : f32
-      %r0e2 = arith.addf %m02, %m12 : f32
-      %r02 = arith.addf %r0e2, %m22 : f32
-      %r1e2 = arith.subf %m12, %m22 : f32
-      %r12 = arith.subf %r1e2, %m32 : f32
-      %r0e3 = arith.addf %m03, %m13 : f32
-      %r03 = arith.addf %r0e3, %m23 : f32
-      %r1e3 = arith.subf %m13, %m23 : f32
-      %r13 = arith.subf %r1e3, %m33 : f32
-      %y00e = arith.addf %r00, %r01 : f32
-      %y00 = arith.addf %y00e, %r02 : f32
-      %y01e = arith.subf %r01, %r02 : f32
-      %y01 = arith.subf %y01e, %r03 : f32
-      %y10e = arith.addf %r10, %r11 : f32
-      %y10 = arith.addf %y10e, %r12 : f32
-      %y11e = arith.subf %r11, %r12 : f32
-      %y11 = arith.subf %y11e, %r13 : f32
-      %pr = arith.remui %oh, %c2 : index
-      %qr = arith.remui %ow, %c2 : index
-      %p0 = arith.cmpi eq, %pr, %zero : index
-      %q0 = arith.cmpi eq, %qr, %zero : index
-      %yr0 = arith.select %q0, %y00, %y01 : f32
-      %yr1 = arith.select %q0, %y10, %y11 : f32
-      %y = arith.select %p0, %yr0, %yr1 : f32
-      %bv = memref.load %bias[%ch] : memref<512xf32>
-      %biased = arith.addf %y, %bv : f32
+      %g4 = arith.divui %i, %c4 : index
+      %l4 = arith.remui %i, %c4 : index
+      %cp = arith.remui %g4, %c64 : index
+      %cbase = arith.muli %cp, %c4 : index
+      %r0 = arith.divui %g4, %c64 : index
+      %kw_i = arith.remui %r0, %c3 : index
+      %r1 = arith.divui %r0, %c3 : index
+      %kh_i = arith.remui %r1, %c3 : index
+      %r2 = arith.divui %r1, %c3 : index
+      %ox = arith.remui %r2, %c64 : index
+      %r3 = arith.divui %r2, %c64 : index
+      %oy = arith.remui %r3, %c8 : index
+      %nb_raw = arith.divui %r3, %c8 : index
+      %nb = arith.remui %nb_raw, %c8 : index
+      %y0 = arith.muli %oy, %c1 : index
+      %yd = arith.muli %kh_i, %c1 : index
+      %py = arith.addi %y0, %yd : index
+      %x0 = arith.muli %ox, %c1 : index
+      %xd = arith.muli %kw_i, %c1 : index
+      %px = arith.addi %x0, %xd : index
+      %loy = arith.cmpi uge, %py, %c1 : index
+      %hiy = arith.cmpi ult, %py, %c9 : index
+      %iny = arith.andi %loy, %hiy : i1
+      %sy = arith.addi %py, %c7 : index
+      %iy = arith.remui %sy, %c8 : index
+      %lox = arith.cmpi uge, %px, %c1 : index
+      %hix = arith.cmpi ult, %px, %c65 : index
+      %inx = arith.andi %lox, %hix : i1
+      %sx = arith.addi %px, %c63 : index
+      %ix = arith.remui %sx, %c64 : index
+      %in_b = arith.andi %iny, %inx : i1
+      %bh = arith.muli %nb, %c8 : index
+      %bhi = arith.addi %bh, %iy : index
+      %bhw = arith.muli %bhi, %c64 : index
+      %pix = arith.addi %bhw, %ix : index
+      %pc = arith.muli %pix, %c256 : index
+      %pbase = arith.addi %pc, %cbase : index
+      %addr = arith.addi %pbase, %l4 : index
+      %ld = memref.load %x[%addr] : memref<1048576xf32>
+      %v = arith.select %in_b, %ld, %f00000000 : f32
+      memref.store %v, %col[%i] : memref<9437184xf32>
+    } {kcert.id = "elem"}
+    return
+  }
+
+  func.func @conv_krsc_0(%w: memref<1179648xf32>, %out: memref<1179648xf32>, %count: index) {
+    %zero = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %c4 = arith.constant 4 : index
+    %c64 = arith.constant 64 : index
+    %c9 = arith.constant 9 : index
+    %c256 = arith.constant 256 : index
+    scf.for %i = %zero to %count step %one {
+      %g4 = arith.divui %i, %c4 : index
+      %l4 = arith.remui %i, %c4 : index
+      %cp = arith.remui %g4, %c64 : index
+      %cbase = arith.muli %cp, %c4 : index
+      %c = arith.addi %cbase, %l4 : index
+      %r = arith.divui %g4, %c64 : index
+      %tap = arith.remui %r, %c9 : index
+      %o = arith.divui %r, %c9 : index
+      %oi = arith.muli %o, %c256 : index
+      %oc = arith.addi %oi, %c : index
+      %ot = arith.muli %oc, %c9 : index
+      %address = arith.addi %ot, %tap : index
+      %wl = memref.load %w[%address] : memref<1179648xf32>
+      memref.store %wl, %out[%i] : memref<1179648xf32>
+    } {kcert.id = "elem"}
+    return
+  }
+
+  func.func @split_partials(%a: memref<9437184xf32>, %b: memref<1179648xf32>, %c: memref<6291456xf32>, %active_m: index, %active_n: index, %active_k: index) attributes {known_grid_size = array<i32: 1, 1, 1>, known_block_size = array<i32: 1, 1, 1>} {
+    %zero = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %k = arith.constant 2304 : index
+    %n = arith.constant 512 : index
+    %pb = arith.constant 2304 : index
+    %rb = arith.constant 4096 : index
+    %sb = arith.constant 768 : index
+    %sa = arith.constant 768 : index
+    %magnitude = arith.constant 2147483647 : i32
+    %infinity = arith.constant 2139095040 : i32
+    %half = arith.constant 4096 : i32
+    %keep = arith.constant -8192 : i32
+    %canonical = arith.constant 2143289344 : i32
+    %initial = arith.constant 0.0 : f32
+    scf.for %row = %zero to %active_m step %one {
+      %bq = arith.divui %row, %rb : index
+      %bbat = arith.muli %bq, %sb : index
+      %ar = arith.remui %row, %rb : index
+      %abat = arith.muli %bq, %sa : index
+      %arp = arith.muli %ar, %k : index
+      %a_base = arith.addi %abat, %arp : index
+      %c_base = arith.muli %row, %n : index
+      scf.for %column = %zero to %n step %one {
+        %dot = scf.for %inner = %zero to %active_k step %one iter_args(%carry = %initial) -> (f32) {
+          %a_index = arith.addi %a_base, %inner : index
+          %b_base = arith.muli %column, %pb : index
+          %b_in = arith.addi %b_base, %inner : index
+          %b_index = arith.addi %bbat, %b_in : index
+          %av = memref.load %a[%a_index] : memref<9437184xf32>
+          %bv = memref.load %b[%b_index] : memref<1179648xf32>
+          %xab = arith.bitcast %av : f32 to i32
+          %xam = arith.andi %xab, %magnitude : i32
+          %xan = arith.cmpi ugt, %xam, %infinity : i32
+          %xaa = arith.addi %xab, %half : i32
+          %xak = arith.andi %xaa, %keep : i32
+          %xas = arith.select %xan, %canonical, %xak : i32
+          %xa = arith.bitcast %xas : i32 to f32
+          %xbb = arith.bitcast %bv : f32 to i32
+          %xbm = arith.andi %xbb, %magnitude : i32
+          %xbn = arith.cmpi ugt, %xbm, %infinity : i32
+          %xba = arith.addi %xbb, %half : i32
+          %xbk = arith.andi %xba, %keep : i32
+          %xbs = arith.select %xbn, %canonical, %xbk : i32
+          %xb = arith.bitcast %xbs : i32 to f32
+          %next = math.fma %xa, %xb, %carry : f32
+          scf.yield %next : f32
+        } {kcert.id = "k"}
+        %c_index = arith.addi %c_base, %column : index
+        memref.store %dot, %c[%c_index] : memref<6291456xf32>
+      } {kcert.id = "col"}
+    } {kcert.id = "row"}
+    return
+  }
+
+  func.func @conv_nhwc_reduce(%w: memref<6291456xf32>, %bias: memref<512xf32>, %out: memref<2097152xf32>, %count: index) {
+    %zero = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %c4 = arith.constant 4 : index
+    %c128 = arith.constant 128 : index
+    %c2097152 = arith.constant 2097152 : index
+    %c4194304 = arith.constant 4194304 : index
+    scf.for %i = %zero to %count step %one {
+      %g4 = arith.divui %i, %c4 : index
+      %l4 = arith.remui %i, %c4 : index
+      %cp = arith.remui %g4, %c128 : index
+      %cbase = arith.muli %cp, %c4 : index
+      %c = arith.addi %cbase, %l4 : index
+      %v0 = memref.load %w[%i] : memref<6291456xf32>
+      %q1 = arith.addi %i, %c2097152 : index
+      %v1 = memref.load %w[%q1] : memref<6291456xf32>
+      %s1 = arith.addf %v0, %v1 : f32
+      %q2 = arith.addi %i, %c4194304 : index
+      %v2 = memref.load %w[%q2] : memref<6291456xf32>
+      %s2 = arith.addf %s1, %v2 : f32
+      %bv = memref.load %bias[%c] : memref<512xf32>
+      %biased = arith.addf %s2, %bv : f32
       memref.store %biased, %out[%i] : memref<2097152xf32>
     } {kcert.id = "elem"}
     return
   }
 
-  func.func @bn_partials_shifted_2(%x: memref<2097152xf32>, %partial: memref<32768xf32>, %partial2: memref<32768xf32>, %count: index) {
+  func.func @bn_stats_0(%x: memref<2097152xf32>, %save_mean: memref<512xf32>, %save_invstd: memref<512xf32>, %variance: memref<512xf32>, %running_mean: memref<512xf32>, %running_var: memref<512xf32>, %count: index) {
     %zero = arith.constant 0 : index
     %one = arith.constant 1 : index
     %hw = arith.constant 512 : index
     %chw = arith.constant 262144 : index
-    %chunk = arith.constant 64 : index
-    %chunks = arith.constant 64 : index
-    %per_plane = arith.constant 8 : index
-    %fzero = arith.constant 0x00000000 : f32
-    scf.for %channel = %zero to %count step %one {
-      %plane = arith.muli %channel, %hw : index
-      %out_base = arith.muli %channel, %chunks : index
-      scf.for %s = %zero to %chunks step %one {
-        %chunk_base = arith.muli %s, %chunk : index
-        %center = memref.load %x[%plane] : memref<2097152xf32>
-        %t, %t2 = scf.for %k = %zero to %chunk step %one iter_args(%acc = %fzero, %acc2 = %fzero) -> (f32, f32) {
-          %p_m = arith.muli %k, %chunks : index
-          %p_k = arith.addi %p_m, %s : index
-          %p_n = arith.divui %p_k, %hw : index
-          %p_r = arith.remui %p_k, %hw : index
-          %p_nb = arith.muli %p_n, %chw : index
-          %p_pb = arith.addi %p_nb, %plane : index
-          %p_a = arith.addi %p_pb, %p_r : index
-          %p_v = memref.load %x[%p_a] : memref<2097152xf32>
-          %p_d = arith.subf %p_v, %center : f32
-          %p_p = arith.mulf %p_d, %p_d : f32
-          %p_next = arith.addf %acc, %p_d : f32
-          %p_next2 = arith.addf %acc2, %p_p : f32
-          scf.yield %p_next, %p_next2 : f32, f32
-        } {kcert.id = "k"}
-        %out_index = arith.addi %out_base, %s : index
-        memref.store %t, %partial[%out_index] : memref<32768xf32>
-        memref.store %t2, %partial2[%out_index] : memref<32768xf32>
-      } {kcert.id = "col"}
-    } {kcert.id = "row"}
-    return
-  }
-
-  func.func @bn_reduce_shifted_2(%x: memref<2097152xf32>, %partial: memref<32768xf32>, %partial2: memref<32768xf32>, %save_mean: memref<512xf32>, %save_invstd: memref<512xf32>, %variance: memref<512xf32>, %count: index) {
-    %zero = arith.constant 0 : index
-    %one = arith.constant 1 : index
-    %chunks = arith.constant 64 : index
-    %hw = arith.constant 512 : index
+    %channels = arith.constant 512 : index
+    %d = arith.constant 4096 : index
     %fzero = arith.constant 0x00000000 : f32
     %fone = arith.constant 0x3F800000 : f32
     %fcount = arith.constant 0x45800000 : f32
@@ -8040,25 +7088,26 @@ module attributes {kcert.schema = "kcert.program/v1"} {
     %fkeep = arith.constant 0x3F666666 : f32
     %fmomentum = arith.constant 0x3DCCCCCD : f32
     scf.for %channel = %zero to %count step %one {
-      %row_base = arith.muli %channel, %chunks : index
+      %plane = arith.muli %channel, %hw : index
       scf.for %slot = %zero to %one step %one {
-        %plane = arith.muli %channel, %hw : index
-        %shift = memref.load %x[%plane] : memref<2097152xf32>
-        %u, %u2 = scf.for %k = %zero to %chunks step %one iter_args(%acc = %fzero, %acc2 = %fzero) -> (f32, f32) {
-          %r_index = arith.addi %row_base, %k : index
-          %r_v = memref.load %partial[%r_index] : memref<32768xf32>
-          %r_next = arith.addf %acc, %r_v : f32
-          %r_v2 = memref.load %partial2[%r_index] : memref<32768xf32>
-          %r_next2 = arith.addf %acc2, %r_v2 : f32
-          scf.yield %r_next, %r_next2 : f32, f32
-        } {kcert.id = "k"}
-        %m1 = arith.divf %u, %fcount : f32
-        %second = arith.divf %u2, %fcount : f32
-        %square = arith.mulf %m1, %m1 : f32
-        %raw = arith.subf %second, %square : f32
-        %nonpositive = arith.cmpf ole, %raw, %fzero : f32
-        %var = arith.select %nonpositive, %fzero, %raw : f32
-        %mean = arith.addf %shift, %m1 : f32
+        %sum = scf.for %k = %zero to %d step %one iter_args(%acc = %fzero) -> (f32) {
+          %s_kc = arith.muli %k, %channels : index
+          %s_a = arith.addi %s_kc, %channel : index
+          %s_v = memref.load %x[%s_a] : memref<2097152xf32>
+          %s_next = arith.addf %acc, %s_v : f32
+          scf.yield %s_next : f32
+        } {kcert.id = "loop0.0.0"}
+        %mean = arith.divf %sum, %fcount : f32
+        %sq = scf.for %k = %zero to %d step %one iter_args(%acc = %fzero) -> (f32) {
+          %q_kc = arith.muli %k, %channels : index
+          %q_a = arith.addi %q_kc, %channel : index
+          %q_v = memref.load %x[%q_a] : memref<2097152xf32>
+          %q_d = arith.subf %q_v, %mean : f32
+          %q_p = arith.mulf %q_d, %q_d : f32
+          %q_next = arith.addf %acc, %q_p : f32
+          scf.yield %q_next : f32
+        } {kcert.id = "loop0.0.1"}
+        %var = arith.divf %sq, %fcount : f32
         %shifted = arith.addf %var, %feps : f32
         %root = math.sqrt %shifted : f32
         %invstd = arith.divf %fone, %root : f32
@@ -8066,48 +7115,30 @@ module attributes {kcert.schema = "kcert.program/v1"} {
         memref.store %mean, %save_mean[%slot_index] : memref<512xf32>
         memref.store %invstd, %save_invstd[%slot_index] : memref<512xf32>
         memref.store %var, %variance[%slot_index] : memref<512xf32>
-      } {kcert.id = "col"}
-    } {kcert.id = "row"}
+        %total_var = arith.mulf %var, %fcount : f32
+        %unbiased = arith.divf %total_var, %fdegrees : f32
+        %old_mean = memref.load %running_mean[%slot_index] : memref<512xf32>
+        %kept_mean = arith.mulf %old_mean, %fkeep : f32
+        %moved_mean = arith.mulf %mean, %fmomentum : f32
+        %new_mean = arith.addf %kept_mean, %moved_mean : f32
+        memref.store %new_mean, %running_mean[%slot_index] : memref<512xf32>
+        %old_var = memref.load %running_var[%slot_index] : memref<512xf32>
+        %kept_var = arith.mulf %old_var, %fkeep : f32
+        %moved_var = arith.mulf %unbiased, %fmomentum : f32
+        %new_var = arith.addf %kept_var, %moved_var : f32
+        memref.store %new_var, %running_var[%slot_index] : memref<512xf32>
+      } {kcert.id = "loop0.0"}
+    } {kcert.id = "loop0"}
     return
   }
 
-  func.func @bn_update_2(%running_mean: memref<512xf32>, %running_var: memref<512xf32>, %save_mean: memref<512xf32>, %variance: memref<512xf32>, %count: index) {
-    %zero = arith.constant 0 : index
-    %one = arith.constant 1 : index
-    %fzero = arith.constant 0x00000000 : f32
-    %fone = arith.constant 0x3F800000 : f32
-    %fcount = arith.constant 0x45800000 : f32
-    %fdegrees = arith.constant 0x457FF000 : f32
-    %feps = arith.constant 0x3727C5AC : f32
-    %fkeep = arith.constant 0x3F666666 : f32
-    %fmomentum = arith.constant 0x3DCCCCCD : f32
-    scf.for %i = %zero to %count step %one {
-      %var = memref.load %variance[%i] : memref<512xf32>
-      %mean = memref.load %save_mean[%i] : memref<512xf32>
-      %total_var = arith.mulf %var, %fcount : f32
-      %unbiased = arith.divf %total_var, %fdegrees : f32
-      %old_mean = memref.load %running_mean[%i] : memref<512xf32>
-      %kept_mean = arith.mulf %old_mean, %fkeep : f32
-      %moved_mean = arith.mulf %mean, %fmomentum : f32
-      %new_mean = arith.addf %kept_mean, %moved_mean : f32
-      memref.store %new_mean, %running_mean[%i] : memref<512xf32>
-      %old_var = memref.load %running_var[%i] : memref<512xf32>
-      %kept_var = arith.mulf %old_var, %fkeep : f32
-      %moved_var = arith.mulf %unbiased, %fmomentum : f32
-      %new_var = arith.addf %kept_var, %moved_var : f32
-      memref.store %new_var, %running_var[%i] : memref<512xf32>
-    } {kcert.id = "elem"}
-    return
-  }
-
-  func.func @bn_apply_2(%x: memref<2097152xf32>, %save_mean: memref<512xf32>, %save_invstd: memref<512xf32>, %weight: memref<512xf32>, %bias: memref<512xf32>, %y: memref<2097152xf32>, %count: index) {
+  func.func @bn_apply_3(%x: memref<2097152xf32>, %save_mean: memref<512xf32>, %save_invstd: memref<512xf32>, %weight: memref<512xf32>, %bias: memref<512xf32>, %y: memref<2097152xf32>, %count: index) {
     %zero = arith.constant 0 : index
     %one = arith.constant 1 : index
     %hw = arith.constant 512 : index
     %channels = arith.constant 512 : index
     scf.for %i = %zero to %count step %one {
-      %plane_index = arith.divui %i, %hw : index
-      %channel = arith.remui %plane_index, %channels : index
+      %channel = arith.remui %i, %channels : index
       %xv = memref.load %x[%i] : memref<2097152xf32>
       %mean = memref.load %save_mean[%channel] : memref<512xf32>
       %centered = arith.subf %xv, %mean : f32
@@ -8118,6 +7149,26 @@ module attributes {kcert.schema = "kcert.program/v1"} {
       %b = memref.load %bias[%channel] : memref<512xf32>
       %affine = arith.addf %scaled, %b : f32
       memref.store %affine, %y[%i] : memref<2097152xf32>
+    } {kcert.id = "elem"}
+    return
+  }
+
+  func.func @nhwc_to_nchw_0(%src: memref<2097152xf32>, %dst: memref<2097152xf32>, %count: index) {
+    %zero = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %plane = arith.constant 512 : index
+    %channels = arith.constant 512 : index
+    scf.for %i = %zero to %count step %one {
+      %pix = arith.remui %i, %plane : index
+      %r1 = arith.divui %i, %plane : index
+      %ch = arith.remui %r1, %channels : index
+      %batch = arith.divui %r1, %channels : index
+      %bp = arith.muli %batch, %plane : index
+      %p_all = arith.addi %bp, %pix : index
+      %pc = arith.muli %p_all, %channels : index
+      %s_idx = arith.addi %pc, %ch : index
+      %v = memref.load %src[%s_idx] : memref<2097152xf32>
+      memref.store %v, %dst[%i] : memref<2097152xf32>
     } {kcert.id = "elem"}
     return
   }
@@ -8615,67 +7666,143 @@ module attributes {kcert.schema = "kcert.program/v1"} {
     return
   }
 
-  func.func @conv_im2col(%input: memref<2097152xf32>, %output: memref<18874368xf32>, %count: index) {
+  func.func @to_nhwc_1(%input: memref<2097152xf32>, %nhwc: memref<2097152xf32>, %rows: index) {
     %zero = arith.constant 0 : index
     %one = arith.constant 1 : index
-    %c512 = arith.constant 512 : index
-    %c4608 = arith.constant 4608 : index
-    %c64 = arith.constant 64 : index
-    %c9 = arith.constant 9 : index
+    %pixels = arith.constant 512 : index
+    %bstride = arith.constant 262144 : index
+    %unit = arith.constant 1 : index
+    %channels = arith.constant 512 : index
+    %fz = arith.constant 0.0 : f32
+    %magnitude = arith.constant 2147483647 : i32
+    %infinity = arith.constant 2139095040 : i32
+    %half = arith.constant 4096 : i32
+    %keep = arith.constant -8192 : i32
+    %canonical = arith.constant 2143289344 : i32
+    scf.for %r = %zero to %rows step %one {
+      %batch = arith.divui %r, %pixels : index
+      %pixel = arith.remui %r, %pixels : index
+      %base = arith.muli %batch, %bstride : index
+      %wbase = arith.muli %pixel, %unit : index
+      %obase = arith.muli %r, %channels : index
+      scf.for %c = %zero to %channels step %one {
+        %v = scf.for %t = %zero to %one step %one iter_args(%acc = %fz) -> (f32) {
+          %rowv = arith.muli %c, %pixels : index
+          %local = arith.addi %rowv, %wbase : index
+          %addr = arith.addi %base, %local : index
+          %x = memref.load %input[%addr] : memref<2097152xf32>
+          %xb = arith.bitcast %x : f32 to i32
+          %xm = arith.andi %xb, %magnitude : i32
+          %xn = arith.cmpi ugt, %xm, %infinity : i32
+          %xa = arith.addi %xb, %half : i32
+          %xk = arith.andi %xa, %keep : i32
+          %xs = arith.select %xn, %canonical, %xk : i32
+          %xr = arith.bitcast %xs : i32 to f32
+          scf.yield %xr : f32
+        } {kcert.id = "k"}
+        %outidx = arith.addi %obase, %c : index
+        memref.store %v, %nhwc[%outidx] : memref<2097152xf32>
+      } {kcert.id = "col"}
+    } {kcert.id = "row"}
+    return
+  }
+
+  func.func @nhwc_im2col_1(%x: memref<2097152xf32>, %col: memref<18874368xf32>, %count: index) {
+    %zero = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %c4 = arith.constant 4 : index
+    %c128 = arith.constant 128 : index
     %c3 = arith.constant 3 : index
-    %c1 = arith.constant 1 : index
-    %c7 = arith.constant 7 : index
+    %c64 = arith.constant 64 : index
     %c8 = arith.constant 8 : index
+    %c1 = arith.constant 1 : index
+    %c9 = arith.constant 9 : index
+    %c7 = arith.constant 7 : index
     %c65 = arith.constant 65 : index
     %c63 = arith.constant 63 : index
-    %c262144 = arith.constant 262144 : index
+    %c512 = arith.constant 512 : index
     %f00000000 = arith.constant 0x00000000 : f32
     scf.for %i = %zero to %count step %one {
-      %k = arith.remui %i, %c4608 : index
-      %bp = arith.divui %i, %c4608 : index
-      %b = arith.divui %bp, %c512 : index
-      %p = arith.remui %bp, %c512 : index
-      %oh = arith.divui %p, %c64 : index
-      %ow = arith.remui %p, %c64 : index
-      %icl = arith.divui %k, %c9 : index
-      %tap = arith.remui %k, %c9 : index
-      %kh = arith.divui %tap, %c3 : index
-      %kw = arith.remui %tap, %c3 : index
-      %pc_h = arith.addi %oh, %kh : index
-      %lo_h = arith.cmpi uge, %pc_h, %c1 : index
-      %hi_h = arith.cmpi ult, %pc_h, %c9 : index
-      %in_h = arith.andi %lo_h, %hi_h : i1
-      %sh_h = arith.addi %pc_h, %c7 : index
-      %ic_h = arith.remui %sh_h, %c8 : index
-      %pc_w = arith.addi %ow, %kw : index
-      %lo_w = arith.cmpi uge, %pc_w, %c1 : index
-      %hi_w = arith.cmpi ult, %pc_w, %c65 : index
-      %in_w = arith.andi %lo_w, %hi_w : i1
-      %sh_w = arith.addi %pc_w, %c63 : index
-      %ic_w = arith.remui %sh_w, %c64 : index
-      %inside = arith.andi %in_h, %in_w : i1
-      %bb = arith.muli %b, %c262144 : index
-      %chan = arith.muli %icl, %c512 : index
-      %rowo = arith.muli %ic_h, %c64 : index
-      %a0 = arith.addi %bb, %chan : index
-      %a1 = arith.addi %a0, %rowo : index
-      %address = arith.addi %a1, %ic_w : index
-      %xl = memref.load %input[%address] : memref<2097152xf32>
-      %x = arith.select %inside, %xl, %f00000000 : f32
-      memref.store %x, %output[%i] : memref<18874368xf32>
+      %g4 = arith.divui %i, %c4 : index
+      %l4 = arith.remui %i, %c4 : index
+      %cp = arith.remui %g4, %c128 : index
+      %cbase = arith.muli %cp, %c4 : index
+      %r0 = arith.divui %g4, %c128 : index
+      %kw_i = arith.remui %r0, %c3 : index
+      %r1 = arith.divui %r0, %c3 : index
+      %kh_i = arith.remui %r1, %c3 : index
+      %r2 = arith.divui %r1, %c3 : index
+      %ox = arith.remui %r2, %c64 : index
+      %r3 = arith.divui %r2, %c64 : index
+      %oy = arith.remui %r3, %c8 : index
+      %nb_raw = arith.divui %r3, %c8 : index
+      %nb = arith.remui %nb_raw, %c8 : index
+      %y0 = arith.muli %oy, %c1 : index
+      %yd = arith.muli %kh_i, %c1 : index
+      %py = arith.addi %y0, %yd : index
+      %x0 = arith.muli %ox, %c1 : index
+      %xd = arith.muli %kw_i, %c1 : index
+      %px = arith.addi %x0, %xd : index
+      %loy = arith.cmpi uge, %py, %c1 : index
+      %hiy = arith.cmpi ult, %py, %c9 : index
+      %iny = arith.andi %loy, %hiy : i1
+      %sy = arith.addi %py, %c7 : index
+      %iy = arith.remui %sy, %c8 : index
+      %lox = arith.cmpi uge, %px, %c1 : index
+      %hix = arith.cmpi ult, %px, %c65 : index
+      %inx = arith.andi %lox, %hix : i1
+      %sx = arith.addi %px, %c63 : index
+      %ix = arith.remui %sx, %c64 : index
+      %in_b = arith.andi %iny, %inx : i1
+      %bh = arith.muli %nb, %c8 : index
+      %bhi = arith.addi %bh, %iy : index
+      %bhw = arith.muli %bhi, %c64 : index
+      %pix = arith.addi %bhw, %ix : index
+      %pc = arith.muli %pix, %c512 : index
+      %pbase = arith.addi %pc, %cbase : index
+      %addr = arith.addi %pbase, %l4 : index
+      %ld = memref.load %x[%addr] : memref<2097152xf32>
+      %v = arith.select %in_b, %ld, %f00000000 : f32
+      memref.store %v, %col[%i] : memref<18874368xf32>
     } {kcert.id = "elem"}
     return
   }
 
-  func.func @split_partials(%a: memref<18874368xf32>, %b: memref<2359296xf32>, %c: memref<4194304xf32>, %active_m: index, %active_n: index, %active_k: index) attributes {known_grid_size = array<i32: 1, 1, 1>, known_block_size = array<i32: 1, 1, 1>} {
+  func.func @conv_krsc_1(%w: memref<2359296xf32>, %out: memref<2359296xf32>, %count: index) {
+    %zero = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %c4 = arith.constant 4 : index
+    %c128 = arith.constant 128 : index
+    %c9 = arith.constant 9 : index
+    %c512 = arith.constant 512 : index
+    scf.for %i = %zero to %count step %one {
+      %g4 = arith.divui %i, %c4 : index
+      %l4 = arith.remui %i, %c4 : index
+      %cp = arith.remui %g4, %c128 : index
+      %cbase = arith.muli %cp, %c4 : index
+      %c = arith.addi %cbase, %l4 : index
+      %r = arith.divui %g4, %c128 : index
+      %tap = arith.remui %r, %c9 : index
+      %o = arith.divui %r, %c9 : index
+      %oi = arith.muli %o, %c512 : index
+      %oc = arith.addi %oi, %c : index
+      %ot = arith.muli %oc, %c9 : index
+      %address = arith.addi %ot, %tap : index
+      %wl = memref.load %w[%address] : memref<2359296xf32>
+      memref.store %wl, %out[%i] : memref<2359296xf32>
+    } {kcert.id = "elem"}
+    return
+  }
+
+  func.func @split_partials_0(%a: memref<18874368xf32>, %b: memref<2359296xf32>, %c: memref<6291456xf32>, %active_m: index, %active_n: index, %active_k: index) attributes {known_grid_size = array<i32: 1, 1, 1>, known_block_size = array<i32: 1, 1, 1>} {
     %zero = arith.constant 0 : index
     %one = arith.constant 1 : index
     %k = arith.constant 4608 : index
     %n = arith.constant 512 : index
     %pb = arith.constant 4608 : index
     %rb = arith.constant 4096 : index
-    %sb = arith.constant 2304 : index
-    %sa = arith.constant 2304 : index
+    %sb = arith.constant 1536 : index
+    %sa = arith.constant 1536 : index
     %magnitude = arith.constant 2147483647 : i32
     %infinity = arith.constant 2139095040 : i32
     %half = arith.constant 4096 : i32
@@ -8716,39 +7843,7 @@ module attributes {kcert.schema = "kcert.program/v1"} {
           scf.yield %next : f32
         } {kcert.id = "k"}
         %c_index = arith.addi %c_base, %column : index
-        memref.store %dot, %c[%c_index] : memref<4194304xf32>
-      } {kcert.id = "col"}
-    } {kcert.id = "row"}
-    return
-  }
-
-  func.func @conv_reduce(%w: memref<4194304xf32>, %out: memref<2097152xf32>, %bias: memref<512xf32>, %rows: index) {
-    %zero = arith.constant 0 : index
-    %one = arith.constant 1 : index
-    %f00000000 = arith.constant 0x00000000 : f32
-    %c512 = arith.constant 512 : index
-    %c2097152 = arith.constant 2097152 : index
-    %c2 = arith.constant 2 : index
-    scf.for %r = %zero to %rows step %one {
-      %channel = arith.remui %r, %c512 : index
-      %b = arith.divui %r, %c512 : index
-      %bp0 = arith.muli %b, %c512 : index
-      %obase = arith.muli %r, %c512 : index
-      scf.for %p = %zero to %c512 step %one {
-        %bp = arith.addi %bp0, %p : index
-        %s0 = arith.muli %bp, %c512 : index
-        %src = arith.addi %s0, %channel : index
-        %total = scf.for %q = %zero to %c2 step %one iter_args(%acc = %f00000000) -> (f32) {
-          %qo = arith.muli %q, %c2097152 : index
-          %qi = arith.addi %qo, %src : index
-          %x = memref.load %w[%qi] : memref<4194304xf32>
-          %next = arith.addf %acc, %x : f32
-          scf.yield %next : f32
-        } {kcert.id = "k"}
-        %bv = memref.load %bias[%channel] : memref<512xf32>
-        %biased = arith.addf %total, %bv : f32
-        %oidx = arith.addi %obase, %p : index
-        memref.store %biased, %out[%oidx] : memref<2097152xf32>
+        memref.store %dot, %c[%c_index] : memref<6291456xf32>
       } {kcert.id = "col"}
     } {kcert.id = "row"}
     return
@@ -9106,375 +8201,234 @@ module attributes {kcert.schema = "kcert.program/v1"} {
     return
   }
 
-  func.func @conv_wgg_weight_2(%w: memref<4718592xf32>, %u: memref<8388608xf32>, %count: index) {
+  func.func @to_nhwc_2(%input: memref<524288xf32>, %nhwc: memref<524288xf32>, %rows: index) {
     %zero = arith.constant 0 : index
     %one = arith.constant 1 : index
-    %c0 = arith.constant 0 : index
-    %c1 = arith.constant 1 : index
-    %c2 = arith.constant 2 : index
-    %c3 = arith.constant 3 : index
-    %c524288 = arith.constant 524288 : index
-    %c4 = arith.constant 4 : index
-    %c9 = arith.constant 9 : index
-    %c5 = arith.constant 5 : index
-    %c6 = arith.constant 6 : index
-    %c7 = arith.constant 7 : index
-    %c8 = arith.constant 8 : index
-    %f3f000000 = arith.constant 0x3F000000 : f32
-    scf.for %i = %zero to %count step %one {
-      %xi = arith.divui %i, %c524288 : index
-      %elem = arith.remui %i, %c524288 : index
-      %a = arith.divui %xi, %c4 : index
-      %b_xi = arith.remui %xi, %c4 : index
-      %wb = arith.muli %elem, %c9 : index
-      %eq0_a = arith.cmpi eq, %a, %c0 : index
-      %eq2_a = arith.cmpi eq, %a, %c2 : index
-      %eq3_a = arith.cmpi eq, %a, %c3 : index
-      %eq0_b = arith.cmpi eq, %b_xi, %c0 : index
-      %eq2_b = arith.cmpi eq, %b_xi, %c2 : index
-      %eq3_b = arith.cmpi eq, %b_xi, %c3 : index
-      %g00 = memref.load %w[%wb] : memref<4718592xf32>
-      %ga01 = arith.addi %wb, %c1 : index
-      %g01 = memref.load %w[%ga01] : memref<4718592xf32>
-      %ga02 = arith.addi %wb, %c2 : index
-      %g02 = memref.load %w[%ga02] : memref<4718592xf32>
-      %ga10 = arith.addi %wb, %c3 : index
-      %g10 = memref.load %w[%ga10] : memref<4718592xf32>
-      %ga11 = arith.addi %wb, %c4 : index
-      %g11 = memref.load %w[%ga11] : memref<4718592xf32>
-      %ga12 = arith.addi %wb, %c5 : index
-      %g12 = memref.load %w[%ga12] : memref<4718592xf32>
-      %ga20 = arith.addi %wb, %c6 : index
-      %g20 = memref.load %w[%ga20] : memref<4718592xf32>
-      %ga21 = arith.addi %wb, %c7 : index
-      %g21 = memref.load %w[%ga21] : memref<4718592xf32>
-      %ga22 = arith.addi %wb, %c8 : index
-      %g22 = memref.load %w[%ga22] : memref<4718592xf32>
-      %te0 = arith.addf %g00, %g20 : f32
-      %t1f0 = arith.addf %te0, %g10 : f32
-      %t2f0 = arith.subf %te0, %g10 : f32
-      %tmidf0 = arith.select %eq2_a, %t2f0, %t1f0 : f32
-      %tmid0 = arith.mulf %tmidf0, %f3f000000 : f32
-      %ta00 = arith.select %eq0_a, %g00, %tmid0 : f32
-      %ta0 = arith.select %eq3_a, %g20, %ta00 : f32
-      %te1 = arith.addf %g01, %g21 : f32
-      %t1f1 = arith.addf %te1, %g11 : f32
-      %t2f1 = arith.subf %te1, %g11 : f32
-      %tmidf1 = arith.select %eq2_a, %t2f1, %t1f1 : f32
-      %tmid1 = arith.mulf %tmidf1, %f3f000000 : f32
-      %ta01 = arith.select %eq0_a, %g01, %tmid1 : f32
-      %ta1 = arith.select %eq3_a, %g21, %ta01 : f32
-      %te2 = arith.addf %g02, %g22 : f32
-      %t1f2 = arith.addf %te2, %g12 : f32
-      %t2f2 = arith.subf %te2, %g12 : f32
-      %tmidf2 = arith.select %eq2_a, %t2f2, %t1f2 : f32
-      %tmid2 = arith.mulf %tmidf2, %f3f000000 : f32
-      %ta02 = arith.select %eq0_a, %g02, %tmid2 : f32
-      %ta2 = arith.select %eq3_a, %g22, %ta02 : f32
-      %ue = arith.addf %ta0, %ta2 : f32
-      %u1f = arith.addf %ue, %ta1 : f32
-      %u2f = arith.subf %ue, %ta1 : f32
-      %umidf = arith.select %eq2_b, %u2f, %u1f : f32
-      %umid = arith.mulf %umidf, %f3f000000 : f32
-      %u0 = arith.select %eq0_b, %ta0, %umid : f32
-      %u_res = arith.select %eq3_b, %ta2, %u0 : f32
-      memref.store %u_res, %u[%i] : memref<8388608xf32>
-    } {kcert.id = "elem"}
-    return
-  }
-
-  func.func @conv_wgg_input_2(%x: memref<524288xf32>, %v: memref<2097152xf32>, %count: index) {
-    %zero = arith.constant 0 : index
-    %one = arith.constant 1 : index
-    %c131072 = arith.constant 131072 : index
-    %c4 = arith.constant 4 : index
-    %c256 = arith.constant 256 : index
-    %c16 = arith.constant 16 : index
-    %c2 = arith.constant 2 : index
-    %c512 = arith.constant 512 : index
-    %c128 = arith.constant 128 : index
-    %c0 = arith.constant 0 : index
-    %c1 = arith.constant 1 : index
-    %c3 = arith.constant 3 : index
-    %c5 = arith.constant 5 : index
-    %c32 = arith.constant 32 : index
-    %c33 = arith.constant 33 : index
-    %c31 = arith.constant 31 : index
-    %f00000000 = arith.constant 0x00000000 : f32
-    scf.for %i = %zero to %count step %one {
-      %xi = arith.divui %i, %c131072 : index
-      %elem = arith.remui %i, %c131072 : index
-      %a = arith.divui %xi, %c4 : index
-      %b_xi = arith.remui %xi, %c4 : index
-      %t = arith.remui %elem, %c256 : index
-      %ic = arith.divui %elem, %c256 : index
-      %tw = arith.remui %t, %c16 : index
-      %r1 = arith.divui %t, %c16 : index
-      %th = arith.remui %r1, %c2 : index
-      %b = arith.divui %r1, %c2 : index
-      %bc0 = arith.muli %b, %c512 : index
-      %bc = arith.addi %bc0, %ic : index
-      %base = arith.muli %bc, %c128 : index
-      %h0 = arith.muli %th, %c2 : index
-      %w0 = arith.muli %tw, %c2 : index
-      %eq0_h = arith.cmpi eq, %a, %c0 : index
-      %eq1_h = arith.cmpi eq, %a, %c1 : index
-      %eq2_h = arith.cmpi eq, %a, %c2 : index
-      %eq3_h = arith.cmpi eq, %a, %c3 : index
-      %i1a_h = arith.select %eq0_h, %c0, %c1 : index
-      %i1_h = arith.select %eq2_h, %c2, %i1a_h : index
-      %i2a_h = arith.select %eq2_h, %c1, %c2 : index
-      %i2_h = arith.select %eq3_h, %c3, %i2a_h : index
-      %ph1 = arith.addi %h0, %i1_h : index
-      %loh1 = arith.cmpi uge, %ph1, %c1 : index
-      %hih1 = arith.cmpi ult, %ph1, %c5 : index
-      %inh1 = arith.andi %loh1, %hih1 : i1
-      %sh1 = arith.addi %ph1, %c3 : index
-      %ch1 = arith.remui %sh1, %c4 : index
-      %oh1 = arith.muli %ch1, %c32 : index
-      %ph2 = arith.addi %h0, %i2_h : index
-      %loh2 = arith.cmpi uge, %ph2, %c1 : index
-      %hih2 = arith.cmpi ult, %ph2, %c5 : index
-      %inh2 = arith.andi %loh2, %hih2 : i1
-      %sh2 = arith.addi %ph2, %c3 : index
-      %ch2 = arith.remui %sh2, %c4 : index
-      %oh2 = arith.muli %ch2, %c32 : index
-      %eq0_w = arith.cmpi eq, %b_xi, %c0 : index
-      %eq1_w = arith.cmpi eq, %b_xi, %c1 : index
-      %eq2_w = arith.cmpi eq, %b_xi, %c2 : index
-      %eq3_w = arith.cmpi eq, %b_xi, %c3 : index
-      %i1a_w = arith.select %eq0_w, %c0, %c1 : index
-      %i1_w = arith.select %eq2_w, %c2, %i1a_w : index
-      %i2a_w = arith.select %eq2_w, %c1, %c2 : index
-      %i2_w = arith.select %eq3_w, %c3, %i2a_w : index
-      %pw1 = arith.addi %w0, %i1_w : index
-      %low1 = arith.cmpi uge, %pw1, %c1 : index
-      %hiw1 = arith.cmpi ult, %pw1, %c33 : index
-      %inw1 = arith.andi %low1, %hiw1 : i1
-      %sw1 = arith.addi %pw1, %c31 : index
-      %cw1 = arith.remui %sw1, %c32 : index
-      %pw2 = arith.addi %w0, %i2_w : index
-      %low2 = arith.cmpi uge, %pw2, %c1 : index
-      %hiw2 = arith.cmpi ult, %pw2, %c33 : index
-      %inw2 = arith.andi %low2, %hiw2 : i1
-      %sw2 = arith.addi %pw2, %c31 : index
-      %cw2 = arith.remui %sw2, %c32 : index
-      %in_11 = arith.andi %inh1, %inw1 : i1
-      %off_11 = arith.addi %oh1, %cw1 : index
-      %addr_11 = arith.addi %base, %off_11 : index
-      %ld_11 = memref.load %x[%addr_11] : memref<524288xf32>
-      %d_11 = arith.select %in_11, %ld_11, %f00000000 : f32
-      %in_12 = arith.andi %inh1, %inw2 : i1
-      %off_12 = arith.addi %oh1, %cw2 : index
-      %addr_12 = arith.addi %base, %off_12 : index
-      %ld_12 = memref.load %x[%addr_12] : memref<524288xf32>
-      %d_12 = arith.select %in_12, %ld_12, %f00000000 : f32
-      %in_21 = arith.andi %inh2, %inw1 : i1
-      %off_21 = arith.addi %oh2, %cw1 : index
-      %addr_21 = arith.addi %base, %off_21 : index
-      %ld_21 = memref.load %x[%addr_21] : memref<524288xf32>
-      %d_21 = arith.select %in_21, %ld_21, %f00000000 : f32
-      %in_22 = arith.andi %inh2, %inw2 : i1
-      %off_22 = arith.addi %oh2, %cw2 : index
-      %addr_22 = arith.addi %base, %off_22 : index
-      %ld_22 = memref.load %x[%addr_22] : memref<524288xf32>
-      %d_22 = arith.select %in_22, %ld_22, %f00000000 : f32
-      %s1_add = arith.addf %d_11, %d_21 : f32
-      %s1_sub = arith.subf %d_11, %d_21 : f32
-      %s1 = arith.select %eq1_h, %s1_add, %s1_sub : f32
-      %s2_add = arith.addf %d_12, %d_22 : f32
-      %s2_sub = arith.subf %d_12, %d_22 : f32
-      %s2 = arith.select %eq1_h, %s2_add, %s2_sub : f32
-      %v_add = arith.addf %s1, %s2 : f32
-      %v_sub = arith.subf %s1, %s2 : f32
-      %v_res = arith.select %eq1_w, %v_add, %v_sub : f32
-      memref.store %v_res, %v[%i] : memref<2097152xf32>
-    } {kcert.id = "elem"}
-    return
-  }
-
-  func.func @conv_wgg_gemm_2(%a: memref<8388608xf32>, %b: memref<2097152xf32>, %c: memref<4194304xf32>, %active_m: index, %active_n: index, %active_k: index) attributes {known_grid_size = array<i32: 1, 1, 1>, known_block_size = array<i32: 1, 1, 1>} {
-    %zero = arith.constant 0 : index
-    %one = arith.constant 1 : index
-    %k = arith.constant 512 : index
-    %n = arith.constant 256 : index
-    %rb = arith.constant 1024 : index
-    %sb = arith.constant 131072 : index
-    %initial = arith.constant 0.0 : f32
-    scf.for %row = %zero to %active_m step %one {
-      %bq = arith.divui %row, %rb : index
-      %bbat = arith.muli %bq, %sb : index
-      %a_base = arith.muli %row, %k : index
-      %c_base = arith.muli %row, %n : index
-      scf.for %column = %zero to %n step %one {
-        %dot = scf.for %inner = %zero to %active_k step %one iter_args(%carry = %initial) -> (f32) {
-          %a_index = arith.addi %a_base, %inner : index
-          %b_base = arith.muli %inner, %n : index
-          %b_in = arith.addi %b_base, %column : index
-          %b_index = arith.addi %bbat, %b_in : index
-          %av = memref.load %a[%a_index] : memref<8388608xf32>
-          %bv = memref.load %b[%b_index] : memref<2097152xf32>
-          %next = math.fma %av, %bv, %carry : f32
-          scf.yield %next : f32
+    %pixels = arith.constant 128 : index
+    %bstride = arith.constant 65536 : index
+    %unit = arith.constant 1 : index
+    %channels = arith.constant 512 : index
+    %fz = arith.constant 0.0 : f32
+    %magnitude = arith.constant 2147483647 : i32
+    %infinity = arith.constant 2139095040 : i32
+    %half = arith.constant 4096 : i32
+    %keep = arith.constant -8192 : i32
+    %canonical = arith.constant 2143289344 : i32
+    scf.for %r = %zero to %rows step %one {
+      %batch = arith.divui %r, %pixels : index
+      %pixel = arith.remui %r, %pixels : index
+      %base = arith.muli %batch, %bstride : index
+      %wbase = arith.muli %pixel, %unit : index
+      %obase = arith.muli %r, %channels : index
+      scf.for %c = %zero to %channels step %one {
+        %v = scf.for %t = %zero to %one step %one iter_args(%acc = %fz) -> (f32) {
+          %rowv = arith.muli %c, %pixels : index
+          %local = arith.addi %rowv, %wbase : index
+          %addr = arith.addi %base, %local : index
+          %x = memref.load %input[%addr] : memref<524288xf32>
+          %xb = arith.bitcast %x : f32 to i32
+          %xm = arith.andi %xb, %magnitude : i32
+          %xn = arith.cmpi ugt, %xm, %infinity : i32
+          %xa = arith.addi %xb, %half : i32
+          %xk = arith.andi %xa, %keep : i32
+          %xs = arith.select %xn, %canonical, %xk : i32
+          %xr = arith.bitcast %xs : i32 to f32
+          scf.yield %xr : f32
         } {kcert.id = "k"}
-        %c_index = arith.addi %c_base, %column : index
-        memref.store %dot, %c[%c_index] : memref<4194304xf32>
+        %outidx = arith.addi %obase, %c : index
+        memref.store %v, %nhwc[%outidx] : memref<524288xf32>
       } {kcert.id = "col"}
     } {kcert.id = "row"}
     return
   }
 
-  func.func @conv_wgg_output_1(%mws: memref<4194304xf32>, %out: memref<1048576xf32>, %bias: memref<1024xf32>, %count: index) {
+  func.func @nhwc_im2col_2(%x: memref<524288xf32>, %col: memref<4718592xf32>, %count: index) {
     %zero = arith.constant 0 : index
     %one = arith.constant 1 : index
-    %c32 = arith.constant 32 : index
     %c4 = arith.constant 4 : index
-    %c1024 = arith.constant 1024 : index
-    %c2 = arith.constant 2 : index
-    %c16 = arith.constant 16 : index
-    %c256 = arith.constant 256 : index
-    %c262144 = arith.constant 262144 : index
-    %c524288 = arith.constant 524288 : index
-    %c786432 = arith.constant 786432 : index
-    %c1048576 = arith.constant 1048576 : index
-    %c1310720 = arith.constant 1310720 : index
-    %c1572864 = arith.constant 1572864 : index
-    %c1835008 = arith.constant 1835008 : index
-    %c2097152 = arith.constant 2097152 : index
-    %c2359296 = arith.constant 2359296 : index
-    %c2621440 = arith.constant 2621440 : index
-    %c2883584 = arith.constant 2883584 : index
-    %c3145728 = arith.constant 3145728 : index
-    %c3407872 = arith.constant 3407872 : index
-    %c3670016 = arith.constant 3670016 : index
-    %c3932160 = arith.constant 3932160 : index
+    %c128 = arith.constant 128 : index
+    %c3 = arith.constant 3 : index
+    %c32 = arith.constant 32 : index
+    %c8 = arith.constant 8 : index
+    %c1 = arith.constant 1 : index
+    %c5 = arith.constant 5 : index
+    %c33 = arith.constant 33 : index
+    %c31 = arith.constant 31 : index
+    %c512 = arith.constant 512 : index
+    %f00000000 = arith.constant 0x00000000 : f32
     scf.for %i = %zero to %count step %one {
-      %ow = arith.remui %i, %c32 : index
-      %r1 = arith.divui %i, %c32 : index
-      %oh = arith.remui %r1, %c4 : index
-      %r2 = arith.divui %r1, %c4 : index
-      %ch = arith.remui %r2, %c1024 : index
-      %b = arith.divui %r2, %c1024 : index
-      %th = arith.divui %oh, %c2 : index
-      %tw = arith.divui %ow, %c2 : index
-      %t0 = arith.muli %b, %c2 : index
-      %t1 = arith.addi %t0, %th : index
-      %t2 = arith.muli %t1, %c16 : index
-      %t = arith.addi %t2, %tw : index
-      %mo = arith.muli %ch, %c256 : index
-      %mb = arith.addi %mo, %t : index
-      %m00 = memref.load %mws[%mb] : memref<4194304xf32>
-      %ma01 = arith.addi %mb, %c262144 : index
-      %m01 = memref.load %mws[%ma01] : memref<4194304xf32>
-      %ma02 = arith.addi %mb, %c524288 : index
-      %m02 = memref.load %mws[%ma02] : memref<4194304xf32>
-      %ma03 = arith.addi %mb, %c786432 : index
-      %m03 = memref.load %mws[%ma03] : memref<4194304xf32>
-      %ma10 = arith.addi %mb, %c1048576 : index
-      %m10 = memref.load %mws[%ma10] : memref<4194304xf32>
-      %ma11 = arith.addi %mb, %c1310720 : index
-      %m11 = memref.load %mws[%ma11] : memref<4194304xf32>
-      %ma12 = arith.addi %mb, %c1572864 : index
-      %m12 = memref.load %mws[%ma12] : memref<4194304xf32>
-      %ma13 = arith.addi %mb, %c1835008 : index
-      %m13 = memref.load %mws[%ma13] : memref<4194304xf32>
-      %ma20 = arith.addi %mb, %c2097152 : index
-      %m20 = memref.load %mws[%ma20] : memref<4194304xf32>
-      %ma21 = arith.addi %mb, %c2359296 : index
-      %m21 = memref.load %mws[%ma21] : memref<4194304xf32>
-      %ma22 = arith.addi %mb, %c2621440 : index
-      %m22 = memref.load %mws[%ma22] : memref<4194304xf32>
-      %ma23 = arith.addi %mb, %c2883584 : index
-      %m23 = memref.load %mws[%ma23] : memref<4194304xf32>
-      %ma30 = arith.addi %mb, %c3145728 : index
-      %m30 = memref.load %mws[%ma30] : memref<4194304xf32>
-      %ma31 = arith.addi %mb, %c3407872 : index
-      %m31 = memref.load %mws[%ma31] : memref<4194304xf32>
-      %ma32 = arith.addi %mb, %c3670016 : index
-      %m32 = memref.load %mws[%ma32] : memref<4194304xf32>
-      %ma33 = arith.addi %mb, %c3932160 : index
-      %m33 = memref.load %mws[%ma33] : memref<4194304xf32>
-      %r0e0 = arith.addf %m00, %m10 : f32
-      %r00 = arith.addf %r0e0, %m20 : f32
-      %r1e0 = arith.subf %m10, %m20 : f32
-      %r10 = arith.subf %r1e0, %m30 : f32
-      %r0e1 = arith.addf %m01, %m11 : f32
-      %r01 = arith.addf %r0e1, %m21 : f32
-      %r1e1 = arith.subf %m11, %m21 : f32
-      %r11 = arith.subf %r1e1, %m31 : f32
-      %r0e2 = arith.addf %m02, %m12 : f32
-      %r02 = arith.addf %r0e2, %m22 : f32
-      %r1e2 = arith.subf %m12, %m22 : f32
-      %r12 = arith.subf %r1e2, %m32 : f32
-      %r0e3 = arith.addf %m03, %m13 : f32
-      %r03 = arith.addf %r0e3, %m23 : f32
-      %r1e3 = arith.subf %m13, %m23 : f32
-      %r13 = arith.subf %r1e3, %m33 : f32
-      %y00e = arith.addf %r00, %r01 : f32
-      %y00 = arith.addf %y00e, %r02 : f32
-      %y01e = arith.subf %r01, %r02 : f32
-      %y01 = arith.subf %y01e, %r03 : f32
-      %y10e = arith.addf %r10, %r11 : f32
-      %y10 = arith.addf %y10e, %r12 : f32
-      %y11e = arith.subf %r11, %r12 : f32
-      %y11 = arith.subf %y11e, %r13 : f32
-      %pr = arith.remui %oh, %c2 : index
-      %qr = arith.remui %ow, %c2 : index
-      %p0 = arith.cmpi eq, %pr, %zero : index
-      %q0 = arith.cmpi eq, %qr, %zero : index
-      %yr0 = arith.select %q0, %y00, %y01 : f32
-      %yr1 = arith.select %q0, %y10, %y11 : f32
-      %y = arith.select %p0, %yr0, %yr1 : f32
-      %bv = memref.load %bias[%ch] : memref<1024xf32>
-      %biased = arith.addf %y, %bv : f32
+      %g4 = arith.divui %i, %c4 : index
+      %l4 = arith.remui %i, %c4 : index
+      %cp = arith.remui %g4, %c128 : index
+      %cbase = arith.muli %cp, %c4 : index
+      %r0 = arith.divui %g4, %c128 : index
+      %kw_i = arith.remui %r0, %c3 : index
+      %r1 = arith.divui %r0, %c3 : index
+      %kh_i = arith.remui %r1, %c3 : index
+      %r2 = arith.divui %r1, %c3 : index
+      %ox = arith.remui %r2, %c32 : index
+      %r3 = arith.divui %r2, %c32 : index
+      %oy = arith.remui %r3, %c4 : index
+      %nb_raw = arith.divui %r3, %c4 : index
+      %nb = arith.remui %nb_raw, %c8 : index
+      %y0 = arith.muli %oy, %c1 : index
+      %yd = arith.muli %kh_i, %c1 : index
+      %py = arith.addi %y0, %yd : index
+      %x0 = arith.muli %ox, %c1 : index
+      %xd = arith.muli %kw_i, %c1 : index
+      %px = arith.addi %x0, %xd : index
+      %loy = arith.cmpi uge, %py, %c1 : index
+      %hiy = arith.cmpi ult, %py, %c5 : index
+      %iny = arith.andi %loy, %hiy : i1
+      %sy = arith.addi %py, %c3 : index
+      %iy = arith.remui %sy, %c4 : index
+      %lox = arith.cmpi uge, %px, %c1 : index
+      %hix = arith.cmpi ult, %px, %c33 : index
+      %inx = arith.andi %lox, %hix : i1
+      %sx = arith.addi %px, %c31 : index
+      %ix = arith.remui %sx, %c32 : index
+      %in_b = arith.andi %iny, %inx : i1
+      %bh = arith.muli %nb, %c4 : index
+      %bhi = arith.addi %bh, %iy : index
+      %bhw = arith.muli %bhi, %c32 : index
+      %pix = arith.addi %bhw, %ix : index
+      %pc = arith.muli %pix, %c512 : index
+      %pbase = arith.addi %pc, %cbase : index
+      %addr = arith.addi %pbase, %l4 : index
+      %ld = memref.load %x[%addr] : memref<524288xf32>
+      %v = arith.select %in_b, %ld, %f00000000 : f32
+      memref.store %v, %col[%i] : memref<4718592xf32>
+    } {kcert.id = "elem"}
+    return
+  }
+
+  func.func @conv_krsc_2(%w: memref<4718592xf32>, %out: memref<4718592xf32>, %count: index) {
+    %zero = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %c4 = arith.constant 4 : index
+    %c128 = arith.constant 128 : index
+    %c9 = arith.constant 9 : index
+    %c512 = arith.constant 512 : index
+    scf.for %i = %zero to %count step %one {
+      %g4 = arith.divui %i, %c4 : index
+      %l4 = arith.remui %i, %c4 : index
+      %cp = arith.remui %g4, %c128 : index
+      %cbase = arith.muli %cp, %c4 : index
+      %c = arith.addi %cbase, %l4 : index
+      %r = arith.divui %g4, %c128 : index
+      %tap = arith.remui %r, %c9 : index
+      %o = arith.divui %r, %c9 : index
+      %oi = arith.muli %o, %c512 : index
+      %oc = arith.addi %oi, %c : index
+      %ot = arith.muli %oc, %c9 : index
+      %address = arith.addi %ot, %tap : index
+      %wl = memref.load %w[%address] : memref<4718592xf32>
+      memref.store %wl, %out[%i] : memref<4718592xf32>
+    } {kcert.id = "elem"}
+    return
+  }
+
+  func.func @split_partials_1(%a: memref<4718592xf32>, %b: memref<4718592xf32>, %c: memref<6291456xf32>, %active_m: index, %active_n: index, %active_k: index) attributes {known_grid_size = array<i32: 1, 1, 1>, known_block_size = array<i32: 1, 1, 1>} {
+    %zero = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %k = arith.constant 4608 : index
+    %n = arith.constant 1024 : index
+    %pb = arith.constant 4608 : index
+    %rb = arith.constant 1024 : index
+    %sb = arith.constant 768 : index
+    %sa = arith.constant 768 : index
+    %magnitude = arith.constant 2147483647 : i32
+    %infinity = arith.constant 2139095040 : i32
+    %half = arith.constant 4096 : i32
+    %keep = arith.constant -8192 : i32
+    %canonical = arith.constant 2143289344 : i32
+    %initial = arith.constant 0.0 : f32
+    scf.for %row = %zero to %active_m step %one {
+      %bq = arith.divui %row, %rb : index
+      %bbat = arith.muli %bq, %sb : index
+      %ar = arith.remui %row, %rb : index
+      %abat = arith.muli %bq, %sa : index
+      %arp = arith.muli %ar, %k : index
+      %a_base = arith.addi %abat, %arp : index
+      %c_base = arith.muli %row, %n : index
+      scf.for %column = %zero to %n step %one {
+        %dot = scf.for %inner = %zero to %active_k step %one iter_args(%carry = %initial) -> (f32) {
+          %a_index = arith.addi %a_base, %inner : index
+          %b_base = arith.muli %column, %pb : index
+          %b_in = arith.addi %b_base, %inner : index
+          %b_index = arith.addi %bbat, %b_in : index
+          %av = memref.load %a[%a_index] : memref<4718592xf32>
+          %bv = memref.load %b[%b_index] : memref<4718592xf32>
+          %xab = arith.bitcast %av : f32 to i32
+          %xam = arith.andi %xab, %magnitude : i32
+          %xan = arith.cmpi ugt, %xam, %infinity : i32
+          %xaa = arith.addi %xab, %half : i32
+          %xak = arith.andi %xaa, %keep : i32
+          %xas = arith.select %xan, %canonical, %xak : i32
+          %xa = arith.bitcast %xas : i32 to f32
+          %xbb = arith.bitcast %bv : f32 to i32
+          %xbm = arith.andi %xbb, %magnitude : i32
+          %xbn = arith.cmpi ugt, %xbm, %infinity : i32
+          %xba = arith.addi %xbb, %half : i32
+          %xbk = arith.andi %xba, %keep : i32
+          %xbs = arith.select %xbn, %canonical, %xbk : i32
+          %xb = arith.bitcast %xbs : i32 to f32
+          %next = math.fma %xa, %xb, %carry : f32
+          scf.yield %next : f32
+        } {kcert.id = "k"}
+        %c_index = arith.addi %c_base, %column : index
+        memref.store %dot, %c[%c_index] : memref<6291456xf32>
+      } {kcert.id = "col"}
+    } {kcert.id = "row"}
+    return
+  }
+
+  func.func @conv_nhwc_reduce_0(%w: memref<6291456xf32>, %bias: memref<1024xf32>, %out: memref<1048576xf32>, %count: index) {
+    %zero = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %c4 = arith.constant 4 : index
+    %c256 = arith.constant 256 : index
+    %c1048576 = arith.constant 1048576 : index
+    %c2097152 = arith.constant 2097152 : index
+    %c3145728 = arith.constant 3145728 : index
+    %c4194304 = arith.constant 4194304 : index
+    %c5242880 = arith.constant 5242880 : index
+    scf.for %i = %zero to %count step %one {
+      %g4 = arith.divui %i, %c4 : index
+      %l4 = arith.remui %i, %c4 : index
+      %cp = arith.remui %g4, %c256 : index
+      %cbase = arith.muli %cp, %c4 : index
+      %c = arith.addi %cbase, %l4 : index
+      %v0 = memref.load %w[%i] : memref<6291456xf32>
+      %q1 = arith.addi %i, %c1048576 : index
+      %v1 = memref.load %w[%q1] : memref<6291456xf32>
+      %s1 = arith.addf %v0, %v1 : f32
+      %q2 = arith.addi %i, %c2097152 : index
+      %v2 = memref.load %w[%q2] : memref<6291456xf32>
+      %s2 = arith.addf %s1, %v2 : f32
+      %q3 = arith.addi %i, %c3145728 : index
+      %v3 = memref.load %w[%q3] : memref<6291456xf32>
+      %s3 = arith.addf %s2, %v3 : f32
+      %q4 = arith.addi %i, %c4194304 : index
+      %v4 = memref.load %w[%q4] : memref<6291456xf32>
+      %s4 = arith.addf %s3, %v4 : f32
+      %q5 = arith.addi %i, %c5242880 : index
+      %v5 = memref.load %w[%q5] : memref<6291456xf32>
+      %s5 = arith.addf %s4, %v5 : f32
+      %bv = memref.load %bias[%c] : memref<1024xf32>
+      %biased = arith.addf %s5, %bv : f32
       memref.store %biased, %out[%i] : memref<1048576xf32>
     } {kcert.id = "elem"}
     return
   }
 
-  func.func @bn_partials_shifted_3(%x: memref<1048576xf32>, %partial: memref<32768xf32>, %partial2: memref<32768xf32>, %count: index) {
+  func.func @bn_stats_1(%x: memref<1048576xf32>, %save_mean: memref<1024xf32>, %save_invstd: memref<1024xf32>, %variance: memref<1024xf32>, %running_mean: memref<1024xf32>, %running_var: memref<1024xf32>, %count: index) {
     %zero = arith.constant 0 : index
     %one = arith.constant 1 : index
     %hw = arith.constant 128 : index
     %chw = arith.constant 131072 : index
-    %chunk = arith.constant 32 : index
-    %chunks = arith.constant 32 : index
-    %per_plane = arith.constant 4 : index
-    %fzero = arith.constant 0x00000000 : f32
-    scf.for %channel = %zero to %count step %one {
-      %plane = arith.muli %channel, %hw : index
-      %out_base = arith.muli %channel, %chunks : index
-      scf.for %s = %zero to %chunks step %one {
-        %chunk_base = arith.muli %s, %chunk : index
-        %center = memref.load %x[%plane] : memref<1048576xf32>
-        %t, %t2 = scf.for %k = %zero to %chunk step %one iter_args(%acc = %fzero, %acc2 = %fzero) -> (f32, f32) {
-          %p_m = arith.muli %k, %chunks : index
-          %p_k = arith.addi %p_m, %s : index
-          %p_n = arith.divui %p_k, %hw : index
-          %p_r = arith.remui %p_k, %hw : index
-          %p_nb = arith.muli %p_n, %chw : index
-          %p_pb = arith.addi %p_nb, %plane : index
-          %p_a = arith.addi %p_pb, %p_r : index
-          %p_v = memref.load %x[%p_a] : memref<1048576xf32>
-          %p_d = arith.subf %p_v, %center : f32
-          %p_p = arith.mulf %p_d, %p_d : f32
-          %p_next = arith.addf %acc, %p_d : f32
-          %p_next2 = arith.addf %acc2, %p_p : f32
-          scf.yield %p_next, %p_next2 : f32, f32
-        } {kcert.id = "k"}
-        %out_index = arith.addi %out_base, %s : index
-        memref.store %t, %partial[%out_index] : memref<32768xf32>
-        memref.store %t2, %partial2[%out_index] : memref<32768xf32>
-      } {kcert.id = "col"}
-    } {kcert.id = "row"}
-    return
-  }
-
-  func.func @bn_reduce_shifted_3(%x: memref<1048576xf32>, %partial: memref<32768xf32>, %partial2: memref<32768xf32>, %save_mean: memref<1024xf32>, %save_invstd: memref<1024xf32>, %variance: memref<1024xf32>, %count: index) {
-    %zero = arith.constant 0 : index
-    %one = arith.constant 1 : index
-    %chunks = arith.constant 32 : index
-    %hw = arith.constant 128 : index
+    %channels = arith.constant 1024 : index
+    %d = arith.constant 1024 : index
     %fzero = arith.constant 0x00000000 : f32
     %fone = arith.constant 0x3F800000 : f32
     %fcount = arith.constant 0x44800000 : f32
@@ -9483,25 +8437,26 @@ module attributes {kcert.schema = "kcert.program/v1"} {
     %fkeep = arith.constant 0x3F666666 : f32
     %fmomentum = arith.constant 0x3DCCCCCD : f32
     scf.for %channel = %zero to %count step %one {
-      %row_base = arith.muli %channel, %chunks : index
+      %plane = arith.muli %channel, %hw : index
       scf.for %slot = %zero to %one step %one {
-        %plane = arith.muli %channel, %hw : index
-        %shift = memref.load %x[%plane] : memref<1048576xf32>
-        %u, %u2 = scf.for %k = %zero to %chunks step %one iter_args(%acc = %fzero, %acc2 = %fzero) -> (f32, f32) {
-          %r_index = arith.addi %row_base, %k : index
-          %r_v = memref.load %partial[%r_index] : memref<32768xf32>
-          %r_next = arith.addf %acc, %r_v : f32
-          %r_v2 = memref.load %partial2[%r_index] : memref<32768xf32>
-          %r_next2 = arith.addf %acc2, %r_v2 : f32
-          scf.yield %r_next, %r_next2 : f32, f32
-        } {kcert.id = "k"}
-        %m1 = arith.divf %u, %fcount : f32
-        %second = arith.divf %u2, %fcount : f32
-        %square = arith.mulf %m1, %m1 : f32
-        %raw = arith.subf %second, %square : f32
-        %nonpositive = arith.cmpf ole, %raw, %fzero : f32
-        %var = arith.select %nonpositive, %fzero, %raw : f32
-        %mean = arith.addf %shift, %m1 : f32
+        %sum = scf.for %k = %zero to %d step %one iter_args(%acc = %fzero) -> (f32) {
+          %s_kc = arith.muli %k, %channels : index
+          %s_a = arith.addi %s_kc, %channel : index
+          %s_v = memref.load %x[%s_a] : memref<1048576xf32>
+          %s_next = arith.addf %acc, %s_v : f32
+          scf.yield %s_next : f32
+        } {kcert.id = "loop0.0.0"}
+        %mean = arith.divf %sum, %fcount : f32
+        %sq = scf.for %k = %zero to %d step %one iter_args(%acc = %fzero) -> (f32) {
+          %q_kc = arith.muli %k, %channels : index
+          %q_a = arith.addi %q_kc, %channel : index
+          %q_v = memref.load %x[%q_a] : memref<1048576xf32>
+          %q_d = arith.subf %q_v, %mean : f32
+          %q_p = arith.mulf %q_d, %q_d : f32
+          %q_next = arith.addf %acc, %q_p : f32
+          scf.yield %q_next : f32
+        } {kcert.id = "loop0.0.1"}
+        %var = arith.divf %sq, %fcount : f32
         %shifted = arith.addf %var, %feps : f32
         %root = math.sqrt %shifted : f32
         %invstd = arith.divf %fone, %root : f32
@@ -9509,48 +8464,30 @@ module attributes {kcert.schema = "kcert.program/v1"} {
         memref.store %mean, %save_mean[%slot_index] : memref<1024xf32>
         memref.store %invstd, %save_invstd[%slot_index] : memref<1024xf32>
         memref.store %var, %variance[%slot_index] : memref<1024xf32>
-      } {kcert.id = "col"}
-    } {kcert.id = "row"}
+        %total_var = arith.mulf %var, %fcount : f32
+        %unbiased = arith.divf %total_var, %fdegrees : f32
+        %old_mean = memref.load %running_mean[%slot_index] : memref<1024xf32>
+        %kept_mean = arith.mulf %old_mean, %fkeep : f32
+        %moved_mean = arith.mulf %mean, %fmomentum : f32
+        %new_mean = arith.addf %kept_mean, %moved_mean : f32
+        memref.store %new_mean, %running_mean[%slot_index] : memref<1024xf32>
+        %old_var = memref.load %running_var[%slot_index] : memref<1024xf32>
+        %kept_var = arith.mulf %old_var, %fkeep : f32
+        %moved_var = arith.mulf %unbiased, %fmomentum : f32
+        %new_var = arith.addf %kept_var, %moved_var : f32
+        memref.store %new_var, %running_var[%slot_index] : memref<1024xf32>
+      } {kcert.id = "loop0.0"}
+    } {kcert.id = "loop0"}
     return
   }
 
-  func.func @bn_update_3(%running_mean: memref<1024xf32>, %running_var: memref<1024xf32>, %save_mean: memref<1024xf32>, %variance: memref<1024xf32>, %count: index) {
-    %zero = arith.constant 0 : index
-    %one = arith.constant 1 : index
-    %fzero = arith.constant 0x00000000 : f32
-    %fone = arith.constant 0x3F800000 : f32
-    %fcount = arith.constant 0x44800000 : f32
-    %fdegrees = arith.constant 0x447FC000 : f32
-    %feps = arith.constant 0x3727C5AC : f32
-    %fkeep = arith.constant 0x3F666666 : f32
-    %fmomentum = arith.constant 0x3DCCCCCD : f32
-    scf.for %i = %zero to %count step %one {
-      %var = memref.load %variance[%i] : memref<1024xf32>
-      %mean = memref.load %save_mean[%i] : memref<1024xf32>
-      %total_var = arith.mulf %var, %fcount : f32
-      %unbiased = arith.divf %total_var, %fdegrees : f32
-      %old_mean = memref.load %running_mean[%i] : memref<1024xf32>
-      %kept_mean = arith.mulf %old_mean, %fkeep : f32
-      %moved_mean = arith.mulf %mean, %fmomentum : f32
-      %new_mean = arith.addf %kept_mean, %moved_mean : f32
-      memref.store %new_mean, %running_mean[%i] : memref<1024xf32>
-      %old_var = memref.load %running_var[%i] : memref<1024xf32>
-      %kept_var = arith.mulf %old_var, %fkeep : f32
-      %moved_var = arith.mulf %unbiased, %fmomentum : f32
-      %new_var = arith.addf %kept_var, %moved_var : f32
-      memref.store %new_var, %running_var[%i] : memref<1024xf32>
-    } {kcert.id = "elem"}
-    return
-  }
-
-  func.func @bn_apply_3(%x: memref<1048576xf32>, %save_mean: memref<1024xf32>, %save_invstd: memref<1024xf32>, %weight: memref<1024xf32>, %bias: memref<1024xf32>, %y: memref<1048576xf32>, %count: index) {
+  func.func @bn_apply_4(%x: memref<1048576xf32>, %save_mean: memref<1024xf32>, %save_invstd: memref<1024xf32>, %weight: memref<1024xf32>, %bias: memref<1024xf32>, %y: memref<1048576xf32>, %count: index) {
     %zero = arith.constant 0 : index
     %one = arith.constant 1 : index
     %hw = arith.constant 128 : index
     %channels = arith.constant 1024 : index
     scf.for %i = %zero to %count step %one {
-      %plane_index = arith.divui %i, %hw : index
-      %channel = arith.remui %plane_index, %channels : index
+      %channel = arith.remui %i, %channels : index
       %xv = memref.load %x[%i] : memref<1048576xf32>
       %mean = memref.load %save_mean[%channel] : memref<1024xf32>
       %centered = arith.subf %xv, %mean : f32
@@ -9561,6 +8498,26 @@ module attributes {kcert.schema = "kcert.program/v1"} {
       %b = memref.load %bias[%channel] : memref<1024xf32>
       %affine = arith.addf %scaled, %b : f32
       memref.store %affine, %y[%i] : memref<1048576xf32>
+    } {kcert.id = "elem"}
+    return
+  }
+
+  func.func @nhwc_to_nchw_1(%src: memref<1048576xf32>, %dst: memref<1048576xf32>, %count: index) {
+    %zero = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %plane = arith.constant 128 : index
+    %channels = arith.constant 1024 : index
+    scf.for %i = %zero to %count step %one {
+      %pix = arith.remui %i, %plane : index
+      %r1 = arith.divui %i, %plane : index
+      %ch = arith.remui %r1, %channels : index
+      %batch = arith.divui %r1, %channels : index
+      %bp = arith.muli %batch, %plane : index
+      %p_all = arith.addi %bp, %pix : index
+      %pc = arith.muli %p_all, %channels : index
+      %s_idx = arith.addi %pc, %ch : index
+      %v = memref.load %src[%s_idx] : memref<1048576xf32>
+      memref.store %v, %dst[%i] : memref<1048576xf32>
     } {kcert.id = "elem"}
     return
   }
@@ -9730,67 +8687,142 @@ module attributes {kcert.schema = "kcert.program/v1"} {
     return
   }
 
-  func.func @conv_im2col_0(%input: memref<1048576xf32>, %output: memref<9437184xf32>, %count: index) {
+  func.func @to_nhwc_3(%input: memref<1048576xf32>, %nhwc: memref<1048576xf32>, %rows: index) {
     %zero = arith.constant 0 : index
     %one = arith.constant 1 : index
-    %c128 = arith.constant 128 : index
-    %c9216 = arith.constant 9216 : index
-    %c32 = arith.constant 32 : index
-    %c9 = arith.constant 9 : index
+    %pixels = arith.constant 128 : index
+    %bstride = arith.constant 131072 : index
+    %unit = arith.constant 1 : index
+    %channels = arith.constant 1024 : index
+    %fz = arith.constant 0.0 : f32
+    %magnitude = arith.constant 2147483647 : i32
+    %infinity = arith.constant 2139095040 : i32
+    %half = arith.constant 4096 : i32
+    %keep = arith.constant -8192 : i32
+    %canonical = arith.constant 2143289344 : i32
+    scf.for %r = %zero to %rows step %one {
+      %batch = arith.divui %r, %pixels : index
+      %pixel = arith.remui %r, %pixels : index
+      %base = arith.muli %batch, %bstride : index
+      %wbase = arith.muli %pixel, %unit : index
+      %obase = arith.muli %r, %channels : index
+      scf.for %c = %zero to %channels step %one {
+        %v = scf.for %t = %zero to %one step %one iter_args(%acc = %fz) -> (f32) {
+          %rowv = arith.muli %c, %pixels : index
+          %local = arith.addi %rowv, %wbase : index
+          %addr = arith.addi %base, %local : index
+          %x = memref.load %input[%addr] : memref<1048576xf32>
+          %xb = arith.bitcast %x : f32 to i32
+          %xm = arith.andi %xb, %magnitude : i32
+          %xn = arith.cmpi ugt, %xm, %infinity : i32
+          %xa = arith.addi %xb, %half : i32
+          %xk = arith.andi %xa, %keep : i32
+          %xs = arith.select %xn, %canonical, %xk : i32
+          %xr = arith.bitcast %xs : i32 to f32
+          scf.yield %xr : f32
+        } {kcert.id = "k"}
+        %outidx = arith.addi %obase, %c : index
+        memref.store %v, %nhwc[%outidx] : memref<1048576xf32>
+      } {kcert.id = "col"}
+    } {kcert.id = "row"}
+    return
+  }
+
+  func.func @nhwc_im2col_3(%x: memref<1048576xf32>, %col: memref<9437184xf32>, %count: index) {
+    %zero = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %c4 = arith.constant 4 : index
+    %c256 = arith.constant 256 : index
     %c3 = arith.constant 3 : index
+    %c32 = arith.constant 32 : index
+    %c8 = arith.constant 8 : index
     %c1 = arith.constant 1 : index
     %c5 = arith.constant 5 : index
-    %c4 = arith.constant 4 : index
     %c33 = arith.constant 33 : index
     %c31 = arith.constant 31 : index
-    %c131072 = arith.constant 131072 : index
+    %c1024 = arith.constant 1024 : index
     %f00000000 = arith.constant 0x00000000 : f32
     scf.for %i = %zero to %count step %one {
-      %k = arith.remui %i, %c9216 : index
-      %bp = arith.divui %i, %c9216 : index
-      %b = arith.divui %bp, %c128 : index
-      %p = arith.remui %bp, %c128 : index
-      %oh = arith.divui %p, %c32 : index
-      %ow = arith.remui %p, %c32 : index
-      %icl = arith.divui %k, %c9 : index
-      %tap = arith.remui %k, %c9 : index
-      %kh = arith.divui %tap, %c3 : index
-      %kw = arith.remui %tap, %c3 : index
-      %pc_h = arith.addi %oh, %kh : index
-      %lo_h = arith.cmpi uge, %pc_h, %c1 : index
-      %hi_h = arith.cmpi ult, %pc_h, %c5 : index
-      %in_h = arith.andi %lo_h, %hi_h : i1
-      %sh_h = arith.addi %pc_h, %c3 : index
-      %ic_h = arith.remui %sh_h, %c4 : index
-      %pc_w = arith.addi %ow, %kw : index
-      %lo_w = arith.cmpi uge, %pc_w, %c1 : index
-      %hi_w = arith.cmpi ult, %pc_w, %c33 : index
-      %in_w = arith.andi %lo_w, %hi_w : i1
-      %sh_w = arith.addi %pc_w, %c31 : index
-      %ic_w = arith.remui %sh_w, %c32 : index
-      %inside = arith.andi %in_h, %in_w : i1
-      %bb = arith.muli %b, %c131072 : index
-      %chan = arith.muli %icl, %c128 : index
-      %rowo = arith.muli %ic_h, %c32 : index
-      %a0 = arith.addi %bb, %chan : index
-      %a1 = arith.addi %a0, %rowo : index
-      %address = arith.addi %a1, %ic_w : index
-      %xl = memref.load %input[%address] : memref<1048576xf32>
-      %x = arith.select %inside, %xl, %f00000000 : f32
-      memref.store %x, %output[%i] : memref<9437184xf32>
+      %g4 = arith.divui %i, %c4 : index
+      %l4 = arith.remui %i, %c4 : index
+      %cp = arith.remui %g4, %c256 : index
+      %cbase = arith.muli %cp, %c4 : index
+      %r0 = arith.divui %g4, %c256 : index
+      %kw_i = arith.remui %r0, %c3 : index
+      %r1 = arith.divui %r0, %c3 : index
+      %kh_i = arith.remui %r1, %c3 : index
+      %r2 = arith.divui %r1, %c3 : index
+      %ox = arith.remui %r2, %c32 : index
+      %r3 = arith.divui %r2, %c32 : index
+      %oy = arith.remui %r3, %c4 : index
+      %nb_raw = arith.divui %r3, %c4 : index
+      %nb = arith.remui %nb_raw, %c8 : index
+      %y0 = arith.muli %oy, %c1 : index
+      %yd = arith.muli %kh_i, %c1 : index
+      %py = arith.addi %y0, %yd : index
+      %x0 = arith.muli %ox, %c1 : index
+      %xd = arith.muli %kw_i, %c1 : index
+      %px = arith.addi %x0, %xd : index
+      %loy = arith.cmpi uge, %py, %c1 : index
+      %hiy = arith.cmpi ult, %py, %c5 : index
+      %iny = arith.andi %loy, %hiy : i1
+      %sy = arith.addi %py, %c3 : index
+      %iy = arith.remui %sy, %c4 : index
+      %lox = arith.cmpi uge, %px, %c1 : index
+      %hix = arith.cmpi ult, %px, %c33 : index
+      %inx = arith.andi %lox, %hix : i1
+      %sx = arith.addi %px, %c31 : index
+      %ix = arith.remui %sx, %c32 : index
+      %in_b = arith.andi %iny, %inx : i1
+      %bh = arith.muli %nb, %c4 : index
+      %bhi = arith.addi %bh, %iy : index
+      %bhw = arith.muli %bhi, %c32 : index
+      %pix = arith.addi %bhw, %ix : index
+      %pc = arith.muli %pix, %c1024 : index
+      %pbase = arith.addi %pc, %cbase : index
+      %addr = arith.addi %pbase, %l4 : index
+      %ld = memref.load %x[%addr] : memref<1048576xf32>
+      %v = arith.select %in_b, %ld, %f00000000 : f32
+      memref.store %v, %col[%i] : memref<9437184xf32>
     } {kcert.id = "elem"}
     return
   }
 
-  func.func @split_partials_0(%a: memref<9437184xf32>, %b: memref<9437184xf32>, %c: memref<4194304xf32>, %active_m: index, %active_n: index, %active_k: index) attributes {known_grid_size = array<i32: 1, 1, 1>, known_block_size = array<i32: 1, 1, 1>} {
+  func.func @conv_krsc_3(%w: memref<9437184xf32>, %out: memref<9437184xf32>, %count: index) {
+    %zero = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %c4 = arith.constant 4 : index
+    %c256 = arith.constant 256 : index
+    %c9 = arith.constant 9 : index
+    %c1024 = arith.constant 1024 : index
+    scf.for %i = %zero to %count step %one {
+      %g4 = arith.divui %i, %c4 : index
+      %l4 = arith.remui %i, %c4 : index
+      %cp = arith.remui %g4, %c256 : index
+      %cbase = arith.muli %cp, %c4 : index
+      %c = arith.addi %cbase, %l4 : index
+      %r = arith.divui %g4, %c256 : index
+      %tap = arith.remui %r, %c9 : index
+      %o = arith.divui %r, %c9 : index
+      %oi = arith.muli %o, %c1024 : index
+      %oc = arith.addi %oi, %c : index
+      %ot = arith.muli %oc, %c9 : index
+      %address = arith.addi %ot, %tap : index
+      %wl = memref.load %w[%address] : memref<9437184xf32>
+      memref.store %wl, %out[%i] : memref<9437184xf32>
+    } {kcert.id = "elem"}
+    return
+  }
+
+  func.func @split_partials_2(%a: memref<9437184xf32>, %b: memref<9437184xf32>, %c: memref<6291456xf32>, %active_m: index, %active_n: index, %active_k: index) attributes {known_grid_size = array<i32: 1, 1, 1>, known_block_size = array<i32: 1, 1, 1>} {
     %zero = arith.constant 0 : index
     %one = arith.constant 1 : index
     %k = arith.constant 9216 : index
     %n = arith.constant 1024 : index
     %pb = arith.constant 9216 : index
     %rb = arith.constant 1024 : index
-    %sb = arith.constant 2304 : index
-    %sa = arith.constant 2304 : index
+    %sb = arith.constant 1536 : index
+    %sa = arith.constant 1536 : index
     %magnitude = arith.constant 2147483647 : i32
     %infinity = arith.constant 2139095040 : i32
     %half = arith.constant 4096 : i32
@@ -9831,40 +8863,7 @@ module attributes {kcert.schema = "kcert.program/v1"} {
           scf.yield %next : f32
         } {kcert.id = "k"}
         %c_index = arith.addi %c_base, %column : index
-        memref.store %dot, %c[%c_index] : memref<4194304xf32>
-      } {kcert.id = "col"}
-    } {kcert.id = "row"}
-    return
-  }
-
-  func.func @conv_reduce_0(%w: memref<4194304xf32>, %out: memref<1048576xf32>, %bias: memref<1024xf32>, %rows: index) {
-    %zero = arith.constant 0 : index
-    %one = arith.constant 1 : index
-    %f00000000 = arith.constant 0x00000000 : f32
-    %c1024 = arith.constant 1024 : index
-    %c128 = arith.constant 128 : index
-    %c1048576 = arith.constant 1048576 : index
-    %c4 = arith.constant 4 : index
-    scf.for %r = %zero to %rows step %one {
-      %channel = arith.remui %r, %c1024 : index
-      %b = arith.divui %r, %c1024 : index
-      %bp0 = arith.muli %b, %c128 : index
-      %obase = arith.muli %r, %c128 : index
-      scf.for %p = %zero to %c128 step %one {
-        %bp = arith.addi %bp0, %p : index
-        %s0 = arith.muli %bp, %c1024 : index
-        %src = arith.addi %s0, %channel : index
-        %total = scf.for %q = %zero to %c4 step %one iter_args(%acc = %f00000000) -> (f32) {
-          %qo = arith.muli %q, %c1048576 : index
-          %qi = arith.addi %qo, %src : index
-          %x = memref.load %w[%qi] : memref<4194304xf32>
-          %next = arith.addf %acc, %x : f32
-          scf.yield %next : f32
-        } {kcert.id = "k"}
-        %bv = memref.load %bias[%channel] : memref<1024xf32>
-        %biased = arith.addf %total, %bv : f32
-        %oidx = arith.addi %obase, %p : index
-        memref.store %biased, %out[%oidx] : memref<1048576xf32>
+        memref.store %dot, %c[%c_index] : memref<6291456xf32>
       } {kcert.id = "col"}
     } {kcert.id = "row"}
     return
@@ -10012,67 +9011,143 @@ module attributes {kcert.schema = "kcert.program/v1"} {
     return
   }
 
-  func.func @conv_im2col_1(%input: memref<4194304xf32>, %output: memref<37748736xf32>, %count: index) {
+  func.func @to_nhwc_4(%input: memref<4194304xf32>, %nhwc: memref<4194304xf32>, %rows: index) {
     %zero = arith.constant 0 : index
     %one = arith.constant 1 : index
-    %c512 = arith.constant 512 : index
-    %c9216 = arith.constant 9216 : index
-    %c64 = arith.constant 64 : index
-    %c9 = arith.constant 9 : index
+    %pixels = arith.constant 512 : index
+    %bstride = arith.constant 524288 : index
+    %unit = arith.constant 1 : index
+    %channels = arith.constant 1024 : index
+    %fz = arith.constant 0.0 : f32
+    %magnitude = arith.constant 2147483647 : i32
+    %infinity = arith.constant 2139095040 : i32
+    %half = arith.constant 4096 : i32
+    %keep = arith.constant -8192 : i32
+    %canonical = arith.constant 2143289344 : i32
+    scf.for %r = %zero to %rows step %one {
+      %batch = arith.divui %r, %pixels : index
+      %pixel = arith.remui %r, %pixels : index
+      %base = arith.muli %batch, %bstride : index
+      %wbase = arith.muli %pixel, %unit : index
+      %obase = arith.muli %r, %channels : index
+      scf.for %c = %zero to %channels step %one {
+        %v = scf.for %t = %zero to %one step %one iter_args(%acc = %fz) -> (f32) {
+          %rowv = arith.muli %c, %pixels : index
+          %local = arith.addi %rowv, %wbase : index
+          %addr = arith.addi %base, %local : index
+          %x = memref.load %input[%addr] : memref<4194304xf32>
+          %xb = arith.bitcast %x : f32 to i32
+          %xm = arith.andi %xb, %magnitude : i32
+          %xn = arith.cmpi ugt, %xm, %infinity : i32
+          %xa = arith.addi %xb, %half : i32
+          %xk = arith.andi %xa, %keep : i32
+          %xs = arith.select %xn, %canonical, %xk : i32
+          %xr = arith.bitcast %xs : i32 to f32
+          scf.yield %xr : f32
+        } {kcert.id = "k"}
+        %outidx = arith.addi %obase, %c : index
+        memref.store %v, %nhwc[%outidx] : memref<4194304xf32>
+      } {kcert.id = "col"}
+    } {kcert.id = "row"}
+    return
+  }
+
+  func.func @nhwc_im2col_4(%x: memref<4194304xf32>, %col: memref<37748736xf32>, %count: index) {
+    %zero = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %c4 = arith.constant 4 : index
+    %c256 = arith.constant 256 : index
     %c3 = arith.constant 3 : index
-    %c1 = arith.constant 1 : index
-    %c7 = arith.constant 7 : index
+    %c64 = arith.constant 64 : index
     %c8 = arith.constant 8 : index
+    %c1 = arith.constant 1 : index
+    %c9 = arith.constant 9 : index
+    %c7 = arith.constant 7 : index
     %c65 = arith.constant 65 : index
     %c63 = arith.constant 63 : index
-    %c524288 = arith.constant 524288 : index
+    %c1024 = arith.constant 1024 : index
     %f00000000 = arith.constant 0x00000000 : f32
     scf.for %i = %zero to %count step %one {
-      %k = arith.remui %i, %c9216 : index
-      %bp = arith.divui %i, %c9216 : index
-      %b = arith.divui %bp, %c512 : index
-      %p = arith.remui %bp, %c512 : index
-      %oh = arith.divui %p, %c64 : index
-      %ow = arith.remui %p, %c64 : index
-      %icl = arith.divui %k, %c9 : index
-      %tap = arith.remui %k, %c9 : index
-      %kh = arith.divui %tap, %c3 : index
-      %kw = arith.remui %tap, %c3 : index
-      %pc_h = arith.addi %oh, %kh : index
-      %lo_h = arith.cmpi uge, %pc_h, %c1 : index
-      %hi_h = arith.cmpi ult, %pc_h, %c9 : index
-      %in_h = arith.andi %lo_h, %hi_h : i1
-      %sh_h = arith.addi %pc_h, %c7 : index
-      %ic_h = arith.remui %sh_h, %c8 : index
-      %pc_w = arith.addi %ow, %kw : index
-      %lo_w = arith.cmpi uge, %pc_w, %c1 : index
-      %hi_w = arith.cmpi ult, %pc_w, %c65 : index
-      %in_w = arith.andi %lo_w, %hi_w : i1
-      %sh_w = arith.addi %pc_w, %c63 : index
-      %ic_w = arith.remui %sh_w, %c64 : index
-      %inside = arith.andi %in_h, %in_w : i1
-      %bb = arith.muli %b, %c524288 : index
-      %chan = arith.muli %icl, %c512 : index
-      %rowo = arith.muli %ic_h, %c64 : index
-      %a0 = arith.addi %bb, %chan : index
-      %a1 = arith.addi %a0, %rowo : index
-      %address = arith.addi %a1, %ic_w : index
-      %xl = memref.load %input[%address] : memref<4194304xf32>
-      %x = arith.select %inside, %xl, %f00000000 : f32
-      memref.store %x, %output[%i] : memref<37748736xf32>
+      %g4 = arith.divui %i, %c4 : index
+      %l4 = arith.remui %i, %c4 : index
+      %cp = arith.remui %g4, %c256 : index
+      %cbase = arith.muli %cp, %c4 : index
+      %r0 = arith.divui %g4, %c256 : index
+      %kw_i = arith.remui %r0, %c3 : index
+      %r1 = arith.divui %r0, %c3 : index
+      %kh_i = arith.remui %r1, %c3 : index
+      %r2 = arith.divui %r1, %c3 : index
+      %ox = arith.remui %r2, %c64 : index
+      %r3 = arith.divui %r2, %c64 : index
+      %oy = arith.remui %r3, %c8 : index
+      %nb_raw = arith.divui %r3, %c8 : index
+      %nb = arith.remui %nb_raw, %c8 : index
+      %y0 = arith.muli %oy, %c1 : index
+      %yd = arith.muli %kh_i, %c1 : index
+      %py = arith.addi %y0, %yd : index
+      %x0 = arith.muli %ox, %c1 : index
+      %xd = arith.muli %kw_i, %c1 : index
+      %px = arith.addi %x0, %xd : index
+      %loy = arith.cmpi uge, %py, %c1 : index
+      %hiy = arith.cmpi ult, %py, %c9 : index
+      %iny = arith.andi %loy, %hiy : i1
+      %sy = arith.addi %py, %c7 : index
+      %iy = arith.remui %sy, %c8 : index
+      %lox = arith.cmpi uge, %px, %c1 : index
+      %hix = arith.cmpi ult, %px, %c65 : index
+      %inx = arith.andi %lox, %hix : i1
+      %sx = arith.addi %px, %c63 : index
+      %ix = arith.remui %sx, %c64 : index
+      %in_b = arith.andi %iny, %inx : i1
+      %bh = arith.muli %nb, %c8 : index
+      %bhi = arith.addi %bh, %iy : index
+      %bhw = arith.muli %bhi, %c64 : index
+      %pix = arith.addi %bhw, %ix : index
+      %pc = arith.muli %pix, %c1024 : index
+      %pbase = arith.addi %pc, %cbase : index
+      %addr = arith.addi %pbase, %l4 : index
+      %ld = memref.load %x[%addr] : memref<4194304xf32>
+      %v = arith.select %in_b, %ld, %f00000000 : f32
+      memref.store %v, %col[%i] : memref<37748736xf32>
     } {kcert.id = "elem"}
     return
   }
 
-  func.func @split_partials_1(%a: memref<37748736xf32>, %b: memref<4718592xf32>, %c: memref<8388608xf32>, %active_m: index, %active_n: index, %active_k: index) attributes {known_grid_size = array<i32: 1, 1, 1>, known_block_size = array<i32: 1, 1, 1>} {
+  func.func @conv_krsc_4(%w: memref<4718592xf32>, %out: memref<4718592xf32>, %count: index) {
+    %zero = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %c4 = arith.constant 4 : index
+    %c256 = arith.constant 256 : index
+    %c9 = arith.constant 9 : index
+    %c1024 = arith.constant 1024 : index
+    scf.for %i = %zero to %count step %one {
+      %g4 = arith.divui %i, %c4 : index
+      %l4 = arith.remui %i, %c4 : index
+      %cp = arith.remui %g4, %c256 : index
+      %cbase = arith.muli %cp, %c4 : index
+      %c = arith.addi %cbase, %l4 : index
+      %r = arith.divui %g4, %c256 : index
+      %tap = arith.remui %r, %c9 : index
+      %o = arith.divui %r, %c9 : index
+      %oi = arith.muli %o, %c1024 : index
+      %oc = arith.addi %oi, %c : index
+      %ot = arith.muli %oc, %c9 : index
+      %address = arith.addi %ot, %tap : index
+      %wl = memref.load %w[%address] : memref<4718592xf32>
+      memref.store %wl, %out[%i] : memref<4718592xf32>
+    } {kcert.id = "elem"}
+    return
+  }
+
+  func.func @split_partials_3(%a: memref<37748736xf32>, %b: memref<4718592xf32>, %c: memref<6291456xf32>, %active_m: index, %active_n: index, %active_k: index) attributes {known_grid_size = array<i32: 1, 1, 1>, known_block_size = array<i32: 1, 1, 1>} {
     %zero = arith.constant 0 : index
     %one = arith.constant 1 : index
     %k = arith.constant 9216 : index
     %n = arith.constant 512 : index
     %pb = arith.constant 9216 : index
     %rb = arith.constant 4096 : index
-    %sb = arith.constant 2304 : index
-    %sa = arith.constant 2304 : index
+    %sb = arith.constant 3072 : index
+    %sa = arith.constant 3072 : index
     %magnitude = arith.constant 2147483647 : i32
     %infinity = arith.constant 2139095040 : i32
     %half = arith.constant 4096 : i32
@@ -10113,39 +9188,7 @@ module attributes {kcert.schema = "kcert.program/v1"} {
           scf.yield %next : f32
         } {kcert.id = "k"}
         %c_index = arith.addi %c_base, %column : index
-        memref.store %dot, %c[%c_index] : memref<8388608xf32>
-      } {kcert.id = "col"}
-    } {kcert.id = "row"}
-    return
-  }
-
-  func.func @conv_reduce_1(%w: memref<8388608xf32>, %out: memref<2097152xf32>, %bias: memref<512xf32>, %rows: index) {
-    %zero = arith.constant 0 : index
-    %one = arith.constant 1 : index
-    %f00000000 = arith.constant 0x00000000 : f32
-    %c512 = arith.constant 512 : index
-    %c2097152 = arith.constant 2097152 : index
-    %c4 = arith.constant 4 : index
-    scf.for %r = %zero to %rows step %one {
-      %channel = arith.remui %r, %c512 : index
-      %b = arith.divui %r, %c512 : index
-      %bp0 = arith.muli %b, %c512 : index
-      %obase = arith.muli %r, %c512 : index
-      scf.for %p = %zero to %c512 step %one {
-        %bp = arith.addi %bp0, %p : index
-        %s0 = arith.muli %bp, %c512 : index
-        %src = arith.addi %s0, %channel : index
-        %total = scf.for %q = %zero to %c4 step %one iter_args(%acc = %f00000000) -> (f32) {
-          %qo = arith.muli %q, %c2097152 : index
-          %qi = arith.addi %qo, %src : index
-          %x = memref.load %w[%qi] : memref<8388608xf32>
-          %next = arith.addf %acc, %x : f32
-          scf.yield %next : f32
-        } {kcert.id = "k"}
-        %bv = memref.load %bias[%channel] : memref<512xf32>
-        %biased = arith.addf %total, %bv : f32
-        %oidx = arith.addi %obase, %p : index
-        memref.store %biased, %out[%oidx] : memref<2097152xf32>
+        memref.store %dot, %c[%c_index] : memref<6291456xf32>
       } {kcert.id = "col"}
     } {kcert.id = "row"}
     return
@@ -11624,68 +10667,140 @@ module attributes {kcert.schema = "kcert.program/v1"} {
     return
   }
 
-  func.func @conv_im2col_2(%input: memref<8388608xf32>, %output: memref<75497472xf32>, %count: index) {
+  func.func @to_nhwc_5(%input: memref<8388608xf32>, %nhwc: memref<8388608xf32>, %rows: index) {
     %zero = arith.constant 0 : index
     %one = arith.constant 1 : index
-    %c2048 = arith.constant 2048 : index
-    %c4608 = arith.constant 4608 : index
+    %pixels = arith.constant 2048 : index
+    %bstride = arith.constant 1048576 : index
+    %unit = arith.constant 1 : index
+    %channels = arith.constant 512 : index
+    %fz = arith.constant 0.0 : f32
+    %magnitude = arith.constant 2147483647 : i32
+    %infinity = arith.constant 2139095040 : i32
+    %half = arith.constant 4096 : i32
+    %keep = arith.constant -8192 : i32
+    %canonical = arith.constant 2143289344 : i32
+    scf.for %r = %zero to %rows step %one {
+      %batch = arith.divui %r, %pixels : index
+      %pixel = arith.remui %r, %pixels : index
+      %base = arith.muli %batch, %bstride : index
+      %wbase = arith.muli %pixel, %unit : index
+      %obase = arith.muli %r, %channels : index
+      scf.for %c = %zero to %channels step %one {
+        %v = scf.for %t = %zero to %one step %one iter_args(%acc = %fz) -> (f32) {
+          %rowv = arith.muli %c, %pixels : index
+          %local = arith.addi %rowv, %wbase : index
+          %addr = arith.addi %base, %local : index
+          %x = memref.load %input[%addr] : memref<8388608xf32>
+          %xb = arith.bitcast %x : f32 to i32
+          %xm = arith.andi %xb, %magnitude : i32
+          %xn = arith.cmpi ugt, %xm, %infinity : i32
+          %xa = arith.addi %xb, %half : i32
+          %xk = arith.andi %xa, %keep : i32
+          %xs = arith.select %xn, %canonical, %xk : i32
+          %xr = arith.bitcast %xs : i32 to f32
+          scf.yield %xr : f32
+        } {kcert.id = "k"}
+        %outidx = arith.addi %obase, %c : index
+        memref.store %v, %nhwc[%outidx] : memref<8388608xf32>
+      } {kcert.id = "col"}
+    } {kcert.id = "row"}
+    return
+  }
+
+  func.func @nhwc_im2col_5(%x: memref<8388608xf32>, %col: memref<75497472xf32>, %count: index) {
+    %zero = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %c4 = arith.constant 4 : index
     %c128 = arith.constant 128 : index
-    %c9 = arith.constant 9 : index
     %c3 = arith.constant 3 : index
+    %c16 = arith.constant 16 : index
+    %c8 = arith.constant 8 : index
     %c1 = arith.constant 1 : index
     %c17 = arith.constant 17 : index
     %c15 = arith.constant 15 : index
-    %c16 = arith.constant 16 : index
     %c129 = arith.constant 129 : index
     %c127 = arith.constant 127 : index
-    %c1048576 = arith.constant 1048576 : index
+    %c512 = arith.constant 512 : index
     %f00000000 = arith.constant 0x00000000 : f32
     scf.for %i = %zero to %count step %one {
-      %k = arith.remui %i, %c4608 : index
-      %bp = arith.divui %i, %c4608 : index
-      %b = arith.divui %bp, %c2048 : index
-      %p = arith.remui %bp, %c2048 : index
-      %oh = arith.divui %p, %c128 : index
-      %ow = arith.remui %p, %c128 : index
-      %icl = arith.divui %k, %c9 : index
-      %tap = arith.remui %k, %c9 : index
-      %kh = arith.divui %tap, %c3 : index
-      %kw = arith.remui %tap, %c3 : index
-      %pc_h = arith.addi %oh, %kh : index
-      %lo_h = arith.cmpi uge, %pc_h, %c1 : index
-      %hi_h = arith.cmpi ult, %pc_h, %c17 : index
-      %in_h = arith.andi %lo_h, %hi_h : i1
-      %sh_h = arith.addi %pc_h, %c15 : index
-      %ic_h = arith.remui %sh_h, %c16 : index
-      %pc_w = arith.addi %ow, %kw : index
-      %lo_w = arith.cmpi uge, %pc_w, %c1 : index
-      %hi_w = arith.cmpi ult, %pc_w, %c129 : index
-      %in_w = arith.andi %lo_w, %hi_w : i1
-      %sh_w = arith.addi %pc_w, %c127 : index
-      %ic_w = arith.remui %sh_w, %c128 : index
-      %inside = arith.andi %in_h, %in_w : i1
-      %bb = arith.muli %b, %c1048576 : index
-      %chan = arith.muli %icl, %c2048 : index
-      %rowo = arith.muli %ic_h, %c128 : index
-      %a0 = arith.addi %bb, %chan : index
-      %a1 = arith.addi %a0, %rowo : index
-      %address = arith.addi %a1, %ic_w : index
-      %xl = memref.load %input[%address] : memref<8388608xf32>
-      %x = arith.select %inside, %xl, %f00000000 : f32
-      memref.store %x, %output[%i] : memref<75497472xf32>
+      %g4 = arith.divui %i, %c4 : index
+      %l4 = arith.remui %i, %c4 : index
+      %cp = arith.remui %g4, %c128 : index
+      %cbase = arith.muli %cp, %c4 : index
+      %r0 = arith.divui %g4, %c128 : index
+      %kw_i = arith.remui %r0, %c3 : index
+      %r1 = arith.divui %r0, %c3 : index
+      %kh_i = arith.remui %r1, %c3 : index
+      %r2 = arith.divui %r1, %c3 : index
+      %ox = arith.remui %r2, %c128 : index
+      %r3 = arith.divui %r2, %c128 : index
+      %oy = arith.remui %r3, %c16 : index
+      %nb_raw = arith.divui %r3, %c16 : index
+      %nb = arith.remui %nb_raw, %c8 : index
+      %y0 = arith.muli %oy, %c1 : index
+      %yd = arith.muli %kh_i, %c1 : index
+      %py = arith.addi %y0, %yd : index
+      %x0 = arith.muli %ox, %c1 : index
+      %xd = arith.muli %kw_i, %c1 : index
+      %px = arith.addi %x0, %xd : index
+      %loy = arith.cmpi uge, %py, %c1 : index
+      %hiy = arith.cmpi ult, %py, %c17 : index
+      %iny = arith.andi %loy, %hiy : i1
+      %sy = arith.addi %py, %c15 : index
+      %iy = arith.remui %sy, %c16 : index
+      %lox = arith.cmpi uge, %px, %c1 : index
+      %hix = arith.cmpi ult, %px, %c129 : index
+      %inx = arith.andi %lox, %hix : i1
+      %sx = arith.addi %px, %c127 : index
+      %ix = arith.remui %sx, %c128 : index
+      %in_b = arith.andi %iny, %inx : i1
+      %bh = arith.muli %nb, %c16 : index
+      %bhi = arith.addi %bh, %iy : index
+      %bhw = arith.muli %bhi, %c128 : index
+      %pix = arith.addi %bhw, %ix : index
+      %pc = arith.muli %pix, %c512 : index
+      %pbase = arith.addi %pc, %cbase : index
+      %addr = arith.addi %pbase, %l4 : index
+      %ld = memref.load %x[%addr] : memref<8388608xf32>
+      %v = arith.select %in_b, %ld, %f00000000 : f32
+      memref.store %v, %col[%i] : memref<75497472xf32>
     } {kcert.id = "elem"}
     return
   }
 
-  func.func @split_partials_2(%a: memref<75497472xf32>, %b: memref<1179648xf32>, %c: memref<8388608xf32>, %active_m: index, %active_n: index, %active_k: index) attributes {known_grid_size = array<i32: 1, 1, 1>, known_block_size = array<i32: 1, 1, 1>} {
+  func.func @conv_krsc_5(%w: memref<1179648xf32>, %out: memref<1179648xf32>, %count: index) {
+    %zero = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %c4 = arith.constant 4 : index
+    %c128 = arith.constant 128 : index
+    %c9 = arith.constant 9 : index
+    %c512 = arith.constant 512 : index
+    scf.for %i = %zero to %count step %one {
+      %g4 = arith.divui %i, %c4 : index
+      %l4 = arith.remui %i, %c4 : index
+      %cp = arith.remui %g4, %c128 : index
+      %cbase = arith.muli %cp, %c4 : index
+      %c = arith.addi %cbase, %l4 : index
+      %r = arith.divui %g4, %c128 : index
+      %tap = arith.remui %r, %c9 : index
+      %o = arith.divui %r, %c9 : index
+      %oi = arith.muli %o, %c512 : index
+      %oc = arith.addi %oi, %c : index
+      %ot = arith.muli %oc, %c9 : index
+      %address = arith.addi %ot, %tap : index
+      %wl = memref.load %w[%address] : memref<1179648xf32>
+      memref.store %wl, %out[%i] : memref<1179648xf32>
+    } {kcert.id = "elem"}
+    return
+  }
+
+  func.func @conv_nhwc_gemm_0(%a: memref<75497472xf32>, %b: memref<1179648xf32>, %c: memref<4194304xf32>, %bias: memref<256xf32>, %active_m: index, %active_n: index, %active_k: index) attributes {known_grid_size = array<i32: 1, 1, 1>, known_block_size = array<i32: 1, 1, 1>} {
     %zero = arith.constant 0 : index
     %one = arith.constant 1 : index
     %k = arith.constant 4608 : index
     %n = arith.constant 256 : index
     %pb = arith.constant 4608 : index
-    %rb = arith.constant 16384 : index
-    %sb = arith.constant 2304 : index
-    %sa = arith.constant 2304 : index
     %magnitude = arith.constant 2147483647 : i32
     %infinity = arith.constant 2139095040 : i32
     %half = arith.constant 4096 : i32
@@ -11693,73 +10808,36 @@ module attributes {kcert.schema = "kcert.program/v1"} {
     %canonical = arith.constant 2143289344 : i32
     %initial = arith.constant 0.0 : f32
     scf.for %row = %zero to %active_m step %one {
-      %bq = arith.divui %row, %rb : index
-      %bbat = arith.muli %bq, %sb : index
-      %ar = arith.remui %row, %rb : index
-      %abat = arith.muli %bq, %sa : index
-      %arp = arith.muli %ar, %k : index
-      %a_base = arith.addi %abat, %arp : index
+      %a_base = arith.muli %row, %k : index
       %c_base = arith.muli %row, %n : index
       scf.for %column = %zero to %n step %one {
         %dot = scf.for %inner = %zero to %active_k step %one iter_args(%carry = %initial) -> (f32) {
           %a_index = arith.addi %a_base, %inner : index
           %b_base = arith.muli %column, %pb : index
-          %b_in = arith.addi %b_base, %inner : index
-          %b_index = arith.addi %bbat, %b_in : index
+          %b_index = arith.addi %b_base, %inner : index
           %av = memref.load %a[%a_index] : memref<75497472xf32>
           %bv = memref.load %b[%b_index] : memref<1179648xf32>
-          %xab = arith.bitcast %av : f32 to i32
-          %xam = arith.andi %xab, %magnitude : i32
-          %xan = arith.cmpi ugt, %xam, %infinity : i32
-          %xaa = arith.addi %xab, %half : i32
-          %xak = arith.andi %xaa, %keep : i32
-          %xas = arith.select %xan, %canonical, %xak : i32
-          %xa = arith.bitcast %xas : i32 to f32
-          %xbb = arith.bitcast %bv : f32 to i32
-          %xbm = arith.andi %xbb, %magnitude : i32
-          %xbn = arith.cmpi ugt, %xbm, %infinity : i32
-          %xba = arith.addi %xbb, %half : i32
-          %xbk = arith.andi %xba, %keep : i32
-          %xbs = arith.select %xbn, %canonical, %xbk : i32
-          %xb = arith.bitcast %xbs : i32 to f32
-          %next = math.fma %xa, %xb, %carry : f32
+          %arb = arith.bitcast %av : f32 to i32
+          %arm = arith.andi %arb, %magnitude : i32
+          %arn = arith.cmpi ugt, %arm, %infinity : i32
+          %ara = arith.addi %arb, %half : i32
+          %ark = arith.andi %ara, %keep : i32
+          %ars = arith.select %arn, %canonical, %ark : i32
+          %ar = arith.bitcast %ars : i32 to f32
+          %brb = arith.bitcast %bv : f32 to i32
+          %brm = arith.andi %brb, %magnitude : i32
+          %brn = arith.cmpi ugt, %brm, %infinity : i32
+          %bra = arith.addi %brb, %half : i32
+          %brk = arith.andi %bra, %keep : i32
+          %brs = arith.select %brn, %canonical, %brk : i32
+          %br = arith.bitcast %brs : i32 to f32
+          %next = math.fma %ar, %br, %carry : f32
           scf.yield %next : f32
         } {kcert.id = "k"}
+        %e_b = memref.load %bias[%column] : memref<256xf32>
+        %e_v = arith.addf %dot, %e_b : f32
         %c_index = arith.addi %c_base, %column : index
-        memref.store %dot, %c[%c_index] : memref<8388608xf32>
-      } {kcert.id = "col"}
-    } {kcert.id = "row"}
-    return
-  }
-
-  func.func @conv_reduce_2(%w: memref<8388608xf32>, %out: memref<4194304xf32>, %bias: memref<256xf32>, %rows: index) {
-    %zero = arith.constant 0 : index
-    %one = arith.constant 1 : index
-    %f00000000 = arith.constant 0x00000000 : f32
-    %c256 = arith.constant 256 : index
-    %c2048 = arith.constant 2048 : index
-    %c4194304 = arith.constant 4194304 : index
-    %c2 = arith.constant 2 : index
-    scf.for %r = %zero to %rows step %one {
-      %channel = arith.remui %r, %c256 : index
-      %b = arith.divui %r, %c256 : index
-      %bp0 = arith.muli %b, %c2048 : index
-      %obase = arith.muli %r, %c2048 : index
-      scf.for %p = %zero to %c2048 step %one {
-        %bp = arith.addi %bp0, %p : index
-        %s0 = arith.muli %bp, %c256 : index
-        %src = arith.addi %s0, %channel : index
-        %total = scf.for %q = %zero to %c2 step %one iter_args(%acc = %f00000000) -> (f32) {
-          %qo = arith.muli %q, %c4194304 : index
-          %qi = arith.addi %qo, %src : index
-          %x = memref.load %w[%qi] : memref<8388608xf32>
-          %next = arith.addf %acc, %x : f32
-          scf.yield %next : f32
-        } {kcert.id = "k"}
-        %bv = memref.load %bias[%channel] : memref<256xf32>
-        %biased = arith.addf %total, %bv : f32
-        %oidx = arith.addi %obase, %p : index
-        memref.store %biased, %out[%oidx] : memref<4194304xf32>
+        memref.store %e_v, %c[%c_index] : memref<4194304xf32>
       } {kcert.id = "col"}
     } {kcert.id = "row"}
     return
@@ -11907,7 +10985,7 @@ module attributes {kcert.schema = "kcert.program/v1"} {
     return
   }
 
-  func.func @conv2d_1(%input: memref<16777216xf32>, %weight: memref<294912xf32>, %output: memref<8388608xf32>, %rows: index) {
+  func.func @conv2d_4(%input: memref<16777216xf32>, %weight: memref<294912xf32>, %output: memref<8388608xf32>, %rows: index) {
     %zero = arith.constant 0 : index
     %one = arith.constant 1 : index
     %out_channels = arith.constant 128 : index
@@ -12707,7 +11785,7 @@ module attributes {kcert.schema = "kcert.program/v1"} {
     return
   }
 
-  func.func @conv2d_2(%input: memref<33554432xf32>, %weight: memref<73728xf32>, %output: memref<16777216xf32>, %rows: index) {
+  func.func @conv2d_5(%input: memref<33554432xf32>, %weight: memref<73728xf32>, %output: memref<16777216xf32>, %rows: index) {
     %zero = arith.constant 0 : index
     %one = arith.constant 1 : index
     %out_channels = arith.constant 64 : index
@@ -12793,7 +11871,7 @@ module attributes {kcert.schema = "kcert.program/v1"} {
     return
   }
 
-  func.func @conv_im2col_3(%input: memref<16777216xf32>, %output: memref<16777216xf32>, %count: index) {
+  func.func @conv_im2col(%input: memref<16777216xf32>, %output: memref<16777216xf32>, %count: index) {
     %zero = arith.constant 0 : index
     %one = arith.constant 1 : index
     %c32768 = arith.constant 32768 : index
@@ -12826,7 +11904,7 @@ module attributes {kcert.schema = "kcert.program/v1"} {
     return
   }
 
-  func.func @split_partials_3(%a: memref<16777216xf32>, %b: memref<256xf32>, %c: memref<1048576xf32>, %active_m: index, %active_n: index, %active_k: index) attributes {known_grid_size = array<i32: 1, 1, 1>, known_block_size = array<i32: 1, 1, 1>} {
+  func.func @split_partials_4(%a: memref<16777216xf32>, %b: memref<256xf32>, %c: memref<1048576xf32>, %active_m: index, %active_n: index, %active_k: index) attributes {known_grid_size = array<i32: 1, 1, 1>, known_block_size = array<i32: 1, 1, 1>} {
     %zero = arith.constant 0 : index
     %one = arith.constant 1 : index
     %k = arith.constant 64 : index
@@ -12862,7 +11940,7 @@ module attributes {kcert.schema = "kcert.program/v1"} {
     return
   }
 
-  func.func @conv_reduce_3(%w: memref<1048576xf32>, %out: memref<1048576xf32>, %bias: memref<4xf32>, %count: index) {
+  func.func @conv_reduce(%w: memref<1048576xf32>, %out: memref<1048576xf32>, %bias: memref<4xf32>, %count: index) {
     %zero = arith.constant 0 : index
     %one = arith.constant 1 : index
     %c32768 = arith.constant 32768 : index

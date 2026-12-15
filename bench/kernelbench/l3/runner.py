@@ -42,8 +42,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import lower  # noqa: E402
 from bench.common import target as bench_target  # noqa: E402
 
-CONSTRUCTIONS = ROOT / 'outputs/l3-source-constructions'
-GRAPHS = ROOT / 'outputs/l3-cpu-start/graphs'
+_default_constructions = ROOT / 'outputs/l3-source-constructions'
+if not _default_constructions.is_dir() and (ROOT.parent / 'kdv/outputs/l3-source-constructions').is_dir():
+    _default_constructions = ROOT.parent / 'kdv/outputs/l3-source-constructions'
+_default_graphs = ROOT / 'outputs/l3-cpu-start/graphs'
+if not _default_graphs.is_dir() and (ROOT.parent / 'kdv/outputs/l3-cpu-start/graphs').is_dir():
+    _default_graphs = ROOT.parent / 'kdv/outputs/l3-cpu-start/graphs'
+CONSTRUCTIONS = Path(os.environ.get('KCERT_L3_CONSTRUCTIONS', _default_constructions))
+GRAPHS = Path(os.environ.get('KCERT_L3_GRAPHS', _default_graphs))
 UPSTREAM = ROOT / 'outputs/l3-cpu-start/upstream/level3'
 MANIFEST = ROOT / 'bench/kernelbench/l3/upstream_manifest.json'
 BUILDS = Path(os.environ.get('KCERT_L3_BUILDS', ROOT / 'outputs/l3-autotune/builds'))   # a shared read-only tree: build elsewhere

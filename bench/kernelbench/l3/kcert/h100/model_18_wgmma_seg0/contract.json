@@ -11,17 +11,17 @@
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 2,
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 3,
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 4,
       "role": "input"
     },
@@ -31,27 +31,27 @@
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 6,
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 7,
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 8,
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 9,
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 10,
       "role": "input"
     },
@@ -61,17 +61,17 @@
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 12,
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 13,
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 14,
       "role": "input"
     },
@@ -136,62 +136,62 @@
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 27,
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 28,
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 29,
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 30,
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 31,
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 32,
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 33,
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 34,
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 35,
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 36,
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 37,
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 38,
       "role": "input"
     },
@@ -211,7 +211,7 @@
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 42,
       "role": "input"
     },
@@ -221,7 +221,7 @@
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 44,
       "role": "input"
     },
@@ -241,7 +241,7 @@
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 48,
       "role": "input"
     },
@@ -251,17 +251,17 @@
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 50,
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 51,
       "role": "input"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 52,
       "role": "input"
     },
@@ -488,6 +488,18 @@
     ]
   ],
   "values": [
+    {
+      "argument": 5,
+      "format": "f32",
+      "kind": "finite-magnitude",
+      "magnitude_below_power": 56
+    },
+    {
+      "argument": 11,
+      "format": "f32",
+      "kind": "finite-magnitude",
+      "magnitude_below_power": 56
+    },
     {
       "argument": 41,
       "format": "f32",

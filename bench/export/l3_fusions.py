@@ -341,7 +341,10 @@ def mark_archived_inlines(inline_groups, raw_items, *, try_vec4: bool = False):
             if len(hits) != 1:
                 continue
             cons_s, cons_ki, cons_id, cons_k = hits[0]
-            if "tf32_mma_bmm" in (cons_k.notes or {}):
+            if any(k in (cons_k.notes or {}) for k in (
+                "tf32_mma_bmm", "conv_nhwc_splitk", "nhwc_bn_stats_cta",
+                "krsc_pack_smem", "stem_im2col_cta", "direct_tn",
+            )):
                 continue
             try:
                 joined = fusion_inline.inline_kernel(prod_k, cons_k, out)

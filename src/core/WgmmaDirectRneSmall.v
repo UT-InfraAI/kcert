@@ -29,12 +29,12 @@ Definition small_tn_recipeb recipe :=
     negb (gf_at form) && gf_bt form && negb (gf_ab form)
   | _,_=>false end.
 
-Definition small_tn_batchb shape bm bn :=
+Definition small_tn_batchb shape bm (bn : nat) :=
   let ops:=gt_operands shape in let n:=gt_columns shape in let k:=gt_pitch shape in
   match gt_batch_rows ops with
   | 0=>true
   | rb=>Nat.eqb (gt_rows_cap shape mod rb) 0 && Nat.eqb (gt_batch_stride ops) (n*k) &&
-        Nat.eqb (rb mod (if Nat.eqb (n mod (2*bn)) 0 then bm else 2*bm)) 0
+        Nat.eqb (rb mod bm) 0
   end.
 
 Definition small_tn_geometryb shape bm bn grid a b c :=

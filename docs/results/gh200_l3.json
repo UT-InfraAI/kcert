@@ -1,12 +1,12 @@
 {
   "schema": "kcert.gh200-l3-fixed-merged/v1",
-  "timestamp_utc": "2026-12-14T15:38:50Z",
+  "timestamp_utc": "2026-12-15T00:46:38Z",
   "target": "h100@v0",
   "arch": "sm_90a",
   "device": "NVIDIA GH200 120GB, 615.71.09",
   "ptxas_version": "12.3.107",
   "proved_commit": "main",
-  "proved_exe_sha256": "2591172732bc41845356e5a37c55793c3d8b03966a238c7681c80bffd2685167",
+  "proved_exe_sha256": "22cc95df6f19eb48fd0883d8d3c5d14e3a91e6ddb24249fe2368c2354fa104a9",
   "elapsed_s": 16.52,
   "models_completed": 50,
   "strict_tiers": {
@@ -16,8 +16,8 @@
     "ill_conditioned": 2
   },
   "wgmma_tiers": {
-    "tight": 23,
-    "loose": 21,
+    "tight": 22,
+    "loose": 22,
     "ill_conditioned": 2,
     "fp64": 4
   },
@@ -25,6 +25,7 @@
   "premise_violations": [],
   "strict_vs_fastest_fp32_torch_graph": {
     "count": 47,
+    "geomean": 1.242,
     "min": 0.4974,
     "median": 1.1357,
     "max": 6.4969,
@@ -33,6 +34,7 @@
   },
   "strict_vs_fastest_fp32_torch_events": {
     "count": 50,
+    "geomean": 1.5647,
     "min": 0.499,
     "median": 1.4279,
     "max": 25.2822,
@@ -41,19 +43,21 @@
   },
   "wgmma_vs_fastest_tf32_torch_graph": {
     "count": 47,
+    "geomean": 1.0199,
     "min": 0.571,
-    "median": 0.9059,
+    "median": 0.9182,
     "max": 6.0714,
-    "wins_gt_1": 17,
-    "parity_ge_0_95": 19
+    "wins_gt_1": 18,
+    "parity_ge_0_95": 20
   },
   "wgmma_vs_fastest_tf32_torch_events": {
     "count": 50,
-    "min": 0.6069,
-    "median": 1.4183,
+    "geomean": 1.7112,
+    "min": 0.6966,
+    "median": 1.4248,
     "max": 31.8671,
     "wins_gt_1": 29,
-    "parity_ge_0_95": 31
+    "parity_ge_0_95": 32
   },
   "models": [
     {
@@ -1758,9 +1762,9 @@
               "cubin_set_sha256": "ca965f5cac3298a05b5985fc58e79fedaa0a1fdf1e36316a470953390fa9966a"
             },
             "kcert_wgmma": {
-              "stages": 27,
-              "candidate_identity": "3f9119d831bf9f046878c5fce507d1f2555c081ade6948673a70f990603cf606",
-              "cubin_set_sha256": "924d9fe8ca31e68c71bd6f55720495fd6994f52894991310786223779ffaf6d5"
+              "stages": 29,
+              "candidate_identity": "c97c56581318d274bd8e6df12168a9d07dfccd4e5551607a4b5c33f9bf77d2ae",
+              "cubin_set_sha256": "858165445a875013388670ff958b70e7d2e6ee5f518b466ba28d2bfc68a610c0"
             }
           },
           "timing": {
@@ -1782,17 +1786,17 @@
             },
             "eager_tf32": {
               "medians_ms": {
-                "graph": 19.39806842803955,
-                "events": 19.452363967895508,
-                "host": 19.502335519064218
+                "graph": 19.36829662322998,
+                "events": 19.44536018371582,
+                "host": 19.51904926681891
               },
               "graph_error": null
             },
             "compile_tf32": {
               "medians_ms": {
-                "graph": 12.893720149993896,
-                "events": 12.92933988571167,
-                "host": 12.979322636965662
+                "graph": 12.850632190704346,
+                "events": 12.872900009155273,
+                "host": 12.960926513187587
               },
               "graph_error": null
             },
@@ -1806,9 +1810,9 @@
             },
             "kcert_wgmma": {
               "medians_ms": {
-                "graph": 16.043476104736328,
-                "events": 16.07654857635498,
-                "host": 16.108323834487237
+                "graph": 15.457656383514404,
+                "events": 15.499596118927002,
+                "host": 15.535737358732149
               },
               "graph_error": null
             }
@@ -1828,7 +1832,7 @@
               "private_guards": true,
               "readonly_unchanged": true,
               "public_buffers": 21,
-              "private_allocations": 20
+              "private_allocations": 22
             }
           },
           "premises": {
@@ -2602,9 +2606,9 @@
               "cubin_set_sha256": "926b04d202413be29173777064c6b82881eec92508fff532bb54d68f4f0cf945"
             },
             "kcert_wgmma": {
-              "stages": 217,
-              "candidate_identity": "625ae8315517dbcf81ed3ac899539f8f2625e48d07e8f9bb34286151963714d2",
-              "cubin_set_sha256": "aa4d4417db22ecbf700530026f33340e3fcc8e9a5c57e06fea919a995f959b0d"
+              "stages": 208,
+              "candidate_identity": "ad45652c6800aac9905d0ade05b5edf6606adec10d3fe7b5bb582827c429e9fb",
+              "cubin_set_sha256": "3a20f5a2228a9f895d2ca94122be907d2a2da20c0646098e69e1a677f216e4c4"
             }
           },
           "timing": {
@@ -2626,17 +2630,17 @@
             },
             "eager_tf32": {
               "medians_ms": {
-                "graph": 1.4434919953346252,
-                "events": 4.181756019592285,
-                "host": 4.080035272636451
+                "graph": 1.4527480006217957,
+                "events": 4.457211971282959,
+                "host": 4.409153654705733
               },
               "graph_error": null
             },
             "compile_tf32": {
               "medians_ms": {
-                "graph": 0.8651439845561981,
-                "events": 3.7120919227600098,
-                "host": 3.6725826357724145
+                "graph": 0.8662479817867279,
+                "events": 4.02596378326416,
+                "host": 3.9664039213676006
               },
               "graph_error": null
             },
@@ -2650,9 +2654,9 @@
             },
             "kcert_wgmma": {
               "medians_ms": {
-                "graph": 1.1501439809799194,
-                "events": 1.4001519680023193,
-                "host": 1.4170806389302015
+                "graph": 0.9521320164203644,
+                "events": 1.181327998638153,
+                "host": 1.1989898630417883
               },
               "graph_error": null
             }
@@ -2672,12 +2676,12 @@
               "private_guards": true,
               "readonly_unchanged": true,
               "public_buffers": 118,
-              "private_allocations": 216
+              "private_allocations": 207
             }
           },
           "premises": {
             "kcert_wgmma": {
-              "checked": 18,
+              "checked": 21,
               "total_violations": 0,
               "unchecked": 0
             }
@@ -2884,12 +2888,12 @@
             "kcert_wgmma": {
               "fp64": {
                 "output": {
-                  "ratio_1e4": 0.29654484366388606,
+                  "ratio_1e4": 0.29485823727225224,
                   "tight": true,
                   "loose": true,
                   "violations_1e2": 0,
-                  "max_abs": 2.9775314033031464e-05,
-                  "relative_l2": 0.0004281781801938974,
+                  "max_abs": 2.95969657599926e-05,
+                  "relative_l2": 0.0004283523277286434,
                   "finite": true
                 },
                 "state": {
@@ -2905,12 +2909,12 @@
               },
               "eager_fp32": {
                 "output": {
-                  "ratio_1e4": 0.2965262933495181,
+                  "ratio_1e4": 0.29487216251106313,
                   "tight": true,
                   "loose": true,
                   "violations_1e2": 0,
-                  "max_abs": 2.9773451387882233e-05,
-                  "relative_l2": 0.00042816708654729957,
+                  "max_abs": 2.959510311484337e-05,
+                  "relative_l2": 0.0004283412118067523,
                   "finite": true
                 },
                 "state": {
@@ -2926,12 +2930,12 @@
               },
               "compile_fp32": {
                 "output": {
-                  "ratio_1e4": 0.29654484366388606,
+                  "ratio_1e4": 0.29485359552599055,
                   "tight": true,
                   "loose": true,
                   "violations_1e2": 0,
-                  "max_abs": 2.9775314033031464e-05,
-                  "relative_l2": 0.00042817016584067985,
+                  "max_abs": 2.9597431421279907e-05,
+                  "relative_l2": 0.0004283451624142714,
                   "finite": true
                 },
                 "state": {
@@ -2947,12 +2951,12 @@
               },
               "eager_tf32": {
                 "output": {
-                  "ratio_1e4": 0.3171528150951372,
+                  "ratio_1e4": 0.32440303019258776,
                   "tight": true,
                   "loose": true,
                   "violations_1e2": 0,
-                  "max_abs": 3.247708082199097e-05,
-                  "relative_l2": 0.00046837650253139427,
+                  "max_abs": 3.25450673699379e-05,
+                  "relative_l2": 0.00046865173812527585,
                   "finite": true
                 },
                 "state": {
@@ -2968,12 +2972,12 @@
               },
               "compile_tf32": {
                 "output": {
-                  "ratio_1e4": 0.32633083576192995,
+                  "ratio_1e4": 0.31924684957514204,
                   "tight": true,
                   "loose": true,
                   "violations_1e2": 0,
-                  "max_abs": 3.380700945854187e-05,
-                  "relative_l2": 0.0004690448748127581,
+                  "max_abs": 3.307312726974487e-05,
+                  "relative_l2": 0.00046930943064424455,
                   "finite": true
                 },
                 "state": {
@@ -5972,9 +5976,9 @@
               "cubin_set_sha256": "a4cc83d402ba30274eadceccd774917a97d8490cb22b05572937693501ae0d29"
             },
             "kcert_wgmma": {
-              "stages": 379,
-              "candidate_identity": "c61f862d910cb03790cb0eaabdb9e45764d48bf53bf9b7da19dad0ce5b39002e",
-              "cubin_set_sha256": "9721a7d2eb1c231ed4ebe1f8df4b9551ec5d223afccaf8854adf4c46d8a6b648"
+              "stages": 363,
+              "candidate_identity": "1a6563e5dd4a7a656f20597d235f4ef2f9b764b7b06386c852c31b916b9619b6",
+              "cubin_set_sha256": "caf52ecb655f8827b1c0d08e278d049e215269e0cd3822f1bc2ec3d4b6cda9dc"
             }
           },
           "timing": {
@@ -5996,17 +6000,17 @@
             },
             "eager_tf32": {
               "medians_ms": {
-                "graph": 3.941699981689453,
-                "events": 10.776840209960938,
-                "host": 10.589222758426331
+                "graph": 3.9348000288009644,
+                "events": 11.649899959564209,
+                "host": 11.575378041015938
               },
               "graph_error": null
             },
             "compile_tf32": {
               "medians_ms": {
-                "graph": 2.8263520002365112,
-                "events": 9.663547992706299,
-                "host": 9.64307863614522
+                "graph": 2.824880003929138,
+                "events": 10.549304008483887,
+                "host": 10.443331499118358
               },
               "graph_error": null
             },
@@ -6020,9 +6024,9 @@
             },
             "kcert_wgmma": {
               "medians_ms": {
-                "graph": 2.7072559595108032,
-                "events": 3.163156032562256,
-                "host": 3.1842904718359932
+                "graph": 2.4033679962158203,
+                "events": 2.834536075592041,
+                "host": 2.866393799195066
               },
               "graph_error": null
             }
@@ -6042,7 +6046,7 @@
               "private_guards": true,
               "readonly_unchanged": true,
               "public_buffers": 381,
-              "private_allocations": 515
+              "private_allocations": 487
             }
           },
           "premises": {
@@ -6254,105 +6258,105 @@
             "kcert_wgmma": {
               "fp64": {
                 "output": {
-                  "ratio_1e4": 3.5630381238494877,
+                  "ratio_1e4": 4.244070388616631,
                   "tight": false,
                   "loose": true,
                   "violations_1e2": 0,
-                  "max_abs": 0.0004058927297592163,
-                  "relative_l2": 0.0009439864941187145,
+                  "max_abs": 0.0005237758159637451,
+                  "relative_l2": 0.0011989654474698448,
                   "finite": true
                 },
                 "state": {
-                  "ratio_1e4": 0.5223607853419935,
+                  "ratio_1e4": 0.5301341436270192,
                   "tight": true,
                   "loose": true,
                   "violations_1e2": 0,
-                  "max_abs": 5.607509531734001e-05,
-                  "relative_l2": 0.0007499934023055636,
+                  "max_abs": 5.6909560344195476e-05,
+                  "relative_l2": 0.0007621673584311521,
                   "finite": true
                 },
                 "state_missing": []
               },
               "eager_fp32": {
                 "output": {
-                  "ratio_1e4": 3.565780634868075,
+                  "ratio_1e4": 4.247227830894692,
                   "tight": false,
                   "loose": true,
                   "violations_1e2": 0,
-                  "max_abs": 0.0004060715436935425,
-                  "relative_l2": 0.0009438059126498219,
+                  "max_abs": 0.0005234479904174805,
+                  "relative_l2": 0.0011989333451266264,
                   "finite": true
                 },
                 "state": {
-                  "ratio_1e4": 0.5224113171045648,
+                  "ratio_1e4": 0.5301846753503082,
                   "tight": true,
                   "loose": true,
                   "violations_1e2": 0,
-                  "max_abs": 5.6080520153045654e-05,
-                  "relative_l2": 0.0007500047105952767,
+                  "max_abs": 5.691498517990112e-05,
+                  "relative_l2": 0.0007621786644890542,
                   "finite": true
                 },
                 "state_missing": []
               },
               "compile_fp32": {
                 "output": {
-                  "ratio_1e4": 3.5639294400955874,
+                  "ratio_1e4": 4.244708972287367,
                   "tight": false,
                   "loose": true,
                   "violations_1e2": 0,
-                  "max_abs": 0.0004056692123413086,
-                  "relative_l2": 0.0009438893754641312,
+                  "max_abs": 0.000523686408996582,
+                  "relative_l2": 0.0011987753752432568,
                   "finite": true
                 },
                 "state": {
-                  "ratio_1e4": 0.5224113171045648,
+                  "ratio_1e4": 0.5301846753503082,
                   "tight": true,
                   "loose": true,
                   "violations_1e2": 0,
-                  "max_abs": 5.6080520153045654e-05,
-                  "relative_l2": 0.0007500318191956144,
+                  "max_abs": 5.691498517990112e-05,
+                  "relative_l2": 0.0007622050102516087,
                   "finite": true
                 },
                 "state_missing": []
               },
               "eager_tf32": {
                 "output": {
-                  "ratio_1e4": 7.219518937417238,
+                  "ratio_1e4": 6.801146350355109,
                   "tight": false,
                   "loose": true,
                   "violations_1e2": 0,
-                  "max_abs": 0.0007760003209114075,
-                  "relative_l2": 0.001560103236077479,
+                  "max_abs": 0.0007672309875488281,
+                  "relative_l2": 0.0017441108403431142,
                   "finite": true
                 },
                 "state": {
-                  "ratio_1e4": 0.5199128675727929,
+                  "ratio_1e4": 0.5276862277607721,
                   "tight": true,
                   "loose": true,
                   "violations_1e2": 0,
-                  "max_abs": 5.5812299251556396e-05,
-                  "relative_l2": 0.0008084664874649123,
+                  "max_abs": 5.6646764278411865e-05,
+                  "relative_l2": 0.000819914526437774,
                   "finite": true
                 },
                 "state_missing": []
               },
               "compile_tf32": {
                 "output": {
-                  "ratio_1e4": 6.5159995180502035,
+                  "ratio_1e4": 6.344007421141018,
                   "tight": false,
                   "loose": true,
                   "violations_1e2": 0,
-                  "max_abs": 0.0007003322243690491,
-                  "relative_l2": 0.0016304727482696136,
+                  "max_abs": 0.0007961094379425049,
+                  "relative_l2": 0.0017994004936093381,
                   "finite": true
                 },
                 "state": {
-                  "ratio_1e4": 0.5190800507847544,
+                  "ratio_1e4": 0.5268534116201459,
                   "tight": true,
                   "loose": true,
                   "violations_1e2": 0,
-                  "max_abs": 5.572289228439331e-05,
-                  "relative_l2": 0.0008084208691224039,
+                  "max_abs": 5.655735731124878e-05,
+                  "relative_l2": 0.0008198586117643295,
                   "finite": true
                 },
                 "state_missing": []
@@ -6394,9 +6398,9 @@
               "cubin_set_sha256": "a0f51ac974f254f3795fd597246ca22dc5ce4133e3f9a971d079287843f00280"
             },
             "kcert_wgmma": {
-              "stages": 629,
-              "candidate_identity": "ad8b69e8eccde63cda5515923beedd997e0c720d71861ff42e22f108ae7d222a",
-              "cubin_set_sha256": "c4019300e6890d82e3dbca7864a89c7069479bae8f95e13449bdde7fffff7175"
+              "stages": 603,
+              "candidate_identity": "de98fd5b7d4136df082379b19f47cdb5f19313a8ae3003e7f541b35b437ce2e3",
+              "cubin_set_sha256": "681858178b790de1d9dfae23b668c98d5e761c80f6a0f9b96be774f6142a995f"
             }
           },
           "timing": {
@@ -6418,17 +6422,17 @@
             },
             "eager_tf32": {
               "medians_ms": {
-                "graph": 7.450207948684692,
-                "events": 17.899219512939453,
-                "host": 17.5956826278707
+                "graph": 7.494372129440308,
+                "events": 19.940828323364258,
+                "host": 19.769740611081943
               },
               "graph_error": null
             },
             "compile_tf32": {
               "medians_ms": {
-                "graph": 5.926227807998657,
-                "events": 20.391847610473633,
-                "host": 20.512071379926056
+                "graph": 5.907691955566406,
+                "events": 22.294407844543457,
+                "host": 22.20494838547893
               },
               "graph_error": null
             },
@@ -6442,9 +6446,9 @@
             },
             "kcert_wgmma": {
               "medians_ms": {
-                "graph": 5.300512075424194,
-                "events": 6.044416189193726,
-                "host": 6.048923605703749
+                "graph": 4.685463905334473,
+                "events": 5.397248029708862,
+                "host": 5.427656869869679
               },
               "graph_error": null
             }
@@ -6464,7 +6468,7 @@
               "private_guards": true,
               "readonly_unchanged": true,
               "public_buffers": 621,
-              "private_allocations": 835
+              "private_allocations": 807
             }
           },
           "premises": {
@@ -6676,105 +6680,105 @@
             "kcert_wgmma": {
               "fp64": {
                 "output": {
-                  "ratio_1e4": 5.547966704695977,
+                  "ratio_1e4": 4.91140702044506,
                   "tight": false,
                   "loose": true,
                   "violations_1e2": 0,
-                  "max_abs": 0.0006830692291259766,
-                  "relative_l2": 0.0010020812445330409,
+                  "max_abs": 0.0005575120449066162,
+                  "relative_l2": 0.001118184483179758,
                   "finite": true
                 },
                 "state": {
-                  "ratio_1e4": 0.6504339311963498,
+                  "ratio_1e4": 0.6436143193999941,
                   "tight": true,
                   "loose": true,
                   "violations_1e2": 0,
-                  "max_abs": 7.106138255467964e-05,
-                  "relative_l2": 0.0007573437987996564,
+                  "max_abs": 7.031632449498726e-05,
+                  "relative_l2": 0.0007623383465695422,
                   "finite": true
                 },
                 "state_missing": []
               },
               "eager_fp32": {
                 "output": {
-                  "ratio_1e4": 5.5438540019525115,
+                  "ratio_1e4": 4.9041906065223175,
                   "tight": false,
                   "loose": true,
                   "violations_1e2": 0,
-                  "max_abs": 0.0006825625896453857,
-                  "relative_l2": 0.0010019328309639052,
+                  "max_abs": 0.0005566924810409546,
+                  "relative_l2": 0.0011180376970676812,
                   "finite": true
                 },
                 "state": {
-                  "ratio_1e4": 0.6503863801113059,
+                  "ratio_1e4": 0.64356676828252,
                   "tight": true,
                   "loose": true,
                   "violations_1e2": 0,
-                  "max_abs": 7.105618715286255e-05,
-                  "relative_l2": 0.0007573214389402303,
+                  "max_abs": 7.031112909317017e-05,
+                  "relative_l2": 0.0007623496753362322,
                   "finite": true
                 },
                 "state_missing": []
               },
               "compile_fp32": {
                 "output": {
-                  "ratio_1e4": 5.550144016542813,
+                  "ratio_1e4": 4.908126833590149,
                   "tight": false,
                   "loose": true,
                   "violations_1e2": 0,
-                  "max_abs": 0.0006833374500274658,
-                  "relative_l2": 0.0010023565151450677,
+                  "max_abs": 0.00055713951587677,
+                  "relative_l2": 0.0011181503078113557,
                   "finite": true
                 },
                 "state": {
-                  "ratio_1e4": 0.650454571793746,
+                  "ratio_1e4": 0.6436349600114674,
                   "tight": true,
                   "loose": true,
                   "violations_1e2": 0,
-                  "max_abs": 7.106363773345947e-05,
-                  "relative_l2": 0.0007573661074615668,
+                  "max_abs": 7.031857967376709e-05,
+                  "relative_l2": 0.0007623759798003742,
                   "finite": true
                 },
                 "state_missing": []
               },
               "eager_tf32": {
                 "output": {
-                  "ratio_1e4": 7.651852805603609,
+                  "ratio_1e4": 8.262192797744204,
                   "tight": false,
                   "loose": true,
                   "violations_1e2": 0,
-                  "max_abs": 0.0009256750345230103,
-                  "relative_l2": 0.0016027578261054347,
+                  "max_abs": 0.0009995102882385254,
+                  "relative_l2": 0.0016460947964723925,
                   "finite": true
                 },
                 "state": {
-                  "ratio_1e4": 0.68925382828004,
+                  "ratio_1e4": 0.6826059590006163,
                   "tight": true,
                   "loose": true,
                   "violations_1e2": 0,
-                  "max_abs": 7.493048906326294e-05,
-                  "relative_l2": 0.0008193208541949024,
+                  "max_abs": 7.420778274536133e-05,
+                  "relative_l2": 0.0008255237911842303,
                   "finite": true
                 },
                 "state_missing": []
               },
               "compile_tf32": {
                 "output": {
-                  "ratio_1e4": 7.950564702197599,
+                  "ratio_1e4": 8.587715082718267,
                   "tight": false,
                   "loose": true,
                   "violations_1e2": 0,
-                  "max_abs": 0.0009618401527404785,
-                  "relative_l2": 0.0016231522783288015,
+                  "max_abs": 0.0010389238595962524,
+                  "relative_l2": 0.0016985259689639022,
                   "finite": true
                 },
                 "state": {
-                  "ratio_1e4": 0.6871979275256407,
+                  "ratio_1e4": 0.6805500568793869,
                   "tight": true,
                   "loose": true,
                   "violations_1e2": 0,
-                  "max_abs": 7.470697164535522e-05,
-                  "relative_l2": 0.000822003787762647,
+                  "max_abs": 7.398426532745361e-05,
+                  "relative_l2": 0.0008285312848427555,
                   "finite": true
                 },
                 "state_missing": []
@@ -6788,7 +6792,7 @@
             },
             "wgmma": {
               "tier": "loose",
-              "fp64_valid": false
+              "fp64_valid": true
             }
           },
           "finished": "2026-12-13T07:08:15Z"
@@ -7238,9 +7242,9 @@
               "cubin_set_sha256": "9fc03606c7783ccee3873e82e14a4b0b1000ea22e44614d1c3958f2359952727"
             },
             "kcert_wgmma": {
-              "stages": 84,
-              "candidate_identity": "f25b0979b6092d6a8cacfc61f0459bbdd4fbb996cc649fcef538f9df10daed8f",
-              "cubin_set_sha256": "0de9380558067d9ef7ce8622dc265e7b559d7684f9a0222389b6d5dff58a6977"
+              "stages": 74,
+              "candidate_identity": "a32767bc77054ea5f6c8cd18fca02de3f72f1706505d71c5aed576032c4fa912",
+              "cubin_set_sha256": "9534ce9e145e049724e993751a54267f2bc1a043e927f47483b9f0828599f192"
             }
           },
           "timing": {
@@ -7262,17 +7266,17 @@
             },
             "eager_tf32": {
               "medians_ms": {
-                "graph": 26.025344848632812,
-                "events": 26.20516014099121,
-                "host": 26.248693000525236
+                "graph": 25.979392051696777,
+                "events": 26.104952812194824,
+                "host": 26.180784625466913
               },
               "graph_error": null
             },
             "compile_tf32": {
               "medians_ms": {
-                "graph": 11.419251918792725,
-                "events": 11.508368015289307,
-                "host": 11.586510925553739
+                "graph": 11.419556140899658,
+                "events": 11.52153205871582,
+                "host": 11.61187348770909
               },
               "graph_error": null
             },
@@ -7286,9 +7290,9 @@
             },
             "kcert_wgmma": {
               "medians_ms": {
-                "graph": 18.82966423034668,
-                "events": 18.963059425354004,
-                "host": 18.980215609190054
+                "graph": 14.111852169036865,
+                "events": 14.225588321685791,
+                "host": 14.248048741137609
               },
               "graph_error": null
             }
@@ -7308,12 +7312,12 @@
               "private_guards": true,
               "readonly_unchanged": true,
               "public_buffers": 54,
-              "private_allocations": 83
+              "private_allocations": 73
             }
           },
           "premises": {
             "kcert_wgmma": {
-              "checked": 2,
+              "checked": 4,
               "total_violations": 0,
               "unchecked": 0
             }
@@ -7562,12 +7566,12 @@
               },
               "compile_fp32": {
                 "output": {
-                  "ratio_1e4": 0.5484207477853779,
+                  "ratio_1e4": 0.5480291672842408,
                   "tight": true,
                   "loose": true,
                   "violations_1e2": 0,
-                  "max_abs": 5.7388097047805786e-05,
-                  "relative_l2": 0.000548789864027802,
+                  "max_abs": 5.7347118854522705e-05,
+                  "relative_l2": 0.000548845435009407,
                   "finite": true
                 },
                 "state": {
@@ -7604,12 +7608,12 @@
               },
               "compile_tf32": {
                 "output": {
-                  "ratio_1e4": 0.5941184296757429,
+                  "ratio_1e4": 0.5941230526749159,
                   "tight": true,
                   "loose": true,
                   "violations_1e2": 0,
-                  "max_abs": 6.0968101024627686e-05,
-                  "relative_l2": 0.0005888828397925086,
+                  "max_abs": 6.095319986343384e-05,
+                  "relative_l2": 0.000588881773308057,
                   "finite": true
                 },
                 "state": {
@@ -11880,9 +11884,9 @@
               "cubin_set_sha256": "9b894dbe0341ae40678d091d3753ca0bd47360f5e26b43591a62d34bb306ed78"
             },
             "kcert_wgmma": {
-              "stages": 125,
-              "candidate_identity": "cfa80dbc1cc148f39c4679d221b2c0341f2a3dc18c912c9e360fc85f65b3ca5f",
-              "cubin_set_sha256": "e8c6f950ac3e2a03ca1a89e64c87646f13138532baf5cecc4229149b34658e8e"
+              "stages": 151,
+              "candidate_identity": "97066ab8c7386172491884090ecb42f008051c902a73c2b0fd7705546a05bad2",
+              "cubin_set_sha256": "657eb5132640ca9e9c673354adb4bcf2dc3e6fee44d0c817a49fd16cd977dba8"
             }
           },
           "timing": {
@@ -11904,17 +11908,17 @@
             },
             "eager_tf32": {
               "medians_ms": {
-                "graph": 1.991200029850006,
-                "events": 6.522847890853882,
-                "host": 6.503031399915926
+                "graph": 1.9896159768104553,
+                "events": 6.559203863143921,
+                "host": 6.508415623102337
               },
               "graph_error": null
             },
             "compile_tf32": {
               "medians_ms": {
-                "graph": 1.3273719549179077,
-                "events": 3.630124092102051,
-                "host": 3.5751673713093624
+                "graph": 1.326740026473999,
+                "events": 3.520748019218445,
+                "host": 3.496778808766976
               },
               "graph_error": null
             },
@@ -11928,9 +11932,9 @@
             },
             "kcert_wgmma": {
               "medians_ms": {
-                "graph": 2.107171893119812,
-                "events": 2.2600799798965454,
-                "host": 2.287408249685541
+                "graph": 1.8685040473937988,
+                "events": 2.078447937965393,
+                "host": 2.0981296547688544
               },
               "graph_error": null
             }
@@ -11949,13 +11953,13 @@
               "public_guards": true,
               "private_guards": true,
               "readonly_unchanged": true,
-              "public_buffers": 165,
-              "private_allocations": 119
+              "public_buffers": 177,
+              "private_allocations": 133
             }
           },
           "premises": {
             "kcert_wgmma": {
-              "checked": 56,
+              "checked": 76,
               "total_violations": 0,
               "unchecked": 0
             }
@@ -12162,12 +12166,12 @@
             "kcert_wgmma": {
               "fp64": {
                 "output": {
-                  "ratio_1e4": 1.9241938367250881,
+                  "ratio_1e4": 2.7360107286620776,
                   "tight": false,
                   "loose": true,
                   "violations_1e2": 0,
-                  "max_abs": 0.0002009272575378418,
-                  "relative_l2": 0.00047678664707736607,
+                  "max_abs": 0.00027624238282442093,
+                  "relative_l2": 0.0006129235086390559,
                   "finite": true
                 },
                 "state": {
@@ -12183,12 +12187,12 @@
               },
               "eager_fp32": {
                 "output": {
-                  "ratio_1e4": 1.925401877571828,
+                  "ratio_1e4": 2.7353375479497415,
                   "tight": false,
                   "loose": true,
                   "violations_1e2": 0,
-                  "max_abs": 0.0002009272575378418,
-                  "relative_l2": 0.000476800754043081,
+                  "max_abs": 0.000276174396276474,
+                  "relative_l2": 0.0006129358950111157,
                   "finite": true
                 },
                 "state": {
@@ -12204,12 +12208,12 @@
               },
               "compile_fp32": {
                 "output": {
-                  "ratio_1e4": 1.9243768732357833,
+                  "ratio_1e4": 2.7354482077990916,
                   "tight": false,
                   "loose": true,
                   "violations_1e2": 0,
-                  "max_abs": 0.00020094215869903564,
-                  "relative_l2": 0.00047679442717162376,
+                  "max_abs": 0.0002761855721473694,
+                  "relative_l2": 0.0006129448996971716,
                   "finite": true
                 },
                 "state": {
@@ -12225,12 +12229,12 @@
               },
               "eager_tf32": {
                 "output": {
-                  "ratio_1e4": 2.665305717442343,
+                  "ratio_1e4": 2.4867797565558134,
                   "tight": false,
                   "loose": true,
                   "violations_1e2": 0,
-                  "max_abs": 0.000278376042842865,
-                  "relative_l2": 0.0006366300362307593,
+                  "max_abs": 0.0002678483724594116,
+                  "relative_l2": 0.0005869120773981159,
                   "finite": true
                 },
                 "state": {
@@ -12246,12 +12250,12 @@
               },
               "compile_tf32": {
                 "output": {
-                  "ratio_1e4": 2.634962127181243,
+                  "ratio_1e4": 2.4004080744232565,
                   "tight": false,
                   "loose": true,
                   "violations_1e2": 0,
-                  "max_abs": 0.0002694427967071533,
-                  "relative_l2": 0.0006289332454935991,
+                  "max_abs": 0.00028423964977264404,
+                  "relative_l2": 0.0005932728757927576,
                   "finite": true
                 },
                 "state": {
@@ -13146,9 +13150,9 @@
               "cubin_set_sha256": "7e91b5ea0e111d890845d7fee8f8a74411f81fb9dacd69d9b211ac51d2db7ee8"
             },
             "kcert_wgmma": {
-              "stages": 115,
-              "candidate_identity": "d83a1cfae88de5d96dc0d2aea14361801f41d50f774d632df8603515fb7b6fd5",
-              "cubin_set_sha256": "6220aca9173a8b6532158415547c67398c250cc4aa308e9019c4f17cffd7769c"
+              "stages": 113,
+              "candidate_identity": "61a9f6142e186f7b5c4a2efcd3ecf85df3dba23105d4d6b160341602f10a4447",
+              "cubin_set_sha256": "94adeb0dd6addae33cabfca1ce4476d86acdb85e60bcf68478383ea67d378d6a"
             }
           },
           "timing": {
@@ -13170,17 +13174,17 @@
             },
             "eager_tf32": {
               "medians_ms": {
-                "graph": 0.28078798949718475,
-                "events": 3.3278919458389282,
-                "host": 3.270901652285829
+                "graph": 0.2809959948062897,
+                "events": 3.1317518949508667,
+                "host": 3.1649204902350903
               },
               "graph_error": null
             },
             "compile_tf32": {
               "medians_ms": {
-                "graph": 0.24064800143241882,
-                "events": 1.73716402053833,
-                "host": 1.7258058651350439
+                "graph": 0.24076399952173233,
+                "events": 1.7153000235557556,
+                "host": 1.6929557314142585
               },
               "graph_error": null
             },
@@ -13194,9 +13198,9 @@
             },
             "kcert_wgmma": {
               "medians_ms": {
-                "graph": 0.3033760040998459,
-                "events": 0.41657599806785583,
-                "host": 0.4348485090304166
+                "graph": 0.23387999832630157,
+                "events": 0.3498079925775528,
+                "host": 0.3634982858784497
               },
               "graph_error": null
             }
@@ -13215,13 +13219,13 @@
               "public_guards": true,
               "private_guards": true,
               "readonly_unchanged": true,
-              "public_buffers": 82,
-              "private_allocations": 143
+              "public_buffers": 87,
+              "private_allocations": 136
             }
           },
           "premises": {
             "kcert_wgmma": {
-              "checked": 2,
+              "checked": 12,
               "total_violations": 0,
               "unchecked": 0
             }
@@ -13428,12 +13432,12 @@
             "kcert_wgmma": {
               "fp64": {
                 "output": {
-                  "ratio_1e4": 0.012932918354127559,
-                  "tight": true,
+                  "ratio_1e4": 6.904518500081877,
+                  "tight": false,
                   "loose": true,
                   "violations_1e2": 0,
-                  "max_abs": 1.4230608940124512e-06,
-                  "relative_l2": 5.732376959630035e-07,
+                  "max_abs": 0.0007554441690444946,
+                  "relative_l2": 0.0003525750943955047,
                   "finite": true
                 },
                 "state": {
@@ -13449,12 +13453,12 @@
               },
               "eager_fp32": {
                 "output": {
-                  "ratio_1e4": 0.008762237619091362,
-                  "tight": true,
+                  "ratio_1e4": 6.901451483356913,
+                  "tight": false,
                   "loose": true,
                   "violations_1e2": 0,
-                  "max_abs": 1.0728836059570312e-06,
-                  "relative_l2": 4.4933157961513044e-07,
+                  "max_abs": 0.0007551014423370361,
+                  "relative_l2": 0.00035256208234299874,
                   "finite": true
                 },
                 "state": {
@@ -13470,12 +13474,12 @@
               },
               "compile_fp32": {
                 "output": {
-                  "ratio_1e4": 0.009691103245490263,
-                  "tight": true,
+                  "ratio_1e4": 6.901345724193033,
+                  "tight": false,
                   "loose": true,
                   "violations_1e2": 0,
-                  "max_abs": 1.3113021850585938e-06,
-                  "relative_l2": 4.5366103367331373e-07,
+                  "max_abs": 0.0007551759481430054,
+                  "relative_l2": 0.0003525484010223863,
                   "finite": true
                 },
                 "state": {
@@ -13491,12 +13495,12 @@
               },
               "eager_tf32": {
                 "output": {
-                  "ratio_1e4": 16.482599843813354,
+                  "ratio_1e4": 16.15777961539312,
                   "tight": false,
                   "loose": true,
                   "violations_1e2": 0,
-                  "max_abs": 0.001852273941040039,
-                  "relative_l2": 0.0007138569717185431,
+                  "max_abs": 0.0017819404602050781,
+                  "relative_l2": 0.0006981370974364456,
                   "finite": true
                 },
                 "state": {
@@ -13512,12 +13516,12 @@
               },
               "compile_tf32": {
                 "output": {
-                  "ratio_1e4": 17.22607366053464,
+                  "ratio_1e4": 16.90122932232012,
                   "tight": false,
                   "loose": true,
                   "violations_1e2": 0,
-                  "max_abs": 0.001899614930152893,
-                  "relative_l2": 0.0007108027061309872,
+                  "max_abs": 0.0018637925386428833,
+                  "relative_l2": 0.0006984896377386507,
                   "finite": true
                 },
                 "state": {
@@ -13539,7 +13543,7 @@
               "fp64_valid": true
             },
             "wgmma": {
-              "tier": "tight",
+              "tier": "loose",
               "fp64_valid": true
             }
           },
@@ -17791,8 +17795,8 @@
             },
             "kcert_wgmma": {
               "stages": 9,
-              "candidate_identity": "093af716a362a0c972f90b4d1eefb5318ace92c40daff57f92226ebbc7401f98",
-              "cubin_set_sha256": "9fc5b44d7129ff84383f6e39c87b685ba472a4cf99f276c5560195c60287b6fc"
+              "candidate_identity": "248f25c8ac5730bf4299f114064690d5ea03159118074dca8a70a796744d7478",
+              "cubin_set_sha256": "d402a3ad7c03143f5fad774c27234bbc523f27c1c0ed032a361b3d7e6f146085"
             }
           },
           "timing": {
@@ -17814,17 +17818,17 @@
             },
             "eager_tf32": {
               "medians_ms": {
-                "graph": 5.226351976394653,
-                "events": 5.25652003288269,
-                "host": 5.33255138725508
+                "graph": 5.227303981781006,
+                "events": 5.250591993331909,
+                "host": 5.32584564643912
               },
               "graph_error": null
             },
             "compile_tf32": {
               "medians_ms": {
-                "graph": 2.9749919176101685,
-                "events": 3.0091559886932373,
-                "host": 3.115930740023032
+                "graph": 2.9617559909820557,
+                "events": 2.9981600046157837,
+                "host": 3.107664524577558
               },
               "graph_error": null
             },
@@ -17838,9 +17842,9 @@
             },
             "kcert_wgmma": {
               "medians_ms": {
-                "graph": 3.8650799989700317,
-                "events": 3.8775440454483032,
-                "host": 3.8889733696123585
+                "graph": 3.4379560947418213,
+                "events": 3.448767900466919,
+                "host": 3.4603267267812043
               },
               "graph_error": null
             }
@@ -17860,7 +17864,7 @@
               "private_guards": true,
               "readonly_unchanged": true,
               "public_buffers": 12,
-              "private_allocations": 6
+              "private_allocations": 7
             }
           },
           "premises": {
@@ -18077,7 +18081,7 @@
                   "loose": true,
                   "violations_1e2": 0,
                   "max_abs": 0.0004363134503364563,
-                  "relative_l2": 0.00037907703929593485,
+                  "relative_l2": 0.0003790764446505144,
                   "finite": true
                 },
                 "state": {
@@ -18098,7 +18102,7 @@
                   "loose": true,
                   "violations_1e2": 0,
                   "max_abs": 0.00043634697794914246,
-                  "relative_l2": 0.0003790773550466133,
+                  "relative_l2": 0.00037907675976937887,
                   "finite": true
                 },
                 "state": {
@@ -18119,7 +18123,7 @@
                   "loose": true,
                   "violations_1e2": 0,
                   "max_abs": 0.00043634697794914246,
-                  "relative_l2": 0.00037907734706044474,
+                  "relative_l2": 0.0003790767518513011,
                   "finite": true
                 },
                 "state": {
@@ -18140,7 +18144,7 @@
                   "loose": true,
                   "violations_1e2": 0,
                   "max_abs": 8.143484592437744e-05,
-                  "relative_l2": 1.1498961124789266e-05,
+                  "relative_l2": 9.742994028342903e-06,
                   "finite": true
                 },
                 "state": {
@@ -18161,7 +18165,7 @@
                   "loose": true,
                   "violations_1e2": 0,
                   "max_abs": 8.143484592437744e-05,
-                  "relative_l2": 1.1349340092238176e-05,
+                  "relative_l2": 9.478243716813008e-06,
                   "finite": true
                 },
                 "state": {
@@ -18212,9 +18216,9 @@
               "cubin_set_sha256": "d8327f488afab316cca363f5ff898ce42c9cced7397137e8d2acc6396f58937d"
             },
             "kcert_wgmma": {
-              "stages": 17,
-              "candidate_identity": "2611aa555ae407f05362d970babf9349fe51b7862a3ba85d8cbef54eb0470660",
-              "cubin_set_sha256": "09a9ac23c42176743b7ffd0bb79bf08ad55af245dc6be0aa2ee112ee111273b6"
+              "stages": 18,
+              "candidate_identity": "aeec9cb5c4899f7ec93ae19e0fbb48ffcca0aff0ae6d17b21f29daf05b04c6c3",
+              "cubin_set_sha256": "acc83ab30641a68913d29d16c79cc94a61732e6ba923de66315df2e135a9007b"
             }
           },
           "timing": {
@@ -18236,17 +18240,17 @@
             },
             "eager_tf32": {
               "medians_ms": {
-                "graph": 11.367547988891602,
-                "events": 11.381519794464111,
-                "host": 11.428426005295478
+                "graph": 11.354699611663818,
+                "events": 11.373728275299072,
+                "host": 11.424735508626327
               },
               "graph_error": null
             },
             "compile_tf32": {
               "medians_ms": {
-                "graph": 5.454643964767456,
-                "events": 5.490303993225098,
-                "host": 5.5568059760844335
+                "graph": 5.428436040878296,
+                "events": 5.465500116348267,
+                "host": 5.548728513531387
               },
               "graph_error": null
             },
@@ -18260,9 +18264,9 @@
             },
             "kcert_wgmma": {
               "medians_ms": {
-                "graph": 7.504200220108032,
-                "events": 7.5277440547943115,
-                "host": 7.536820485256612
+                "graph": 7.436464071273804,
+                "events": 7.455951929092407,
+                "host": 7.471431017620489
               },
               "graph_error": null
             }
@@ -18282,7 +18286,7 @@
               "private_guards": true,
               "readonly_unchanged": true,
               "public_buffers": 23,
-              "private_allocations": 14
+              "private_allocations": 16
             }
           },
           "premises": {
@@ -18395,7 +18399,7 @@
                   "loose": true,
                   "violations_1e2": 0,
                   "max_abs": 0.0008329451084136963,
-                  "relative_l2": 0.00014455948792248854,
+                  "relative_l2": 0.00014455963458150675,
                   "finite": true
                 },
                 "state": {
@@ -18416,7 +18420,7 @@
                   "loose": true,
                   "violations_1e2": 0,
                   "max_abs": 0.0008329451084136963,
-                  "relative_l2": 0.00014455929653521497,
+                  "relative_l2": 0.0001445594363061865,
                   "finite": true
                 },
                 "state": {
@@ -18432,12 +18436,12 @@
               },
               "eager_tf32": {
                 "output": {
-                  "ratio_1e4": 3.1007274016357695,
+                  "ratio_1e4": 3.3781974276698503,
                   "tight": false,
                   "loose": true,
                   "violations_1e2": 0,
-                  "max_abs": 0.00038102269172668457,
-                  "relative_l2": 6.562579584595136e-05,
+                  "max_abs": 0.00038523972034454346,
+                  "relative_l2": 6.551218628450986e-05,
                   "finite": true
                 },
                 "state": {
@@ -18458,7 +18462,7 @@
                   "loose": true,
                   "violations_1e2": 0,
                   "max_abs": 0.0003949403762817383,
-                  "relative_l2": 6.681309750700567e-05,
+                  "relative_l2": 6.670619753774e-05,
                   "finite": true
                 },
                 "state": {
@@ -19775,9 +19779,9 @@
               "cubin_set_sha256": "148f31cd4f9d9764db13447e79bc718cdc05533e47acd745ef3e45de7c04641f"
             },
             "kcert_wgmma": {
-              "stages": 33,
-              "candidate_identity": "7190f6aea4216b9687e45ef267c7a864182873b1e8c46737a9b91e96734a1c62",
-              "cubin_set_sha256": "76d015986768389780ec21b17f9f4e01322d8f113318aa5342a9cc5a22350d38"
+              "stages": 32,
+              "candidate_identity": "9853fc65d8bf8783a4015d4760e9aa78482d81e21b98a5c614680c0e9fc9f7b8",
+              "cubin_set_sha256": "5aa66a250dfb79e5efd194d8a02eb45e76e52a69f17f1c47ae67820a8972b315"
             }
           },
           "timing": {
@@ -19799,17 +19803,17 @@
             },
             "eager_tf32": {
               "medians_ms": {
-                "graph": 6.983351945877075,
-                "events": 7.057168006896973,
-                "host": 7.135363150155172
+                "graph": 6.980748176574707,
+                "events": 7.05757999420166,
+                "host": 7.128979632398114
               },
               "graph_error": null
             },
             "compile_tf32": {
               "medians_ms": {
-                "graph": 3.511996030807495,
-                "events": 3.555076003074646,
-                "host": 3.633919230196625
+                "graph": 3.506443977355957,
+                "events": 3.5578960180282593,
+                "host": 3.6367035936564207
               },
               "graph_error": null
             },
@@ -19823,9 +19827,9 @@
             },
             "kcert_wgmma": {
               "medians_ms": {
-                "graph": 5.180444002151489,
-                "events": 5.228083848953247,
-                "host": 5.240292128291912
+                "graph": 4.27482795715332,
+                "events": 4.320836067199707,
+                "host": 4.332715645432472
               },
               "graph_error": null
             }
@@ -20192,8 +20196,8 @@
             },
             "kcert_wgmma": {
               "stages": 16,
-              "candidate_identity": "424e94a828e2e7532aa48191287c800413c73b46b41c04142a27c5def1dd01eb",
-              "cubin_set_sha256": "1dbd0a20adde5ddc856e24dcd2e538f177d0a4412c8593d3f8b3e58c711a505d"
+              "candidate_identity": "7d53be32097e13a037ea8e5c2746919114507fbb45df2d1695f1fb7c73823d4a",
+              "cubin_set_sha256": "46379dca492b33d8c5361d21fbdc804aab77a3bba8785ec725b6fd8db8a18c44"
             }
           },
           "timing": {
@@ -20216,16 +20220,16 @@
             "eager_tf32": {
               "medians_ms": {
                 "graph": null,
-                "events": 5.241819858551025,
-                "host": 5.314303605700843
+                "events": 5.243603944778442,
+                "host": 5.316078226314858
               },
               "graph_error": "RuntimeError: empty capture"
             },
             "compile_tf32": {
               "medians_ms": {
                 "graph": null,
-                "events": 1.1968080401420593,
-                "host": 1.2648353877011687
+                "events": 1.1959480047225952,
+                "host": 1.2603768846020103
               },
               "graph_error": "RuntimeError: empty capture"
             },
@@ -20240,8 +20244,8 @@
             "kcert_wgmma": {
               "medians_ms": {
                 "graph": null,
-                "events": 1.276703953742981,
-                "host": 1.2873511004727334
+                "events": 1.2422319650650024,
+                "host": 1.2520288582891226
               },
               "graph_error": "RuntimeError: empty capture"
             }

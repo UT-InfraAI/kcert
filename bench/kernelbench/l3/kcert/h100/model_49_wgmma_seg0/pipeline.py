@@ -310,7 +310,9 @@ def apply(session: Session) -> Session:
     session = session.lower('s0_archived_scan_0', 'loop.parallelize', at=[10], integers=[8192, 256])
     session = session.lower('s0_archived_scan_1', 'loop.stage_row_scans', at=[4], integers=[8, 2])
     session = session.lower('s1_archived_elementwise', 'loop.parallelize', at=[8], integers=[1728, 256])
+    session = session.lower('s1_archived_elementwise', 'loop.vectorize', at=[15], integers=[4])
     session = session.lower('s5_archived_elementwise', 'loop.parallelize', at=[12], integers=[65535, 256])
+    session = session.lower('s5_archived_elementwise', 'loop.vectorize', at=[19], integers=[4])
     session = session.lower(['s6_archived_bmm_tf32_sub'], 'contraction.tf32_mma_bmm', names=['s6_archived_bmm_tf32_sub'], policy='a100-tf32-mma/v1', version=1, **{'variant': 'guarded', 'schedule': 'auto'})
     session = session.lower('s7_archived_misc', 'loop.parallelize', at=[8], integers=[32768, 512])
     session = session.lower('s8_archived_cat', 'loop.parallelize', at=[8], integers=[6912, 256])
@@ -320,6 +322,7 @@ def apply(session: Session) -> Session:
     session = session.lower('s13_archived_misc', 'loop.parallelize', at=[4], integers=[1, 256])
     session = session.lower('s14_archived_misc', 'loop.parallelize', at=[4], integers=[1, 256])
     session = session.lower('s17_archived_elementwise', 'loop.parallelize', at=[12], integers=[65535, 256])
+    session = session.lower('s17_archived_elementwise', 'loop.vectorize', at=[19], integers=[4])
     session = session.lower('s18_archived_bmm_folds', 'loop.map_output_folds', at=[7], integers=[65535, 64])
     return session
 

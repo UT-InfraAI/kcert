@@ -6,6 +6,7 @@ From Flocq.Core Require Import Core.
 From Kcert.Spec.ir Require Import FloatingBits FloatingNumericalBudget.
 From Kcert.Spec.target Require Import Tf32Numerics.
 From Kcert.Spec.machine Require Import Tf32MmaContraction OrderedTileGemm.
+From Kcert.Spec.profiles.a100_v0 Require Import MmaTf32Numerics.
 From Kcert.Spec.profiles.h100_v0 Require Import MmaTf32Numerics.
 From Kcert.Spec.problem Require Import ValuePremise.
 From Kcert.Spec.numerics Require Import FloatingUnits FloatingExpInput FloatingApproxRounding PolicyOperations PolicySums PolicyChains.
@@ -260,4 +261,33 @@ Proof.
  destruct packet as [p|];unfold prior,sdpa_source_pv,out;cbn [sdpa_source_rows] in V.
  - apply (gpt512_vs_perturbed_fused_bounded radius p keys source score v (-33/2) (2/100) (27/1000*radius));try assumption;try tauto;try lia;lra.
  - apply (sdpa_perturbed_materialized_row_bounded radius keys source score v (-33/2) (2/100) (27/1000*radius));try assumption;lra.
+Qed.
+
+(** The identical norm-guarded reference-row guarantee under the A100 TF32 MMA
+    device premise [a100_mma_tf32_numerical_conformance] (sm_80). *)
+Theorem a100_sdpa_norm_mma_reference_row : forall native packet keys row d q k v dot scale radius (qc kc mass:Z),
+ (0<keys<=16384)%nat -> (match packet with Some p=>(p=1 \/ p=4) /\ keys<=512 |None=>True end)%nat ->
+ (d<=128)%nat -> (d mod 8=0)%nat -> 1<=radius<=4 ->
+ (0<=mass<=128 /\ qc*kc<=mass*mass)%Z ->
+ (forall w,scale=Some w -> policy_finite w /\ Rabs (fp32_word_real w)<=1) ->
+ Rabs (sdpa_scale_real scale)*IZR mass<=16 ->
+ let qr:=fun i=>q (row*d+i)%nat in let kr:=fun j i=>k (j*d+i)%nat in
+ sdpa_norm_rowb d (fun i=>Some (qr i)) qc=true ->
+ (forall j,(j<keys)%nat -> sdpa_norm_rowb d (fun i=>Some (kr j i)) kc=true) ->
+ (forall j i,(j<keys)%nat -> (i<d)%nat ->
+   policy_finite (qr i) /\ Rabs (fp32_word_real (qr i))<=4 /\ normal_premise_wordb (qr i)=true /\
+   policy_finite (kr j i) /\ Rabs (fp32_word_real (kr j i))<=4 /\ normal_premise_wordb (kr j i)=true) ->
+ (forall j,(j<sdpa_source_rows packet keys)%nat -> policy_finite (v j) /\ Rabs (fp32_word_real (v j))<=radius) ->
+ a100_mma_tf32_numerical_conformance native ->
+ (forall j,(j<keys)%nat -> sdpa_mma_trace native (sdpa_mma_round q) (sdpa_mma_round k) d
+    (16*(row/16)) (8*(j/8)) (row mod 16) (j mod 8) (dot j)) ->
+ let source j:=sdpa_postscale scale (policy_fma_chain qr (kr j) d) in
+ let score j:=sdpa_postscale scale (dot j) in
+ let out:=attention_output (sdpa_key_width keys) score v (sdpa_tiles keys) in
+ let prior:=sdpa_source_pv packet keys source v in
+ policy_finite out /\ policy_finite prior /\ Rabs (fp32_word_real out-fp32_word_real prior)<=27/1000*radius.
+Proof.
+ intros native packet keys row d q k v dot scale radius qc kc mass H1 H2 H3 H4 H5 H6 H7 H8 qr kr H9 H10 H11 H12 Ha100 H13.
+ eapply sdpa_norm_mma_reference_row; try eassumption.
+ apply a100_implies_h100_mma_tf32_conformance; exact Ha100.
 Qed.

@@ -973,11 +973,15 @@ class Phase3SubgraphsAndExpandTests(unittest.TestCase):
             tiled = session.lower("gemm", "contraction.ordered_fp32_tiles", integers=[128, 128, 16, 32, 64, 4, 2])
             for bm, bn in ((64, 64), (64, 128), (128, 64)):
                 with self.subTest(batch_rows=batch_rows, bm=bm, bn=bn):
-                    # Legacy unverified small_tn printer retired (#1706, 0 allowlisted printers).
-                    with self.assertRaises(Rejected) as caught:
-                        tiled.lower("gemm", "contraction.strided_leaf", variant="direct_rne",
-                                    tile_rows=bm, tile_columns=bn, grid=16)
-                    self.assertEqual(caught.exception.code, "template_refused")
+                    lowered = tiled.lower("gemm", "contraction.strided_leaf", variant="direct_rne",
+                                          tile_rows=bm, tile_columns=bn, grid=16)
+                    stage, = lowered.stages()
+                    assur = lowered.emission_assurance(stage.id)
+                    self.assertEqual(assur["label"], "async-sync-proved")
+                    self.assertEqual(
+                        assur["theorem"],
+                        "Kcert.Core.WgmmaDirectRneCompositeEmission.small_tn_labelled_native_proved",
+                    )
             with self.assertRaises(Rejected):
                 tiled.lower("gemm", "contraction.strided_leaf", variant="direct_rne", tile_rows=32, tile_columns=64)
             with self.assertRaises(Rejected):
@@ -987,10 +991,10 @@ class Phase3SubgraphsAndExpandTests(unittest.TestCase):
         from bench.export.l1 import export_l1_kernel
         from bench.kernelbench.l1.gemm.gemm_layouts.workload import LayoutShape
 
-        for name, columns, tn, batch_rows, omit_domain in (
-            ("cluster straddles batches", 64, True, 64, False),
-            ("NN layout", 256, False, 128, False),
-            ("missing B normal-or-zero premise", 256, True, 128, True),
+        for name, columns, tn, batch_rows, bm, omit_domain in (
+            ("tile straddles batches", 64, True, 64, 128, False),
+            ("NN layout", 256, False, 128, 64, False),
+            ("missing B normal-or-zero premise", 256, True, 128, 64, True),
         ):
             with self.subTest(case=name):
                 layout = LayoutShape(256, columns, 256, "bmm", b_transposed=tn, batch_rows=batch_rows)
@@ -1007,7 +1011,7 @@ class Phase3SubgraphsAndExpandTests(unittest.TestCase):
                 tiled = original.lower("gemm", "contraction.ordered_fp32_tiles", integers=[64, 64, 16, 32, 32, 4, 2])
                 with self.assertRaises(Rejected):
                     tiled.lower("gemm", "contraction.strided_leaf", variant="direct_rne",
-                                tile_rows=64, tile_columns=64, grid=16)
+                                tile_rows=bm, tile_columns=64, grid=16)
 
     def test_cta_norm_column_batchnorm_retired(self):
         mlir, contract = _build_column_batchnorm_program()

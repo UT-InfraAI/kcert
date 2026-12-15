@@ -156,6 +156,79 @@ module {
   }
 }
 """,
+    '6546c23087a0eb98617ab9fb1fed35a6b8d2c70d576fa3d0be4d6e99d00c3eb2': """\
+module {
+  func.func @s13_archived_elementwise_in11(%v0: memref<134217728xf32>, %v1: memref<134217728xf32>, %v2: memref<134217728xf32>, %v3: index, %v4: memref<134217728xf32>, %v5: memref<134217728xf32>, %v6: index) {
+    %v7 = arith.constant 0 : index
+    %v8 = arith.constant 1 : index
+    %v9 = arith.constant 1 : index
+    %v10 = arith.constant 2 : index
+    %v11 = arith.constant 8 : index
+    %v12 = arith.constant 64 : index
+    %v13 = arith.constant 2048 : index
+    %v14 = arith.constant 4096 : index
+    %v15 = arith.constant 8192 : index
+    %v16 = arith.constant 32768 : index
+    %v17 = arith.constant 65536 : index
+    %v18 = arith.constant 0 : index
+    %v19 = arith.constant 1 : index
+    %v20 = arith.constant 1 : index
+    %v21 = arith.constant 2 : index
+    %v22 = arith.constant 8 : index
+    %v23 = arith.constant 64 : index
+    %v24 = arith.constant 2048 : index
+    %v25 = arith.constant 4096 : index
+    %v26 = arith.constant 8192 : index
+    %v27 = arith.constant 32768 : index
+    %v28 = arith.constant 65536 : index
+    scf.for %v29 = %v18 to %v6 step %v19 {
+      %v30 = arith.addi %v29, %v18 : index
+      %v31 = arith.remui %v30, %v23 : index
+      %v32 = arith.muli %v31, %v23 : index
+      %v33 = arith.divui %v29, %v23 : index
+      %v34 = arith.remui %v33, %v23 : index
+      %v35 = arith.muli %v34, %v20 : index
+      %v36 = arith.divui %v29, %v25 : index
+      %v37 = arith.remui %v36, %v22 : index
+      %v38 = arith.muli %v37, %v26 : index
+      %v39 = arith.divui %v29, %v27 : index
+      %v40 = arith.remui %v39, %v21 : index
+      %v41 = arith.muli %v40, %v25 : index
+      %v42 = arith.divui %v29, %v28 : index
+      %v43 = arith.remui %v42, %v24 : index
+      %v44 = arith.muli %v43, %v28 : index
+      %v45 = arith.addi %v32, %v35 : index
+      %v46 = arith.addi %v45, %v38 : index
+      %v47 = arith.addi %v46, %v41 : index
+      %v48 = arith.addi %v47, %v44 : index
+      %v49 = memref.load %v0[%v48] : memref<134217728xf32>
+      %v50 = arith.addi %v48, %v7 : index
+      %v51 = arith.remui %v50, %v12 : index
+      %v52 = arith.muli %v51, %v9 : index
+      %v53 = arith.divui %v48, %v12 : index
+      %v54 = arith.remui %v53, %v12 : index
+      %v55 = arith.muli %v54, %v12 : index
+      %v56 = arith.divui %v48, %v14 : index
+      %v57 = arith.remui %v56, %v10 : index
+      %v58 = arith.muli %v57, %v16 : index
+      %v59 = arith.divui %v48, %v15 : index
+      %v60 = arith.remui %v59, %v11 : index
+      %v61 = arith.muli %v60, %v14 : index
+      %v62 = arith.divui %v48, %v17 : index
+      %v63 = arith.remui %v62, %v13 : index
+      %v64 = arith.muli %v63, %v17 : index
+      %v65 = arith.addi %v52, %v55 : index
+      %v66 = arith.addi %v65, %v58 : index
+      %v67 = arith.addi %v66, %v61 : index
+      %v68 = arith.addi %v67, %v64 : index
+      %v69 = memref.load %v1[%v68] : memref<134217728xf32>
+      %v70 = arith.mulf %v49, %v69 : f32
+      memref.store %v70, %v5[%v29] : memref<134217728xf32>
+    }
+    return
+  }
+}
+""",
     '23c81d0cf14bc8c19f0ee685bde834544a6f2489b2e93c17c1520b02234ae976': """\
 module {
   func.func @s16_archived_elementwise_in15(%v0: memref<2097089xf32>, %v1: memref<2097152xf32>, %v2: memref<2097152xf32>, %v3: index, %v4: memref<2097152xf32>, %v5: memref<2097152xf32>, %v6: index) {
@@ -605,6 +678,10 @@ def apply(session: Session) -> Session:
     session = session.fuse(['s2_archived_elementwise', 's6_archived_elementwise'], via='same_index', name='s6_archived_elementwise_in2', mode='drop', candidate=CANDIDATES['0151a5a462f1f2ce58d36d920c76f555b2e75eedb42848bc059dc53c16a2a137'])
     session = session.fuse(['s6_archived_elementwise_in2', 's7_archived_elementwise'], via='same_index', name='s7_archived_elementwise_in6', mode='drop', candidate=CANDIDATES['8f1bbd53148fd7b6fd897708b9af9d591c448ef44553c3ad4cbb430ec386fd38'])
     session = session.lower('s7_archived_elementwise_in6', 'loop.parallelize', at=[20], integers=[65535, 256])
+    session = session.reorder('s11_archived_elementwise', 's12_archived_elementwise')
+    session = session.fuse(['s11_archived_elementwise', 's13_archived_elementwise'], via='same_index', name='s13_archived_elementwise_in11', mode='drop', candidate=CANDIDATES['6546c23087a0eb98617ab9fb1fed35a6b8d2c70d576fa3d0be4d6e99d00c3eb2'])
+    session = session.lower('s13_archived_elementwise_in11', 'loop.parallelize', at=[22], integers=[65535, 256])
+    session = session.lower('s13_archived_elementwise_in11', 'loop.vectorize', at=[29], integers=[4])
     session = session.fuse(['s15_archived_elementwise', 's16_archived_elementwise'], via='same_index', name='s16_archived_elementwise_in15', mode='drop', candidate=CANDIDATES['23c81d0cf14bc8c19f0ee685bde834544a6f2489b2e93c17c1520b02234ae976'])
     session = session.lower('s16_archived_elementwise_in15', 'loop.parallelize', at=[10], integers=[432, 1024])
     session = session.lower('s16_archived_elementwise_in15', 'loop.vectorize', at=[17], integers=[4])
@@ -632,13 +709,15 @@ def apply(session: Session) -> Session:
     session = session.lower('s4_archived_misc', 'loop.parallelize', at=[4], integers=[16, 256])
     session = session.lower('s5_archived_misc', 'loop.parallelize', at=[4], integers=[32, 128])
     session = session.lower('s8_archived_elementwise', 'loop.parallelize', at=[12], integers=[1728, 1024])
+    session = session.lower('s8_archived_elementwise', 'loop.vectorize', at=[19], integers=[4])
     session = session.lower('s9_archived_elementwise', 'loop.parallelize', at=[12], integers=[1728, 1024])
+    session = session.lower('s9_archived_elementwise', 'loop.vectorize', at=[19], integers=[4])
     session = session.lower(['s10_archived_bmm_tf32_sub'], 'contraction.tf32_mma_bmm', names=['s10_archived_bmm_tf32_sub'], policy='a100-tf32-mma/v1', version=1, **{'variant': 'guarded', 'schedule': 'auto'})
-    session = session.lower('s11_archived_elementwise', 'loop.parallelize', at=[11], integers=[65535, 256])
     session = session.lower('s12_archived_elementwise', 'loop.parallelize', at=[11], integers=[65535, 256])
-    session = session.lower('s13_archived_elementwise', 'loop.parallelize', at=[11], integers=[65535, 256])
+    session = session.lower('s12_archived_elementwise', 'loop.vectorize', at=[18], integers=[4])
     session = session.lower(['s14_archived_bmm_tf32_sub'], 'contraction.tf32_mma_bmm', names=['s14_archived_bmm_tf32_sub'], policy='a100-tf32-mma/v1', version=1, **{'variant': 'guarded', 'schedule': 'auto'})
     session = session.lower('s19_archived_elementwise', 'loop.parallelize', at=[12], integers=[1728, 1024])
+    session = session.lower('s19_archived_elementwise', 'loop.vectorize', at=[19], integers=[4])
     session = session.lower(['s20_archived_bmm_tf32_sub'], 'contraction.tf32_mma_bmm', names=['s20_archived_bmm_tf32_sub'], policy='a100-tf32-mma/v1', version=1, **{'variant': 'guarded', 'schedule': 'auto'})
     session = session.lower('s21_archived_misc', 'loop.parallelize', at=[8], integers=[32768, 512])
     session = session.lower('s22_archived_cat', 'loop.parallelize', at=[8], integers=[6912, 256])
@@ -648,8 +727,10 @@ def apply(session: Session) -> Session:
     session = session.lower('s27_archived_misc', 'loop.parallelize', at=[4], integers=[1, 256])
     session = session.lower('s28_archived_misc', 'loop.parallelize', at=[4], integers=[1, 256])
     session = session.lower('s31_archived_elementwise', 'loop.parallelize', at=[12], integers=[65535, 256])
+    session = session.lower('s31_archived_elementwise', 'loop.vectorize', at=[19], integers=[4])
     session = session.lower('s32_archived_bmm_folds', 'loop.map_output_folds', at=[7], integers=[65535, 64])
     session = session.lower('s36_archived_elementwise', 'loop.parallelize', at=[13], integers=[1728, 1024])
+    session = session.lower('s36_archived_elementwise', 'loop.vectorize', at=[20], integers=[4])
     session = session.lower(['s37_archived_bmm_tf32_sub'], 'contraction.tf32_mma_bmm', names=['s37_archived_bmm_tf32_sub'], policy='a100-tf32-mma/v1', version=1, **{'variant': 'guarded', 'schedule': 'auto'})
     return session
 

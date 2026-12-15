@@ -73,7 +73,7 @@ Store pairs, moves across control flow, and sites inside transport nodes are ref
 | [`index.zero.replace`](../passes/index.zero.replace.md) | Replace `base + 0` with the existing base in one memory index | Memory path; `[existing_base_id]` |
 | [`index.lanes.rematerialize`](../passes/index.lanes.rematerialize.md) | Recompute the eight lane indices of an adjacent memory group from fresh sums | Group path; `[base_id, fresh_base, 8]` |
 | [`index.narrow_readonly`](../passes/index.narrow_readonly.md) | Compute source-bounded index arithmetic in unsigned 32-bit integers, then widen the result | Loop path; `[32]`; optional string `wide_sums` keeps additions 64-bit |
-| `index.factor_tiled_quotient` | Factor an index quotient inside a canonical ordered worker tile | Wrapper path; `[width, stride, divisor_identity]` |
+| [`index.factor_tiled_quotient`](../passes/index.factor_tiled_quotient.md) | Factor an index quotient inside a canonical ordered worker tile | Wrapper path; `[width, stride, divisor_identity]` |
 
 The checker derives every bound from the contract and the enclosing loops.
 A coincidental equality in the witness caller is not accepted as evidence.
@@ -98,7 +98,7 @@ All are exact.
 | [`loop.register_product`](../passes/loop.register_product.md) | An exact private output product from a 2D mapped output loop | Outer loop path; four integers (member and maximum rows and columns) |
 | [`loop.tile_serial`](../passes/loop.tile_serial.md) | Group a serial loop's iterations in source order, with a cleanup tail | Loop path; `[width, stride]`, width 2 to 64 |
 | [`loop.reindex`](../passes/loop.reindex.md) | Split a serial loop into groups of consecutive iterations (mode 0), or coalesce a perfect nest into one flat loop (mode 2), for group-form fusion | Loop path; `[0, width, stride]`, width 2 to 1048576; or `[2]` |
-| `loop.tile_ordered` | The same grouping for a strided worker loop of a compiler-owned stage | Worker path; `[width, stride]`, width 2 to 64 |
+| [`loop.tile_ordered`](../passes/loop.tile_ordered.md) | The same grouping for a strided worker loop of a compiler-owned stage | Worker path; `[width, stride]`, width 2 to 64 |
 
 `loop.parallelize` proves that each source iteration has exactly one owner, that owners do not conflict, and that reordering independent iterations preserves the complete caller memory.
 Nested loops and reductions need the fold-mapping passes instead.
@@ -111,10 +111,10 @@ These passes act on such stages and are exact.
 | Pass | What it does | Parameters |
 | --- | --- | --- |
 | `source.own_complete_launch` | Re-present an admitted complete launch as an owned stage, so owned-stage passes can apply | None |
-| `gpu.coarsen_participants` | Assign the work of several original threads to one physical thread | `[factor]` |
-| `gpu.coalesce_workgroups` | Combine adjacent workgroups into one larger workgroup | `[groups]` |
-| `loop.fuse_current_readonly_members` | Fuse the reduction loops of two coarsened members, keeping separate bodies | None |
-| `loop.fuse_current_readonly_flat_members` | Fuse them into one common scope, so `floating.pack_half2` can pair their arithmetic | None |
+| [`gpu.coarsen_participants`](../passes/gpu.coarsen_participants.md) | Assign the work of several original threads to one physical thread | `[factor]` |
+| [`gpu.coalesce_workgroups`](../passes/gpu.coalesce_workgroups.md) | Combine adjacent workgroups into one larger workgroup | `[groups]` |
+| [`loop.fuse_current_readonly_members`](../passes/loop.fuse_current_readonly_members.md) | Fuse the reduction loops of two coarsened members, keeping separate bodies | None |
+| [`loop.fuse_current_readonly_flat_members`](../passes/loop.fuse_current_readonly_flat_members.md) | Fuse them into one common scope, so `floating.pack_half2` can pair their arithmetic | None |
 | [`memory.readonly_cache`](../passes/memory.readonly_cache.md) | Copy one dense readonly I32/FP32 view into workgroup scratch behind one barrier; guarded loads keep the global fallback | `[argument_position]` |
 | [`memory.constant_lookup`](../passes/memory.constant_lookup.md) | Replace a 15-entry compare/select chain with a guarded workgroup table | None |
 | [`floating.ordered_shared_tree`](../passes/floating.ordered_shared_tree.md) | Evaluate an ordered FP32 tree of published partials in warp zero with shuffles, with no reassociation | None |
@@ -126,12 +126,12 @@ These passes act on such stages and are exact.
 | [`floating.ordered_max`](../passes/floating.ordered_max.md) | Exact | Compact an exact FP32 max suffix with first-tie, last-NaN selection | Loop path |
 | [`loop.warp_fold_tree`](../passes/loop.warp_fold_tree.md) | Exact | Map families of 32 independent FP32 carries to one warp per output, joined by the source's own power-of-two tree | `[32, warps]` |
 | [`loop.reduce_i32_subgroup`](../passes/loop.reduce_i32_subgroup.md) | Exact | Partition an i32 fold across a 32-lane warp, four outputs per 128-thread block | `[32]` |
-| `loop.distribute_carries` | Exact | Distribute 32 independent FP32 carries and publish partials | Outer, row and fold paths; `[rows, columns, group, shift]` |
+| [`loop.distribute_carries`](../passes/loop.distribute_carries.md) | Exact | Distribute 32 independent FP32 carries and publish partials | Outer, row and fold paths; `[rows, columns, group, shift]` |
 | [`loop.warp_row_softmax`](../passes/loop.warp_row_softmax.md), [`loop.warp_row_layernorm`](../passes/loop.warp_row_layernorm.md) | See docs | Map each row of a row softmax or LayerNorm to a warp subgroup | `[lanes, warps]` (see [warp-row softmax](https://github.com/ut-infraai/kcert/blob/main/docs/WARP_ROW_SOFTMAX.md)) |
-| `parallel-half-dot-fp16` | Numerical | Split an FP16-product, FP32-accumulate dot product across lanes, under policy `fp16-rounded-dot/v1` | Original dot path; `[lanes]` |
-| `parallel-half-dot-fp16-tree` | Numerical | As above, joined with a balanced FP32 tree | Original dot path; `[lanes]` |
+| [`parallel-half-dot-fp16`](../passes/parallel-half-dot-fp16.md) | Numerical | Split an FP16-product, FP32-accumulate dot product across lanes, under policy `fp16-rounded-dot/v1` | Original dot path; `[lanes]` |
+| [`parallel-half-dot-fp16-tree`](../passes/parallel-half-dot-fp16-tree.md) | Numerical | As above, joined with a balanced FP32 tree | Original dot path; `[lanes]` |
 | [`parallel-bf16-dot`](../passes/parallel-bf16-dot.md), [`parallel-bf16-dot-tree`](../passes/parallel-bf16-dot-tree.md) | Numerical | Split a BF16-product, FP32-accumulate dot product across lanes (flat or balanced tree) | Original dot path; `[lanes]` |
-| `floating.reassociate_fma_carries` | Numerical | Interleave a serial FP32 FMA fold into several carries with a balanced join, under `fp32-reassociated-fma/v1` | `[root, outer, row]`; `[lanes]`, power of two, 2 to 1024 |
+| [`floating.reassociate_fma_carries`](../passes/floating.reassociate_fma_carries.md) | Numerical | Interleave a serial FP32 FMA fold into several carries with a balanced join, under `fp32-reassociated-fma/v1` | `[root, outer, row]`; `[lanes]`, power of two, 2 to 1024 |
 
 Numerical reductions consume a per-output error budget derived from the original source.
 `compiler.output_budgets(caller)` reports it.

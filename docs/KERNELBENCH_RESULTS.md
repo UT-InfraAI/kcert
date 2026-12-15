@@ -8,7 +8,7 @@ For per-problem breakdowns, verification gates, and raw scrubbed JSON records, s
 
 All results below were produced by KCert's verified compiler (`source_core`) on live GPUs with PyTorch `2.11.0+cu128` and `ptxas 12.3.107` (`--fmad=false`):
 
-- **0 unverified emissions** across all A100 and GH200 stages (including all `11,854` GH200 Level 3 stages recorded in `docs/results/gh200_l3.json`).
+- **0 unverified emissions** across all A100 and GH200 stages (including all `11,819` GH200 Level 3 stages recorded in `docs/results/gh200_l3.json`).
 - **0 `ptxas` errors**, **0 `(C7515)` warnings**, **100% deterministic `Session.replay()`**.
 - **0 CUDA errors**, **0 poison-guard failures**, **0 read-only buffer mutations**, **0 caller value-premise violations**.
 - **Scoring rule:** `ratio = PyTorch_ms / KCert_ms` (`> 1.00×` = Win `W`, `[0.95×, 1.00×]` = Parity `P`, `< 0.95×` = Loss `L`).
@@ -29,9 +29,9 @@ All results below were produced by KCert's verified compiler (`source_core`) on 
 | Level 2 (`n=99`) | `tf32on` | Events | 78 / 10 / 11 (`88/99`) | **1.424×** | 1.093× | 2.065× | [results/a100_l1_l2.md](results/a100_l1_l2.md) |
 | Level 3 (`n=50`) | `strict` vs `compile_fp32` | Graph/Ev | 38 / 5 / 7 (`43/50`) | **1.208×** | 1.110× | 1.314× | [results/a100_l3.md](results/a100_l3.md) |
 | Level 3 (`n=50`) | `strict` vs `compile_fp32` | Events | 39 / 5 / 6 (`44/50`) | **1.427×** | 1.360× | 1.587× | [results/a100_l3.md](results/a100_l3.md) |
-| Level 3 (`n=50`) | `tf32` vs `compile_default` | Events | 42 / 1 / 7 (`43/50`) | **1.798×** | 1.721× | — | [results/a100_l3.md](results/a100_l3.md) |
-| Level 3 (`n=50`) | `tf32` vs `compile_tf32` | Graph/Ev | 16 / 3 / 31 (`19/50`) | **0.974×** | 0.907× | 1.297× | [results/a100_l3.md](results/a100_l3.md) |
-| Level 3 (`n=50`) | `tf32` vs `compile_tf32` | Events | 32 / 2 / 16 (`34/50`) | **1.337×** | 1.113× | 1.761× | [results/a100_l3.md](results/a100_l3.md) |
+| Level 3 (`n=50`) | `tf32` vs `compile_default` | Events | 42 / 2 / 6 (`44/50`) | **1.850×** | 1.752× | — | [results/a100_l3.md](results/a100_l3.md) |
+| Level 3 (`n=50`) | `tf32` vs `compile_tf32` | Graph/Ev | 16 / 5 / 29 (`21/50`) | **1.001×** | 0.926× | 1.334× | [results/a100_l3.md](results/a100_l3.md) |
+| Level 3 (`n=50`) | `tf32` vs `compile_tf32` | Events | 33 / 1 / 16 (`34/50`) | **1.367×** | 1.127× | 1.790× | [results/a100_l3.md](results/a100_l3.md) |
 
 ### NVIDIA GH200 120GB (`h100@v0` / `sm_90a`)
 
@@ -47,8 +47,8 @@ All results below were produced by KCert's verified compiler (`source_core`) on 
 | Level 2 (`n=99`) | `tf32on` | Events | 86 / 6 / 7 (`92/99`) | **1.456×** | 1.216× | 2.275× | [results/gh200_l1_l2.md](results/gh200_l1_l2.md) |
 | Level 3 (`n=47`) | `strict` vs `compile_fp32` | Graph | 35 / 3 / 9 (`38/47`) | **1.276×** | 1.189× | — | [results/gh200_l3.md](results/gh200_l3.md) |
 | Level 3 (`n=50`) | `strict` vs `compile_fp32` | Events | 39 / 2 / 9 (`41/50`) | **1.584×** | 1.557× | — | [results/gh200_l3.md](results/gh200_l3.md) |
-| Level 3 (`n=47`) | `wgmma` vs `compile_tf32` | Graph | 17 / 2 / 28 (`19/47`) | **0.990×** | 0.906× | — | [results/gh200_l3.md](results/gh200_l3.md) |
-| Level 3 (`n=50`) | `wgmma` vs `compile_tf32` | Events | 29 / 2 / 19 (`31/50`) | **1.665×** | 1.418× | — | [results/gh200_l3.md](results/gh200_l3.md) |
+| Level 3 (`n=47`) | `wgmma` vs `compile_tf32` | Graph | 18 / 2 / 27 (`20/47`) | **1.020×** | 0.922× | — | [results/gh200_l3.md](results/gh200_l3.md) |
+| Level 3 (`n=50`) | `wgmma` vs `compile_tf32` | Events | 29 / 3 / 18 (`32/50`) | **1.716×** | 1.425× | — | [results/gh200_l3.md](results/gh200_l3.md) |
 
 ## Quantization & Microbenchmarks
 

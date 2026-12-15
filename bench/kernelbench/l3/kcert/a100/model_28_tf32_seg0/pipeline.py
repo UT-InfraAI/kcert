@@ -11,7 +11,7 @@ TARGET = 'a100@v0'
 ALLOWED_POLICIES = ('a100-tf32-mma/v1', 'exact')
 
 CANDIDATES: dict[str, str] = {
-    '107cc4b3c9b207bdb99d4b533ca696abedb6e0c8168a41d691c8c2d9a5e31b0a': """\
+    'ccdead4a482d896e4b684f19d5beeb1989a824d6e16a72ad630d955a65467cac': """\
 module {
   func.func @s8_archived_bmm_lanes_0_in6(%v0: memref<201728xf32>, %v1: memref<201728xf32>, %v2: index, %v3: memref<201728xf32>, %v4: memref<201728xf32>, %v5: index) {
     %v6 = arith.constant 0 : index
@@ -45,7 +45,7 @@ module {
   }
 }
 """,
-    'f31c9ad3a25d6b06990378addd9da16c40a01a946ddd7aaba25c9e2db7f060f4': """\
+    'a5b427c5149d7d79295b1165dec7757ba387fa0efb53c23996671638baf7548e': """\
 module {
   func.func @s8_archived_bmm_lanes_1_in7(%v0: memref<201728xf32>, %v1: memref<201728xf32>, %v2: index, %v3: memref<201728xf32>, %v4: memref<201728xf32>, %v5: index) {
     %v6 = arith.constant 0 : index
@@ -79,7 +79,7 @@ module {
   }
 }
 """,
-    '42d112f7e1f96b7ee3c71f9fbb0deee6004f97a5e2a3165d41c7a73f22a1feba': """\
+    '71e46254ea70607d64e10acba0009ff5231ebf603ccc3e653be70fe34ba1a119': """\
 module {
   func.func @s15_archived_layernorm_row_in14(%v0: memref<201728xf32>, %v1: memref<201728xf32>, %v2: memref<201728xf32>, %v3: index, %v4: memref<201728xf32>, %v5: memref<512xf32>, %v6: memref<512xf32>, %v7: memref<201728xf32>, %v8: index) {
     %v9 = arith.constant 0 : index
@@ -606,7 +606,7 @@ module {
   }
 }
 """,
-    '7c8fce3d9e031202bc56e37a57c6eb076c6127bb3bb0154a4dc6d1bee607ca11': """\
+    '8717a512868edb2b0adb9e879fe5bc97c0731907afd1717060c4eba959929fcb': """\
 module {
   func.func @s21_archived_layernorm_row_in20(%v0: memref<201728xf32>, %v1: memref<201728xf32>, %v2: memref<201728xf32>, %v3: index, %v4: memref<201728xf32>, %v5: memref<512xf32>, %v6: memref<512xf32>, %v7: memref<201728xf32>, %v8: index) {
     %v9 = arith.constant 0 : index
@@ -1133,7 +1133,7 @@ module {
   }
 }
 """,
-    '348a704512ff98fc0e2824e13e059229f4d7f0e831b1ed9eb4f609ecedd5cb3f': """\
+    '3bd097490a7f6b8bb77311f27266501185854fd47eb73556d67af80fb6fededb': """\
 module {
   func.func @s27_archived_bmm_lanes_0_in25(%v0: memref<201728xf32>, %v1: memref<201728xf32>, %v2: index, %v3: memref<201728xf32>, %v4: memref<201728xf32>, %v5: index) {
     %v6 = arith.constant 0 : index
@@ -1167,7 +1167,7 @@ module {
   }
 }
 """,
-    '193f7bfd52f866368b6a01d709f8eed1784da629898031622bec9aed157a77ef': """\
+    '154800f4ff473a98ef91307205e53775216b16abc3030e62a3aea4a5315b2ea8': """\
 module {
   func.func @s27_archived_bmm_lanes_1_in26(%v0: memref<201728xf32>, %v1: memref<201728xf32>, %v2: index, %v3: memref<201728xf32>, %v4: memref<201728xf32>, %v5: index) {
     %v6 = arith.constant 0 : index
@@ -1201,7 +1201,7 @@ module {
   }
 }
 """,
-    'ad47291748067292fb6b95a8299ed076fadea8092c5e0e6428cfb49b3377e606': """\
+    'fefc7b5d5f65f20632069d07313603ee45f65aa2a8cf5a284a28bca557baf282': """\
 module {
   func.func @s34_archived_layernorm_row_in33(%v0: memref<201728xf32>, %v1: memref<201728xf32>, %v2: memref<201728xf32>, %v3: index, %v4: memref<201728xf32>, %v5: memref<512xf32>, %v6: memref<512xf32>, %v7: memref<201728xf32>, %v8: index) {
     %v9 = arith.constant 0 : index
@@ -1728,7 +1728,7 @@ module {
   }
 }
 """,
-    '32f627b4cf1b5b3a3093b987caa4a61e691de85681bcd66c1f01adfbf9790a11': """\
+    '2a2b9b23f3fdf7c143ec7b293bd33d25c1e52b5a120c85b75775123660eede2b': """\
 module {
   func.func @s40_archived_layernorm_row_in39(%v0: memref<201728xf32>, %v1: memref<201728xf32>, %v2: memref<201728xf32>, %v3: index, %v4: memref<201728xf32>, %v5: memref<512xf32>, %v6: memref<512xf32>, %v7: memref<201728xf32>, %v8: index) {
     %v9 = arith.constant 0 : index
@@ -2255,7 +2255,7 @@ module {
   }
 }
 """,
-    '3e114d86893e868b65709caae06f59d7348aa048ea87137ab3457508f1f0adca': """\
+    'b8f82215ca4f232b3212fb2567463976035002adc4c62df46608f3abf71de958': """\
 module {
   func.func @s46_archived_bmm_lanes_0_in44(%v0: memref<201728xf32>, %v1: memref<201728xf32>, %v2: index, %v3: memref<201728xf32>, %v4: memref<201728xf32>, %v5: index) {
     %v6 = arith.constant 0 : index
@@ -2289,7 +2289,7 @@ module {
   }
 }
 """,
-    'fdea1cdc800ca1315071242db89f6496582f43b27803c82f0aee4af646ce53f1': """\
+    'd5ad2e10730c7f10707a698c61fb60bdd0f94abcbbf2a9bbb88426c08388be44': """\
 module {
   func.func @s46_archived_bmm_lanes_1_in45(%v0: memref<201728xf32>, %v1: memref<201728xf32>, %v2: index, %v3: memref<201728xf32>, %v4: memref<201728xf32>, %v5: index) {
     %v6 = arith.constant 0 : index
@@ -2323,7 +2323,7 @@ module {
   }
 }
 """,
-    '0ab4f3ea24a5ba64ff29172cd5e1c2ecebed901d8ce845908c8f947d3bf08544': """\
+    '8daff804b69712d789ca8d53f4dddf5fd465ce94dba2af3ddbb6b49286d29251': """\
 module {
   func.func @s53_archived_layernorm_row_in52(%v0: memref<201728xf32>, %v1: memref<201728xf32>, %v2: memref<201728xf32>, %v3: index, %v4: memref<201728xf32>, %v5: memref<512xf32>, %v6: memref<512xf32>, %v7: memref<201728xf32>, %v8: index) {
     %v9 = arith.constant 0 : index
@@ -2850,7 +2850,7 @@ module {
   }
 }
 """,
-    '7dde00111a6c2cc1535fad14742a3692e769f9a9daa6646d1ab723f69cb74930': """\
+    '6303661cd1ce4da67b14f94cb9c45de360882148162023eebb1225459426739e': """\
 module {
   func.func @s59_archived_layernorm_row_in58(%v0: memref<201728xf32>, %v1: memref<201728xf32>, %v2: memref<201728xf32>, %v3: index, %v4: memref<201728xf32>, %v5: memref<512xf32>, %v6: memref<512xf32>, %v7: memref<201728xf32>, %v8: index) {
     %v9 = arith.constant 0 : index
@@ -3377,7 +3377,7 @@ module {
   }
 }
 """,
-    'b26dad1492c222130507053886d0e0187a29e2c495aa3f5714dc792d8a66d2f8': """\
+    'b3557ebc0b75863ded91b6ebe3a80e263dd1b0ac61f9e6c1291138fa35d155b5': """\
 module {
   func.func @s65_archived_bmm_lanes_0_in63(%v0: memref<201728xf32>, %v1: memref<201728xf32>, %v2: index, %v3: memref<201728xf32>, %v4: memref<201728xf32>, %v5: index) {
     %v6 = arith.constant 0 : index
@@ -3411,7 +3411,7 @@ module {
   }
 }
 """,
-    'aab6e773aebb42fff58cc860c047380a6553f175879f0a7c2e08a1c9ab463ea5': """\
+    '031866e6ee7a5515850917966b574de6d8c562ee82b0f1112580a71d7329e943': """\
 module {
   func.func @s65_archived_bmm_lanes_1_in64(%v0: memref<201728xf32>, %v1: memref<201728xf32>, %v2: index, %v3: memref<201728xf32>, %v4: memref<201728xf32>, %v5: index) {
     %v6 = arith.constant 0 : index
@@ -3445,7 +3445,7 @@ module {
   }
 }
 """,
-    'ac03c2bbaab8e77e64378c8068cd4ba13686316bf37d6873ae114812a5780648': """\
+    '93ee86303067ec41b1584a71faca811166e3400abdb776a36f0a7e8ce350eff2': """\
 module {
   func.func @s72_archived_layernorm_row_in71(%v0: memref<201728xf32>, %v1: memref<201728xf32>, %v2: memref<201728xf32>, %v3: index, %v4: memref<201728xf32>, %v5: memref<512xf32>, %v6: memref<512xf32>, %v7: memref<201728xf32>, %v8: index) {
     %v9 = arith.constant 0 : index
@@ -3732,7 +3732,7 @@ module {
   }
 }
 """,
-    '5cc242d7c465c5621a3847678d4a1bca11194fc05da66465f7f5a59a2c9db954': """\
+    'c4378b48154a1dbe8394efde257f6fe82262bc3be1c6ac783b2a982d0155c69d': """\
 module {
   func.func @s78_archived_layernorm_row_in77(%v0: memref<201728xf32>, %v1: memref<201728xf32>, %v2: memref<201728xf32>, %v3: index, %v4: memref<201728xf32>, %v5: memref<512xf32>, %v6: memref<512xf32>, %v7: memref<201728xf32>, %v8: index) {
     %v9 = arith.constant 0 : index
@@ -4259,7 +4259,7 @@ module {
   }
 }
 """,
-    '18515a0d9b63d486fb204bd7a5514c9a3b3ce04b39723f9861bb1070936419bf': """\
+    '294c91a8c4f322372cf08a842727a90af6ce3643b0d93bb5754c5f4d76f0caea': """\
 module {
   func.func @s84_archived_bmm_lanes_0_in82(%v0: memref<201728xf32>, %v1: memref<201728xf32>, %v2: index, %v3: memref<201728xf32>, %v4: memref<201728xf32>, %v5: index) {
     %v6 = arith.constant 0 : index
@@ -4293,7 +4293,7 @@ module {
   }
 }
 """,
-    'f8bf7a38c7fcbba9fab3369771f565d44f368555ea8a0a3edb7961a653f7b1a0': """\
+    '2b190444882f02e56f2fbbf5d64acd10c1c826cf6573ab705d665cfe898d4dbb': """\
 module {
   func.func @s84_archived_bmm_lanes_1_in83(%v0: memref<201728xf32>, %v1: memref<201728xf32>, %v2: index, %v3: memref<201728xf32>, %v4: memref<201728xf32>, %v5: index) {
     %v6 = arith.constant 0 : index
@@ -4327,7 +4327,7 @@ module {
   }
 }
 """,
-    '06b67bad983b5b558af366124e3e6f9c1283fd0bebed340a19c37672ea34903c': """\
+    'f42199db578f77370bfe77f75c697affe4d121000197905176caa1890286cfd4': """\
 module {
   func.func @s91_archived_layernorm_row_in90(%v0: memref<201728xf32>, %v1: memref<201728xf32>, %v2: memref<201728xf32>, %v3: index, %v4: memref<201728xf32>, %v5: memref<512xf32>, %v6: memref<512xf32>, %v7: memref<201728xf32>, %v8: index) {
     %v9 = arith.constant 0 : index
@@ -4854,7 +4854,7 @@ module {
   }
 }
 """,
-    '9ccbedbdd34fe301803144b2f416b292aab0ebd63e81bedff4ba8a6fdd3d3fef': """\
+    '86e328d7defbc5c89b8d2e4cbbcee75b6267ca713e28f974201b5d74ba107c9c': """\
 module {
   func.func @s97_archived_layernorm_row_in96(%v0: memref<201728xf32>, %v1: memref<201728xf32>, %v2: memref<201728xf32>, %v3: index, %v4: memref<201728xf32>, %v5: memref<512xf32>, %v6: memref<512xf32>, %v7: memref<201728xf32>, %v8: index) {
     %v9 = arith.constant 0 : index
@@ -5141,7 +5141,7 @@ module {
   }
 }
 """,
-    'c385ecf0a6ef05462bb44e99606f3320ac8530a95d2f90c5636dfdf765e7e8b2': """\
+    '31a5bafbbb04df370958945bbf0f62120cf60715a39743d6dacb8b759404d501': """\
 module {
   func.func @s103_archived_bmm_lanes_0_in101(%v0: memref<201728xf32>, %v1: memref<201728xf32>, %v2: index, %v3: memref<201728xf32>, %v4: memref<201728xf32>, %v5: index) {
     %v6 = arith.constant 0 : index
@@ -5175,7 +5175,7 @@ module {
   }
 }
 """,
-    '55920cbed9fbb47f9c8a7d402518db24aae936d606683411169503dea4710a3e': """\
+    'd4cd79a59ed96edbade8624097bf27d371589a76c039925e30139a59acda93ce': """\
 module {
   func.func @s103_archived_bmm_lanes_1_in102(%v0: memref<201728xf32>, %v1: memref<201728xf32>, %v2: index, %v3: memref<201728xf32>, %v4: memref<201728xf32>, %v5: index) {
     %v6 = arith.constant 0 : index
@@ -5209,7 +5209,7 @@ module {
   }
 }
 """,
-    '01da83eb7368b946b65fa3ca91d4f0f126419bbcf16f766f0925f0f85b57990b': """\
+    'a227368a74925bbf9d945babe51607cdb7ca4e4bfd8f64d29965783ac48001ca': """\
 module {
   func.func @s110_archived_layernorm_row_in109(%v0: memref<201728xf32>, %v1: memref<201728xf32>, %v2: memref<201728xf32>, %v3: index, %v4: memref<201728xf32>, %v5: memref<512xf32>, %v6: memref<512xf32>, %v7: memref<201728xf32>, %v8: index) {
     %v9 = arith.constant 0 : index
@@ -5736,7 +5736,7 @@ module {
   }
 }
 """,
-    'eea0cffcce874faa9329b794b1e9ef5c507d3fd0269fc98535db794f51541676': """\
+    'fcd5bd41f1269afe4e83344374b06234f9a9f7050e4a42a51c9fdc5415f6e361': """\
 module {
   func.func @s116_archived_layernorm_row_in115(%v0: memref<201728xf32>, %v1: memref<201728xf32>, %v2: memref<201728xf32>, %v3: index, %v4: memref<201728xf32>, %v5: memref<512xf32>, %v6: memref<512xf32>, %v7: memref<201728xf32>, %v8: index) {
     %v9 = arith.constant 0 : index
@@ -6263,7 +6263,7 @@ module {
   }
 }
 """,
-    '38abafcf848f8b7fc987a761536811dc49988639f02853b495b48e0042795f5f': """\
+    '08bcdafcc47bfe1af471b177fd195227da2bd816e234b9c7fa93623942fea03e': """\
 module {
   func.func @s120_archived_gemm_warp_in119(%v0: memref<4096xf32>, %v1: memref<4096xf32>, %v2: index, %v3: memref<4096xf32>, %v4: memref<20480xf32>, %v5: memref<10xf32>, %v6: memref<20xf32>, %v7: index) {
     %v8 = arith.constant 0 : index
@@ -6784,80 +6784,84 @@ module {
 def apply(session: Session) -> Session:
     """Apply the KCert optimization pass schedule."""
     session = session.reorder('s6_archived_elementwise', 's7_archived_elementwise')
-    session = session.fuse(['s6_archived_elementwise', 's8_archived_bmm_lanes_0'], via='same_index', name='s8_archived_bmm_lanes_0_in6', mode='drop', candidate=CANDIDATES['107cc4b3c9b207bdb99d4b533ca696abedb6e0c8168a41d691c8c2d9a5e31b0a'])
+    session = session.fuse(['s6_archived_elementwise', 's8_archived_bmm_lanes_0'], via='same_index', name='s8_archived_bmm_lanes_0_in6', mode='drop', candidate=CANDIDATES['ccdead4a482d896e4b684f19d5beeb1989a824d6e16a72ad630d955a65467cac'])
     session = session.reorder('s7_archived_elementwise', 's8_archived_bmm_lanes_0_in6')
-    session = session.fuse(['s7_archived_elementwise', 's8_archived_bmm_lanes_1'], via='same_index', name='s8_archived_bmm_lanes_1_in7', mode='drop', candidate=CANDIDATES['f31c9ad3a25d6b06990378addd9da16c40a01a946ddd7aaba25c9e2db7f060f4'])
+    session = session.fuse(['s7_archived_elementwise', 's8_archived_bmm_lanes_1'], via='same_index', name='s8_archived_bmm_lanes_1_in7', mode='drop', candidate=CANDIDATES['a5b427c5149d7d79295b1165dec7757ba387fa0efb53c23996671638baf7548e'])
     session = session.lower('s8_archived_bmm_lanes_0_in6', 'loop.parallelize', at=[11], integers=[788, 256])
     session = session.lower('s8_archived_bmm_lanes_1_in7', 'loop.parallelize', at=[11], integers=[788, 256])
-    session = session.fuse(['s14_archived_elementwise', 's15_archived_layernorm_row'], via='same_index', name='s15_archived_layernorm_row_in14', mode='drop', candidate=CANDIDATES['42d112f7e1f96b7ee3c71f9fbb0deee6004f97a5e2a3165d41c7a73f22a1feba'])
+    session = session.fuse(['s14_archived_elementwise', 's15_archived_layernorm_row'], via='same_index', name='s15_archived_layernorm_row_in14', mode='drop', candidate=CANDIDATES['71e46254ea70607d64e10acba0009ff5231ebf603ccc3e653be70fe34ba1a119'])
     session = session.lower('s15_archived_layernorm_row_in14', 'loop.warp_row_layernorm', at=[], integers=[32, 1])
-    session = session.fuse(['s20_archived_elementwise', 's21_archived_layernorm_row'], via='same_index', name='s21_archived_layernorm_row_in20', mode='drop', candidate=CANDIDATES['7c8fce3d9e031202bc56e37a57c6eb076c6127bb3bb0154a4dc6d1bee607ca11'])
+    session = session.fuse(['s20_archived_elementwise', 's21_archived_layernorm_row'], via='same_index', name='s21_archived_layernorm_row_in20', mode='drop', candidate=CANDIDATES['8717a512868edb2b0adb9e879fe5bc97c0731907afd1717060c4eba959929fcb'])
     session = session.lower('s21_archived_layernorm_row_in20', 'loop.warp_row_layernorm', at=[], integers=[32, 4])
     session = session.reorder('s25_archived_elementwise', 's26_archived_elementwise')
-    session = session.fuse(['s25_archived_elementwise', 's27_archived_bmm_lanes_0'], via='same_index', name='s27_archived_bmm_lanes_0_in25', mode='drop', candidate=CANDIDATES['348a704512ff98fc0e2824e13e059229f4d7f0e831b1ed9eb4f609ecedd5cb3f'])
+    session = session.fuse(['s25_archived_elementwise', 's27_archived_bmm_lanes_0'], via='same_index', name='s27_archived_bmm_lanes_0_in25', mode='drop', candidate=CANDIDATES['3bd097490a7f6b8bb77311f27266501185854fd47eb73556d67af80fb6fededb'])
     session = session.reorder('s26_archived_elementwise', 's27_archived_bmm_lanes_0_in25')
-    session = session.fuse(['s26_archived_elementwise', 's27_archived_bmm_lanes_1'], via='same_index', name='s27_archived_bmm_lanes_1_in26', mode='drop', candidate=CANDIDATES['193f7bfd52f866368b6a01d709f8eed1784da629898031622bec9aed157a77ef'])
+    session = session.fuse(['s26_archived_elementwise', 's27_archived_bmm_lanes_1'], via='same_index', name='s27_archived_bmm_lanes_1_in26', mode='drop', candidate=CANDIDATES['154800f4ff473a98ef91307205e53775216b16abc3030e62a3aea4a5315b2ea8'])
     session = session.lower('s27_archived_bmm_lanes_0_in25', 'loop.parallelize', at=[11], integers=[788, 256])
     session = session.lower('s27_archived_bmm_lanes_1_in26', 'loop.parallelize', at=[11], integers=[788, 256])
-    session = session.fuse(['s33_archived_elementwise', 's34_archived_layernorm_row'], via='same_index', name='s34_archived_layernorm_row_in33', mode='drop', candidate=CANDIDATES['ad47291748067292fb6b95a8299ed076fadea8092c5e0e6428cfb49b3377e606'])
+    session = session.fuse(['s33_archived_elementwise', 's34_archived_layernorm_row'], via='same_index', name='s34_archived_layernorm_row_in33', mode='drop', candidate=CANDIDATES['fefc7b5d5f65f20632069d07313603ee45f65aa2a8cf5a284a28bca557baf282'])
     session = session.lower('s34_archived_layernorm_row_in33', 'loop.warp_row_layernorm', at=[], integers=[32, 2])
-    session = session.fuse(['s39_archived_elementwise', 's40_archived_layernorm_row'], via='same_index', name='s40_archived_layernorm_row_in39', mode='drop', candidate=CANDIDATES['32f627b4cf1b5b3a3093b987caa4a61e691de85681bcd66c1f01adfbf9790a11'])
+    session = session.fuse(['s39_archived_elementwise', 's40_archived_layernorm_row'], via='same_index', name='s40_archived_layernorm_row_in39', mode='drop', candidate=CANDIDATES['2a2b9b23f3fdf7c143ec7b293bd33d25c1e52b5a120c85b75775123660eede2b'])
     session = session.lower('s40_archived_layernorm_row_in39', 'loop.warp_row_layernorm', at=[], integers=[32, 2])
     session = session.reorder('s44_archived_elementwise', 's45_archived_elementwise')
-    session = session.fuse(['s44_archived_elementwise', 's46_archived_bmm_lanes_0'], via='same_index', name='s46_archived_bmm_lanes_0_in44', mode='drop', candidate=CANDIDATES['3e114d86893e868b65709caae06f59d7348aa048ea87137ab3457508f1f0adca'])
+    session = session.fuse(['s44_archived_elementwise', 's46_archived_bmm_lanes_0'], via='same_index', name='s46_archived_bmm_lanes_0_in44', mode='drop', candidate=CANDIDATES['b8f82215ca4f232b3212fb2567463976035002adc4c62df46608f3abf71de958'])
     session = session.reorder('s45_archived_elementwise', 's46_archived_bmm_lanes_0_in44')
-    session = session.fuse(['s45_archived_elementwise', 's46_archived_bmm_lanes_1'], via='same_index', name='s46_archived_bmm_lanes_1_in45', mode='drop', candidate=CANDIDATES['fdea1cdc800ca1315071242db89f6496582f43b27803c82f0aee4af646ce53f1'])
+    session = session.fuse(['s45_archived_elementwise', 's46_archived_bmm_lanes_1'], via='same_index', name='s46_archived_bmm_lanes_1_in45', mode='drop', candidate=CANDIDATES['d5ad2e10730c7f10707a698c61fb60bdd0f94abcbbf2a9bbb88426c08388be44'])
     session = session.lower('s46_archived_bmm_lanes_0_in44', 'loop.parallelize', at=[11], integers=[788, 256])
     session = session.lower('s46_archived_bmm_lanes_1_in45', 'loop.parallelize', at=[11], integers=[788, 256])
-    session = session.fuse(['s52_archived_elementwise', 's53_archived_layernorm_row'], via='same_index', name='s53_archived_layernorm_row_in52', mode='drop', candidate=CANDIDATES['0ab4f3ea24a5ba64ff29172cd5e1c2ecebed901d8ce845908c8f947d3bf08544'])
+    session = session.fuse(['s52_archived_elementwise', 's53_archived_layernorm_row'], via='same_index', name='s53_archived_layernorm_row_in52', mode='drop', candidate=CANDIDATES['8daff804b69712d789ca8d53f4dddf5fd465ce94dba2af3ddbb6b49286d29251'])
     session = session.lower('s53_archived_layernorm_row_in52', 'loop.warp_row_layernorm', at=[], integers=[32, 8])
-    session = session.fuse(['s58_archived_elementwise', 's59_archived_layernorm_row'], via='same_index', name='s59_archived_layernorm_row_in58', mode='drop', candidate=CANDIDATES['7dde00111a6c2cc1535fad14742a3692e769f9a9daa6646d1ab723f69cb74930'])
+    session = session.fuse(['s58_archived_elementwise', 's59_archived_layernorm_row'], via='same_index', name='s59_archived_layernorm_row_in58', mode='drop', candidate=CANDIDATES['6303661cd1ce4da67b14f94cb9c45de360882148162023eebb1225459426739e'])
     session = session.lower('s59_archived_layernorm_row_in58', 'loop.warp_row_layernorm', at=[], integers=[32, 4])
     session = session.reorder('s63_archived_elementwise', 's64_archived_elementwise')
-    session = session.fuse(['s63_archived_elementwise', 's65_archived_bmm_lanes_0'], via='same_index', name='s65_archived_bmm_lanes_0_in63', mode='drop', candidate=CANDIDATES['b26dad1492c222130507053886d0e0187a29e2c495aa3f5714dc792d8a66d2f8'])
+    session = session.fuse(['s63_archived_elementwise', 's65_archived_bmm_lanes_0'], via='same_index', name='s65_archived_bmm_lanes_0_in63', mode='drop', candidate=CANDIDATES['b3557ebc0b75863ded91b6ebe3a80e263dd1b0ac61f9e6c1291138fa35d155b5'])
     session = session.reorder('s64_archived_elementwise', 's65_archived_bmm_lanes_0_in63')
-    session = session.fuse(['s64_archived_elementwise', 's65_archived_bmm_lanes_1'], via='same_index', name='s65_archived_bmm_lanes_1_in64', mode='drop', candidate=CANDIDATES['aab6e773aebb42fff58cc860c047380a6553f175879f0a7c2e08a1c9ab463ea5'])
+    session = session.fuse(['s64_archived_elementwise', 's65_archived_bmm_lanes_1'], via='same_index', name='s65_archived_bmm_lanes_1_in64', mode='drop', candidate=CANDIDATES['031866e6ee7a5515850917966b574de6d8c562ee82b0f1112580a71d7329e943'])
     session = session.lower('s65_archived_bmm_lanes_0_in63', 'loop.parallelize', at=[11], integers=[788, 256])
     session = session.lower('s65_archived_bmm_lanes_1_in64', 'loop.parallelize', at=[11], integers=[788, 256])
-    session = session.fuse(['s71_archived_elementwise', 's72_archived_layernorm_row'], via='same_index', name='s72_archived_layernorm_row_in71', mode='drop', candidate=CANDIDATES['ac03c2bbaab8e77e64378c8068cd4ba13686316bf37d6873ae114812a5780648'])
+    session = session.fuse(['s71_archived_elementwise', 's72_archived_layernorm_row'], via='same_index', name='s72_archived_layernorm_row_in71', mode='drop', candidate=CANDIDATES['93ee86303067ec41b1584a71faca811166e3400abdb776a36f0a7e8ce350eff2'])
     session = session.lower('s72_archived_layernorm_row_in71', 'loop.warp_row_layernorm', at=[], integers=[16, 4])
-    session = session.fuse(['s77_archived_elementwise', 's78_archived_layernorm_row'], via='same_index', name='s78_archived_layernorm_row_in77', mode='drop', candidate=CANDIDATES['5cc242d7c465c5621a3847678d4a1bca11194fc05da66465f7f5a59a2c9db954'])
+    session = session.fuse(['s77_archived_elementwise', 's78_archived_layernorm_row'], via='same_index', name='s78_archived_layernorm_row_in77', mode='drop', candidate=CANDIDATES['c4378b48154a1dbe8394efde257f6fe82262bc3be1c6ac783b2a982d0155c69d'])
     session = session.lower('s78_archived_layernorm_row_in77', 'loop.warp_row_layernorm', at=[], integers=[32, 8])
     session = session.reorder('s82_archived_elementwise', 's83_archived_elementwise')
-    session = session.fuse(['s82_archived_elementwise', 's84_archived_bmm_lanes_0'], via='same_index', name='s84_archived_bmm_lanes_0_in82', mode='drop', candidate=CANDIDATES['18515a0d9b63d486fb204bd7a5514c9a3b3ce04b39723f9861bb1070936419bf'])
+    session = session.fuse(['s82_archived_elementwise', 's84_archived_bmm_lanes_0'], via='same_index', name='s84_archived_bmm_lanes_0_in82', mode='drop', candidate=CANDIDATES['294c91a8c4f322372cf08a842727a90af6ce3643b0d93bb5754c5f4d76f0caea'])
     session = session.reorder('s83_archived_elementwise', 's84_archived_bmm_lanes_0_in82')
-    session = session.fuse(['s83_archived_elementwise', 's84_archived_bmm_lanes_1'], via='same_index', name='s84_archived_bmm_lanes_1_in83', mode='drop', candidate=CANDIDATES['f8bf7a38c7fcbba9fab3369771f565d44f368555ea8a0a3edb7961a653f7b1a0'])
+    session = session.fuse(['s83_archived_elementwise', 's84_archived_bmm_lanes_1'], via='same_index', name='s84_archived_bmm_lanes_1_in83', mode='drop', candidate=CANDIDATES['2b190444882f02e56f2fbbf5d64acd10c1c826cf6573ab705d665cfe898d4dbb'])
     session = session.lower('s84_archived_bmm_lanes_0_in82', 'loop.parallelize', at=[11], integers=[788, 256])
     session = session.lower('s84_archived_bmm_lanes_1_in83', 'loop.parallelize', at=[11], integers=[788, 256])
-    session = session.fuse(['s90_archived_elementwise', 's91_archived_layernorm_row'], via='same_index', name='s91_archived_layernorm_row_in90', mode='drop', candidate=CANDIDATES['06b67bad983b5b558af366124e3e6f9c1283fd0bebed340a19c37672ea34903c'])
+    session = session.fuse(['s90_archived_elementwise', 's91_archived_layernorm_row'], via='same_index', name='s91_archived_layernorm_row_in90', mode='drop', candidate=CANDIDATES['f42199db578f77370bfe77f75c697affe4d121000197905176caa1890286cfd4'])
     session = session.lower('s91_archived_layernorm_row_in90', 'loop.warp_row_layernorm', at=[], integers=[32, 4])
-    session = session.fuse(['s96_archived_elementwise', 's97_archived_layernorm_row'], via='same_index', name='s97_archived_layernorm_row_in96', mode='drop', candidate=CANDIDATES['9ccbedbdd34fe301803144b2f416b292aab0ebd63e81bedff4ba8a6fdd3d3fef'])
+    session = session.fuse(['s96_archived_elementwise', 's97_archived_layernorm_row'], via='same_index', name='s97_archived_layernorm_row_in96', mode='drop', candidate=CANDIDATES['86e328d7defbc5c89b8d2e4cbbcee75b6267ca713e28f974201b5d74ba107c9c'])
     session = session.lower('s97_archived_layernorm_row_in96', 'loop.warp_row_layernorm', at=[], integers=[16, 1])
     session = session.reorder('s101_archived_elementwise', 's102_archived_elementwise')
-    session = session.fuse(['s101_archived_elementwise', 's103_archived_bmm_lanes_0'], via='same_index', name='s103_archived_bmm_lanes_0_in101', mode='drop', candidate=CANDIDATES['c385ecf0a6ef05462bb44e99606f3320ac8530a95d2f90c5636dfdf765e7e8b2'])
+    session = session.fuse(['s101_archived_elementwise', 's103_archived_bmm_lanes_0'], via='same_index', name='s103_archived_bmm_lanes_0_in101', mode='drop', candidate=CANDIDATES['31a5bafbbb04df370958945bbf0f62120cf60715a39743d6dacb8b759404d501'])
     session = session.reorder('s102_archived_elementwise', 's103_archived_bmm_lanes_0_in101')
-    session = session.fuse(['s102_archived_elementwise', 's103_archived_bmm_lanes_1'], via='same_index', name='s103_archived_bmm_lanes_1_in102', mode='drop', candidate=CANDIDATES['55920cbed9fbb47f9c8a7d402518db24aae936d606683411169503dea4710a3e'])
+    session = session.fuse(['s102_archived_elementwise', 's103_archived_bmm_lanes_1'], via='same_index', name='s103_archived_bmm_lanes_1_in102', mode='drop', candidate=CANDIDATES['d4cd79a59ed96edbade8624097bf27d371589a76c039925e30139a59acda93ce'])
     session = session.lower('s103_archived_bmm_lanes_0_in101', 'loop.parallelize', at=[11], integers=[788, 256])
     session = session.lower('s103_archived_bmm_lanes_1_in102', 'loop.parallelize', at=[11], integers=[788, 256])
-    session = session.fuse(['s109_archived_elementwise', 's110_archived_layernorm_row'], via='same_index', name='s110_archived_layernorm_row_in109', mode='drop', candidate=CANDIDATES['01da83eb7368b946b65fa3ca91d4f0f126419bbcf16f766f0925f0f85b57990b'])
+    session = session.fuse(['s109_archived_elementwise', 's110_archived_layernorm_row'], via='same_index', name='s110_archived_layernorm_row_in109', mode='drop', candidate=CANDIDATES['a227368a74925bbf9d945babe51607cdb7ca4e4bfd8f64d29965783ac48001ca'])
     session = session.lower('s110_archived_layernorm_row_in109', 'loop.warp_row_layernorm', at=[], integers=[32, 8])
-    session = session.fuse(['s115_archived_elementwise', 's116_archived_layernorm_row'], via='same_index', name='s116_archived_layernorm_row_in115', mode='drop', candidate=CANDIDATES['eea0cffcce874faa9329b794b1e9ef5c507d3fd0269fc98535db794f51541676'])
+    session = session.fuse(['s115_archived_elementwise', 's116_archived_layernorm_row'], via='same_index', name='s116_archived_layernorm_row_in115', mode='drop', candidate=CANDIDATES['fcd5bd41f1269afe4e83344374b06234f9a9f7050e4a42a51c9fdc5415f6e361'])
     session = session.lower('s116_archived_layernorm_row_in115', 'loop.warp_row_layernorm', at=[], integers=[32, 8])
-    session = session.fuse(['s119_archived_elementwise', 's120_archived_gemm_warp'], via='same_index', name='s120_archived_gemm_warp_in119', mode='drop', candidate=CANDIDATES['38abafcf848f8b7fc987a761536811dc49988639f02853b495b48e0042795f5f'])
+    session = session.fuse(['s119_archived_elementwise', 's120_archived_gemm_warp'], via='same_index', name='s120_archived_gemm_warp_in119', mode='drop', candidate=CANDIDATES['08bcdafcc47bfe1af471b177fd195227da2bd816e234b9c7fa93623942fea03e'])
     session = session.lower('s120_archived_gemm_warp_in119', 'loop.warp_fold_tree', at=[], integers=[32, 1])
     session = session.lower('s0_archived_elementwise', 'loop.parallelize', at=[12], integers=[432, 1024])
+    session = session.lower('s0_archived_elementwise', 'loop.vectorize', at=[19], integers=[4])
     session = session.lower('s1_archived_gemm_splitk_0', 'contraction.tf32_mma_gemm', at=[], integers=[56], strings=['small-64x64w2'], policy='a100-tf32-mma/v1')
     session = session.lower('s1_archived_gemm_splitk_1', 'loop.map_output_folds', at=[7], integers=[784, 256])
     session = session.lower('s2_archived_cat', 'loop.parallelize', at=[9], integers=[197, 1024])
     session = session.lower('s3_archived_elementwise', 'loop.parallelize', at=[5], integers=[432, 128])
+    session = session.lower('s3_archived_elementwise', 'loop.vectorize', at=[12], integers=[4])
     session = session.lower('s4_archived_gemm_splitk', 'contraction.tf32_mma_gemm_epilogue', at=[], integers=[48], policy='a100-tf32-mma/v1')
     session = session.lower('s5_archived_elementwise', 'loop.parallelize', at=[11], integers=[432, 512])
+    session = session.lower('s5_archived_elementwise', 'loop.vectorize', at=[18], integers=[4])
     session = session.lower('s8_archived_bmm_lanes_2', 'loop.unroll_hint', at=[7, 4, 0], integers=[16])
     session = session.lower('s8_archived_bmm_lanes_2', 'loop.map_output_folds_lanes', at=[7], integers=[50, 1, 64, 2])
     session = session.lower('s9_archived_softmax_row', 'loop.warp_row_softmax', at=[], integers=[1, 8], strings=['single'])
     session = session.lower('s11_archived_bmm_folds_0', 'loop.parallelize', at=[8], integers=[788, 256])
     session = session.lower('s11_archived_bmm_folds_1', 'loop.map_output_folds', at=[7], integers=[1576, 128])
     session = session.lower('s12_archived_elementwise', 'loop.parallelize', at=[11], integers=[197, 1024])
+    session = session.lower('s12_archived_elementwise', 'loop.vectorize', at=[18], integers=[4])
     session = session.lower('s13_archived_gemm_splitk_0', 'contraction.tf32_mma_gemm', at=[], integers=[56], strings=['small-64x64w2'], policy='a100-tf32-mma/v1')
     session = session.lower('s13_archived_gemm_splitk_1', 'loop.map_output_folds', at=[7], integers=[788, 256])
     session = session.lower('s17_archived_gemm_splitk', 'contraction.tf32_mma_gemm_epilogue', at=[], integers=[64], policy='a100-tf32-mma/v1')
@@ -6865,12 +6869,14 @@ def apply(session: Session) -> Session:
     session = session.lower('s19_archived_gemm_splitk_1', 'loop.map_output_folds', at=[7], integers=[1576, 128])
     session = session.lower('s23_archived_gemm_splitk', 'contraction.tf32_mma_gemm_epilogue', at=[], integers=[48], policy='a100-tf32-mma/v1')
     session = session.lower('s24_archived_elementwise', 'loop.parallelize', at=[11], integers=[432, 512])
+    session = session.lower('s24_archived_elementwise', 'loop.vectorize', at=[18], integers=[4])
     session = session.lower('s27_archived_bmm_lanes_2', 'loop.unroll_hint', at=[7, 4, 0], integers=[16])
     session = session.lower('s27_archived_bmm_lanes_2', 'loop.map_output_folds_lanes', at=[7], integers=[99, 1, 32, 2])
     session = session.lower('s28_archived_softmax_row', 'loop.warp_row_softmax', at=[], integers=[2, 8], strings=['single'])
     session = session.lower('s30_archived_bmm_folds_0', 'loop.parallelize', at=[8], integers=[788, 256])
     session = session.lower('s30_archived_bmm_folds_1', 'loop.map_output_folds', at=[7], integers=[1576, 128])
     session = session.lower('s31_archived_elementwise', 'loop.parallelize', at=[11], integers=[197, 1024])
+    session = session.lower('s31_archived_elementwise', 'loop.vectorize', at=[18], integers=[4])
     session = session.lower('s32_archived_gemm_splitk_0', 'contraction.tf32_mma_gemm', at=[], integers=[56], strings=['small-64x64w2'], policy='a100-tf32-mma/v1')
     session = session.lower('s32_archived_gemm_splitk_1', 'loop.map_output_folds', at=[7], integers=[788, 256])
     session = session.lower('s36_archived_gemm_splitk', 'contraction.tf32_mma_gemm_epilogue', at=[], integers=[64], policy='a100-tf32-mma/v1')
@@ -6878,11 +6884,13 @@ def apply(session: Session) -> Session:
     session = session.lower('s38_archived_gemm_splitk_1', 'loop.map_output_folds', at=[7], integers=[1576, 128])
     session = session.lower('s42_archived_gemm_splitk', 'contraction.tf32_mma_gemm_epilogue', at=[], integers=[48], policy='a100-tf32-mma/v1')
     session = session.lower('s43_archived_elementwise', 'loop.parallelize', at=[11], integers=[432, 512])
+    session = session.lower('s43_archived_elementwise', 'loop.vectorize', at=[18], integers=[4])
     session = session.lower('s46_archived_bmm_lanes_2', 'loop.map_output_folds_lanes', at=[7], integers=[50, 1, 64, 2])
     session = session.lower('s47_archived_softmax_row', 'loop.warp_row_softmax', at=[], integers=[1, 4], strings=['tree'])
     session = session.lower('s49_archived_bmm_folds_0', 'loop.parallelize', at=[8], integers=[788, 256])
     session = session.lower('s49_archived_bmm_folds_1', 'loop.map_output_folds', at=[7], integers=[1576, 128])
     session = session.lower('s50_archived_elementwise', 'loop.parallelize', at=[11], integers=[197, 1024])
+    session = session.lower('s50_archived_elementwise', 'loop.vectorize', at=[18], integers=[4])
     session = session.lower('s51_archived_gemm_splitk_0', 'contraction.tf32_mma_gemm', at=[], integers=[56], strings=['small-64x64w2'], policy='a100-tf32-mma/v1')
     session = session.lower('s51_archived_gemm_splitk_1', 'loop.map_output_folds', at=[7], integers=[788, 256])
     session = session.lower('s55_archived_gemm_splitk', 'contraction.tf32_mma_gemm_epilogue', at=[], integers=[64], policy='a100-tf32-mma/v1')
@@ -6890,12 +6898,14 @@ def apply(session: Session) -> Session:
     session = session.lower('s57_archived_gemm_splitk_1', 'loop.map_output_folds', at=[7], integers=[1576, 128])
     session = session.lower('s61_archived_gemm_splitk', 'contraction.tf32_mma_gemm_epilogue', at=[], integers=[48], policy='a100-tf32-mma/v1')
     session = session.lower('s62_archived_elementwise', 'loop.parallelize', at=[11], integers=[432, 512])
+    session = session.lower('s62_archived_elementwise', 'loop.vectorize', at=[18], integers=[4])
     session = session.lower('s65_archived_bmm_lanes_2', 'loop.unroll_hint', at=[7, 4, 0], integers=[8])
     session = session.lower('s65_archived_bmm_lanes_2', 'loop.map_output_folds_lanes', at=[7], integers=[50, 1, 64, 2])
     session = session.lower('s66_archived_softmax_row', 'loop.warp_row_softmax', at=[], integers=[1, 4], strings=['tree'])
     session = session.lower('s68_archived_bmm_folds_0', 'loop.parallelize', at=[8], integers=[788, 256])
     session = session.lower('s68_archived_bmm_folds_1', 'loop.map_output_folds', at=[7], integers=[1576, 128])
     session = session.lower('s69_archived_elementwise', 'loop.parallelize', at=[11], integers=[197, 1024])
+    session = session.lower('s69_archived_elementwise', 'loop.vectorize', at=[18], integers=[4])
     session = session.lower('s70_archived_gemm_splitk_0', 'contraction.tf32_mma_gemm', at=[], integers=[56], strings=['small-64x64w2'], policy='a100-tf32-mma/v1')
     session = session.lower('s70_archived_gemm_splitk_1', 'loop.map_output_folds', at=[7], integers=[788, 256])
     session = session.lower('s74_archived_gemm_splitk', 'contraction.tf32_mma_gemm_epilogue', at=[], integers=[64], policy='a100-tf32-mma/v1')
@@ -6903,12 +6913,14 @@ def apply(session: Session) -> Session:
     session = session.lower('s76_archived_gemm_splitk_1', 'loop.map_output_folds', at=[7], integers=[1576, 128])
     session = session.lower('s80_archived_gemm_splitk', 'contraction.tf32_mma_gemm_epilogue', at=[], integers=[48], policy='a100-tf32-mma/v1')
     session = session.lower('s81_archived_elementwise', 'loop.parallelize', at=[11], integers=[432, 512])
+    session = session.lower('s81_archived_elementwise', 'loop.vectorize', at=[18], integers=[4])
     session = session.lower('s84_archived_bmm_lanes_2', 'loop.unroll_hint', at=[7, 4, 0], integers=[4])
     session = session.lower('s84_archived_bmm_lanes_2', 'loop.map_output_folds_lanes', at=[7], integers=[197, 1, 16, 2])
     session = session.lower('s85_archived_softmax_row', 'loop.warp_row_softmax', at=[], integers=[1, 4], strings=['tree'])
     session = session.lower('s87_archived_bmm_folds_0', 'loop.parallelize', at=[8], integers=[788, 256])
     session = session.lower('s87_archived_bmm_folds_1', 'loop.map_output_folds', at=[7], integers=[1576, 128])
     session = session.lower('s88_archived_elementwise', 'loop.parallelize', at=[11], integers=[197, 1024])
+    session = session.lower('s88_archived_elementwise', 'loop.vectorize', at=[18], integers=[4])
     session = session.lower('s89_archived_gemm_splitk_0', 'contraction.tf32_mma_gemm', at=[], integers=[56], strings=['small-64x64w2'], policy='a100-tf32-mma/v1')
     session = session.lower('s89_archived_gemm_splitk_1', 'loop.map_output_folds', at=[7], integers=[788, 256])
     session = session.lower('s93_archived_gemm_splitk', 'contraction.tf32_mma_gemm_epilogue', at=[], integers=[64], policy='a100-tf32-mma/v1')
@@ -6916,12 +6928,14 @@ def apply(session: Session) -> Session:
     session = session.lower('s95_archived_gemm_splitk_1', 'loop.map_output_folds', at=[7], integers=[1576, 128])
     session = session.lower('s99_archived_gemm_splitk', 'contraction.tf32_mma_gemm_epilogue', at=[], integers=[48], policy='a100-tf32-mma/v1')
     session = session.lower('s100_archived_elementwise', 'loop.parallelize', at=[11], integers=[432, 512])
+    session = session.lower('s100_archived_elementwise', 'loop.vectorize', at=[18], integers=[4])
     session = session.lower('s103_archived_bmm_lanes_2', 'loop.unroll_hint', at=[7, 4, 0], integers=[16])
     session = session.lower('s103_archived_bmm_lanes_2', 'loop.map_output_folds_lanes', at=[7], integers=[197, 1, 16, 2])
     session = session.lower('s104_archived_softmax_row', 'loop.warp_row_softmax', at=[], integers=[2, 4], strings=['single'])
     session = session.lower('s106_archived_bmm_folds_0', 'loop.parallelize', at=[8], integers=[788, 256])
     session = session.lower('s106_archived_bmm_folds_1', 'loop.map_output_folds', at=[7], integers=[1576, 128])
     session = session.lower('s107_archived_elementwise', 'loop.parallelize', at=[11], integers=[197, 1024])
+    session = session.lower('s107_archived_elementwise', 'loop.vectorize', at=[18], integers=[4])
     session = session.lower('s108_archived_gemm_splitk_0', 'contraction.tf32_mma_gemm', at=[], integers=[56], strings=['small-64x64w2'], policy='a100-tf32-mma/v1')
     session = session.lower('s108_archived_gemm_splitk_1', 'loop.map_output_folds', at=[7], integers=[788, 256])
     session = session.lower('s112_archived_gemm_splitk', 'contraction.tf32_mma_gemm_epilogue', at=[], integers=[64], policy='a100-tf32-mma/v1')

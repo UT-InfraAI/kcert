@@ -301,10 +301,9 @@ class Phase4ExportAndLaunchTests(unittest.TestCase):
         producer, bias = mlp.stage_hints
         self.assertEqual(producer.notes["small_tn"]["tile_columns"], 128)
         self.assertEqual(bias.notes["tail"], [])
-        # Legacy unverified small_tn printer retired (#1706, 0 allowlisted printers):
-        # export still records the hint, while public lowering refuses the retired legacy route.
-        with self.assertRaises(Rejected):
-            apply_hints_or_auto_lower(mlp.open_session(target="h100@v0", executable=EXE), mlp)
+        # Proved WgmmaRnaDirectComposite small_tn lowering succeeds with async-sync-proved.
+        lowered_mlp = apply_hints_or_auto_lower(mlp.open_session(target="h100@v0", executable=EXE), mlp)
+        self.assertEqual(lowered_mlp.emission_assurance("s0_addmm_0")["label"], "async-sync-proved")
         with self.assertRaises(ValueError):
             export_l3_model(3, **{**opts, "target_profile": "a100@v0"})
         unsliced = export_l3_model(3, **opts)
@@ -312,8 +311,8 @@ class Phase4ExportAndLaunchTests(unittest.TestCase):
 
         projection = export_l3_model(31, stage_slice=(1, 2), **opts)
         self.assertEqual([h.stage_id for h in projection.stage_hints], ["s1_mm"])
-        with self.assertRaises(Rejected):
-            apply_hints_or_auto_lower(projection.open_session(target="h100@v0", executable=EXE), projection)
+        lowered_proj = apply_hints_or_auto_lower(projection.open_session(target="h100@v0", executable=EXE), projection)
+        self.assertEqual(lowered_proj.emission_assurance("s1_mm")["label"], "async-sync-proved")
 
         # #43's captured B is row-major. A caller can supply its transposed
         # physical [batch,N,K] layout without changing the aten.bmm operation.

@@ -28,7 +28,7 @@ For the unified scoreboard across all suites and targets, see [KernelBench resul
   - `default` / `strict`: PyTorch default (`matmul.allow_tf32=False`, `cudnn.allow_tf32=True` for L1/L2; strict FP32 `allow_tf32=False` for L3).
   - `tf32on` / `tf32` / `wgmma`: both `matmul.allow_tf32=True` and `cudnn.allow_tf32=True`.
 - **Full-shape coverage:** `92/100` Level 1 and `99/100` Level 2 problems are timed head-to-head at upstream KernelBench shapes (the remaining `8` L1 problems are small-witness or unmaterialized configs and `L2-015` has no materialized config); all `50/50` Level 3 models (`100` pipelines per target) run end-to-end.
-- **Verified-emission assurance:** `0` unverified emissions across all A100 and GH200 stages (including all `11,854` GH200 Level 3 stages recorded in `gh200_l3.json`), `0` CUDA errors, `0` poison-guard failures, `0` read-only buffer mutations, and `0` caller value-premise violations.
+- **Verified-emission assurance:** `0` unverified emissions across all A100 and GH200 stages (including all `11,819` GH200 Level 3 stages recorded in `gh200_l3.json`), `0` CUDA errors, `0` poison-guard failures, `0` read-only buffer mutations, and `0` caller value-premise violations.
 
 ## Quantization (`13/13`) & Micro (`3/3`) verification
 

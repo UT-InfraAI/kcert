@@ -31,7 +31,8 @@ def nhwc_conv_ok(g: Any, *, premised_only: bool = False) -> bool:
     oc_ok_base = g.oc in (32, 64, 128, 256)
     oc_ok_tiled = (stride_ok and g.oc >= 256 and g.oc % 128 == 0 and g.oc <= 4096)
     oc_ok_padded = (stride_ok and 4 <= g.oc <= 4096 and g.oc % 4 == 0)
-    if g.ic <= 0 or g.ic % 32 != 0 or not (oc_ok_base or oc_ok_tiled or oc_ok_padded):
+    ic_ok = g.ic > 0 and (g.ic % 32 == 0 or (g.ic % 16 == 0 and stride_ok))
+    if not ic_ok or not (oc_ok_base or oc_ok_tiled or oc_ok_padded):
         return False
     if premised_only and not (stride_ok and (g.oc in (32, 64, 128) or oc_ok_tiled or oc_ok_padded)):
         return False
@@ -480,6 +481,25 @@ def _select_splitk_tile(
     return tile_m, tile_oc, tot_256, sk_grid, splits
 
 
+def _align16_contract(contract: dict[str, Any], buffers: list[tuple[str, int]]) -> dict[str, Any]:
+    """Upgrade contract alignment to 16 bytes for every buffer whose element offset is a multiple of 4."""
+    out = dict(contract)
+    out["buffers"] = [
+        {**b, "alignment": 16} if (int(b["argument"]) < len(buffers) and int(buffers[int(b["argument"])][1]) % 4 == 0) else b
+        for b in contract.get("buffers", [])
+    ]
+    return out
+
+
+def _par_vec4_steps(site: int, total: int, block: int = 256) -> list[tuple[str, list[int], list[int], list[str]]]:
+    """Parallelize over 4-element packets then apply width-4 loop.vectorize (emits LDG.128 / STG.128)."""
+    grid = max(1, min(65535, math.ceil((total // 4) / block)))
+    return [
+        ("loop.parallelize", [site], [grid, block], []),
+        ("loop.vectorize", [site + 7], [4], []),
+    ]
+
+
 def nhwc_bias_tail_kernel(
     src: tuple[str, int],
     bias: tuple[str, int] | None,
@@ -495,25 +515,51 @@ def nhwc_bias_tail_kernel(
     block = 256
     grid = min(65535, math.ceil(total / block))
     has_relu = bool(tail and "relu" in tail)
+    vec4 = (
+        total % 4 == 0 and int(oc) % 4 == 0
+        and int(src[1]) % 4 == 0 and int(dst[1]) % 4 == 0
+        and (bias is None or int(bias[1]) % 4 == 0)
+    )
     if bias is not None:
         sig_args = f"%src: memref<{total}xf32>, %bias: memref<{oc}xf32>, %dst: memref<{total}xf32>, %count: index"
         sizes = [(total, "in"), (oc, "in"), (total, "out")]
+        bufs = [src, bias, dst]
         args = [("buffer", *src), ("buffer", *bias), ("buffer", *dst), ("integer", total)]
-        body_lines = [
-            f"        %c = arith.remui %i, %cOC : index",
-            f"        %x = memref.load %src[%i] : memref<{total}xf32>",
-            f"        %b = memref.load %bias[%c] : memref<{oc}xf32>",
-            f"        %v0 = arith.addf %x, %b : f32",
-        ]
-        consts = [
-            "      %zero = arith.constant 0 : index",
-            "      %one = arith.constant 1 : index",
-            f"      %cOC = arith.constant {oc} : index",
-        ]
-        loop_site = 3
+        if vec4:
+            consts = [
+                "      %zero = arith.constant 0 : index",
+                "      %one = arith.constant 1 : index",
+                "      %c4 = arith.constant 4 : index",
+                f"      %cOC4 = arith.constant {int(oc) // 4} : index",
+            ]
+            body_lines = [
+                "        %g4 = arith.divui %i, %c4 : index",
+                "        %l4 = arith.remui %i, %c4 : index",
+                "        %cp = arith.remui %g4, %cOC4 : index",
+                "        %cbase = arith.muli %cp, %c4 : index",
+                "        %c = arith.addi %cbase, %l4 : index",
+                f"        %x = memref.load %src[%i] : memref<{total}xf32>",
+                f"        %b = memref.load %bias[%c] : memref<{oc}xf32>",
+                "        %v0 = arith.addf %x, %b : f32",
+            ]
+            loop_site = 4
+        else:
+            body_lines = [
+                f"        %c = arith.remui %i, %cOC : index",
+                f"        %x = memref.load %src[%i] : memref<{total}xf32>",
+                f"        %b = memref.load %bias[%c] : memref<{oc}xf32>",
+                f"        %v0 = arith.addf %x, %b : f32",
+            ]
+            consts = [
+                "      %zero = arith.constant 0 : index",
+                "      %one = arith.constant 1 : index",
+                f"      %cOC = arith.constant {oc} : index",
+            ]
+            loop_site = 3
     else:
         sig_args = f"%src: memref<{total}xf32>, %dst: memref<{total}xf32>, %count: index"
         sizes = [(total, "in"), (total, "out")]
+        bufs = [src, dst]
         args = [("buffer", *src), ("buffer", *dst), ("integer", total)]
         body_lines = [
             f"        %v0 = memref.load %src[%i] : memref<{total}xf32>",
@@ -545,13 +591,19 @@ def nhwc_bias_tail_kernel(
         "  }\n"
         "}\n"
     ).encode()
-    steps = [("loop.parallelize", [loop_site], [grid, block], [])]
-    if total % 4 == 0 and int(oc) % 4 == 0 and bias is None:
-        steps = [("loop.vectorize", [loop_site], [4], []), ("loop.parallelize", [loop_site], [min(65535, math.ceil((total // 4) / block)), block], [])]
+    contract = fc.flat_contract(sizes, total)
+    if vec4:
+        contract = _align16_contract(contract, bufs)
+        if bias is None:
+            steps = [("loop.vectorize", [loop_site], [4], []), ("loop.parallelize", [loop_site], [max(1, min(65535, math.ceil((total // 4) / block))), block], [])]
+        else:
+            steps = _par_vec4_steps(loop_site, total, block)
+    else:
+        steps = [("loop.parallelize", [loop_site], [grid, block], [])]
     return fc.kernel(
         "nhwc_bias_tail",
         source,
-        fc.flat_contract(sizes, total),
+        contract,
         fc.flat_witness(sizes),
         steps,
         args,
@@ -637,11 +689,13 @@ def nhwc_conv_kernels(
         extra_ws[w_ws] = g.weights
         w_buf = (w_ws, 0)
     out_pixels = int(g.batch * g.out[0] * g.out[1])
-    nst = g.kernel[0] * g.kernel[1] * (g.ic // 32)
+    ch = 32 if g.ic % 32 == 0 else 16
+    nst = g.kernel[0] * g.kernel[1] * (g.ic // ch)
     is_strided = tuple(g.stride) != (1, 1)
+    ic_mod16 = (g.ic % 32 != 0)
     tile_m, tile_oc, tot_tiles, sk_grid, splits = _select_splitk_tile(out_pixels, oc_eff, nst, force_tile_m64=is_strided)
     n_oc = oc_eff // tile_oc
-    want_splitk = (variant == "conv-premised" and (oc_padded or splits >= 2 or n_oc >= 2 or tile_m == 64 or is_strided))
+    want_splitk = (variant == "conv-premised" and (oc_padded or splits >= 2 or n_oc >= 2 or tile_m == 64 or is_strided or ic_mod16))
     split_bias_tail = bool(oc_padded or (want_splitk and (g.bias or tail)))
     conv_has_bias = bool(g.bias) and not split_bias_tail
     conv_tail = None if split_bias_tail else tail
@@ -662,7 +716,7 @@ def nhwc_conv_kernels(
     args += [("buffer", *conv_out), ("integer", full.rows)]
     if not (variant == "conv-premised" and not conv_has_bias and not conv_tail):
         splits = 1
-    use_splitk_emitter = (variant == "conv-premised" and not conv_has_bias and not conv_tail and (oc_padded or splits >= 2 or n_oc >= 2 or tile_m == 64 or is_strided))
+    use_splitk_emitter = (variant == "conv-premised" and not conv_has_bias and not conv_tail and (oc_padded or splits >= 2 or n_oc >= 2 or tile_m == 64 or is_strided or ic_mod16))
     contract = conv_workload.contract(sig)
     notes: dict[str, Any] = {**g.notes(), "variant": variant, "grid": grid, "nhwc_out": True, "tail": list(conv_tail or [])}
     steps: list[tuple[Any, ...]] = [(l1_wgmma_conv.PASS, [], [grid], [variant])]
@@ -749,11 +803,24 @@ def nhwc_im2col_kernel(
     grid = min(65535, math.ceil(out_total / block))
 
     body = fc.Body()
-    cast, i = _narrow_index(narrow)
-    lines = cast + [
-        f"%ic = arith.remui {i}, {body.index(ic)} : index",
-        f"%r0 = arith.divui {i}, {body.index(ic)} : index",
-    ]
+    vec4 = (
+        ic % 4 == 0 and out_total % 4 == 0
+        and int(x_nhwc[1]) % 4 == 0 and int(col_nhwc[1]) % 4 == 0
+    )
+    if vec4:
+        lines = [
+            f"%g4 = arith.divui %i, {body.index(4)} : index",
+            f"%l4 = arith.remui %i, {body.index(4)} : index",
+            f"%cp = arith.remui %g4, {body.index(ic // 4)} : index",
+            f"%cbase = arith.muli %cp, {body.index(4)} : index",
+            f"%r0 = arith.divui %g4, {body.index(ic // 4)} : index",
+        ]
+    else:
+        cast, i = _narrow_index(narrow)
+        lines = cast + [
+            f"%ic = arith.remui {i}, {body.index(ic)} : index",
+            f"%r0 = arith.divui {i}, {body.index(ic)} : index",
+        ]
     if kh == 1 and kw == 1:
         lines += [
             f"%ox = arith.remui %r0, {body.index(ow)} : index",
@@ -815,7 +882,11 @@ def nhwc_im2col_kernel(
         f"%bhw = arith.muli %bhi, {body.index(w)} : index",
         "%pix = arith.addi %bhw, %ix : index",
         f"%pc = arith.muli %pix, {body.index(ic)} : index",
-        "%addr = arith.addi %pc, %ic : index",
+        *(
+            ["%pbase = arith.addi %pc, %cbase : index", "%addr = arith.addi %pbase, %l4 : index"]
+            if vec4 else
+            ["%addr = arith.addi %pc, %ic : index"]
+        ),
         f"%ld = memref.load %x[%addr] : memref<{in_total}xf32>",
         f"%v = arith.select %in_b, %ld, {body.f32(0)} : f32",
         f"memref.store %v, %col[%i] : memref<{out_total}xf32>",
@@ -831,12 +902,18 @@ def nhwc_im2col_kernel(
         + fc.FOOTER
     )
     sizes = [(in_total, "in"), (out_total, "out")]
+    contract = fc.flat_contract(sizes, out_total)
+    if vec4:
+        contract = _align16_contract(contract, [x_nhwc, col_nhwc])
+        steps = _par_vec4_steps(len(root), out_total, block)
+    else:
+        steps = [("loop.parallelize", [len(root)], [grid, block], [])]
     return fc.kernel(
         "nhwc_im2col",
         source.encode(),
-        fc.flat_contract(sizes, out_total),
+        contract,
         fc.flat_witness(sizes),
-        [("loop.parallelize", [len(root)], [grid, block], [])],
+        steps,
         [("buffer", *x_nhwc), ("buffer", *col_nhwc), ("integer", out_total)],
         {"nhwc_im2col": True},
     )
@@ -866,19 +943,40 @@ def nhwc_im2col_pad32_kernel(
     grid = min(65535, math.ceil(out_total / block))
 
     body = fc.Body()
-    cast, i = _narrow_index(True)
-    lines = cast + [
-        f"%k = arith.remui {i}, {body.index(k_pad)} : index",
-        f"%pix = arith.divui {i}, {body.index(k_pad)} : index",
-        f"%k_ok = arith.cmpi ult, %k, {body.index(k_raw)} : index",
-        f"%kc = arith.remui %k, {body.index(k_raw)} : index",
-        f"%ic = arith.remui %kc, {body.index(ic)} : index",
-        f"%r0 = arith.divui %kc, {body.index(ic)} : index",
-    ]
+    vec4 = (
+        ic % 4 == 0 and k_pad % 4 == 0 and k_raw % 4 == 0 and out_total % 4 == 0
+        and int(x_nhwc[1]) % 4 == 0 and int(col_nhwc[1]) % 4 == 0
+    )
+    if vec4:
+        lines = [
+            f"%g4 = arith.divui %i, {body.index(4)} : index",
+            f"%l4 = arith.remui %i, {body.index(4)} : index",
+            f"%k4 = arith.remui %g4, {body.index(k_pad // 4)} : index",
+            f"%pix = arith.divui %g4, {body.index(k_pad // 4)} : index",
+            f"%k_ok = arith.cmpi ult, %k4, {body.index(k_raw // 4)} : index",
+            f"%kc4 = arith.remui %k4, {body.index(k_raw // 4)} : index",
+            f"%cp = arith.remui %kc4, {body.index(ic // 4)} : index",
+            f"%cbase = arith.muli %cp, {body.index(4)} : index",
+            f"%r0 = arith.divui %kc4, {body.index(ic // 4)} : index",
+        ]
+    else:
+        cast, i = _narrow_index(True)
+        lines = cast + [
+            f"%k = arith.remui {i}, {body.index(k_pad)} : index",
+            f"%pix = arith.divui {i}, {body.index(k_pad)} : index",
+            f"%k_ok = arith.cmpi ult, %k, {body.index(k_raw)} : index",
+            f"%kc = arith.remui %k, {body.index(k_raw)} : index",
+            f"%ic = arith.remui %kc, {body.index(ic)} : index",
+            f"%r0 = arith.divui %kc, {body.index(ic)} : index",
+        ]
     if kh == 1 and kw == 1 and sh == 1 and sw == 1 and ph == 0 and pw == 0:
         lines += [
             f"%pc = arith.muli %pix, {body.index(ic)} : index",
-            "%addr = arith.addi %pc, %ic : index",
+            *(
+                ["%pbase = arith.addi %pc, %cbase : index", "%addr = arith.addi %pbase, %l4 : index"]
+                if vec4 else
+                ["%addr = arith.addi %pc, %ic : index"]
+            ),
             f"%ld = memref.load %x[%addr] : memref<{in_total}xf32>",
             f"%v = arith.select %k_ok, %ld, {body.f32(0)} : f32",
             f"memref.store %v, %col[%i] : memref<{out_total}xf32>",
@@ -932,7 +1030,11 @@ def nhwc_im2col_pad32_kernel(
             f"%bhw = arith.muli %bhi, {body.index(w)} : index",
             "%in_pix = arith.addi %bhw, %ix : index",
             f"%pc = arith.muli %in_pix, {body.index(ic)} : index",
-            "%addr = arith.addi %pc, %ic : index",
+            *(
+                ["%pbase = arith.addi %pc, %cbase : index", "%addr = arith.addi %pbase, %l4 : index"]
+                if vec4 else
+                ["%addr = arith.addi %pc, %ic : index"]
+            ),
             f"%ld = memref.load %x[%addr] : memref<{in_total}xf32>",
             f"%v = arith.select %in_b, %ld, {body.f32(0)} : f32",
             f"memref.store %v, %col[%i] : memref<{out_total}xf32>",
@@ -948,12 +1050,18 @@ def nhwc_im2col_pad32_kernel(
         + fc.FOOTER
     )
     sizes = [(in_total, "in"), (out_total, "out")]
+    contract = fc.flat_contract(sizes, out_total)
+    if vec4:
+        contract = _align16_contract(contract, [x_nhwc, col_nhwc])
+        steps = _par_vec4_steps(len(root), out_total, block)
+    else:
+        steps = [("loop.parallelize", [len(root)], [grid, block], [])]
     return fc.kernel(
         "nhwc_im2col_pad32",
         source.encode(),
-        fc.flat_contract(sizes, out_total),
+        contract,
         fc.flat_witness(sizes),
-        [("loop.parallelize", [len(root)], [grid, block], [])],
+        steps,
         [("buffer", *x_nhwc), ("buffer", *col_nhwc), ("integer", out_total)],
         {"nhwc_im2col": True, "k_pad": k_pad},
     )
@@ -1348,23 +1456,47 @@ def nhwc_depthwise_kernels(
     pairs = b.index((ow + 1) // 2)
     channels = b.index(g.oc)
     two = b.index(2)
-    body = [
-        f"%chan = arith.remui %i, {channels} : index",
-        f"%pix = arith.divui %i, {channels} : index",
-        f"%x = arith.remui %pix, {width} : index",
-        f"%row = arith.divui %pix, {width} : index",
-        f"%rowbase = arith.muli %row, {pairs} : index",
-        f"%pair = arith.divui %x, {two} : index",
-        "%site = arith.addi %rowbase, %pair : index",
-        f"%base = arith.muli %site, {channels} : index",
-        "%addr = arith.addi %base, %chan : index",
-        f"%side = arith.remui %x, {two} : index",
-        "%left = arith.cmpi eq, %side, %zero : index",
-        f"%a = memref.load %even[%addr] : memref<{count}xf32>",
-        f"%b = memref.load %odd[%addr] : memref<{count}xf32>",
-        "%value = arith.select %left, %a, %b : f32",
-        f"memref.store %value, %out[%i] : memref<{g.outputs}xf32>",
-    ]
+    u_vec4 = (g.oc % 4 == 0 and g.outputs % 4 == 0 and int(out_nhwc[1]) % 4 == 0)
+    if u_vec4:
+        body = [
+            f"%g4 = arith.divui %i, {b.index(4)} : index",
+            f"%l4 = arith.remui %i, {b.index(4)} : index",
+            f"%cp = arith.remui %g4, {b.index(g.oc // 4)} : index",
+            f"%cbase = arith.muli %cp, {b.index(4)} : index",
+            f"%pix = arith.divui %g4, {b.index(g.oc // 4)} : index",
+            f"%x = arith.remui %pix, {width} : index",
+            f"%row = arith.divui %pix, {width} : index",
+            f"%rowbase = arith.muli %row, {pairs} : index",
+            f"%pair = arith.divui %x, {two} : index",
+            "%site = arith.addi %rowbase, %pair : index",
+            f"%base = arith.muli %site, {channels} : index",
+            "%pbase = arith.addi %base, %cbase : index",
+            "%addr = arith.addi %pbase, %l4 : index",
+            f"%side = arith.remui %x, {two} : index",
+            "%left = arith.cmpi eq, %side, %zero : index",
+            f"%a = memref.load %even[%addr] : memref<{count}xf32>",
+            f"%b = memref.load %odd[%addr] : memref<{count}xf32>",
+            "%value = arith.select %left, %a, %b : f32",
+            f"memref.store %value, %out[%i] : memref<{g.outputs}xf32>",
+        ]
+    else:
+        body = [
+            f"%chan = arith.remui %i, {channels} : index",
+            f"%pix = arith.divui %i, {channels} : index",
+            f"%x = arith.remui %pix, {width} : index",
+            f"%row = arith.divui %pix, {width} : index",
+            f"%rowbase = arith.muli %row, {pairs} : index",
+            f"%pair = arith.divui %x, {two} : index",
+            "%site = arith.addi %rowbase, %pair : index",
+            f"%base = arith.muli %site, {channels} : index",
+            "%addr = arith.addi %base, %chan : index",
+            f"%side = arith.remui %x, {two} : index",
+            "%left = arith.cmpi eq, %side, %zero : index",
+            f"%a = memref.load %even[%addr] : memref<{count}xf32>",
+            f"%b = memref.load %odd[%addr] : memref<{count}xf32>",
+            "%value = arith.select %left, %a, %b : f32",
+            f"memref.store %value, %out[%i] : memref<{g.outputs}xf32>",
+        ]
     usrc = (
         fc.HEADER
         + f"    gpu.func @unpack_pairs_nhwc(%even: memref<{count}xf32>, %odd: memref<{count}xf32>, "
@@ -1376,12 +1508,18 @@ def nhwc_depthwise_kernels(
         + fc.FOOTER
     )
     usizes = [(count, "in"), (count, "in"), (g.outputs, "out")]
-    uargs = [("buffer", *buf) for buf in (even, odd, out_nhwc)] + [("integer", g.outputs)]
-    usteps = [("loop.parallelize", [len(b.root())], [min(65535, math.ceil(g.outputs / 256)), 256], [])]
+    ubufs = [even, odd, out_nhwc]
+    uargs = [("buffer", *buf) for buf in ubufs] + [("integer", g.outputs)]
+    ucontract = fc.flat_contract(usizes, g.outputs)
+    if u_vec4:
+        ucontract = _align16_contract(ucontract, ubufs)
+        usteps = _par_vec4_steps(len(b.root()), g.outputs, 256)
+    else:
+        usteps = [("loop.parallelize", [len(b.root())], [min(65535, math.ceil(g.outputs / 256)), 256], [])]
     unpack = fc.kernel(
         "depthwise_unpack_nhwc",
         usrc.encode(),
-        fc.flat_contract(usizes, g.outputs),
+        ucontract,
         fc.flat_witness(usizes),
         usteps,
         uargs,
@@ -1413,18 +1551,35 @@ def nhwc_max_pool_kernel(info: dict[str, Any], x_nhwc: tuple[str, int], out_nhwc
     grid = min(65535, math.ceil(out_total / block))
 
     body = fc.Body()
-    cast, i = _narrow_index(narrow)
-    lines = cast + [
-        f"%ch = arith.remui {i}, {body.index(c)} : index",
-        f"%pix = arith.divui {i}, {body.index(c)} : index",
-        f"%ox = arith.remui %pix, {body.index(ow)} : index",
-        f"%r1 = arith.divui %pix, {body.index(ow)} : index",
-        f"%oy = arith.remui %r1, {body.index(oh)} : index",
-        f"%b = arith.divui %r1, {body.index(oh)} : index",
-        f"%b_h = arith.muli %b, {body.index(h)} : index",
-        f"%h0 = arith.muli %oy, {body.index(sh)} : index",
-        f"%w0 = arith.muli %ox, {body.index(sw)} : index",
-    ]
+    vec4 = (c % 4 == 0 and out_total % 4 == 0 and int(x_nhwc[1]) % 4 == 0 and int(out_nhwc[1]) % 4 == 0)
+    if vec4:
+        lines = [
+            f"%g4 = arith.divui %i, {body.index(4)} : index",
+            f"%l4 = arith.remui %i, {body.index(4)} : index",
+            f"%cp = arith.remui %g4, {body.index(c // 4)} : index",
+            f"%cbase = arith.muli %cp, {body.index(4)} : index",
+            f"%pix = arith.divui %g4, {body.index(c // 4)} : index",
+            f"%ox = arith.remui %pix, {body.index(ow)} : index",
+            f"%r1 = arith.divui %pix, {body.index(ow)} : index",
+            f"%oy = arith.remui %r1, {body.index(oh)} : index",
+            f"%b = arith.divui %r1, {body.index(oh)} : index",
+            f"%b_h = arith.muli %b, {body.index(h)} : index",
+            f"%h0 = arith.muli %oy, {body.index(sh)} : index",
+            f"%w0 = arith.muli %ox, {body.index(sw)} : index",
+        ]
+    else:
+        cast, i = _narrow_index(narrow)
+        lines = cast + [
+            f"%ch = arith.remui {i}, {body.index(c)} : index",
+            f"%pix = arith.divui {i}, {body.index(c)} : index",
+            f"%ox = arith.remui %pix, {body.index(ow)} : index",
+            f"%r1 = arith.divui %pix, {body.index(ow)} : index",
+            f"%oy = arith.remui %r1, {body.index(oh)} : index",
+            f"%b = arith.divui %r1, {body.index(oh)} : index",
+            f"%b_h = arith.muli %b, {body.index(h)} : index",
+            f"%h0 = arith.muli %oy, {body.index(sh)} : index",
+            f"%w0 = arith.muli %ox, {body.index(sw)} : index",
+        ]
     neg_inf = "%neg_inf"
     cur = neg_inf
     for dy in range(kh):
@@ -1468,7 +1623,12 @@ def nhwc_max_pool_kernel(info: dict[str, Any], x_nhwc: tuple[str, int], out_nhwc
                 f"%in_{tag} = arith.andi %iny_{dy}, %inx_{tag} : i1",
                 f"%p_{tag} = arith.addi %bhw_{dy}, %cx_{tag} : index",
                 f"%pc_{tag} = arith.muli %p_{tag}, {body.index(c)} : index",
-                f"%addr_{tag} = arith.addi %pc_{tag}, %ch : index",
+                *(
+                    [f"%pb_{tag} = arith.addi %pc_{tag}, %cbase : index",
+                     f"%addr_{tag} = arith.addi %pb_{tag}, %l4 : index"]
+                    if vec4 else
+                    [f"%addr_{tag} = arith.addi %pc_{tag}, %ch : index"]
+                ),
                 f"%ld_{tag} = memref.load %x[%addr_{tag}] : memref<{in_total}xf32>",
                 f"%v_{tag} = arith.select %in_{tag}, %ld_{tag}, {neg_inf} : f32",
             ]
@@ -1492,12 +1652,18 @@ def nhwc_max_pool_kernel(info: dict[str, Any], x_nhwc: tuple[str, int], out_nhwc
         + fc.FOOTER
     )
     sizes = [(in_total, "in"), (out_total, "out")]
+    contract = fc.flat_contract(sizes, out_total)
+    if vec4:
+        contract = _align16_contract(contract, [x_nhwc, out_nhwc])
+        steps = _par_vec4_steps(len(root), out_total, block)
+    else:
+        steps = [("loop.parallelize", [len(root)], [grid, block], [])]
     return fc.kernel(
         "nhwc_max_pool",
         source.encode(),
-        fc.flat_contract(sizes, out_total),
+        contract,
         fc.flat_witness(sizes),
-        [("loop.parallelize", [len(root)], [grid, block], [])],
+        steps,
         [("buffer", *x_nhwc), ("buffer", *out_nhwc), ("integer", out_total)],
         {"nhwc_pool": True},
     )
@@ -1522,11 +1688,23 @@ def nhwc_cat_kernels(
     grid = min(65535, math.ceil(out_total / block))
 
     body = fc.Body()
-    cast, i = _narrow_index(narrow)
-    lines = cast + [
-        f"%ch = arith.remui {i}, {body.index(c_tot)} : index",
-        f"%pix = arith.divui {i}, {body.index(c_tot)} : index",
-    ]
+    vec4 = (
+        out_total % 4 == 0 and all(cw % 4 == 0 for cw in widths)
+        and all(int(b[1]) % 4 == 0 for b in nhwc_inputs) and int(out_nhwc[1]) % 4 == 0
+    )
+    if vec4:
+        lines = [
+            f"%g4 = arith.divui %i, {body.index(4)} : index",
+            f"%l4 = arith.remui %i, {body.index(4)} : index",
+            f"%ch4 = arith.remui %g4, {body.index(c_tot // 4)} : index",
+            f"%pix = arith.divui %g4, {body.index(c_tot // 4)} : index",
+        ]
+    else:
+        cast, i = _narrow_index(narrow)
+        lines = cast + [
+            f"%ch = arith.remui {i}, {body.index(c_tot)} : index",
+            f"%pix = arith.divui {i}, {body.index(c_tot)} : index",
+        ]
     c_off = 0
     cur = body.f32(0)
     params = []
@@ -1537,31 +1715,58 @@ def nhwc_cat_kernels(
         params.append(f"%in_{idx}: memref<{in_total}xf32>")
         sizes.append((in_total, "in"))
         args.append(("buffer", *in_buf))
-        lo_c = body.index(c_off)
-        hi_c = body.index(c_off + cw)
-        cw_c = body.index(cw)
-        if c_off == 0:
+        if vec4:
+            lo4 = body.index(c_off // 4)
+            hi4 = body.index((c_off + cw) // 4)
+            cw4 = body.index(cw // 4)
+            if c_off == 0:
+                lines += [
+                    f"%in_b_{idx} = arith.cmpi ult, %ch4, {hi4} : index",
+                    f"%lc4_{idx} = arith.remui %ch4, {cw4} : index",
+                ]
+            else:
+                shift4 = ((cw // 4) - ((c_off // 4) % (cw // 4))) % (cw // 4)
+                lines += [
+                    f"%ge_{idx} = arith.cmpi uge, %ch4, {lo4} : index",
+                    f"%lt_{idx} = arith.cmpi ult, %ch4, {hi4} : index",
+                    f"%in_b_{idx} = arith.andi %ge_{idx}, %lt_{idx} : i1",
+                    f"%sh4_{idx} = arith.addi %ch4, {body.index(shift4)} : index",
+                    f"%lc4_{idx} = arith.remui %sh4_{idx}, {cw4} : index",
+                ]
             lines += [
-                f"%in_b_{idx} = arith.cmpi ult, %ch, {hi_c} : index",
-                f"%lc_{idx} = arith.remui %ch, {cw_c} : index",
+                f"%pb_{idx} = arith.muli %pix, {body.index(cw)} : index",
+                f"%lcb_{idx} = arith.muli %lc4_{idx}, {body.index(4)} : index",
+                f"%base_{idx} = arith.addi %pb_{idx}, %lcb_{idx} : index",
+                f"%addr_{idx} = arith.addi %base_{idx}, %l4 : index",
+                f"%v_{idx} = memref.load %in_{idx}[%addr_{idx}] : memref<{in_total}xf32>",
+                f"%cur_{idx} = arith.select %in_b_{idx}, %v_{idx}, {cur} : f32",
             ]
         else:
-            # Unsigned rotation keeps index non-negative without subtraction underflow:
-            # when c_off <= ch < c_off + cw, (ch + cw - c_off % cw) % cw == ch - c_off
-            shift = (cw - (c_off % cw)) % cw
+            lo_c = body.index(c_off)
+            hi_c = body.index(c_off + cw)
+            cw_c = body.index(cw)
+            if c_off == 0:
+                lines += [
+                    f"%in_b_{idx} = arith.cmpi ult, %ch, {hi_c} : index",
+                    f"%lc_{idx} = arith.remui %ch, {cw_c} : index",
+                ]
+            else:
+                # Unsigned rotation keeps index non-negative without subtraction underflow:
+                # when c_off <= ch < c_off + cw, (ch + cw - c_off % cw) % cw == ch - c_off
+                shift = (cw - (c_off % cw)) % cw
+                lines += [
+                    f"%ge_{idx} = arith.cmpi uge, %ch, {lo_c} : index",
+                    f"%lt_{idx} = arith.cmpi ult, %ch, {hi_c} : index",
+                    f"%in_b_{idx} = arith.andi %ge_{idx}, %lt_{idx} : i1",
+                    f"%sh_{idx} = arith.addi %ch, {body.index(shift)} : index",
+                    f"%lc_{idx} = arith.remui %sh_{idx}, {cw_c} : index",
+                ]
             lines += [
-                f"%ge_{idx} = arith.cmpi uge, %ch, {lo_c} : index",
-                f"%lt_{idx} = arith.cmpi ult, %ch, {hi_c} : index",
-                f"%in_b_{idx} = arith.andi %ge_{idx}, %lt_{idx} : i1",
-                f"%sh_{idx} = arith.addi %ch, {body.index(shift)} : index",
-                f"%lc_{idx} = arith.remui %sh_{idx}, {cw_c} : index",
+                f"%pb_{idx} = arith.muli %pix, {cw_c} : index",
+                f"%addr_{idx} = arith.addi %pb_{idx}, %lc_{idx} : index",
+                f"%v_{idx} = memref.load %in_{idx}[%addr_{idx}] : memref<{in_total}xf32>",
+                f"%cur_{idx} = arith.select %in_b_{idx}, %v_{idx}, {cur} : f32",
             ]
-        lines += [
-            f"%pb_{idx} = arith.muli %pix, {cw_c} : index",
-            f"%addr_{idx} = arith.addi %pb_{idx}, %lc_{idx} : index",
-            f"%v_{idx} = memref.load %in_{idx}[%addr_{idx}] : memref<{in_total}xf32>",
-            f"%cur_{idx} = arith.select %in_b_{idx}, %v_{idx}, {cur} : f32",
-        ]
         cur = f"%cur_{idx}"
         c_off += cw
     lines.append(f"memref.store {cur}, %dst[%i] : memref<{out_total}xf32>")
@@ -1578,13 +1783,19 @@ def nhwc_cat_kernels(
         + "      }\n"
         + fc.FOOTER
     )
+    contract = fc.flat_contract(sizes, out_total)
+    if vec4:
+        contract = _align16_contract(contract, list(nhwc_inputs) + [out_nhwc])
+        steps = _par_vec4_steps(len(root), out_total, block)
+    else:
+        steps = [("loop.parallelize", [len(root)], [grid, block], [])]
     return [
         fc.kernel(
             "nhwc_cat",
             source.encode(),
-            fc.flat_contract(sizes, out_total),
+            contract,
             fc.flat_witness(sizes),
-            [("loop.parallelize", [len(root)], [grid, block], [])],
+            steps,
             args + [("integer", out_total)],
             {"nhwc_cat": True},
         )
@@ -1690,7 +1901,13 @@ def a100_fused_epilogue_ok(g: Any) -> bool:
     return bool(g.bias) and g.oc >= 128
 
 
-def a100_conv_route(g: Any, *, resident: bool, recorded: dict[str, Any] | None = None) -> dict[str, Any] | None:
+def a100_conv_route(
+    g: Any,
+    *,
+    resident: bool,
+    recorded: dict[str, Any] | None = None,
+    force_nhwc: bool = False,
+) -> dict[str, Any] | None:
     """The A100 lowering of a 2D conv, from the guarded per-geometry timings of issue #1746: {'layout': 'nhwc', ...}
     for the TN GEMM, {'layout': 'nchw', ...} for the direct window kernel (which reads and writes NCHW), or None to
     keep the `recorded` plan. `resident`: the input is already NHWC; otherwise only inputs of
@@ -1707,7 +1924,7 @@ def a100_conv_route(g: Any, *, resident: bool, recorded: dict[str, Any] | None =
         return None
     pointwise = max(g.kernel) == 1
     compute_bound_nhwc = (not pointwise and max(g.kernel) <= 3 and g.oc >= 256 and g.terms >= 2000 and m * g.terms < (1 << 31))
-    if not pointwise and g.unit and m >= A100_DIRECT_PIXELS and not compute_bound_nhwc:
+    if not force_nhwc and not pointwise and g.unit and m >= A100_DIRECT_PIXELS and not compute_bound_nhwc:
         # im2col writes TAPS times the input: past small images the direct window kernel wins. A recorded plan that
         # already runs it in one launch was tuned per stage and stays.
         if not direct or (recorded and recorded["kind"] == "conv_tf32" and recorded.get("chunk", g.oc) == g.oc):
@@ -1715,7 +1932,7 @@ def a100_conv_route(g: Any, *, resident: bool, recorded: dict[str, Any] | None =
         pad = any(g.padding)
         return {"layout": "nchw", "pass": fc.NARROW_PASS if pad else "contraction.tf32_mma",
                 "grid": 432 if m >= 24000 or g.oc > 128 else 216}
-    if not resident and g.inputs > A100_CONVERT_WORDS and not compute_bound_nhwc:
+    if not force_nhwc and not resident and g.inputs > A100_CONVERT_WORDS and not compute_bound_nhwc:
         return None
     n = max(int(g.oc), A100_MIN_TILE)
     tiles = math.ceil(m / 128) * math.ceil(n / 128)
@@ -1743,7 +1960,7 @@ def a100_direct_conv_kernels(g: Any, info: dict[str, Any], x: tuple[str, int], o
 
 
 def _flat_kernel(name: str, body: Any, lines: list[str], sizes: list[tuple[str, int, str]], buffers: list[Any],
-                 total: int, notes: dict[str, Any], *, vector: bool = False, block: int = 256) -> Any:
+                 total: int, notes: dict[str, Any], *, vector: bool = False, par_vec4: bool = False, block: int = 256) -> Any:
     """One exact `scf.for %i` gather over `total` outputs, mapped by loop.parallelize (optionally four lanes wide)."""
     import family_conv as fc  # type: ignore
 
@@ -1760,10 +1977,17 @@ def _flat_kernel(name: str, body: Any, lines: list[str], sizes: list[tuple[str, 
     )
     roles = [(s, r) for _, s, r in sizes]
     site = [len(root)]
-    steps = [("loop.vectorize", site, [4], [])] if vector else []
-    grid = min(65535, math.ceil((total // 4 if vector else total) / block))
-    steps.append(("loop.parallelize", site, [grid, block], []))
     contract = fc.flat_contract(roles, total)
+    if par_vec4:
+        contract = _align16_contract(contract, buffers)
+        steps = _par_vec4_steps(len(root), total, block)
+    elif vector:
+        contract = _align16_contract(contract, buffers)
+        grid = max(1, min(65535, math.ceil((total // 4) / block)))
+        steps = [("loop.vectorize", site, [4], []), ("loop.parallelize", site, [grid, block], [])]
+    else:
+        grid = max(1, min(65535, math.ceil(total / block)))
+        steps = [("loop.parallelize", site, [grid, block], [])]
     return fc.kernel(name, source.encode(), contract, fc.flat_witness(roles), steps,
                      [("buffer", *b) for b in buffers] + [("integer", total)], notes)
 
@@ -1776,15 +2000,39 @@ def a100_nhwc_reduce_kernel(g: Any, rows: int, n: int, slices: int, ws: tuple[st
     body = fc.Body()
     total, oc = int(g.outputs), int(g.oc)
     n_ws = slices * rows * n
+    buffers = [ws] + ([bias] if bias is not None else [])
+    vec4 = (
+        total % 4 == 0 and oc % 4 == 0 and n % 4 == 0 and (rows * n) % 4 == 0
+        and all(int(b[1]) % 4 == 0 for b in buffers + [out])
+    )
     lines: list[str] = []
-    if n != oc or bias is not None:
-        lines.append(f"%c = arith.remui %i, {body.index(oc)} : index")
-    if n == oc:
-        src = "%i"
+    if vec4 and (n != oc or bias is not None):
+        lines += [
+            f"%g4 = arith.divui %i, {body.index(4)} : index",
+            f"%l4 = arith.remui %i, {body.index(4)} : index",
+            f"%cp = arith.remui %g4, {body.index(oc // 4)} : index",
+            f"%cbase = arith.muli %cp, {body.index(4)} : index",
+            "%c = arith.addi %cbase, %l4 : index",
+        ]
+        if n == oc:
+            src = "%i"
+        else:
+            lines += [
+                f"%pix = arith.divui %g4, {body.index(oc // 4)} : index",
+                f"%pn = arith.muli %pix, {body.index(n)} : index",
+                "%pbase = arith.addi %pn, %cbase : index",
+                "%src = arith.addi %pbase, %l4 : index",
+            ]
+            src = "%src"
     else:
-        lines += [f"%pix = arith.divui %i, {body.index(oc)} : index",
-                  f"%pn = arith.muli %pix, {body.index(n)} : index", "%src = arith.addi %pn, %c : index"]
-        src = "%src"
+        if n != oc or bias is not None:
+            lines.append(f"%c = arith.remui %i, {body.index(oc)} : index")
+        if n == oc:
+            src = "%i"
+        else:
+            lines += [f"%pix = arith.divui %i, {body.index(oc)} : index",
+                      f"%pn = arith.muli %pix, {body.index(n)} : index", "%src = arith.addi %pn, %c : index"]
+            src = "%src"
     lines.append(f"%v0 = memref.load %w[{src}] : memref<{n_ws}xf32>")
     value = "%v0"
     for s in range(1, slices):
@@ -1792,17 +2040,15 @@ def a100_nhwc_reduce_kernel(g: Any, rows: int, n: int, slices: int, ws: tuple[st
                   f"%v{s} = memref.load %w[%q{s}] : memref<{n_ws}xf32>", f"%s{s} = arith.addf {value}, %v{s} : f32"]
         value = f"%s{s}"
     sizes = [("w", n_ws, "in")]
-    buffers = [ws]
     if bias is not None:
         sizes.append(("bias", oc, "in"))
-        buffers.append(bias)
         lines += [f"%bv = memref.load %bias[%c] : memref<{oc}xf32>", f"%biased = arith.addf {value}, %bv : f32"]
         value = "%biased"
     more, value = fc.tail_lines(body, value, tail)
     lines += more + [f"memref.store {value}, %out[%i] : memref<{total}xf32>"]
     sizes.append(("out", total, "out"))
     return _flat_kernel("conv_nhwc_reduce", body, lines, sizes, buffers + [out], total,
-                        {**g.notes(), "slices": slices, "tail": list(tail)})
+                        {**g.notes(), "slices": slices, "tail": list(tail)}, par_vec4=vec4)
 
 
 def a100_nhwc_pad_kernel(g: Any, x: tuple[str, int], out: tuple[str, int]) -> Any:
@@ -1883,11 +2129,24 @@ def a100_krsc_kernel(g: Any, n: int, w: tuple[str, int], out: tuple[str, int]) -
 
     body = fc.Body()
     n_w, total, taps = int(g.weights), int(n * g.terms), int(g.taps)
-    cast, i = _narrow_index(True)
-    lines = cast + [
-        f"%c = arith.remui {i}, {body.index(g.ic)} : index", f"%r = arith.divui {i}, {body.index(g.ic)} : index",
-        f"%tap = arith.remui %r, {body.index(taps)} : index", f"%o = arith.divui %r, {body.index(taps)} : index",
-    ]
+    vec4 = (int(g.ic) % 4 == 0 and total % 4 == 0 and int(w[1]) % 4 == 0 and int(out[1]) % 4 == 0)
+    if vec4:
+        lines = [
+            f"%g4 = arith.divui %i, {body.index(4)} : index",
+            f"%l4 = arith.remui %i, {body.index(4)} : index",
+            f"%cp = arith.remui %g4, {body.index(int(g.ic) // 4)} : index",
+            f"%cbase = arith.muli %cp, {body.index(4)} : index",
+            "%c = arith.addi %cbase, %l4 : index",
+            f"%r = arith.divui %g4, {body.index(int(g.ic) // 4)} : index",
+            f"%tap = arith.remui %r, {body.index(taps)} : index",
+            f"%o = arith.divui %r, {body.index(taps)} : index",
+        ]
+    else:
+        cast, i = _narrow_index(True)
+        lines = cast + [
+            f"%c = arith.remui {i}, {body.index(g.ic)} : index", f"%r = arith.divui {i}, {body.index(g.ic)} : index",
+            f"%tap = arith.remui %r, {body.index(taps)} : index", f"%o = arith.divui %r, {body.index(taps)} : index",
+        ]
     channel = "%o"
     if n != g.oc:
         lines += [f"%live = arith.cmpi ult, %o, {body.index(g.oc)} : index",
@@ -1903,7 +2162,7 @@ def a100_krsc_kernel(g: Any, n: int, w: tuple[str, int], out: tuple[str, int]) -
         lines.append(f"%ws = arith.select %live, %wl, {body.f32(0)} : f32")
         value = "%ws"
     lines.append(f"memref.store {value}, %out[%i] : memref<{total}xf32>")
-    return _flat_kernel("conv_krsc", body, lines, [("w", n_w, "in"), ("out", total, "out")], [w, out], total, {"n": n})
+    return _flat_kernel("conv_krsc", body, lines, [("w", n_w, "in"), ("out", total, "out")], [w, out], total, {"n": n}, par_vec4=vec4)
 
 
 def a100_nhwc_conv_kernels(g: Any, info: dict[str, Any], x_nhwc: tuple[str, int], out_nhwc: tuple[str, int],
@@ -1928,13 +2187,8 @@ def a100_nhwc_conv_kernels(g: Any, info: dict[str, Any], x_nhwc: tuple[str, int]
         rows = m if slices == 1 else -(-m // 128) * 128
         a = (f"ws:conv-nhwc-col:{rows * k}", 0)
         ws[a[0]] = rows * k
-        x = x_nhwc
-        if g.padded:
-            hp, wp = g.padded_spatial
-            x = (f"ws:conv-nhwc-pad:{g.batch * hp * wp * g.ic}", 0)
-            ws[x[0]] = int(g.batch * hp * wp * g.ic)
-            ks.append(a100_nhwc_pad_kernel(g, x_nhwc, x))
-        ks.append(a100_nhwc_im2col_kernel(g, rows, x, a))
+        # Fused pad+im2col: 100% coalesced (and vec4 LDG.128/STG.128 when IC%4==0), eliminating separate pad launch.
+        ks.append(nhwc_im2col_kernel(g, x_nhwc, a, narrow=(int(g.ic) % 4 != 0), rows=rows))
     if tuple(g.kernel) != (1, 1) or n != g.oc:
         b = (f"ws:conv-nhwc-krsc:{n * k}", 0)
         ws[b[0]] = n * k
@@ -2006,21 +2260,48 @@ def a100_nhwc_tconv_kernels(info: dict[str, Any], x_nhwc: tuple[str, int],
         [("buffer", *x_nhwc), ("buffer", *b), ("buffer", *c), ("integer", m), ("integer", n), ("integer", ic)],
         {"m": m, "n": n, "k": ic, "grid": grid, "required_schedule": True}, policy=fc.TF32_POLICY)
     body = fc.Body()
-    cast, i = _narrow_index(True)
-    lines = cast + [
-        f"%o = arith.remui {i}, {body.index(oc)} : index", f"%r0 = arith.divui {i}, {body.index(oc)} : index",
-        f"%ox = arith.remui %r0, {body.index(w * kw)} : index", f"%r1 = arith.divui %r0, {body.index(w * kw)} : index",
-        f"%oy = arith.remui %r1, {body.index(h * kh)} : index", f"%r2 = arith.divui %r1, {body.index(h * kh)} : index",
-        f"%b = arith.remui %r2, {body.index(batch)} : index",
-        f"%x = arith.divui %ox, {body.index(kw)} : index", f"%tx = arith.remui %ox, {body.index(kw)} : index",
-        f"%y = arith.divui %oy, {body.index(kh)} : index", f"%ty = arith.remui %oy, {body.index(kh)} : index",
-        f"%bh = arith.muli %b, {body.index(h)} : index", "%by = arith.addi %bh, %y : index",
-        f"%yw = arith.muli %by, {body.index(w)} : index", "%pix = arith.addi %yw, %x : index",
-        f"%pt = arith.muli %pix, {body.index(kh)} : index", "%pty = arith.addi %pt, %ty : index",
-        f"%pk = arith.muli %pty, {body.index(kw)} : index", "%ptx = arith.addi %pk, %tx : index",
-        f"%po = arith.muli %ptx, {body.index(oc)} : index", "%address = arith.addi %po, %o : index",
-        f"%v = memref.load %c[%address] : memref<{m * n}xf32>",
-    ]
+    g_vec4 = (
+        oc % 4 == 0 and (m * n) % 4 == 0 and int(out_nhwc[1]) % 4 == 0
+        and (not info["has_bias"] or int(info["bias"][1]) % 4 == 0)
+    )
+    if g_vec4:
+        lines = [
+            f"%g4 = arith.divui %i, {body.index(4)} : index",
+            f"%l4 = arith.remui %i, {body.index(4)} : index",
+            f"%cp = arith.remui %g4, {body.index(oc // 4)} : index",
+            f"%cbase = arith.muli %cp, {body.index(4)} : index",
+            "%o = arith.addi %cbase, %l4 : index",
+            f"%r0 = arith.divui %g4, {body.index(oc // 4)} : index",
+            f"%ox = arith.remui %r0, {body.index(w * kw)} : index", f"%r1 = arith.divui %r0, {body.index(w * kw)} : index",
+            f"%oy = arith.remui %r1, {body.index(h * kh)} : index", f"%r2 = arith.divui %r1, {body.index(h * kh)} : index",
+            f"%b = arith.remui %r2, {body.index(batch)} : index",
+            f"%x = arith.divui %ox, {body.index(kw)} : index", f"%tx = arith.remui %ox, {body.index(kw)} : index",
+            f"%y = arith.divui %oy, {body.index(kh)} : index", f"%ty = arith.remui %oy, {body.index(kh)} : index",
+            f"%bh = arith.muli %b, {body.index(h)} : index", "%by = arith.addi %bh, %y : index",
+            f"%yw = arith.muli %by, {body.index(w)} : index", "%pix = arith.addi %yw, %x : index",
+            f"%pt = arith.muli %pix, {body.index(kh)} : index", "%pty = arith.addi %pt, %ty : index",
+            f"%pk = arith.muli %pty, {body.index(kw)} : index", "%ptx = arith.addi %pk, %tx : index",
+            f"%po = arith.muli %ptx, {body.index(oc)} : index",
+            "%pbase = arith.addi %po, %cbase : index",
+            "%address = arith.addi %pbase, %l4 : index",
+            f"%v = memref.load %c[%address] : memref<{m * n}xf32>",
+        ]
+    else:
+        cast, i = _narrow_index(True)
+        lines = cast + [
+            f"%o = arith.remui {i}, {body.index(oc)} : index", f"%r0 = arith.divui {i}, {body.index(oc)} : index",
+            f"%ox = arith.remui %r0, {body.index(w * kw)} : index", f"%r1 = arith.divui %r0, {body.index(w * kw)} : index",
+            f"%oy = arith.remui %r1, {body.index(h * kh)} : index", f"%r2 = arith.divui %r1, {body.index(h * kh)} : index",
+            f"%b = arith.remui %r2, {body.index(batch)} : index",
+            f"%x = arith.divui %ox, {body.index(kw)} : index", f"%tx = arith.remui %ox, {body.index(kw)} : index",
+            f"%y = arith.divui %oy, {body.index(kh)} : index", f"%ty = arith.remui %oy, {body.index(kh)} : index",
+            f"%bh = arith.muli %b, {body.index(h)} : index", "%by = arith.addi %bh, %y : index",
+            f"%yw = arith.muli %by, {body.index(w)} : index", "%pix = arith.addi %yw, %x : index",
+            f"%pt = arith.muli %pix, {body.index(kh)} : index", "%pty = arith.addi %pt, %ty : index",
+            f"%pk = arith.muli %pty, {body.index(kw)} : index", "%ptx = arith.addi %pk, %tx : index",
+            f"%po = arith.muli %ptx, {body.index(oc)} : index", "%address = arith.addi %po, %o : index",
+            f"%v = memref.load %c[%address] : memref<{m * n}xf32>",
+        ]
     value, sizes, buffers = "%v", [("c", m * n, "in")], [c]
     if info["has_bias"]:
         lines += [f"%bv = memref.load %bias[%o] : memref<{oc}xf32>", "%biased = arith.addf %v, %bv : f32"]
@@ -2029,5 +2310,196 @@ def a100_nhwc_tconv_kernels(info: dict[str, Any], x_nhwc: tuple[str, int],
         buffers.append(info["bias"])
     lines.append(f"memref.store {value}, %out[%i] : memref<{m * n}xf32>")
     gather = _flat_kernel("tconv_nhwc_gather", body, lines, sizes + [("out", m * n, "out")], buffers + [out_nhwc], m * n,
-                          {"n": m * n})
+                          {"n": m * n}, par_vec4=g_vec4)
     return [weight, gemm, gather], {b[0]: n * ic, c[0]: m * n}
+
+
+def padded_m16_bmm_kernels(
+    info: dict[str, Any],
+    out: tuple[str, int],
+    tail: list[Any] | None = None,
+    *,
+    premised: bool = True,
+) -> tuple[list[Any], dict[str, int]]:
+    """Pad narrow-M GEMM (1 <= M < 16, B^T) to M=16, run `contraction.tf32_mma_bmm`, then slice+bias+tail."""
+    import family_bmm as _fbmm  # type: ignore
+    import family_conv as fc  # type: ignore
+
+    m, n, k = int(info["m"]), int(info["n"]), int(info["k"])
+    m_pad = 16
+    a_in, b_in = info["a"], info["b"]
+    bias = info.get("bias")
+    tail_list = list(tail or [])
+    a_ws = (f"ws:pad16-a:{m_pad * k}", 0)
+    c_ws = (f"ws:pad16-c:{m_pad * n}", 0)
+    in_total, pad_total = m * k, m_pad * k
+
+    # 1) Zero-pad A[m, k] -> Ap[16, k]
+    body = fc.Body()
+    a_vec4 = (k % 4 == 0 and int(a_in[1]) % 4 == 0)
+    if a_vec4:
+        lines = [
+            f"%g4 = arith.divui %i, {body.index(4)} : index",
+            f"%l4 = arith.remui %i, {body.index(4)} : index",
+            f"%row = arith.divui %g4, {body.index(k // 4)} : index",
+            f"%col4 = arith.remui %g4, {body.index(k // 4)} : index",
+            f"%cbase = arith.muli %col4, {body.index(4)} : index",
+            f"%live = arith.cmpi ult, %row, {body.index(m)} : index",
+            f"%r_cl = arith.remui %row, {body.index(m)} : index",
+            f"%rk = arith.muli %r_cl, {body.index(k)} : index",
+            "%pbase = arith.addi %rk, %cbase : index",
+            "%addr = arith.addi %pbase, %l4 : index",
+            f"%v = memref.load %a[%addr] : memref<{in_total}xf32>",
+            f"%s = arith.select %live, %v, {body.f32(0)} : f32",
+            f"memref.store %s, %ap[%i] : memref<{pad_total}xf32>",
+        ]
+    else:
+        lines = [
+            f"%row = arith.divui %i, {body.index(k)} : index",
+            f"%col = arith.remui %i, {body.index(k)} : index",
+            f"%live = arith.cmpi ult, %row, {body.index(m)} : index",
+            f"%r_cl = arith.remui %row, {body.index(m)} : index",
+            f"%rk = arith.muli %r_cl, {body.index(k)} : index",
+            "%addr = arith.addi %rk, %col : index",
+            f"%v = memref.load %a[%addr] : memref<{in_total}xf32>",
+            f"%s = arith.select %live, %v, {body.f32(0)} : f32",
+            f"memref.store %s, %ap[%i] : memref<{pad_total}xf32>",
+        ]
+    pad_k = _flat_kernel("gemm_pad16_a", body, lines, [("a", in_total, "in"), ("ap", pad_total, "out")],
+                         [a_in, a_ws], pad_total, {"m": m, "k": k}, par_vec4=a_vec4)
+
+    # 2) TF32 MMA BMM: [16, k] @ [n, k]^T -> [16, n]
+    binfo = {
+        "family": "bmm", "batches": 1, "m": m_pad, "batch_rows": 0, "n": n, "k": k,
+        "b_transposed": True, "a": a_ws, "b": b_in, "out": c_ws,
+    }
+    var = "premised" if premised else "guarded"
+    gemm_k = _fbmm.tf32_mma_bmm_kernel(binfo, {"variant": var, "schedule": "auto"}, c_ws)
+
+    # 3) Slice + optional bias + tail: Cp[0:m, 0:n] -> out[m, n]
+    body2 = fc.Body()
+    out_total = m * n
+    c_bufs = [c_ws] + ([bias] if bias is not None else []) + [out]
+    c_vec4 = (n % 4 == 0 and out_total % 4 == 0 and all(int(b[1]) % 4 == 0 for b in c_bufs))
+    lines2: list[str] = [f"%v0 = memref.load %cp[%i] : memref<{m_pad * n}xf32>"]
+    val = "%v0"
+    c_sizes = [("cp", m_pad * n, "in")]
+    if bias is not None:
+        c_sizes.append(("bias", n, "in"))
+        if c_vec4:
+            lines2 += [
+                f"%g4 = arith.divui %i, {body2.index(4)} : index",
+                f"%l4 = arith.remui %i, {body2.index(4)} : index",
+                f"%col4 = arith.remui %g4, {body2.index(n // 4)} : index",
+                f"%cbase = arith.muli %col4, {body2.index(4)} : index",
+                "%c = arith.addi %cbase, %l4 : index",
+                f"%bv = memref.load %bias[%c] : memref<{n}xf32>",
+                f"%biased = arith.addf {val}, %bv : f32",
+            ]
+        else:
+            lines2 += [
+                f"%c = arith.remui %i, {body2.index(n)} : index",
+                f"%bv = memref.load %bias[%c] : memref<{n}xf32>",
+                f"%biased = arith.addf {val}, %bv : f32",
+            ]
+        val = "%biased"
+    more, val = fc.tail_lines(body2, val, tail_list)
+    lines2 += more + [f"memref.store {val}, %out[%i] : memref<{out_total}xf32>"]
+    c_sizes.append(("out", out_total, "out"))
+    slice_k = _flat_kernel("gemm_pad16_slice", body2, lines2, c_sizes, c_bufs, out_total,
+                           {"m": m, "n": n, "tail": tail_list}, par_vec4=c_vec4)
+    return [pad_k, gemm_k, slice_k], {a_ws[0]: pad_total, c_ws[0]: m_pad * n}
+
+
+def grouped_1x1_bmm_kernels(
+    g: Any,
+    info: dict[str, Any],
+    out: tuple[str, int],
+    tail: list[Any] | None = None,
+    *,
+    premised: bool = True,
+) -> tuple[list[Any], dict[str, int]]:
+    """Lower grouped 1x1 conv (`[B, G*IC_g, P] @ [G*OC_g, IC_g]`) via `contraction.tf32_mma_bmm`
+    with zero weight duplication: pack `X -> [G, B*P, IC_g]`, BMM, unpack+bias+tail `-> [B, G*OC_g, P]`."""
+    import family_bmm as _fbmm  # type: ignore
+    import family_conv as fc  # type: ignore
+
+    b, grp = int(g.batch), int(g.groups)
+    ic_g, oc_g = int(g.ic) // grp, int(g.oc) // grp
+    p = int(g.out_plane)
+    x_in, w_in = info["a"], info["b"]
+    bias = info["bias"] if g.bias else None
+    tail_list = list(tail or [])
+    x_total = int(g.inputs)
+    y_total = int(g.outputs)
+    xt_ws = (f"ws:g1x1-xt:{x_total}", 0)
+    yt_ws = (f"ws:g1x1-yt:{y_total}", 0)
+
+    # 1) Transpose X[B, G, IC_g, P] -> Xt[G, B, P, IC_g]
+    bx = fc.Body()
+    cast, i = _narrow_index(True)
+    xlines = cast + [
+        f"%ic = arith.remui {i}, {bx.index(ic_g)} : index",
+        f"%r0 = arith.divui {i}, {bx.index(ic_g)} : index",
+        f"%p = arith.remui %r0, {bx.index(p)} : index",
+        f"%r1 = arith.divui %r0, {bx.index(p)} : index",
+        f"%bi = arith.remui %r1, {bx.index(b)} : index",
+        f"%gi = arith.divui %r1, {bx.index(b)} : index",
+        f"%bg = arith.muli %bi, {bx.index(grp)} : index",
+        "%bg1 = arith.addi %bg, %gi : index",
+        f"%bgi = arith.muli %bg1, {bx.index(ic_g)} : index",
+        "%bgic = arith.addi %bgi, %ic : index",
+        f"%bgicp = arith.muli %bgic, {bx.index(p)} : index",
+        "%addr = arith.addi %bgicp, %p : index",
+        f"%v = memref.load %x[%addr] : memref<{x_total}xf32>",
+        f"memref.store %v, %xt[%i] : memref<{x_total}xf32>",
+    ]
+    pack_k = _flat_kernel("g1x1_pack_x", bx, xlines, [("x", x_total, "in"), ("xt", x_total, "out")],
+                          [x_in, xt_ws], x_total, {"groups": grp})
+
+    # 2) Batched TF32 MMA: Xt[G, B*P, IC_g] @ W[G, OC_g, IC_g]^T -> Yt[G, B*P, OC_g]
+    binfo = {
+        "family": "bmm", "batches": grp, "m": grp * b * p, "batch_rows": b * p,
+        "n": oc_g, "k": ic_g, "b_transposed": True, "a": xt_ws, "b": w_in, "out": yt_ws,
+    }
+    var = "premised" if premised else "guarded"
+    gemm_k = _fbmm.tf32_mma_bmm_kernel(binfo, {"variant": var, "schedule": "auto"}, yt_ws)
+
+    # 3) Unpack + optional bias + tail: Yt[G, B, P, OC_g] -> out[B, G, OC_g, P]
+    by = fc.Body()
+    cast2, i2 = _narrow_index(True)
+    ylines = cast2 + [
+        f"%p = arith.remui {i2}, {by.index(p)} : index",
+        f"%r0 = arith.divui {i2}, {by.index(p)} : index",
+        f"%oc = arith.remui %r0, {by.index(oc_g)} : index",
+        f"%r1 = arith.divui %r0, {by.index(oc_g)} : index",
+        f"%gi = arith.remui %r1, {by.index(grp)} : index",
+        f"%bi = arith.divui %r1, {by.index(grp)} : index",
+        f"%gb = arith.muli %gi, {by.index(b)} : index",
+        "%gb1 = arith.addi %gb, %bi : index",
+        f"%gbp = arith.muli %gb1, {by.index(p)} : index",
+        "%gbp1 = arith.addi %gbp, %p : index",
+        f"%gbpo = arith.muli %gbp1, {by.index(oc_g)} : index",
+        "%addr = arith.addi %gbpo, %oc : index",
+        f"%v0 = memref.load %yt[%addr] : memref<{y_total}xf32>",
+    ]
+    val = "%v0"
+    ysizes = [("yt", y_total, "in")]
+    ybufs = [yt_ws]
+    if bias is not None:
+        ysizes.append(("bias", int(g.oc), "in"))
+        ybufs.append(bias)
+        ylines += [
+            f"%goc = arith.muli %gi, {by.index(oc_g)} : index",
+            "%ch = arith.addi %goc, %oc : index",
+            f"%bv = memref.load %bias[%ch] : memref<{int(g.oc)}xf32>",
+            f"%biased = arith.addf {val}, %bv : f32",
+        ]
+        val = "%biased"
+    more, val = fc.tail_lines(by, val, tail_list)
+    ylines += more + [f"memref.store {val}, %out[%i] : memref<{y_total}xf32>"]
+    ysizes.append(("out", y_total, "out"))
+    ybufs.append(out)
+    unpack_k = _flat_kernel("g1x1_unpack_y", by, ylines, ysizes, ybufs, y_total,
+                            {"groups": grp, "tail": tail_list})
+    return [pack_k, gemm_k, unpack_k], {xt_ws[0]: x_total, yt_ws[0]: y_total}

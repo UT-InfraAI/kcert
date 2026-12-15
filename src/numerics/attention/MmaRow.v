@@ -5,6 +5,7 @@ From Stdlib Require Import Reals.Reals ZArith.ZArith Lia Lra Psatz.
 From Flocq.Core Require Import Core.
 From Kcert.Spec.numerics Require Import FloatingExpInput PolicyOperations PolicyChains.
 From Kcert.Spec.problem Require Import ValuePremise.
+From Kcert.Spec.profiles.a100_v0 Require Import MmaTf32Numerics.
 From Kcert.Spec.profiles.h100_v0 Require Import MmaTf32Numerics.
 From Kcert.Analyses.attention Require Import SdpaSourceTemplate.
 From Kcert.Analyses.split_tf32 Require Import H100Tf32Profile.
@@ -54,4 +55,30 @@ Proof.
   ltac:(intros j J;destruct (F j J);split;[assumption|split;[assumption|rewrite Rminus_diag,Rabs_R0;lra]])) as [OF [_ Other]].
  fold fused staged in FF,SF,Error;fold staged ordered in OF,Other;split;[exact FF|split;[exact SF|split;[exact OF|split;[exact Error|]]]].
  apply Rabs_le_inv in Error,Other;apply Rabs_le;lra.
+Qed.
+
+(** The identical prefix-row guarantee under the A100 TF32 MMA device premise
+    [a100_mma_tf32_numerical_conformance] (sm_80). *)
+Theorem a100_sdpa_mma_prefix_row : forall native wide causal keys row d scale q k v dot,
+ (row<keys<=16384)%nat -> (d<=128)%nat -> (d mod 8=0)%nat -> sdpa_sscale_ok scale=true ->
+ let live:=sdpa_live_keys causal keys row in let power:=sdpa_input_power wide (Z.of_nat d) scale in
+ (forall j i,(j<live)%nat -> (i<d)%nat ->
+    value_premise_wordb power (q (row*d+i)%nat)=true /\ value_premise_wordb power (k (j*d+i)%nat)=true /\
+    normal_premise_wordb (q (row*d+i)%nat)=true /\ normal_premise_wordb (k (j*d+i)%nat)=true) ->
+ (forall j,(j<live)%nat -> value_premise_wordb 0 (v j)=true) ->
+ a100_mma_tf32_numerical_conformance native ->
+ (forall j,(j<live)%nat -> sdpa_mma_trace native (sdpa_mma_round q) (sdpa_mma_round k) d
+    (16*(row/16)) (8*(j/8)) (row mod 16) (j mod 8) (dot j)) ->
+ let strict j:=sdpa_postscale scale (policy_fma_chain (fun i=>q (row*d+i)%nat) (fun i=>k (j*d+i)%nat) d) in
+ let rounded j:=sdpa_postscale scale (dot j) in
+ let fused:=attention_output (sdpa_key_width live) rounded v (sdpa_tiles live) in
+ let staged:=policy_fma_chain (sdpa_safe_probability live strict) v live in
+ let ordered:=attention_output (sdpa_key_width live) strict v (sdpa_tiles live) in
+ policy_finite fused /\ policy_finite staged /\ policy_finite ordered /\
+ Rabs (fp32_word_real fused-fp32_word_real staged)<=27/1000 /\
+ Rabs (fp32_word_real fused-fp32_word_real ordered)<=332/10000.
+Proof.
+ intros native wide causal keys row d scale q k v dot H1 H2 H3 H4 live power H5 H6 Ha100 H7.
+ eapply sdpa_mma_prefix_row; try eassumption.
+ apply a100_implies_h100_mma_tf32_conformance; exact Ha100.
 Qed.

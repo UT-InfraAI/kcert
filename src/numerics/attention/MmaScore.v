@@ -3,8 +3,9 @@
     memory after source staging; a score tile has a fixed stride of 64. *)
 From Stdlib Require Import Lists.List Bool.Bool Arith.PeanoNat ZArith.ZArith Lia.
 From Kcert.Spec.ir Require Import FloatingBits FloatingNumericalBudget AccumulationBudget.
-From Kcert.Spec.target Require Import Tf32Numerics.
+From Kcert.Spec.target Require Import MmaEnvelope Tf32Numerics.
 From Kcert.Spec.machine Require Import Tf32MmaContraction.
+From Kcert.Spec.profiles.a100_v0 Require Import MmaTf32Numerics.
 From Kcert.Spec.profiles.h100_v0 Require Import MmaTf32Numerics.
 From Kcert.Analyses.tf32mma Require Import Tf32MmaLayout Tf32MmaChain Tf32MmaOutput Tf32MmaTerms.
 From Kcert.Analyses.split_tf32 Require Import H100Tf32Profile.
@@ -179,6 +180,46 @@ Proof.
    pose proof (Z.mul_le_mono_nonneg _ _ _ _ (Z.abs_nonneg _) Q (Z.abs_nonneg _) K) as P.
    assert (C:(2^149+2^139)*(2^149+2^139)<=2^298+2^291) by (vm_compute;discriminate);lia. }
  apply Bound;lia.
+Qed.
+
+Local Lemma mma_conformance_allowances_mono : forall spec p1 p2 native,
+ mma_inner_dimension p1 = mma_inner_dimension p2 ->
+ mma_denominator p1 = mma_denominator p2 ->
+ mma_flush_noise p1 = mma_flush_noise p2 ->
+ (mma_rounding_allowances p1 <= mma_rounding_allowances p2)%nat ->
+ mma_numerical_conformance spec p1 native ->
+ mma_numerical_conformance spec p2 native.
+Proof.
+ intros spec p1 p2 native Hdim Hden Hfl Hall H1 input actual Guard Run.
+ assert (HdecEq : decode_mma_dot spec p1 input = decode_mma_dot spec p2 input).
+ { unfold decode_mma_dot; rewrite Hdim; reflexivity. }
+ assert (HerrLe : forall n, 0 <= n -> mma_error p1 n <= mma_error p2 n).
+ { intros n Hn; unfold mma_error; rewrite Hden, Hfl.
+   apply accumulation_steps_monotone;
+     [exact Hall | apply mma_denominator_positive | apply mma_flush_noise_nonnegative | exact Hn]. }
+ assert (Guard1 : mma_guardb spec p1 input = true).
+ { unfold mma_guardb in *; rewrite HdecEq.
+   destruct (decode_mma_dot spec p2 input) as [d|]; [|discriminate].
+   apply Z.leb_le in Guard; apply Z.leb_le.
+   pose proof (HerrLe (mma_norm d) (mma_norm_nonnegative d)). lia. }
+ destruct (H1 input actual Guard1 Run) as [d [u [Hd [Hv [Hu He]]]]].
+ exists d, u. rewrite <- HdecEq.
+ pose proof (HerrLe (mma_norm d) (mma_norm_nonnegative d)).
+ split; [exact Hd | split; [exact Hv | split; [exact Hu | lia]]].
+Qed.
+
+(** The A100 TF32 MMA envelope (10 rounding allowances per instruction) is
+    strictly tighter than the H100 envelope (11 rounding allowances) with the
+    same inner dimension, denominator, and flush noise. Thus any native device
+    conforming to [a100_mma_tf32_numerical_conformance] automatically conforms
+    to [h100_mma_tf32_numerical_conformance]. *)
+Theorem a100_implies_h100_mma_tf32_conformance : forall native,
+ a100_mma_tf32_numerical_conformance native ->
+ h100_mma_tf32_numerical_conformance native.
+Proof.
+ intros native H.
+ eapply mma_conformance_allowances_mono with (p1 := a100_mma_tf32_envelope_parameters);
+   [reflexivity | reflexivity | reflexivity | cbn; lia | exact H].
 Qed.
 
 (** A 128-term dot consumes at most 16 native instructions. 176 H100

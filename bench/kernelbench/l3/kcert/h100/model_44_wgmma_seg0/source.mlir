@@ -1,5 +1,5 @@
 module attributes {kcert.schema = "kcert.program/v1"} {
-  func.func @pipeline(%s13: memref<50331648xf32>, %s0: memref<768xf32>, %s1: memref<768xf32>, %s14: memref<50331648xf32>, %s2: memref<1769472xf32>, %s3: memref<2304xf32>, %s18: memref<50331648xf32>, %s19: memref<50331648xf32>, %s12: memref<1048576xf32>, %s24: memref<268435456xf32>, %s25: memref<50331648xf32>, %s27: memref<50331648xf32>, %s4: memref<589824xf32>, %s5: memref<768xf32>, %s6: memref<768xf32>, %s7: memref<768xf32>, %s30: memref<50331648xf32>, %s8: memref<2359296xf32>, %s9: memref<3072xf32>, %s41: memref<201326592xf32>, %s10: memref<2359296xf32>, %s11: memref<768xf32>, %s43: memref<50331648xf32>) {
+  func.func @pipeline(%s13: memref<50331648xf32>, %s0: memref<768xf32>, %s1: memref<768xf32>, %s14: memref<50331648xf32>, %s2: memref<1769472xf32>, %s3: memref<2304xf32>, %s18: memref<50331648xf32>, %ws_bmm_bt_50331648_s5: memref<50331648xf32>, %s12: memref<1048576xf32>, %s24: memref<268435456xf32>, %s25: memref<50331648xf32>, %s27: memref<50331648xf32>, %s4: memref<589824xf32>, %s5: memref<768xf32>, %s6: memref<768xf32>, %s7: memref<768xf32>, %s30: memref<50331648xf32>, %s8: memref<2359296xf32>, %s9: memref<3072xf32>, %s41: memref<201326592xf32>, %s10: memref<2359296xf32>, %s11: memref<768xf32>, %s43: memref<50331648xf32>) {
     %c65536 = arith.constant 65536 : index
     %c2304 = arith.constant 2304 : index
     %c768 = arith.constant 768 : index
@@ -14,6 +14,7 @@ module attributes {kcert.schema = "kcert.program/v1"} {
     %c3072 = arith.constant 3072 : index
     %c201326592 = arith.constant 201326592 : index
     %s17 = memref.alloc() : memref<150994944xf32>
+    %s19 = memref.alloc() : memref<50331648xf32>
     %s20 = memref.alloc() : memref<268435456xf32>
     %s22 = memref.alloc() : memref<262144xi8>
     %s21 = memref.alloc() : memref<268435456xf32>
@@ -26,6 +27,7 @@ module attributes {kcert.schema = "kcert.program/v1"} {
     %s35 = memref.alloc() : memref<201326592xf32>
     %s37 = memref.alloc() : memref<201326592xf32>
     %s39 = memref.alloc() : memref<201326592xf32>
+    %ws_direct_rne_out_50331648_s27 = memref.alloc() : memref<50331648xf32>
     %s42 = memref.alloc() : memref<50331648xf32>
     %sv_s17_0 = memref.subview %s17[%c0][150993408][1] : memref<150994944xf32> to memref<150993408xf32, strided<[1], offset: ?>>
     %sv_s17_768 = memref.subview %s17[%c768][150993408][1] : memref<150994944xf32> to memref<150993408xf32, strided<[1], offset: ?>>
@@ -35,25 +37,27 @@ module attributes {kcert.schema = "kcert.program/v1"} {
     func.call @l3_addmm(%s14, %s2, %s17, %s3, %c65536, %c2304, %c768) {kcert.stage = "s2_addmm"} : (memref<50331648xf32>, memref<1769472xf32>, memref<150994944xf32>, memref<2304xf32>, index, index, index) -> ()
     func.call @tensor_op(%sv_s17_0, %s18, %c50331648) {kcert.stage = "s3_archived_elementwise"} : (memref<150993408xf32, strided<[1], offset: ?>>, memref<50331648xf32>, index) -> ()
     func.call @tensor_op_0(%sv_s17_768, %s19, %c50331648) {kcert.stage = "s4_archived_elementwise"} : (memref<150993408xf32, strided<[1], offset: ?>>, memref<50331648xf32>, index) -> ()
-    func.call @l3_bmm(%s18, %s19, %s20, %c524288, %c512, %c96) {kcert.stage = "s5_archived_bmm_single"} : (memref<50331648xf32>, memref<50331648xf32>, memref<268435456xf32>, index, index, index) -> ()
-    func.call @tensor_op_1(%sv_s12_0, %s22, %c262144) {kcert.stage = "s6_eq_Scalar"} : (memref<523776xf32, strided<[1], offset: ?>>, memref<262144xi8>, index) -> ()
-    func.call @tensor_op_2(%s20, %s21, %c268435456) {kcert.stage = "s7_mul_Tensor"} : (memref<268435456xf32>, memref<268435456xf32>, index) -> ()
-    func.call @tensor_op_3(%s21, %s22, %s23, %c268435456) {kcert.stage = "s8_masked_fill_Scalar"} : (memref<268435456xf32>, memref<262144xi8>, memref<268435456xf32>, index) -> ()
+    func.call @tensor_op_1(%s19, %ws_bmm_bt_50331648_s5, %c50331648) {kcert.stage = "s5_bmm_0"} : (memref<50331648xf32>, memref<50331648xf32>, index) -> ()
+    func.call @bmm(%s18, %ws_bmm_bt_50331648_s5, %s20, %c524288, %c512, %c96) {kcert.stage = "s5_bmm_1"} : (memref<50331648xf32>, memref<50331648xf32>, memref<268435456xf32>, index, index, index) -> ()
+    func.call @tensor_op_2(%sv_s12_0, %s22, %c262144) {kcert.stage = "s6_eq_Scalar"} : (memref<523776xf32, strided<[1], offset: ?>>, memref<262144xi8>, index) -> ()
+    func.call @tensor_op_3(%s20, %s21, %c268435456) {kcert.stage = "s7_mul_Tensor"} : (memref<268435456xf32>, memref<268435456xf32>, index) -> ()
+    func.call @tensor_op_4(%s21, %s22, %s23, %c268435456) {kcert.stage = "s8_masked_fill_Scalar"} : (memref<268435456xf32>, memref<262144xi8>, memref<268435456xf32>, index) -> ()
     func.call @softmax_row(%s23, %s24, %c524288) {kcert.stage = "s9_softmax"} : (memref<268435456xf32>, memref<268435456xf32>, index) -> ()
     func.call @tensor_op(%sv_s17_1536, %s25, %c50331648) {kcert.stage = "s11_archived_elementwise"} : (memref<150993408xf32, strided<[1], offset: ?>>, memref<50331648xf32>, index) -> ()
     func.call @l3_bmm_sub(%s24, %s25, %s26) {kcert.stage = "s12_archived_bmm_tf32_sub"} : (memref<268435456xf32>, memref<50331648xf32>, memref<50331648xf32>) -> ()
-    func.call @tensor_op_4(%s26, %s27, %c50331648) {kcert.stage = "s13_archived_elementwise"} : (memref<50331648xf32>, memref<50331648xf32>, index) -> ()
+    func.call @tensor_op_5(%s26, %s27, %c50331648) {kcert.stage = "s13_archived_elementwise"} : (memref<50331648xf32>, memref<50331648xf32>, index) -> ()
     func.call @l3_addmm_0(%s27, %s4, %s28, %s5, %c65536, %c768, %c768) {kcert.stage = "s14_addmm"} : (memref<50331648xf32>, memref<589824xf32>, memref<50331648xf32>, memref<768xf32>, index, index, index) -> ()
-    func.call @tensor_op_5(%s13, %s28, %s29, %c50331648) {kcert.stage = "s15_archived_elementwise"} : (memref<50331648xf32>, memref<50331648xf32>, memref<50331648xf32>, index) -> ()
+    func.call @tensor_op_6(%s13, %s28, %s29, %c50331648) {kcert.stage = "s15_archived_elementwise"} : (memref<50331648xf32>, memref<50331648xf32>, memref<50331648xf32>, index) -> ()
     func.call @layernorm_row(%s29, %s6, %s7, %s30, %c65536) {kcert.stage = "s16_archived_layernorm_row"} : (memref<50331648xf32>, memref<768xf32>, memref<768xf32>, memref<50331648xf32>, index) -> ()
     func.call @l3_addmm_1(%s30, %s8, %s33, %s9, %c65536, %c3072, %c768) {kcert.stage = "s18_addmm"} : (memref<50331648xf32>, memref<2359296xf32>, memref<201326592xf32>, memref<3072xf32>, index, index, index) -> ()
-    func.call @tensor_op_6(%s33, %s34, %c201326592) {kcert.stage = "s19_archived_elementwise"} : (memref<201326592xf32>, memref<201326592xf32>, index) -> ()
-    func.call @tensor_op_7(%s33, %s35, %c201326592) {kcert.stage = "s20_archived_elementwise"} : (memref<201326592xf32>, memref<201326592xf32>, index) -> ()
-    func.call @tensor_op_8(%s35, %s33, %s37, %c201326592) {kcert.stage = "s21_archived_elementwise"} : (memref<201326592xf32>, memref<201326592xf32>, memref<201326592xf32>, index) -> ()
-    func.call @tensor_op_9(%s37, %s39, %c201326592) {kcert.stage = "s23_archived_elementwise"} : (memref<201326592xf32>, memref<201326592xf32>, index) -> ()
-    func.call @tensor_op_10(%s39, %s34, %s41, %c201326592) {kcert.stage = "s25_archived_elementwise"} : (memref<201326592xf32>, memref<201326592xf32>, memref<201326592xf32>, index) -> ()
-    func.call @l3_addmm_2(%s41, %s10, %s42, %s11, %c65536, %c768, %c3072) {kcert.stage = "s27_addmm"} : (memref<201326592xf32>, memref<2359296xf32>, memref<50331648xf32>, memref<768xf32>, index, index, index) -> ()
-    func.call @tensor_op_5(%s29, %s42, %s43, %c50331648) {kcert.stage = "s28_archived_elementwise"} : (memref<50331648xf32>, memref<50331648xf32>, memref<50331648xf32>, index) -> ()
+    func.call @tensor_op_7(%s33, %s34, %c201326592) {kcert.stage = "s19_archived_elementwise"} : (memref<201326592xf32>, memref<201326592xf32>, index) -> ()
+    func.call @tensor_op_8(%s33, %s35, %c201326592) {kcert.stage = "s20_archived_elementwise"} : (memref<201326592xf32>, memref<201326592xf32>, index) -> ()
+    func.call @tensor_op_9(%s35, %s33, %s37, %c201326592) {kcert.stage = "s21_archived_elementwise"} : (memref<201326592xf32>, memref<201326592xf32>, memref<201326592xf32>, index) -> ()
+    func.call @tensor_op_10(%s37, %s39, %c201326592) {kcert.stage = "s23_archived_elementwise"} : (memref<201326592xf32>, memref<201326592xf32>, index) -> ()
+    func.call @tensor_op_11(%s39, %s34, %s41, %c201326592) {kcert.stage = "s25_archived_elementwise"} : (memref<201326592xf32>, memref<201326592xf32>, memref<201326592xf32>, index) -> ()
+    func.call @direct_rne_gemm(%s41, %s10, %ws_direct_rne_out_50331648_s27, %c65536, %c768, %c3072) {kcert.stage = "s27_addmm_0"} : (memref<201326592xf32>, memref<2359296xf32>, memref<50331648xf32>, index, index, index) -> ()
+    func.call @nhwc_bias_tail(%ws_direct_rne_out_50331648_s27, %s11, %s42, %c50331648) {kcert.stage = "s27_addmm_1"} : (memref<50331648xf32>, memref<768xf32>, memref<50331648xf32>, index) -> ()
+    func.call @tensor_op_6(%s29, %s42, %s43, %c50331648) {kcert.stage = "s28_archived_elementwise"} : (memref<50331648xf32>, memref<50331648xf32>, memref<50331648xf32>, index) -> ()
     return
   }
 
@@ -581,18 +585,40 @@ module attributes {kcert.schema = "kcert.program/v1"} {
     return
   }
 
-  func.func @l3_bmm(%a: memref<50331648xf32>, %b: memref<50331648xf32>, %c: memref<268435456xf32>, %active_m: index, %active_n: index, %active_k: index) attributes {known_grid_size = array<i32: 1, 1, 1>, known_block_size = array<i32: 1, 1, 1>} {
+  func.func @tensor_op_1(%buf0: memref<50331648xf32>, %buf1: memref<50331648xf32>, %count: index) {
+    %zero = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %c1 = arith.constant 1 : index
+    %c96 = arith.constant 96 : index
+    %c512 = arith.constant 512 : index
+    %c1024 = arith.constant 1024 : index
+    %c49152 = arith.constant 49152 : index
+    scf.for %i = %zero to %count step %one {
+      %a0_q2 = arith.addi %i, %zero : index
+      %a0_c2 = arith.remui %a0_q2, %c96 : index
+      %a0_t2 = arith.muli %a0_c2, %c512 : index
+      %a0_q1 = arith.divui %i, %c96 : index
+      %a0_c1 = arith.remui %a0_q1, %c512 : index
+      %a0_t1 = arith.muli %a0_c1, %c1 : index
+      %a0_q0 = arith.divui %i, %c49152 : index
+      %a0_c0 = arith.remui %a0_q0, %c1024 : index
+      %a0_t0 = arith.muli %a0_c0, %c49152 : index
+      %a0_s0 = arith.addi %a0_t2, %a0_t1 : index
+      %a0_s1 = arith.addi %a0_s0, %a0_t0 : index
+      %x0 = memref.load %buf0[%a0_s1] : memref<50331648xf32>
+      memref.store %x0, %buf1[%i] : memref<50331648xf32>
+    } {kcert.id = "elem"}
+    return
+  }
+
+  func.func @bmm(%a: memref<50331648xf32>, %b: memref<50331648xf32>, %c: memref<268435456xf32>, %active_m: index, %active_n: index, %active_k: index) attributes {known_grid_size = array<i32: 1, 1, 1>, known_block_size = array<i32: 1, 1, 1>} {
     %zero = arith.constant 0 : index
     %one = arith.constant 1 : index
     %k = arith.constant 96 : index
     %n = arith.constant 512 : index
+    %pb = arith.constant 96 : index
     %rb = arith.constant 512 : index
     %sb = arith.constant 49152 : index
-    %magnitude = arith.constant 2147483647 : i32
-    %infinity = arith.constant 2139095040 : i32
-    %half = arith.constant 4096 : i32
-    %keep = arith.constant -8192 : i32
-    %canonical = arith.constant 2143289344 : i32
     %initial = arith.constant 0.0 : f32
     scf.for %row = %zero to %active_m step %one {
       %bq = arith.divui %row, %rb : index
@@ -602,26 +628,12 @@ module attributes {kcert.schema = "kcert.program/v1"} {
       scf.for %column = %zero to %n step %one {
         %dot = scf.for %inner = %zero to %active_k step %one iter_args(%carry = %initial) -> (f32) {
           %a_index = arith.addi %a_base, %inner : index
-          %b_base = arith.muli %inner, %n : index
-          %b_in = arith.addi %b_base, %column : index
+          %b_base = arith.muli %column, %pb : index
+          %b_in = arith.addi %b_base, %inner : index
           %b_index = arith.addi %bbat, %b_in : index
           %av = memref.load %a[%a_index] : memref<50331648xf32>
           %bv = memref.load %b[%b_index] : memref<50331648xf32>
-          %arb = arith.bitcast %av : f32 to i32
-          %arm = arith.andi %arb, %magnitude : i32
-          %arn = arith.cmpi ugt, %arm, %infinity : i32
-          %ara = arith.addi %arb, %half : i32
-          %ark = arith.andi %ara, %keep : i32
-          %ars = arith.select %arn, %canonical, %ark : i32
-          %ar = arith.bitcast %ars : i32 to f32
-          %brb = arith.bitcast %bv : f32 to i32
-          %brm = arith.andi %brb, %magnitude : i32
-          %brn = arith.cmpi ugt, %brm, %infinity : i32
-          %bra = arith.addi %brb, %half : i32
-          %brk = arith.andi %bra, %keep : i32
-          %brs = arith.select %brn, %canonical, %brk : i32
-          %br = arith.bitcast %brs : i32 to f32
-          %next = math.fma %ar, %br, %carry : f32
+          %next = math.fma %av, %bv, %carry : f32
           scf.yield %next : f32
         } {kcert.id = "k"}
         %c_index = arith.addi %c_base, %column : index
@@ -631,7 +643,7 @@ module attributes {kcert.schema = "kcert.program/v1"} {
     return
   }
 
-  func.func @tensor_op_1(%buf0: memref<523776xf32, strided<[1], offset: ?>>, %buf1: memref<262144xi8>, %count: index) {
+  func.func @tensor_op_2(%buf0: memref<523776xf32, strided<[1], offset: ?>>, %buf1: memref<262144xi8>, %count: index) {
     %zero = arith.constant 0 : index
     %one = arith.constant 1 : index
     %c1 = arith.constant 1 : index
@@ -656,7 +668,7 @@ module attributes {kcert.schema = "kcert.program/v1"} {
     return
   }
 
-  func.func @tensor_op_2(%buf0: memref<268435456xf32>, %buf1: memref<268435456xf32>, %count: index) {
+  func.func @tensor_op_3(%buf0: memref<268435456xf32>, %buf1: memref<268435456xf32>, %count: index) {
     %zero = arith.constant 0 : index
     %one = arith.constant 1 : index
     %scalar = arith.constant 0x3DD105EC : f32
@@ -668,7 +680,7 @@ module attributes {kcert.schema = "kcert.program/v1"} {
     return
   }
 
-  func.func @tensor_op_3(%buf0: memref<268435456xf32>, %buf1: memref<262144xi8>, %buf2: memref<268435456xf32>, %count: index) {
+  func.func @tensor_op_4(%buf0: memref<268435456xf32>, %buf1: memref<262144xi8>, %buf2: memref<268435456xf32>, %count: index) {
     %zero = arith.constant 0 : index
     %one = arith.constant 1 : index
     %c1 = arith.constant 1 : index
@@ -2456,7 +2468,7 @@ module attributes {kcert.schema = "kcert.program/v1"} {
     return
   }
 
-  func.func @tensor_op_4(%buf0: memref<50331648xf32>, %buf1: memref<50331648xf32>, %count: index) {
+  func.func @tensor_op_5(%buf0: memref<50331648xf32>, %buf1: memref<50331648xf32>, %count: index) {
     %zero = arith.constant 0 : index
     %one = arith.constant 1 : index
     %c1 = arith.constant 1 : index
@@ -2518,7 +2530,7 @@ module attributes {kcert.schema = "kcert.program/v1"} {
     return
   }
 
-  func.func @tensor_op_5(%buf0: memref<50331648xf32>, %buf1: memref<50331648xf32>, %buf2: memref<50331648xf32>, %count: index) {
+  func.func @tensor_op_6(%buf0: memref<50331648xf32>, %buf1: memref<50331648xf32>, %buf2: memref<50331648xf32>, %count: index) {
     %zero = arith.constant 0 : index
     %one = arith.constant 1 : index
     scf.for %i = %zero to %count step %one {
@@ -2559,7 +2571,7 @@ module attributes {kcert.schema = "kcert.program/v1"} {
     return
   }
 
-  func.func @tensor_op_6(%buf0: memref<201326592xf32>, %buf1: memref<201326592xf32>, %count: index) {
+  func.func @tensor_op_7(%buf0: memref<201326592xf32>, %buf1: memref<201326592xf32>, %count: index) {
     %zero = arith.constant 0 : index
     %one = arith.constant 1 : index
     %scalar = arith.constant 0x3F000000 : f32
@@ -2571,7 +2583,7 @@ module attributes {kcert.schema = "kcert.program/v1"} {
     return
   }
 
-  func.func @tensor_op_7(%buf0: memref<201326592xf32>, %buf1: memref<201326592xf32>, %count: index) {
+  func.func @tensor_op_8(%buf0: memref<201326592xf32>, %buf1: memref<201326592xf32>, %count: index) {
     %zero = arith.constant 0 : index
     %one = arith.constant 1 : index
     scf.for %i = %zero to %count step %one {
@@ -2583,7 +2595,7 @@ module attributes {kcert.schema = "kcert.program/v1"} {
     return
   }
 
-  func.func @tensor_op_8(%buf0: memref<201326592xf32>, %buf1: memref<201326592xf32>, %buf2: memref<201326592xf32>, %count: index) {
+  func.func @tensor_op_9(%buf0: memref<201326592xf32>, %buf1: memref<201326592xf32>, %buf2: memref<201326592xf32>, %count: index) {
     %zero = arith.constant 0 : index
     %one = arith.constant 1 : index
     %scalar = arith.constant 0x3D372713 : f32
@@ -2598,7 +2610,7 @@ module attributes {kcert.schema = "kcert.program/v1"} {
     return
   }
 
-  func.func @tensor_op_9(%buf0: memref<201326592xf32>, %buf1: memref<201326592xf32>, %count: index) {
+  func.func @tensor_op_10(%buf0: memref<201326592xf32>, %buf1: memref<201326592xf32>, %count: index) {
     %zero = arith.constant 0 : index
     %one = arith.constant 1 : index
     %scalar = arith.constant 0x3F4C422A : f32
@@ -2625,7 +2637,7 @@ module attributes {kcert.schema = "kcert.program/v1"} {
     return
   }
 
-  func.func @tensor_op_10(%buf0: memref<201326592xf32>, %buf1: memref<201326592xf32>, %buf2: memref<201326592xf32>, %count: index) {
+  func.func @tensor_op_11(%buf0: memref<201326592xf32>, %buf1: memref<201326592xf32>, %buf2: memref<201326592xf32>, %count: index) {
     %zero = arith.constant 0 : index
     %one = arith.constant 1 : index
     %scalar = arith.constant 0x3F800000 : f32
@@ -2640,7 +2652,7 @@ module attributes {kcert.schema = "kcert.program/v1"} {
     return
   }
 
-  func.func @l3_addmm_2(%a: memref<201326592xf32>, %b: memref<2359296xf32>, %c: memref<50331648xf32>, %bias: memref<768xf32>, %active_m: index, %active_n: index, %active_k: index) attributes {known_grid_size = array<i32: 1, 1, 1>, known_block_size = array<i32: 1, 1, 1>} {
+  func.func @direct_rne_gemm(%a: memref<201326592xf32>, %b: memref<2359296xf32>, %c: memref<50331648xf32>, %active_m: index, %active_n: index, %active_k: index) attributes {known_grid_size = array<i32: 1, 1, 1>, known_block_size = array<i32: 1, 1, 1>} {
     %zero = arith.constant 0 : index
     %one = arith.constant 1 : index
     %k = arith.constant 3072 : index
@@ -2660,12 +2672,29 @@ module attributes {kcert.schema = "kcert.program/v1"} {
           %next = math.fma %av, %bv, %carry : f32
           scf.yield %next : f32
         } {kcert.id = "k"}
-        %e_b = memref.load %bias[%column] : memref<768xf32>
-        %e_v = arith.addf %dot, %e_b : f32
         %c_index = arith.addi %c_base, %column : index
-        memref.store %e_v, %c[%c_index] : memref<50331648xf32>
+        memref.store %dot, %c[%c_index] : memref<50331648xf32>
       } {kcert.id = "col"}
     } {kcert.id = "row"}
+    return
+  }
+
+  func.func @nhwc_bias_tail(%src: memref<50331648xf32>, %bias: memref<768xf32>, %dst: memref<50331648xf32>, %count: index) {
+    %zero = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %c4 = arith.constant 4 : index
+    %cOC4 = arith.constant 192 : index
+    scf.for %i = %zero to %count step %one {
+      %g4 = arith.divui %i, %c4 : index
+      %l4 = arith.remui %i, %c4 : index
+      %cp = arith.remui %g4, %cOC4 : index
+      %cbase = arith.muli %cp, %c4 : index
+      %c = arith.addi %cbase, %l4 : index
+      %x = memref.load %src[%i] : memref<50331648xf32>
+      %b = memref.load %bias[%c] : memref<768xf32>
+      %v0 = arith.addf %x, %b : f32
+      memref.store %v0, %dst[%i] : memref<50331648xf32>
+    } {kcert.id = "elem"}
     return
   }
 }

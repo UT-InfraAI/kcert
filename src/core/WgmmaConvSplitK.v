@@ -51,6 +51,8 @@ Definition wcs_tile_shape (s:tg_shape) (tile_oc:nat) : tg_shape :=
     tg_pad_d:=tg_pad_d s; tg_pad_h:=tg_pad_h s; tg_pad_w:=tg_pad_w s;
     tg_bias:=tg_bias s; tg_weight_flipped:=tg_weight_flipped s|}.
 
+Definition wcs_chunk (ic:nat) : nat := if Nat.eqb (ic mod 32) 0 then 32 else 16.
+
 Definition wcs_strided_im2col_ok (s:tg_shape) (ic sw:nat) : bool :=
   let sh:=tg_stride_h s in
   let kw:=(tg_kernel_w s / ic)%nat in let pw:=(tg_pad_w s / ic)%nat in
@@ -60,8 +62,21 @@ Definition wcs_strided_im2col_ok (s:tg_shape) (ic sw:nat) : bool :=
   Nat.eqb (tg_depth s) 1 && Nat.eqb (tg_kernel_d s) 1 && Nat.eqb (tg_pad_d s) 0 &&
   Nat.eqb (tg_in_channels s) 1 && Nat.eqb (tg_dilation_w s) 1 &&
   (1 <=? sw) && (sw <=? 8) && (1 <=? sh) && (sh <=? 8) &&
-  (0 <? ic) && Nat.eqb (ic mod 32) 0 &&
+  (0 <? ic) && Nat.eqb (ic mod 16) 0 &&
   Nat.eqb (tg_stride_w s) (sw * ic) &&
+  Nat.eqb (tg_width s mod ic) 0 && Nat.eqb (tg_kernel_w s mod ic) 0 && Nat.eqb (tg_pad_w s mod ic) 0 &&
+  (Nat.eqb oc 128 || Nat.eqb oc 64 || Nat.eqb oc 32) &&
+  Nat.leb (kw - 1) 15 && Nat.leb ((kh - 1) * dh) 15 && Nat.leb pw 15 && Nat.leb ph 15.
+
+Definition wcs_im2col16_ok (s:tg_shape) (ic:nat) : bool :=
+  let kw:=(tg_kernel_w s / ic)%nat in let pw:=(tg_pad_w s / ic)%nat in
+  let kh:=tg_kernel_h s in let ph:=tg_pad_h s in let dh:=tg_dilation_h s in
+  let oc:=tg_out_channels s in
+  negb (tg_bias s) && negb (tg_weight_flipped s) &&
+  Nat.eqb (tg_depth s) 1 && Nat.eqb (tg_kernel_d s) 1 && Nat.eqb (tg_pad_d s) 0 &&
+  Nat.eqb (tg_in_channels s) 1 && Nat.eqb (tg_stride_h s) 1 && Nat.eqb (tg_dilation_w s) 1 &&
+  (0 <? ic) && Nat.eqb (ic mod 16) 0 && negb (Nat.eqb (ic mod 32) 0) &&
+  Nat.eqb (tg_stride_w s) ic &&
   Nat.eqb (tg_width s mod ic) 0 && Nat.eqb (tg_kernel_w s mod ic) 0 && Nat.eqb (tg_pad_w s mod ic) 0 &&
   (Nat.eqb oc 128 || Nat.eqb oc 64 || Nat.eqb oc 32) &&
   Nat.leb (kw - 1) 15 && Nat.leb ((kh - 1) * dh) 15 && Nat.leb pw 15 && Nat.leb ph 15.
@@ -87,12 +102,14 @@ Definition wcs_source_plan target (component:source_pipeline_component target) (
             else oc in
           let s_tile:=wcs_tile_shape s tile_oc in
           let ic:=(tg_stride_w s / sw)%nat in
+          let ch_k:=wcs_chunk ic in
           let sh:=tg_stride_h s in
           let strided:=negb (Nat.eqb sw 1 && Nat.eqb sh 1) in
-          let nst:=(tg_kernel_h s * (tg_kernel_w s / 32))%nat in
+          let nst:=(tg_kernel_d s * tg_kernel_h s * (tg_kernel_w s / ch_k))%nat in
           let cap:=wci_capacity m in
           let shape_ok:=
             if strided then Nat.eqb tile_m 64 && wcs_strided_im2col_ok s_tile ic sw
+            else if Nat.eqb ch_k 16 then wcs_im2col16_ok s_tile ic
             else wc_shape_gateb s_tile && wc_im2colb s_tile && negb (wc_storesb s_tile) in
           if tg_origin_matchesb original recipe &&
              nth (tgr_output_position recipe) (native_noalias_mask (map snd params) schema) false &&
@@ -218,11 +235,12 @@ Definition wcs_partials_maps (plan:wcs_plan) : list wc_tma_map :=
   let conv:=wcs_conv plan in
   let s:=wcp_shape conv in
   let sw:=wcs_sw plan in let sh:=tg_stride_h s in
+  let ic:=wcs_ic plan in let ch:=wcs_chunk ic in
   let total_oc:=Z.to_nat (wcs_channels plan) in
-  if Nat.eqb sw 1 && Nat.eqb sh 1 then
+  if Nat.eqb sw 1 && Nat.eqb sh 1 && Nat.eqb ch 32 then
     map (wcs_patch_map total_oc (wcs_tile_m plan)) (wc_tma_maps conv)
   else
-    let ic:=wcs_ic plan in let wf:=tg_width s in let h:=tg_height s in
+    let wf:=tg_width s in let h:=tg_height s in
     let kw:=(tg_kernel_w s / ic)%nat in let pw:=(tg_pad_w s / ic)%nat in
     let kh:=tg_kernel_h s in let ph:=tg_pad_h s in let dh:=tg_dilation_h s in
     let taps:=(kh * kw)%nat in
@@ -230,13 +248,15 @@ Definition wcs_partials_maps (plan:wcs_plan) : list wc_tma_map :=
     let lw:=(-(Z.of_nat pw))%Z in let lh:=(-(Z.of_nat ph))%Z in
     let uw:=(Z.of_nat pw - Z.of_nat (kw - 1))%Z in
     let uh:=(Z.of_nat ph - Z.of_nat ((kh - 1) * dh))%Z in
+    let tm:=wcs_tile_m plan in
+    let swiz:=if Nat.eqb ch 32 then WgSwizzle128 else WgSwizzle64 in
     [{|wcm_operand:="X"; wcm_view:=wcp_input_position conv; wcm_dims:=[ic; (wf / ic)%nat; h; images];
-       wcm_strides:=[ic; wf; (h * wf)%nat]; wcm_box:=[32%nat; 64%nat];
-       wcm_stage_word:=0; wcm_swizzle:=wc_swizzle s; wcm_im2col:=true;
+       wcm_strides:=[ic; wf; (h * wf)%nat]; wcm_box:=[ch; tm];
+       wcm_stage_word:=0; wcm_swizzle:=swiz; wcm_im2col:=true;
        wcm_lower:=[lw; lh]; wcm_upper:=[uw; uh]|};
      {|wcm_operand:="W"; wcm_view:=wcp_weight_position conv; wcm_dims:=[ic; taps; total_oc];
-       wcm_strides:=[ic; tg_terms s]; wcm_box:=[32%nat; 1%nat; tg_out_channels s];
-       wcm_stage_word:=2048; wcm_swizzle:=wc_swizzle s;
+       wcm_strides:=[ic; tg_terms s]; wcm_box:=[ch; 1%nat; tg_out_channels s];
+       wcm_stage_word:=(ch * tm)%nat; wcm_swizzle:=swiz;
        wcm_im2col:=false; wcm_lower:=[]; wcm_upper:=[]|}].
 
 Definition wcs_partials_block (plan:wcs_plan) : nat :=

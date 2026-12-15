@@ -21,7 +21,7 @@
       "role": "state"
     },
     {
-      "alignment": 4,
+      "alignment": 16,
       "argument": 4,
       "role": "state"
     },
@@ -299,15 +299,15 @@
       "magnitude_below_power": 54
     },
     {
+      "argument": 3,
+      "format": "f32",
+      "kind": "no-subnormal"
+    },
+    {
       "argument": 4,
       "format": "f32",
       "kind": "finite-magnitude",
       "magnitude_below_power": 54
-    },
-    {
-      "argument": 3,
-      "format": "f32",
-      "kind": "no-subnormal"
     },
     {
       "argument": 4,

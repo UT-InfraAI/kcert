@@ -225,7 +225,7 @@ def _small_tn_layout(description, maps):
             if (_small_tn_map(maps[0], "A", 0, rows, 0) and
                     _small_tn_map(maps[1], "B", 1, columns, 128*rows) and
                     description.get("block_dim") == [128 + 2*rows, 1, 1] and
-                    description.get("dynamic_smem_bytes") == 8*((rows+columns)*128+16)+1024):
+                    description.get("dynamic_smem_bytes") == 4*(rows+columns)*128+1120):
                 return
     raise TensorMapRejected("Small TN requires the checked pair of packed operand boxes, block and shared arena")
 
@@ -256,13 +256,18 @@ def _direct_rne_layout(maps: list[dict[str, Any]], entry_point: str) -> None:
 TAPREUSE_GENERAL: dict[tuple[str, tuple[int, ...], str], tuple[int, ...]] = {
     ("X", (32, 144, 1, 1), "128B"): (0,), ("X", (32, 72, 2, 1), "128B"): (0,),
     ("W", (32, 1, 32), "128B"): (2 * 18432,), ("W", (32, 1, 64), "128B"): (2 * 18432, 4 * 18432)}
-# The im2col form: the input map is an im2col map (box [32, 256]) at stage byte 0; the weight tiles of OC = 128, 64, or
-# 32 channels follow the 256 A rows of 128 bytes.
+# The im2col form: the input map is an im2col map (box [32, 256]/[32, 64] for 128B swizzle or [16, 256]/[16, 64] for
+# 64B swizzle) at stage byte 0; the weight tiles of OC = 128, 64, or 32 channels follow the A rows (32768/8192 bytes for
+# 128B swizzle, 16384/4096 bytes for 64B swizzle).
 IM2COL_GENERAL: dict[tuple[str, tuple[int, ...], str], tuple[int, ...]] = {
     ("X", (32, 256), "128B"): (0,), ("X", (32, 64), "128B"): (0,),
     ("W", (32, 1, 128), "128B"): (32768, 8192),
     ("W", (32, 1, 64), "128B"): (32768, 8192),
-    ("W", (32, 1, 32), "128B"): (32768, 8192)}
+    ("W", (32, 1, 32), "128B"): (32768, 8192),
+    ("X", (16, 256), "64B"): (0,), ("X", (16, 64), "64B"): (0,),
+    ("W", (16, 1, 128), "64B"): (16384, 4096),
+    ("W", (16, 1, 64), "64B"): (16384, 4096),
+    ("W", (16, 1, 32), "64B"): (16384, 4096)}
 IM2COL_CORNER = (-16, 15)
 FIXED = {"element": "f32", "interleave": "none", "oob_fill": "zero"}
 ELEMENTS = {"f32": (FLOAT32, 4), "tf32-rne": (TFLOAT32, 4), "bf16": (BFLOAT16, 2)}
@@ -636,8 +641,8 @@ def _general_parameters(entry: dict[str, Any], extents: list[Any], size: int, ad
               "swizzle": SWIZZLES[swizzle_of(entry)][0], "l2_promotion": L2_PROMOTION_128B, "oob_fill": OOB_FILL_NONE}
     if entry.get("mode") == "im2col":
         # cuTensorMapEncodeIm2col: channels per pixel and pixels per column instead of a box
-        if dims[0] % 32 or box[0] != 32:
-            raise TensorMapRejected("an im2col tensor map reads 32 of a multiple of 32 channels")
+        if box[0] not in (16, 32) or dims[0] % box[0]:
+            raise TensorMapRejected("an im2col tensor map reads 16 or 32 of a matching multiple of channels")
         estrides = entry.get("element_strides", [1] * rank)
         if (not isinstance(estrides, list) or len(estrides) != rank or any(type(v) is not int for v in estrides)
                 or estrides[0] != 1 or estrides[-1] != 1 or any(not 1 <= v <= 8 for v in estrides)):

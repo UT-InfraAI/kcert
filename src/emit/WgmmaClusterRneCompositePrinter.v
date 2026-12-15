@@ -360,7 +360,7 @@ Definition wcrc_cfg_of_tma_rne_local (plan : ww_print_plan) (reads : list (nat *
           (combine reads (seq 5%nat (List.length reads))) in
     match wcrc_wrd_epi_of_tail 5%nat reads tail with
     | Some epi =>
-        Some (mk_wrdc false narrow (wd_half_rows plan) (wd_rne_stores plan false) false false
+        Some (mk_wrdc false narrow false (wd_half_rows plan) false (wd_rne_stores plan false) false false
                 (gt_batch_rows (gt_operands shape)) 0%nat None
                 (gt_rows_cap shape) (gt_columns shape) (gt_pitch shape) (wwp_grid plan)
                 (wrdc_f32_memref_ty (wwp_a_extent plan))

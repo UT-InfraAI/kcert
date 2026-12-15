@@ -11,6 +11,61 @@ TARGET = 'h100@v0'
 ALLOWED_POLICIES = ('a100-tf32-mma/v1', 'exact', 'tf32-rna/v1', 'tf32-rne/v1')
 
 CANDIDATES: dict[str, str] = {
+    'b0caa733732934928d766e4e22302380acb9250cfb65b9e55b3ee7ae53f97ed3': """\
+module {
+  func.func @s5_bmm_0_in4(%v0: memref<150993408xf32>, %v1: memref<50331648xf32>, %v2: index, %v3: memref<50331648xf32>, %v4: memref<50331648xf32>, %v5: index) {
+    %v6 = arith.constant 0 : index
+    %v7 = arith.constant 1 : index
+    %v8 = arith.constant 1 : index
+    %v9 = arith.constant 8 : index
+    %v10 = arith.constant 96 : index
+    %v11 = arith.constant 128 : index
+    %v12 = arith.constant 512 : index
+    %v13 = arith.constant 2304 : index
+    %v14 = arith.constant 49152 : index
+    %v15 = arith.constant 393216 : index
+    %v16 = arith.constant 1179648 : index
+    %v17 = arith.constant 0 : index
+    %v18 = arith.constant 1 : index
+    %v19 = arith.constant 1 : index
+    %v20 = arith.constant 96 : index
+    %v21 = arith.constant 512 : index
+    %v22 = arith.constant 1024 : index
+    %v23 = arith.constant 49152 : index
+    scf.for %v24 = %v17 to %v5 step %v18 {
+      %v25 = arith.addi %v24, %v17 : index
+      %v26 = arith.remui %v25, %v20 : index
+      %v27 = arith.muli %v26, %v21 : index
+      %v28 = arith.divui %v24, %v20 : index
+      %v29 = arith.remui %v28, %v21 : index
+      %v30 = arith.muli %v29, %v19 : index
+      %v31 = arith.divui %v24, %v23 : index
+      %v32 = arith.remui %v31, %v22 : index
+      %v33 = arith.muli %v32, %v23 : index
+      %v34 = arith.addi %v27, %v30 : index
+      %v35 = arith.addi %v34, %v33 : index
+      %v36 = arith.addi %v35, %v6 : index
+      %v37 = arith.remui %v36, %v12 : index
+      %v38 = arith.muli %v37, %v13 : index
+      %v39 = arith.divui %v35, %v12 : index
+      %v40 = arith.remui %v39, %v10 : index
+      %v41 = arith.muli %v40, %v8 : index
+      %v42 = arith.divui %v35, %v14 : index
+      %v43 = arith.remui %v42, %v9 : index
+      %v44 = arith.muli %v43, %v10 : index
+      %v45 = arith.divui %v35, %v15 : index
+      %v46 = arith.remui %v45, %v11 : index
+      %v47 = arith.muli %v46, %v16 : index
+      %v48 = arith.addi %v38, %v41 : index
+      %v49 = arith.addi %v48, %v44 : index
+      %v50 = arith.addi %v49, %v47 : index
+      %v51 = memref.load %v0[%v50] : memref<150993408xf32>
+      memref.store %v51, %v4[%v24] : memref<50331648xf32>
+    }
+    return
+  }
+}
+""",
     '496b2a7b476e7209b6862a31450cb7d2d113d6f107142e2ab9f2c68423707e63': """\
 module {
   func.func @s9_softmax_gathered_scale(%v0: memref<268435456xf32>, %v1: memref<268435456xf32>, %v2: index, %v3: memref<268435456xf32>, %v4: memref<262144xi8>, %v5: memref<268435456xf32>, %v6: index) {
@@ -7603,6 +7658,9 @@ module {
 
 def apply(session: Session) -> Session:
     """Apply the KCert optimization pass schedule."""
+    session = session.fuse(['s4_archived_elementwise', 's5_bmm_0'], via='same_index', name='s5_bmm_0_in4', mode='drop', candidate=CANDIDATES['b0caa733732934928d766e4e22302380acb9250cfb65b9e55b3ee7ae53f97ed3'])
+    session = session.lower('s5_bmm_0_in4', 'loop.parallelize', at=[18], integers=[65535, 256])
+    session = session.lower('s5_bmm_0_in4', 'loop.vectorize', at=[25], integers=[4])
     session = session.fuse(['s7_mul_Tensor', 's8_masked_fill_Scalar'], via='same_index', name='s9_softmax_gathered_scale', mode='drop', candidate=CANDIDATES['496b2a7b476e7209b6862a31450cb7d2d113d6f107142e2ab9f2c68423707e63'])
     session = session.fuse(['s6_eq_Scalar', 's9_softmax_gathered_scale'], via='same_index', name='s9_softmax_gathered_mask', mode='drop', candidate=CANDIDATES['300bf9aba9e1f235974165631153cf0c26304d34aee3d808b10126389c05be5d'])
     session = session.fuse(['s9_softmax_gathered_mask', 's9_softmax'], via='same_index', name='s9_softmax_gathered', mode='drop', candidate=CANDIDATES['22301ef83d66467eb030398166afb9c840be6318a33845ccc7283ed09e17031f'])
@@ -7617,9 +7675,8 @@ def apply(session: Session) -> Session:
     session = session.lower(['s2_addmm'], 'contraction.strided_leaf', names=['s2_addmm'], policy='tf32-rne/v1', version=1, **{'variant': 'direct_rne_epilogue', 'grid': 128})
     session = session.lower('s3_archived_elementwise', 'loop.parallelize', at=[11], integers=[65535, 256])
     session = session.lower('s3_archived_elementwise', 'loop.vectorize', at=[18], integers=[4])
-    session = session.lower('s4_archived_elementwise', 'loop.parallelize', at=[11], integers=[864, 256])
-    session = session.lower('s4_archived_elementwise', 'loop.vectorize', at=[18], integers=[4])
-    session = session.lower('s5_archived_bmm_single', 'contraction.tf32_mma_gemm', at=[], integers=[16384], policy='a100-tf32-mma/v1')
+    session = session.lower('s5_bmm_1', 'contraction.ordered_fp32_tiles', at=[], integers=[64, 64, 16, 32, 32, 4, 2])
+    session = session.lower(['s5_bmm_1'], 'contraction.strided_leaf', names=['s5_bmm_1'], policy='tf32-rne/v1', version=1, **{'variant': 'direct_rne', 'tile_rows': 64, 'tile_columns': 128, 'grid': 132})
     session = session.lower('s11_archived_elementwise', 'loop.parallelize', at=[11], integers=[65535, 256])
     session = session.lower('s11_archived_elementwise', 'loop.vectorize', at=[18], integers=[4])
     session = session.lower(['s12_archived_bmm_tf32_sub'], 'contraction.tf32_mma_bmm', names=['s12_archived_bmm_tf32_sub'], policy='a100-tf32-mma/v1', version=1, **{'variant': 'premised', 'schedule': 'auto'})
@@ -7634,8 +7691,10 @@ def apply(session: Session) -> Session:
     session = session.lower(['s18_addmm'], 'contraction.strided_leaf', names=['s18_addmm'], policy='tf32-rne/v1', version=1, **{'variant': 'direct_rne_epilogue', 'grid': 128})
     session = session.lower('s19_archived_elementwise', 'loop.parallelize', at=[3], integers=[65535, 256])
     session = session.lower('s19_archived_elementwise', 'loop.vectorize', at=[10], integers=[4])
-    session = session.lower('s27_addmm', 'contraction.ordered_fp32_tiles_epilogue', at=[], integers=[128, 128, 16, 32, 64, 4, 2])
-    session = session.lower(['s27_addmm'], 'contraction.strided_leaf', names=['s27_addmm'], policy='tf32-rne/v1', version=1, **{'variant': 'direct_rne_epilogue', 'grid': 128})
+    session = session.lower('s27_addmm_0', 'contraction.ordered_fp32_tiles', at=[], integers=[128, 128, 16, 32, 64, 4, 2])
+    session = session.lower(['s27_addmm_0'], 'contraction.strided_leaf', names=['s27_addmm_0'], policy='tf32-rne/v1', version=1, **{'variant': 'direct_rne', 'grid': 128, 'k_unroll': 4, 'raster': 'column-first'})
+    session = session.lower('s27_addmm_1', 'loop.parallelize', at=[4], integers=[49152, 256])
+    session = session.lower('s27_addmm_1', 'loop.vectorize', at=[11], integers=[4])
     session = session.lower('s28_archived_elementwise', 'loop.parallelize', at=[2], integers=[65535, 256])
     session = session.lower('s28_archived_elementwise', 'loop.vectorize', at=[9], integers=[4])
     return session

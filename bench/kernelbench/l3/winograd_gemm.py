@@ -338,9 +338,18 @@ def output_kernel(g, m_ws, out, bias, tail, block, fc):
                        {**g.notes(), 'stage': 'output', 'tail': list(tail)})
 
 
-def gemm_kernel(g, u_ws, v_ws, m_ws, tile, fc):
+def gemm_kernel(g, u_ws, v_ws, m_ws, tile, fc, *, tf32_bmm=None):
     t_n = tiles_of(g)
     m, n, k = 16 * g.oc, t_n, g.ic
+    if tf32_bmm and g.oc >= 16 and t_n >= 16 and g.ic >= 16 and g.ic <= 16384:
+        import family_bmm
+        binfo = {
+            'family': 'bmm', 'batches': 16, 'm': m, 'batch_rows': g.oc, 'n': n, 'k': k,
+            'b_transposed': False, 'a': u_ws, 'b': v_ws, 'out': m_ws,
+        }
+        kern = family_bmm.tf32_mma_bmm_kernel(binfo, {'variant': tf32_bmm, 'schedule': 'auto'}, m_ws)
+        kern.notes.update({**g.notes(), 'stage': 'gemm'})
+        return kern
     shape = LayoutShape(m, n, k, 'conv_wgg_gemm', batch_rows=g.oc)
     sizes = shape.sizes
     witness = lower.witness([(sizes[0], False), (sizes[1], False), (sizes[2], True)], [m, n, k])
@@ -386,7 +395,8 @@ def kernels(g, info, plan, tail, out, *, separate_planes=False):
     t_n = tiles_of(g)
     bm, bn = int(plan['tile'][0]), int(plan['tile'][1])
     ctas_per_plane = math.ceil(g.oc / bm) * math.ceil(t_n / bn)
-    if separate_planes and ctas_per_plane >= 256:
+    tf32_bmm = plan.get('tf32_bmm')
+    if separate_planes and ctas_per_plane >= 256 and not tf32_bmm:
         # 16 separate plane workspaces: preserves the 16-store N-thread weight/input transforms
         # (4x fewer input loads, 16x fewer weight loads, 45x fewer int divisions than single_buf)
         # while giving PipelineProgram.v distinct memref.allocs for every plane.
@@ -406,14 +416,14 @@ def kernels(g, info, plan, tail, out, *, separate_planes=False):
         u_ws, v_ws, m_ws = ((names[r], 0) for r in ('u', 'v', 'm'))
         ks = [weight_kernel(g, info['b'], u_ws, block, fc, single_buf=True),
               input_kernel(g, info['a'], v_ws, block, fc, single_buf=True),
-              gemm_kernel(g, u_ws, v_ws, m_ws, plan['tile'], fc),
+              gemm_kernel(g, u_ws, v_ws, m_ws, plan['tile'], fc, tf32_bmm=tf32_bmm),
               output_kernel(g, m_ws, out, info['bias'] if g.bias else None, tail, block, fc)]
         ws = {names[r]: n for r, n in w.items()}
     else:
         names = {r: f'ws:conv-wgg-{r}:{n}' for r, n in w.items()}
         u_ws, v_ws, m_ws = ((names[r], 0) for r in ('u', 'v', 'm'))
         ks = [weight_kernel(g, info['b'], u_ws, block, fc), input_kernel(g, info['a'], v_ws, block, fc),
-              gemm_kernel(g, u_ws, v_ws, m_ws, plan['tile'], fc),
+              gemm_kernel(g, u_ws, v_ws, m_ws, plan['tile'], fc, tf32_bmm=tf32_bmm),
               output_kernel(g, m_ws, out, info['bias'] if g.bias else None, tail, block, fc)]
         ws = {names[r]: n for r, n in w.items()}
     for k in ks:

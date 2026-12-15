@@ -578,14 +578,17 @@ Definition wcsk_cfg_of (plan : wc_print_plan) (grid splits total_oc tile_m ic sw
   let sh := tg_stride_h s in
   let strided := negb (Nat.eqb sw 1 && Nat.eqb sh 1) in
   let is64 := Nat.eqb tile_m 64 in
-  let ns := if is64 then 4%nat else wc_stages s in
   let ic_eff := if strided then ic else wc_ic s in
-  let cpt := (ic_eff / 32)%nat in
+  let ch := if Nat.eqb (ic_eff mod 32) 0 then 32%nat else 16%nat in
+  let ns := if is64 then 4%nat
+            else if Nat.eqb ch 16 then (if Nat.eqb oc 128 then 4%nat else 5%nat)
+            else wc_stages s in
+  let cpt := (ic_eff / ch)%nat in
   let kh := tg_kernel_h s in
   let kw := (tg_kernel_w s / ic_eff)%nat in
   let kd := tg_kernel_d s in
   let v3 := negb strided && negb (Nat.eqb (tg_depth s) 1) in
-  let nst := if is64 then (kh * (tg_kernel_w s / 32))%nat else (kd * kh * kw * cpt)%nat in
+  let nst := if is64 then (kh * (tg_kernel_w s / ch))%nat else (kd * kh * kw * cpt)%nat in
   let nst_s := (nst / splits)%nat in
   let oh := tg_out_h s in
   let ow := tg_out_w s in
@@ -601,14 +604,16 @@ Definition wcsk_cfg_of (plan : wc_print_plan) (grid splits total_oc tile_m ic sw
      (0 <? total_oc)%nat && Nat.eqb (total_oc mod oc) 0 &&
      (2 <=? ns)%nat && (0 <? grid)%nat && (1 <=? splits)%nat &&
      (0 <? nst_s)%nat && (0 <? slab_words)%Z &&
-     (0 <? ic_eff)%nat && Nat.eqb (ic_eff mod 32) 0 &&
+     (0 <? ic_eff)%nat && Nat.eqb (ic_eff mod 16) 0 &&
      (0 <? cpt)%nat && (0 <? kw)%nat && (0 <? kh)%nat &&
      (0 <? ow)%nat && (0 <? oh)%nat && (0 <? op)%nat &&
      (1 <=? sw)%nat && (1 <=? sh)%nat &&
      (0 <? ie)%Z && (0 <? we)%Z && (0 <? oe)%Z &&
-     (if strided then is64 else wc_im2colb s && Nat.eqb (wc_chunk s) 32) then
+     (if strided then is64
+      else if Nat.eqb ch 16 then negb v3
+      else wc_im2colb s && Nat.eqb (wc_chunk s) 32) then
     Some (mk_wcsk_cfg
-            tile_m oc total_oc ns grid splits nst_s slab_words
+            tile_m ch oc total_oc ns grid splits nst_s slab_words
             v3 strided sw sh op (oh * ow)%nat oh ow kw kh cpt
             (tg_dilation_h s) (tg_dilation_d s) pw ph pd
             (wcc_f32_memref_ty oe)
