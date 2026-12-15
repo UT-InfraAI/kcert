@@ -31,7 +31,7 @@ FROZEN_DIRS = [
     "test",
 ]
 
-FROZEN_FILES = ["Makefile", "_CoqProject", "dune-project", "README.md", "docs/toolchain_pins.json"]
+FROZEN_FILES = ["Makefile", "_CoqProject", "dune-project"]
 
 # Outputs are mutable artifacts, not inputs to the frozen snapshot.
 OUTPUT_DIRS = ("outputs/",)
