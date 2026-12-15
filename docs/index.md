@@ -58,7 +58,7 @@ A win is above 1.0× in every seed and timing scope; parity is at least 0.95×.
 | --- | --- |
 | Learn what a verified kernel guarantees, and how this differs from testing against a tolerance | [Why verified kernels](why.md) |
 | Install the toolchain and transform your first kernel in about ten minutes | [Installation](get-started/installation.md), [Quickstart](get-started/quickstart.md) |
-| Understand caller contracts, admission, refinement, numerics and the trust boundary | [Concepts](concepts/background.md), [Trust boundary](concepts/trust-boundary.md) |
+| Understand KCert's formal GPU model, refinement, numerics and trust boundary | [Design overview](concepts/design.md), [Background](concepts/background.md), [Trust boundary](concepts/trust-boundary.md) |
 | Optimize loops, reductions, low-precision arithmetic, math functions and tensor-core kernels | [Guides](guides/loops-and-folds.md), [Bring your own kernel](get-started/your-kernel.md) |
 | Look up the Python API, the CLI, every verified pass and the supported features | [API](reference/api.md), [Passes](reference/passes.md), [Support](reference/support.md) |
 | Add an admission rule or a proved pass, or cite the project | [Contributing and citing](project/contributing.md) |

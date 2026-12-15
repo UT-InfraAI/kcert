@@ -70,6 +70,7 @@ nav:
       - Your first FP32 kernel: get-started/fp32.md
       - Bring your own kernel: get-started/your-kernel.md
   - Concepts:
+      - Design overview: concepts/design.md
       - Background: concepts/background.md
       - Caller contracts: concepts/contracts.md
       - Admission and refinement: concepts/admission.md

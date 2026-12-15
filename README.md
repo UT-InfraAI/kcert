@@ -11,10 +11,10 @@ Supply a kernel as source MLIR together with the preconditions its callers satis
 
 For the formal design, refinement proofs, and evaluation, see our paper: [*KCert: A Verified Optimizing Compiler for GPU Kernels*](https://arxiv.org/abs/2612.18795).
 
-- **End-to-end proved passes:** 96 formally proved passes covering loop parallelization, vectorization, fusion, shared-memory tiling, warp reductions, Ampere TF32 `mma.sync` + `cp.async`, and Hopper TMA + `wgmma` (`a100@v0` / `sm_80`, `h100@v0` / `sm_90a`).
-- **Explicit numerical policies:** Bitwise-exact integer/FP32 refinement or proved error bounds for TF32, FP16, BF16, FP8, and quantized dot products.
-- **Deterministic replay receipts:** Every optimization sequence exports a self-contained JSON recipe bound to the source, contract, target profile, and extracted checker SHA-256 (`Session.replay`).
-- **Built for both humans and coding agents:** Immutable `kcert.Session` Python API with structured diagnostics, plus an agent optimization harness ([examples/agents/](examples/agents/README.md)) and coding-agent skills ([examples/skills/](examples/skills/README.md)).
+- **End-to-end proved passes:** 96 formally proved MLIR-to-MLIR passes covering loop parallelization, vectorization, fusion, sub-byte quantized decode, warp/CTA reductions, Ampere TF32 `mma.sync` + `cp.async`, and Hopper TMA + `wgmma` (`a100@v0` / `sm_80`, `h100@v0` / `sm_90a`).
+- **Millisecond, solver-free verification:** Each pass is proved once in Rocq against a formal GPU execution model (memory safety, race-freedom, deadlock-freedom, termination, and refinement) and extracted to OCaml (`source_core`), validating candidate schedules symbolically in milliseconds without SMT solvers, compilation, or GPU runs.
+- **Explicit numerical policies & small TCB:** Guarantees bitwise-exact refinement or proved end-to-end floating-point error bounds (Flocq + Lipschitz error composition across 11 operator families), with zero `Admitted` and zero custom axioms across `20,975` closed theorems.
+- **Built for both humans and coding agents:** Immutable `kcert.Session` Python API with structured diagnostics so untrusted agents can search over verified passes — or extend the pass library with Rocq-checked proofs — without risking silent miscompilation ([examples/agents/](examples/agents/README.md), [examples/skills/](examples/skills/README.md)).
 
 ## Quickstart
 
@@ -164,7 +164,7 @@ Browse the documentation starting from [docs/index.md](docs/index.md) (or previe
 | Task | Documentation |
 | --- | --- |
 | Install KCert and run your first kernel | [Installation](docs/get-started/installation.md), [Quickstart](docs/get-started/quickstart.md) |
-| Understand MLIR, contracts, and proof evidence | [Background](docs/concepts/background.md), [Caller contracts](docs/concepts/contracts.md) |
+| Understand KCert's design, contracts, and proofs | [Design overview](docs/concepts/design.md), [Background](docs/concepts/background.md), [Caller contracts](docs/concepts/contracts.md) |
 | Use the `kcert.Session` Python API | [Pipeline Session API](docs/reference/pipeline-session.md), [API stability](docs/API_STABILITY.md) |
 | Browse all 96 verified passes | [Pass catalogue](docs/reference/passes.md), [Compiler reference](docs/COMPILER_REFERENCE.md) |
 | Target A100, H100, and GH200 | [Targets guide](docs/guides/targets.md), [Target profiles](docs/TARGET_PROFILES.md) |
