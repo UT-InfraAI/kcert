@@ -81,7 +81,8 @@ Definition fb_acc0_okb (AR : list reg_id) (s : async_mlir_stmt) : bool :=
 
 Definition fb_iss_okb (AR : list reg_id) (s : async_mlir_stmt) : bool :=
   match s with
-  | AsyncNvvm (NvvmWgmmaMmaAsyncFp8 acc da db _ _ _ _ _ _) =>
+  | AsyncNvvm (NvvmWgmmaMmaAsyncFp8 acc da db _ _ _ _ _ _)
+  | AsyncNvvm (NvvmWgmmaMmaAsyncFp8Fmt _ _ acc da db _ _ _ _ _ _) =>
       op_ref_okb fb_ob 0 da && op_ref_okb fb_ob 0 db &&
       negb (Nat.eqb (ssr_buf da) (ssr_buf db)) && nat_in_list (arr_reg_group acc) AR
   | _ => false
@@ -259,33 +260,33 @@ Proof.
   unfold fb_acc0_okb in Hacc. destruct (fb_acc0 k) eqn:Eacc; try discriminate Hacc.
   destruct op; try discriminate Hacc.
   unfold fb_iss_okb in Hiss. destruct (fb_iss k) eqn:Eiss; try discriminate Hiss.
-  destruct op; try discriminate Hiss.
-  repeat rewrite andb_true_iff in Hiss. destruct Hiss as (((Hda & Hdb) & Hne) & Hgr).
-  unfold op_ref_okb in Hda, Hdb.
-  apply andb_prop in Hda as [Hda0 Hda1]. apply andb_prop in Hdb as [Hdb0 Hdb1].
-  apply Nat.eqb_eq in Hda0, Hdb0. apply nat_in_list_true_iff in Hda1, Hdb1.
-  apply negb_true_iff, Nat.eqb_neq in Hne.
-  destruct desc_a as [? ba sa0], desc_b as [? bb sb0]; cbn in Hda0, Hdb0, Hda1, Hdb1, Hne; subst.
-  unfold fb_block_body, s_fence, sbar, s_wf, s_commit, s_wait.
-  unfold wtr at 1. cbn [stmt_trace lower_nvvm_op flat_map map app].
-  rewrite Eacc, Eiss. cbn [stmt_trace lower_nvvm_op flat_map map app].
-  change (stmt_trace T128 bo tc (wcfg fb_rs) [0] false) with (wtr fb_rs bo tc).
-  unfold wfen, wbar, threads_sum. cbn [fold_right T128 Nat.add app].
+  destruct op; try discriminate Hiss;
+  repeat rewrite andb_true_iff in Hiss; destruct Hiss as (((Hda & Hdb) & Hne) & Hgr);
+  unfold op_ref_okb in Hda, Hdb;
+  apply andb_prop in Hda as [Hda0 Hda1]; apply andb_prop in Hdb as [Hdb0 Hdb1];
+  apply Nat.eqb_eq in Hda0, Hdb0; apply nat_in_list_true_iff in Hda1, Hdb1;
+  apply negb_true_iff, Nat.eqb_neq in Hne;
+  destruct desc_a as [? ba sa0], desc_b as [? bb sb0]; cbn in Hda0, Hdb0, Hda1, Hdb1, Hne; subst;
+  unfold fb_block_body, s_fence, sbar, s_wf, s_commit, s_wait;
+  unfold wtr at 1; cbn [stmt_trace lower_nvvm_op flat_map map app];
+  rewrite Eacc, Eiss; cbn [stmt_trace lower_nvvm_op flat_map map app];
+  change (stmt_trace T128 bo tc (wcfg fb_rs) [0] false) with (wtr fb_rs bo tc);
+  unfold wfen, wbar, threads_sum; cbn [fold_right T128 Nat.add app];
   assert (Ea : acc_slot_index (wcfg fb_rs) {| ssr_ptr_ssa := ssr_ptr_ssa; ssr_buf := ba; ssr_stage := 0 |} it = ba)
-    by (cbn; unfold rs_slot_index; cbn; lia).
+    by (cbn; unfold rs_slot_index; cbn; lia);
   assert (Eb : acc_slot_index (wcfg fb_rs) {| ssr_ptr_ssa := ssr_ptr_ssa0; ssr_buf := bb; ssr_stage := 0 |} it = bb)
-    by (cbn; unfold rs_slot_index; cbn; lia).
-  rewrite Ea, Eb.
-  rewrite wrun_app.
-  destruct (fb_stage_run _ a Hst_ok Hq Hps Hpr Hlen) as (a1 & R1 & Q1 & P1 & R1' & L1 & Aw1).
-  rewrite R1.
+    by (cbn; unfold rs_slot_index; cbn; lia);
+  rewrite Ea, Eb;
+  rewrite wrun_app;
+  destruct (fb_stage_run _ a Hst_ok Hq Hps Hpr Hlen) as (a1 & R1 & Q1 & P1 & R1' & L1 & Aw1);
+  rewrite R1;
   (* wfen + wbar + acc0 + wf *)
-  cbn [wrun wstep Nat.eqb andb]. unfold wregs. rewrite Q1, P1, R1'. cbn [wrun wstep map concat app nat_in_list existsb orb wq wps wpr wt waw waf wv].
+  cbn [wrun wstep Nat.eqb andb]; unfold wregs; rewrite Q1, P1, R1'; cbn [wrun wstep map concat app nat_in_list existsb orb wq wps wpr wt waw waf wv];
   (* Issue *)
-  assert (Hba_aw : nth ba (waw a1) false = true).
-  { apply Aw1. rewrite Hst_wr. apply nat_in_list_true_iff. exact (proj1 (forallb_forall _ _) Hcov ba Hda1). }
-  assert (Hbb_aw : nth bb (waw a1) false = true).
-  { apply Aw1. rewrite Hst_wr. apply nat_in_list_true_iff. exact (proj1 (forallb_forall _ _) Hcov bb Hdb1). }
+  assert (Hba_aw : nth ba (waw a1) false = true) by
+    (apply Aw1; rewrite Hst_wr; apply nat_in_list_true_iff; exact (proj1 (forallb_forall _ _) Hcov ba Hda1));
+  assert (Hbb_aw : nth bb (waw a1) false = true) by
+    (apply Aw1; rewrite Hst_wr; apply nat_in_list_true_iff; exact (proj1 (forallb_forall _ _) Hcov bb Hdb1));
   destruct Hda1 as [<-|[<-|[]]]; destruct Hdb1 as [<-|[<-|[]]]; try contradiction;
     unfold slot_iss, n, vs in *; cbn [forallb andb negb nat_in_list existsb orb Nat.ltb Nat.leb Nat.eqb nodupb];
     rewrite Hba_aw, Hbb_aw; cbn [forallb andb negb nat_in_list existsb orb Nat.ltb Nat.leb wrun wstep length Nat.sub skipn app wq wps wpr wt waw waf wv];
@@ -312,27 +313,26 @@ Proof.
   unfold fb_acc0_okb in Hacc. destruct (fb_acc0 k) eqn:Eacc; try discriminate Hacc.
   destruct op; try discriminate Hacc.
   unfold fb_iss_okb in Hiss. destruct (fb_iss k) eqn:Eiss; try discriminate Hiss.
-  destruct op; try discriminate Hiss.
-  unfold fb_block_body, s_fence, sbar, s_wf, s_commit, s_wait.
-  unfold wtr at 1. cbn [stmt_trace lower_nvvm_op flat_map map app].
-  rewrite Eacc, Eiss. cbn [stmt_trace lower_nvvm_op flat_map map app].
-  change (stmt_trace T128 bo tc (wcfg fb_rs) [0] false) with (wtr fb_rs bo tc).
-  unfold wfen, wbar, threads_sum. cbn [fold_right T128 Nat.add app].
-  apply (runs_to_app _ fb_wset); [exact (fb_stage_settle _ Hst_ok (eq_ind_r (@NoDup slot_id) (nodupb_NoDup' _ Hnd) Hst_wr))|].
-  change (ActFenceProxyAsync 0 false :: ActBarSync 0 [0] 128 :: ActScalarRegWrite 0 group :: ActWgmmaFence 0 ::
-          ActWgmmaIssue 0 [acc_slot_index (wcfg fb_rs) desc_a it; acc_slot_index (wcfg fb_rs) desc_b it] [arr_reg_group acc] ::
-          ActWgmmaCommit 0 :: ActWgmmaWait 0 0 :: ?X)
-    with ([ActFenceProxyAsync 0 false; ActBarSync 0 [0] 128; ActScalarRegWrite 0 group; ActWgmmaFence 0;
-           ActWgmmaIssue 0 [acc_slot_index (wcfg fb_rs) desc_a it; acc_slot_index (wcfg fb_rs) desc_b it] [arr_reg_group acc];
-           ActWgmmaCommit 0; ActWgmmaWait 0 0] ++ X).
-  apply (runs_to_app _ (qv vs)).
-  - intros t0 (Hw & B & C & D & E & F & G & I0 & Q).
-    destruct t0; cbn in *; subst.
-    eexists. split; [reflexivity|].
-    unfold qv, gq_wait, gq_commit, gq_issue; cbn [PtxEpochBridge.ts_wg fst snd].
-    rewrite Nat.sub_0_r, skipn_all. intros s [[]|[]].
-  - apply (runs_to_app _ (qv vs)); [exact (sc0s_settle _ (qv vs) (epi_tr fb_rs [] bo tc _ it (((((((((p ++ [1]) ++ [1]) ++ [1]) ++ [1]) ++ [1]) ++ [1]) ++ [1]) ++ [1]) ++ [0]) Hpost))|].
-    exact (bar_settle vs).
+  destruct op; try discriminate Hiss;
+  (unfold fb_block_body, s_fence, sbar, s_wf, s_commit, s_wait;
+   unfold wtr at 1; cbn [stmt_trace lower_nvvm_op flat_map map app];
+   rewrite Eacc, Eiss; cbn [stmt_trace lower_nvvm_op flat_map map app];
+   change (stmt_trace T128 bo tc (wcfg fb_rs) [0] false) with (wtr fb_rs bo tc);
+   unfold wfen, wbar, threads_sum; cbn [fold_right T128 Nat.add app];
+   apply (runs_to_app _ fb_wset); [exact (fb_stage_settle _ Hst_ok (eq_ind_r (@NoDup slot_id) (nodupb_NoDup' _ Hnd) Hst_wr))|];
+   change (ActFenceProxyAsync 0 false :: ActBarSync 0 [0] 128 :: ActScalarRegWrite 0 group :: ActWgmmaFence 0 ::
+           ActWgmmaIssue 0 [acc_slot_index (wcfg fb_rs) desc_a it; acc_slot_index (wcfg fb_rs) desc_b it] [arr_reg_group acc] ::
+           ActWgmmaCommit 0 :: ActWgmmaWait 0 0 :: ?X)
+     with ([ActFenceProxyAsync 0 false; ActBarSync 0 [0] 128; ActScalarRegWrite 0 group; ActWgmmaFence 0;
+            ActWgmmaIssue 0 [acc_slot_index (wcfg fb_rs) desc_a it; acc_slot_index (wcfg fb_rs) desc_b it] [arr_reg_group acc];
+            ActWgmmaCommit 0; ActWgmmaWait 0 0] ++ X);
+   apply (runs_to_app _ (qv vs));
+   [intros t0 (Hw & B & C & D & E & F & G & I0 & Q);
+    destruct t0; cbn in *; subst;
+    eexists; split; [reflexivity|];
+    unfold qv, gq_wait, gq_commit, gq_issue; cbn [PtxEpochBridge.ts_wg fst snd];
+    rewrite Nat.sub_0_r, skipn_all; intros s [[]|[]]
+   |apply (runs_to_app _ (qv vs)); [exact (sc0s_settle _ (qv vs) (epi_tr fb_rs [] bo tc _ it (((((((((p ++ [1]) ++ [1]) ++ [1]) ++ [1]) ++ [1]) ++ [1]) ++ [1]) ++ [1]) ++ [0]) Hpost))|exact (bar_settle vs)]]).
 Qed.
 
 Theorem fb_one_role : forall k, fb_okb AR k = true ->
@@ -396,6 +396,21 @@ Definition fbc_k (c : fbc) : nat := 32 * fbc_blocks c.
 Definition f8t : normalized_type := NormalizedFloating Float8E4M3FN.
 Definition i8t : normalized_type := NormalizedInteger 8 Signless.
 
+Definition fbc_elem_format (ty : normalized_type) : floating_format :=
+  match ty with
+  | NormalizedFloatingMemref Float8E5M2 _ _ _ => Float8E5M2
+  | _ => Float8E4M3FN
+  end.
+
+Definition fbc_ptx_fmt (f : floating_format) : string :=
+  match f with
+  | Float8E5M2 => "e5m2"%string
+  | _ => "e4m3"%string
+  end.
+
+Definition fbc_a_fmt (c : fbc) : floating_format := fbc_elem_format (fbc_aty c).
+Definition fbc_b_fmt (c : fbc) : floating_format := fbc_elem_format (fbc_bty c).
+
 Record fbinit : Type := mk_fbinit {
   fbi_c0 : nat; fbi_c8_i32 : nat; fbi_c16_i32 : nat; fbi_c24_i32 : nat; fbi_zero_i8 : nat;
   fbi_fz : nat; fbi_rows_nz : nat; fbi_blocks : nat;
@@ -433,24 +448,28 @@ Definition gen_fbinit (c : fbc) : M fbinit :=
   ret (mk_fbinit c0 c8_i32 c16_i32 c24_i32 zero_i8 fz rows_nz cblocks
          t8 l8x4 aoff tid_lt64 (map fst ar) (map snd ar) brow_base base_row base_col).
 
-Definition gen_fp8_byte (iv : fbinit) (view : nat) (vty : normalized_type) (inside ix : nat) : M nat :=
+Definition gen_fp8_byte_ty (ft : normalized_type) (iv : fbinit) (view : nat) (vty : normalized_type) (inside ix : nat) : M nat :=
   sx <- sel idx inside ix (fbi_c0 iv) ;;
-  f <- op1 "memref.load" f8t [(view, vty); (sx, idx)] [] ;;
-  b0 <- op1 "arith.bitcast" i8t [(f, f8t)] [] ;;
+  f <- op1 "memref.load" ft [(view, vty); (sx, idx)] [] ;;
+  b0 <- op1 "arith.bitcast" i8t [(f, ft)] [] ;;
   b <- sel i8t inside b0 (fbi_zero_i8 iv) ;;
   op1 "arith.extui" i32t [(b, i8t)] [].
 
-Definition gen_fp8_word (iv : fbinit) (view : nat) (vty : normalized_type) (inside base : nat) : M nat :=
-  b0 <- gen_fp8_byte iv view vty inside base ;;
-  i1 <- imm "arith.addi" base 1 ;; b1 <- gen_fp8_byte iv view vty inside i1 ;;
-  i2 <- imm "arith.addi" base 2 ;; b2 <- gen_fp8_byte iv view vty inside i2 ;;
-  i3 <- imm "arith.addi" base 3 ;; b3 <- gen_fp8_byte iv view vty inside i3 ;;
+Definition gen_fp8_byte := gen_fp8_byte_ty f8t.
+
+Definition gen_fp8_word_ty (ft : normalized_type) (iv : fbinit) (view : nat) (vty : normalized_type) (inside base : nat) : M nat :=
+  b0 <- gen_fp8_byte_ty ft iv view vty inside base ;;
+  i1 <- imm "arith.addi" base 1 ;; b1 <- gen_fp8_byte_ty ft iv view vty inside i1 ;;
+  i2 <- imm "arith.addi" base 2 ;; b2 <- gen_fp8_byte_ty ft iv view vty inside i2 ;;
+  i3 <- imm "arith.addi" base 3 ;; b3 <- gen_fp8_byte_ty ft iv view vty inside i3 ;;
   s1 <- bin "arith.shli" i32t b1 (fbi_c8_i32 iv) ;;
   o1 <- bin "arith.ori" i32t b0 s1 ;;
   s2 <- bin "arith.shli" i32t b2 (fbi_c16_i32 iv) ;;
   o2 <- bin "arith.ori" i32t o1 s2 ;;
   s3 <- bin "arith.shli" i32t b3 (fbi_c24_i32 iv) ;;
   bin "arith.ori" i32t o2 s3.
+
+Definition gen_fp8_word := gen_fp8_word_ty f8t.
 
 Definition gen_fb_store_words (iv : fbinit) (buf : nat) (ws : list nat) : M async_mlir_stmt :=
   tg <- tagq ;;
@@ -461,14 +480,16 @@ Definition gen_fb_store_words (iv : fbinit) (buf : nat) (ws : list nat) : M asyn
        end).
 
 Definition gen_fb_stage (c : fbc) (iv : fbinit) (blk : nat) : M async_mlir_stmt :=
+  let fat := NormalizedFloating (fbc_a_fmt c) in
+  let fbt := NormalizedFloating (fbc_b_fmt c) in
   r <- region (
     kbase <- imm "arith.muli" blk 32 ;;
     koff <- ib "arith.addi" kbase (fbi_l8x4 iv) ;;
     aws <- mmap (fun q =>
       base <- ib "arith.addi" (nth q (fbi_arow_base iv) 0) koff ;;
-      gen_fp8_word iv (fbc_a c) (fbc_aty c) (nth q (fbi_arow_in iv) 0) base) (seq 0 4) ;;
+      gen_fp8_word_ty fat iv (fbc_a c) (fbc_aty c) (nth q (fbi_arow_in iv) 0) base) (seq 0 4) ;;
     bbase <- ib "arith.addi" (fbi_brow_base iv) koff ;;
-    bw <- gen_fp8_word iv (fbc_b c) (fbc_bty c) (fbi_tid_lt64 iv) bbase ;;
+    bw <- gen_fp8_word_ty fbt iv (fbc_b c) (fbc_bty c) (fbi_tid_lt64 iv) bbase ;;
     sta <- gen_fb_store_words iv 0 aws ;;
     stb <- gen_fb_store_words iv 1 [bw] ;;
     emit sta ;;; emit stb) ;;
@@ -495,8 +516,17 @@ Definition gen_fbkernel (c : fbc) : M fbkernel :=
   stg <- gen_fb_stage c iv blk ;;
   dzero <- fresh ;; dres <- fresh ;;
   let acc0 := AsyncNvvm (NvvmWgmmaAccZero (vreg dzero) 8 (fbc_group c)) in
-  let iss := AsyncNvvm (NvvmWgmmaMmaAsyncFp8 (mk_acc_reg_ref_raw (vreg dres) (vreg dzero) (fbc_group c))
-                          (mk_wgmma_desc_ref 0 0) (mk_wgmma_desc_ref 1 0) 64 8 32 1%Z 1%Z 1%Z) in
+  let fa := fbc_a_fmt c in
+  let fb := fbc_b_fmt c in
+  let acc_ref := mk_acc_reg_ref_raw (vreg dres) (vreg dzero) (fbc_group c) in
+  let iss := AsyncNvvm (
+    match fa, fb with
+    | Float8E4M3FN, Float8E4M3FN =>
+        NvvmWgmmaMmaAsyncFp8 acc_ref (mk_wgmma_desc_ref 0 0) (mk_wgmma_desc_ref 1 0) 64 8 32 1%Z 1%Z 1%Z
+    | _, _ =>
+        NvvmWgmmaMmaAsyncFp8Fmt (fbc_ptx_fmt fa) (fbc_ptx_fmt fb)
+          acc_ref (mk_wgmma_desc_ref 0 0) (mk_wgmma_desc_ref 1 0) 64 8 32 1%Z 1%Z 1%Z
+    end) in
   post <- region (
     ds <- mmap (fun _ => fresh) (seq 0 4) ;;
     (match ds with

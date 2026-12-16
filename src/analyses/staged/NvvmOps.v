@@ -400,7 +400,21 @@ Inductive nvvm_op : Type :=
     (tag : string) (smem_slot : smem_slot_ref) (byte_off_ssa tmap_ptr : string)
     (mbar : mbar_ref) (coords : list string) (multicast_mask : option string)
     (tma_box_bytes : nat)
-| NvvmClusterCtaRankReg (dst : nat).
+| NvvmClusterCtaRankReg (dst : nat)
+(* Phase 2B: Hopper stmatrix, warp redux.sync, FP16 WGMMA, generalized FP8 WGMMA,
+   and hardware FP32 approx sin/cos. *)
+| NvvmStMatrixAt
+    (tag : string) (srcs : list nat) (dst_slot : smem_slot_ref) (line : cp_line) (trans : bool)
+| NvvmReduxSync (dst src : nat) (op_kind : string)
+| NvvmWgmmaMmaAsyncFp16
+    (acc : acc_reg_ref) (desc_a desc_b : smem_slot_ref)
+    (m n k : nat) (scale_d scale_a scale_b : Z)
+| NvvmWgmmaMmaAsyncFp8Fmt
+    (a_fmt b_fmt : string)
+    (acc : acc_reg_ref) (desc_a desc_b : smem_slot_ref)
+    (m n k : nat) (scale_d scale_a scale_b : Z)
+| NvvmHwSinF32 (dst src : nat)
+| NvvmHwCosF32 (dst src : nat).
 
 Definition tma_sub_list (sub0 : nat * list string * nat) (subs : list (nat * list string * nat))
   : list (nat * list string * nat) := sub0 :: subs.
@@ -462,6 +476,8 @@ Definition nvvm_op_wgmma_acc (op : nvvm_op) : option acc_reg_ref :=
   | NvvmWgmmaMmaAsync acc _ _ _ _ _ _ _ _ => Some acc
   | NvvmWgmmaMmaAsyncBf16 acc _ _ _ _ _ _ _ _ => Some acc
   | NvvmWgmmaMmaAsyncFp8 acc _ _ _ _ _ _ _ _ => Some acc
+  | NvvmWgmmaMmaAsyncFp16 acc _ _ _ _ _ _ _ _ => Some acc
+  | NvvmWgmmaMmaAsyncFp8Fmt _ _ acc _ _ _ _ _ _ _ _ => Some acc
   | NvvmWgmmaMmaAsyncDesc acc _ _ _ _ _ _ _ _ _ _ => Some acc
   | NvvmWgmmaMmaAsyncRs _ acc _ _ _ _ _ _ _ _ _ _ => Some acc
   | _ => None
@@ -479,10 +495,13 @@ Definition nvvm_op_smem_slots (op : nvvm_op) : list smem_slot_ref :=
   | NvvmSmemLoadVec2At _ _ _ src_slot _ | NvvmSmemLoadVec4At _ _ _ _ _ src_slot _ => [src_slot]
   | NvvmSmemStoreN _ dst_slot _ _ | NvvmSmemVecStoreN _ dst_slot _ _ | NvvmSmemStoreVec2N _ dst_slot _ _
   | NvvmSmemStoreVec4N _ dst_slot _ _ | NvvmSmemStoreCondN _ _ dst_slot _ _
-  | NvvmSmemStoreVec2At _ _ _ dst_slot _ | NvvmSmemStoreVec4At _ _ _ _ _ dst_slot _ => [dst_slot]
+  | NvvmSmemStoreVec2At _ _ _ dst_slot _ | NvvmSmemStoreVec4At _ _ _ _ _ dst_slot _
+  | NvvmStMatrixAt _ _ dst_slot _ _ => [dst_slot]
   | NvvmWgmmaMmaAsync _ desc_a desc_b _ _ _ _ _ _
   | NvvmWgmmaMmaAsyncBf16 _ desc_a desc_b _ _ _ _ _ _
-  | NvvmWgmmaMmaAsyncFp8 _ desc_a desc_b _ _ _ _ _ _ => [desc_a; desc_b]
+  | NvvmWgmmaMmaAsyncFp8 _ desc_a desc_b _ _ _ _ _ _
+  | NvvmWgmmaMmaAsyncFp16 _ desc_a desc_b _ _ _ _ _ _
+  | NvvmWgmmaMmaAsyncFp8Fmt _ _ _ desc_a desc_b _ _ _ _ _ _ => [desc_a; desc_b]
   | NvvmWgmmaMmaAsyncDesc _ _ _ sa sb _ _ _ _ _ _ => [sa; sb]
   | NvvmWgmmaMmaAsyncRs _ _ _ _ _ _ _ _ sb _ _ _ => [sb]
   | NvvmSmemDescSw128 _ slot _ _ => [slot]
@@ -855,6 +874,19 @@ Definition print_wgmma_rs (tag : string) (acc : acc_reg_ref) (a0 a1 a2 a3 db_reg
   nvvm_join ", " (map e (seq 0 nr) ++ [vreg a0; vreg a1; vreg a2; vreg a3; vreg db_reg; vreg one_reg]) ++
   " : (" ++ nvvm_join ", " (repeat "f32" nr ++ ["i32"; "i32"; "i32"; "i32"; "i64"; "i32"]) ++ ") -> " ++ dtype.
 
+Definition print_stmatrix_at (tag dst : string) (srcs : list nat) (l : cp_line) (trans : bool) : string :=
+  let q := cp_line_name tag 0 in
+  let n := List.length srcs in
+  let tr := if trans then ".trans" else "" in
+  let regs := nvvm_join ", " (map (fun i => "$" ++ nvvm_nat (S i)) (seq 0 n)) in
+  let cons := nvvm_join "," ("r" :: repeat "r" n ++ ["~{memory}"]) in
+  let args := nvvm_join ", " ((q ++ "_a32") :: map vreg srcs) in
+  let tys := nvvm_join ", " ("i32" :: repeat "i32" n) in
+  print_cp_clamp tag dst 0 l ++ nvvm_newline ++
+  q ++ "_a32 = llvm.ptrtoint " ++ q ++ "_p : !llvm.ptr<3> to i32" ++ nvvm_newline ++
+  "llvm.inline_asm has_side_effects ""stmatrix.sync.aligned.m8n8.x" ++ nvvm_nat n ++ tr ++
+  ".shared.b16 [$0], {" ++ regs ++ "};"", """ ++ cons ++ """ " ++ args ++ " : (" ++ tys ++ ") -> ()".
+
 Definition print_nvvm_op_at_gep (elem_gep : bool) (sp spc : smem_slot_ref -> string)
     (mp : mbar_ref -> string) (op : nvvm_op) : string :=
   match op with
@@ -1149,6 +1181,33 @@ Definition print_nvvm_op_at_gep (elem_gep : bool) (sp spc : smem_slot_ref -> str
       nvvm_box_bytes_attr tma_box_bytes ++ " : !llvm.ptr<7>, !llvm.ptr"
   | NvvmClusterCtaRankReg dst =>
       vreg dst ++ " = nvvm.read.ptx.sreg.cluster.ctarank : i32"
+  | NvvmStMatrixAt tag srcs dst_slot l trans =>
+      print_stmatrix_at tag (sp dst_slot) srcs l trans
+  | NvvmReduxSync dst src op_kind =>
+      vreg dst ++ " = llvm.inline_asm has_side_effects ""redux.sync." ++ op_kind ++
+      " $0, $1, 0xffffffff;"", ""=r,r"" " ++ vreg src ++ " : (i32) -> i32"
+  | NvvmWgmmaMmaAsyncFp16 acc desc_a desc_b m n k scale_d scale_a scale_b =>
+      let st := nvvm_repeat_type "f32" (n / 2)%nat in
+      acc.(arr_dst_ssa) ++ " = nvvm.wgmma.mma_async " ++
+      sp desc_a ++ ", " ++ sp desc_b ++ ", " ++
+      acc.(arr_acc_ssa) ++ ", #nvvm.shape<m = " ++ nvvm_nat m ++ ", n = " ++
+      nvvm_nat n ++ ", k = " ++ nvvm_nat k ++ ">, D [<f32>, #nvvm.wgmma_scale_out<" ++
+      nvvm_wgmma_scale_out scale_d ++ ">], A [<f16>, #nvvm.wgmma_scale_in<" ++
+      nvvm_wgmma_scale_in scale_a ++ ">, <row>], B [<f16>, #nvvm.wgmma_scale_in<" ++
+      nvvm_wgmma_scale_in scale_b ++ ">, <col>] : " ++ st ++ " -> " ++ st
+  | NvvmWgmmaMmaAsyncFp8Fmt a_fmt b_fmt acc desc_a desc_b m n k scale_d scale_a scale_b =>
+      let st := nvvm_repeat_type "f32" (n / 2)%nat in
+      acc.(arr_dst_ssa) ++ " = nvvm.wgmma.mma_async " ++
+      sp desc_a ++ ", " ++ sp desc_b ++ ", " ++
+      acc.(arr_acc_ssa) ++ ", #nvvm.shape<m = " ++ nvvm_nat m ++ ", n = " ++
+      nvvm_nat n ++ ", k = " ++ nvvm_nat k ++ ">, D [<f32>, #nvvm.wgmma_scale_out<" ++
+      nvvm_wgmma_scale_out scale_d ++ ">], A [<" ++ a_fmt ++ ">, #nvvm.wgmma_scale_in<" ++
+      nvvm_wgmma_scale_in scale_a ++ ">, <row>], B [<" ++ b_fmt ++ ">, #nvvm.wgmma_scale_in<" ++
+      nvvm_wgmma_scale_in scale_b ++ ">, <col>] : " ++ st ++ " -> " ++ st
+  | NvvmHwSinF32 dst src =>
+      vreg dst ++ " = llvm.inline_asm ""sin.approx.f32 $0, $1;"", ""=f,f"" " ++ vreg src ++ " : (f32) -> f32"
+  | NvvmHwCosF32 dst src =>
+      vreg dst ++ " = llvm.inline_asm ""cos.approx.f32 $0, $1;"", ""=f,f"" " ++ vreg src ++ " : (f32) -> f32"
   end.
 
 Definition print_nvvm_op_at (sp spc : smem_slot_ref -> string)
@@ -1553,6 +1612,12 @@ Proof.
   unfold nvvm_repeat_type. destruct (n / 2)%nat as [|[|k']]; cbn; discriminate.
 Qed.
 
+Lemma print_stmatrix_at_nonempty : forall tag dst srcs l trans,
+  print_stmatrix_at tag dst srcs l trans <> "".
+Proof.
+  intros. unfold print_stmatrix_at. repeat apply nvvm_append_nonempty_r. discriminate.
+Qed.
+
 (** A multi-copy [cp.async] with no line prints nothing; the validator refuses it. *)
 Theorem print_nvvm_op_nonempty : forall op : nvvm_op,
   (forall t d c, op <> NvvmCpAsyncSharedGlobalN t d [] c) ->
@@ -1565,6 +1630,7 @@ Proof.
     try (apply print_acc_read_nonempty);
     try (apply print_tma_sub_loads_nonempty);
     try (apply print_wgmma_rs_nonempty);
+    try (apply print_stmatrix_at_nonempty);
     try (cbv zeta; destruct w0 as [[? ?] ?]; destruct ws as [|[[? ?] ?] ?];
          cbn [seq combine map nvvm_join];
          [|apply nvvm_append_nonempty_l]; repeat apply nvvm_append_nonempty_r; discriminate);

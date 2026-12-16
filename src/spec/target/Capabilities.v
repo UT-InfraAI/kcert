@@ -28,9 +28,15 @@ Record target_capabilities := {
   (** BF16 inputs with FP32 accumulation in the profile's MMA instruction. *)
   capability_bf16_mma_m16n8k16 : bool;
   capability_bf16_wgmma : bool;
-  (** [wgmma.mma_async.sync.aligned.m64n8k32.f32.e4m3.e4m3]: FP8 E4M3 inputs with FP32
+  (** [wgmma.mma_async.sync.aligned.m64n8k32.f32.e4m3.e4m3]: FP8 inputs with FP32
       accumulation in the warpgroup MMA (#1549). *)
   capability_fp8_wgmma : bool;
+  (** [stmatrix.sync.aligned.m8n8.x{2,4}{.trans}.shared.b16] Hopper shared matrix store. *)
+  capability_stmatrix : bool;
+  (** [redux.sync.{add,min,max}.{s32,u32}] warp-level integer reduction (sm_80+). *)
+  capability_redux_sync : bool;
+  (** [wgmma.mma_async.sync.aligned.m64nNk16.f32.f16.f16] Hopper FP16 warpgroup MMA. *)
+  capability_fp16_wgmma : bool;
   (** The source profiles under which the MMA numerical policies may bind. *)
   capability_mma_policy_profiles : list string;
   (** Hopper (sm_90a) asynchronous families (#577). No printer selects them
@@ -52,6 +58,7 @@ Definition no_target_capabilities architecture : target_capabilities :=
   {|capability_architecture:=architecture;capability_dp4a:=false;capability_readonly_cache:=false;
     capability_ordered_shared_tree:=false;capability_tf32_mma_m16n8k8:=false;capability_f16_mma_m16n8k16:=false;
     capability_bf16_mma_m16n8k16:=false;capability_bf16_wgmma:=false;capability_fp8_wgmma:=false;
+    capability_stmatrix:=false;capability_redux_sync:=false;capability_fp16_wgmma:=false;
     capability_mma_policy_profiles:=[];capability_wgmma:=false;capability_tma_bulk_tensor:=false;
     capability_mbarrier:=false;capability_clusters:=false;capability_native_optin_workgroup_bytes:=0%Z|}.
 
@@ -90,4 +97,13 @@ Proof.
 Qed.
 Theorem no_target_capabilities_no_fp8_wgmma : forall architecture selected,
   capability_selectedb capability_fp8_wgmma (no_target_capabilities architecture) selected=false.
+Proof. reflexivity. Qed.
+Theorem no_target_capabilities_no_stmatrix : forall architecture selected,
+  capability_selectedb capability_stmatrix (no_target_capabilities architecture) selected=false.
+Proof. reflexivity. Qed.
+Theorem no_target_capabilities_no_redux_sync : forall architecture selected,
+  capability_selectedb capability_redux_sync (no_target_capabilities architecture) selected=false.
+Proof. reflexivity. Qed.
+Theorem no_target_capabilities_no_fp16_wgmma : forall architecture selected,
+  capability_selectedb capability_fp16_wgmma (no_target_capabilities architecture) selected=false.
 Proof. reflexivity. Qed.

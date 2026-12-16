@@ -1180,6 +1180,20 @@ Section PckxCheck.
           unfold pckx_str; cbn [stmt_trace lower_nvvm_op flat_map app forallb]; unfold is_iss_r; cbn [is_scx_r orb forallb pcr_AR pckx_rp];
           assert (Hnd1 : nodupb [acc_slot_index pckx_cfg sb it] = true) by (apply nodupb_of_NoDup; constructor; [intros []|constructor]);
           rewrite !Nat.eqb_refl, Ha0, Ha1, Ha2, Ha3, Hdb, Hone, Hnd1, (pckx_slot_in_stage _ it Hsb), Har; reflexivity.
+        + (* NvvmWgmmaMmaAsyncFp16 *)
+          cbn [pck_iss_okb] in Hok; repeat rewrite andb_true_iff in Hok; destruct Hok as (((Hs1 & Hs2) & Hne) & Har);
+          apply negb_true_iff, Nat.eqb_neq in Hne; unfold pckx_str; cbn [stmt_trace lower_nvvm_op map forallb];
+          unfold is_iss_r; cbn [is_scx_r orb forallb pcr_AR pckx_rp];
+          assert (Hnd2 : nodupb [acc_slot_index pckx_cfg desc_a it; acc_slot_index pckx_cfg desc_b it] = true)
+            by (apply nodupb_of_NoDup; constructor; [intros [E|[]]; eapply pckx_slot_neq_ob; [exact Hs1|exact Hs2|exact Hne|symmetry; exact E]|constructor; [intros []|constructor]]);
+          rewrite Nat.eqb_refl, Hnd2, (pckx_slot_in_stage _ it Hs1), (pckx_slot_in_stage _ it Hs2), Har; reflexivity.
+        + (* NvvmWgmmaMmaAsyncFp8Fmt *)
+          cbn [pck_iss_okb] in Hok; repeat rewrite andb_true_iff in Hok; destruct Hok as (((Hs1 & Hs2) & Hne) & Har);
+          apply negb_true_iff, Nat.eqb_neq in Hne; unfold pckx_str; cbn [stmt_trace lower_nvvm_op map forallb];
+          unfold is_iss_r; cbn [is_scx_r orb forallb pcr_AR pckx_rp];
+          assert (Hnd2 : nodupb [acc_slot_index pckx_cfg desc_a it; acc_slot_index pckx_cfg desc_b it] = true)
+            by (apply nodupb_of_NoDup; constructor; [intros [E|[]]; eapply pckx_slot_neq_ob; [exact Hs1|exact Hs2|exact Hne|symmetry; exact E]|constructor; [intros []|constructor]]);
+          rewrite Nat.eqb_refl, Hnd2, (pckx_slot_in_stage _ it Hs1), (pckx_slot_in_stage _ it Hs2), Har; reflexivity.
       - cbn [pck_iss_okb] in Hok; apply andb_prop in Hok as [H1 H2];
         unfold pckx_str; cbn [stmt_trace]; rewrite forallb_app;
         change (stmt_trace pckx_threads bo tc pckx_cfg [c] el) with (pckx_str bo tc c el);

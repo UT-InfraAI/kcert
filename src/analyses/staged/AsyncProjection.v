@@ -601,6 +601,10 @@ Proof.
       cbn [fst] in Ha; apply in_app_or in Ha as [[<-|[<-|[<-|[<-|[]]]]]|Ha]; try (cbn; apply Hincl; exact Hr);
       apply in_flat_map in Ha as [[[[[? ?] ?] ?] ?] [_ [<-|[<-|[<-|[<-|[]]]]]]]; cbn; apply Hincl; exact Hr.
   - g8_proj Ha Hincl.
+  - g8_proj Ha Hincl. (* NvvmStMatrixAt *)
+  - g8_proj Ha Hincl. (* NvvmReduxSync *)
+  - g8_proj Ha Hincl. (* NvvmHwSinF32 *)
+  - g8_proj Ha Hincl. (* NvvmHwCosF32 *)
 Qed.
 
 Lemma stmt_trace_proj_ok : forall s T bo tc cfg univ roles el it p,

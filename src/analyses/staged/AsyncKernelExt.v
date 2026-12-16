@@ -615,7 +615,8 @@ Definition vote_bases (occs : list occ) : list string :=
                      | NvvmWgmmaMmaAsyncRs t _ _ _ _ _ _ _ _ _ _ _
                      | NvvmSmemLoadVec4At t _ _ _ _ _ _ | NvvmSmemStoreVec2At t _ _ _ _
                      | NvvmSmemStoreVec4At t _ _ _ _ _ _ | NvvmSmemStoreVec2N t _ _ _
-                     | NvvmSmemStoreVec4N t _ _ _ | NvvmSmemStoreCondN t _ _ _ _ => [t]
+                     | NvvmSmemStoreVec4N t _ _ _ | NvvmSmemStoreCondN t _ _ _ _
+                     | NvvmStMatrixAt t _ _ _ _ => [t]
                      | NvvmMbarArriveStage t _ _ _ | NvvmMbarArriveRemoteWarps t _ _ _ _ _
                      | NvvmCpAsyncBulkTensorLoadOff t _ _ _ _ _ _ _ => [t]
                      | NvvmSmemStoreN t _ _ _ | NvvmSmemVecStoreN t _ _ _ => [t]
@@ -776,7 +777,8 @@ Definition op_slot_uses (op : nvvm_op) : list (smem_slot_ref * nat * nat) :=
   | NvvmLdMatrixAt _ _ r l _ | NvvmSmemVecLoadAt _ _ r l => [(r, cl_base l + cl_span l, 16)]
   | NvvmSmemLoadAt _ _ r l => [(r, cl_base l + cl_span l, 4)]
   | NvvmSmemLoadVec2At _ _ _ r l | NvvmSmemStoreVec2At _ _ _ r l => [(r, cl_base l + cl_span l, 8)]
-  | NvvmSmemLoadVec4At _ _ _ _ _ r l | NvvmSmemStoreVec4At _ _ _ _ _ r l => [(r, cl_base l + cl_span l, 16)]
+  | NvvmSmemLoadVec4At _ _ _ _ _ r l | NvvmSmemStoreVec4At _ _ _ _ _ r l
+  | NvvmStMatrixAt _ _ r l _ => [(r, cl_base l + cl_span l, 16)]
   | NvvmSmemStoreN _ r w0 ws => [(r, cp_lines_end (map snd (smem_store_words w0 ws)), 16)]
   | NvvmSmemVecStoreN _ r w0 ws => [(r, cp_lines_end (map snd (smem_vec_store_words w0 ws)), 16)]
   | NvvmSmemStoreVec2N _ r w0 ws => [(r, cp_lines_end (map snd (w0 :: ws)), 8)]
@@ -791,6 +793,8 @@ Definition op_slot_uses (op : nvvm_op) : list (smem_slot_ref * nat * nat) :=
   | NvvmWgmmaMmaAsync _ da db _ _ _ _ _ _
   | NvvmWgmmaMmaAsyncBf16 _ da db _ _ _ _ _ _
   | NvvmWgmmaMmaAsyncFp8 _ da db _ _ _ _ _ _
+  | NvvmWgmmaMmaAsyncFp16 _ da db _ _ _ _ _ _
+  | NvvmWgmmaMmaAsyncFp8Fmt _ _ _ da db _ _ _ _ _ _
   | NvvmWgmmaMmaAsyncDesc _ _ _ da db _ _ _ _ _ _ => [(da, 0, 1024); (db, 0, 1024)]
   | NvvmWgmmaMmaAsyncRs _ _ _ _ _ _ _ _ sb _ _ _ => [(sb, 0, 1024)]
   | NvvmSmemDescSw128 _ slot _ _ => [(slot, 0, 1024)]
@@ -1493,8 +1497,9 @@ Definition op_typed_defs (op : nvvm_op) : list (nat * normalized_type) :=
   | NvvmSmemLoadAt _ d _ _ => [(d, i32_ty)]
   | NvvmSmemLoadVec2At _ d0 d1 _ _ => [(d0, i32_ty); (d1, i32_ty)]
   | NvvmSmemLoadVec4At _ d0 d1 d2 d3 _ _ => [(d0, i32_ty); (d1, i32_ty); (d2, i32_ty); (d3, i32_ty)]
-  | NvvmShflSyncBfly d _ _ _ _ | NvvmShflSyncIdx d _ _ _ _ => [(d, i32_ty)]
-  | NvvmHwEx2Approx d _ | NvvmHwRcpApprox d _ | NvvmHwTanhApprox d _ | NvvmHwRsqrtApprox d _ => [(d, f32_ty)]
+  | NvvmShflSyncBfly d _ _ _ _ | NvvmShflSyncIdx d _ _ _ _ | NvvmReduxSync d _ _ => [(d, i32_ty)]
+  | NvvmHwEx2Approx d _ | NvvmHwRcpApprox d _ | NvvmHwTanhApprox d _ | NvvmHwRsqrtApprox d _
+  | NvvmHwSinF32 d _ | NvvmHwCosF32 d _ => [(d, f32_ty)]
   | NvvmSmemDescSw128 d _ _ _ => [(d, i64_ty)]
   | NvvmMmaSyncU _ dsts _ _ _ _ _ => map (fun d => (d, f32_ty)) dsts
   | NvvmWgmmaAccRead _ _ _ d0 ds => map (fun d => (d, f32_ty)) (d0 :: ds)
@@ -1527,7 +1532,10 @@ Definition op_typed_uses (op : nvvm_op) : list (nat * normalized_type) :=
   | NvvmWgmmaMmaAsyncRs _ _ a0 a1 a2 a3 db one _ _ _ _ =>
       [(a0, i32_ty); (a1, i32_ty); (a2, i32_ty); (a3, i32_ty); (db, i64_ty); (one, i32_ty)]
   | NvvmShflSyncBfly _ mask val off cl | NvvmShflSyncIdx _ mask val off cl => [(mask, i32_ty); (val, i32_ty); (off, i32_ty); (cl, i32_ty)]
-  | NvvmHwEx2Approx _ src | NvvmHwRcpApprox _ src | NvvmHwTanhApprox _ src | NvvmHwRsqrtApprox _ src => [(src, f32_ty)]
+  | NvvmHwEx2Approx _ src | NvvmHwRcpApprox _ src | NvvmHwTanhApprox _ src | NvvmHwRsqrtApprox _ src
+  | NvvmHwSinF32 _ src | NvvmHwCosF32 _ src => [(src, f32_ty)]
+  | NvvmReduxSync _ src _ => [(src, i32_ty)]
+  | NvvmStMatrixAt _ srcs _ _ _ => map (fun v => (v, i32_ty)) srcs
   | NvvmSmemStoreVec2At _ v0 v1 _ _ => [(v0, f32_ty); (v1, f32_ty)]
   | NvvmSmemStoreVec4At _ v0 v1 v2 v3 _ _ => [(v0, i32_ty); (v1, i32_ty); (v2, i32_ty); (v3, i32_ty)]
   | NvvmSmemStoreVec2N _ _ w0 ws =>
@@ -1619,6 +1627,8 @@ Definition op_wg_uses (op : nvvm_op) : list wgu :=
   | NvvmWgmmaMmaAsync acc _ _ _ n _ _ _ _
   | NvvmWgmmaMmaAsyncBf16 acc _ _ _ n _ _ _ _
   | NvvmWgmmaMmaAsyncFp8 acc _ _ _ n _ _ _ _
+  | NvvmWgmmaMmaAsyncFp16 acc _ _ _ n _ _ _ _
+  | NvvmWgmmaMmaAsyncFp8Fmt _ _ acc _ _ _ n _ _ _ _
   | NvvmWgmmaMmaAsyncDesc acc _ _ _ _ _ n _ _ _ _
   | NvvmWgmmaMmaAsyncRs _ acc _ _ _ _ _ _ _ _ n _ => [(arr_acc_ssa acc, n, arr_reg_group acc); (arr_dst_ssa acc, n, arr_reg_group acc)]
   | NvvmWgmmaAccZero d n g => [(d, n, g)]
@@ -1640,6 +1650,8 @@ Fixpoint spine_wg_defs (s : async_mlir_stmt) : list wgu :=
   | AsyncNvvm (NvvmWgmmaMmaAsync acc _ _ _ n _ _ _ _)
   | AsyncNvvm (NvvmWgmmaMmaAsyncBf16 acc _ _ _ n _ _ _ _)
   | AsyncNvvm (NvvmWgmmaMmaAsyncFp8 acc _ _ _ n _ _ _ _)
+  | AsyncNvvm (NvvmWgmmaMmaAsyncFp16 acc _ _ _ n _ _ _ _)
+  | AsyncNvvm (NvvmWgmmaMmaAsyncFp8Fmt _ _ acc _ _ _ n _ _ _ _)
   | AsyncNvvm (NvvmWgmmaMmaAsyncDesc acc _ _ _ _ _ n _ _ _ _)
   | AsyncNvvm (NvvmWgmmaMmaAsyncRs _ acc _ _ _ _ _ _ _ _ n _) => [(arr_dst_ssa acc, n, arr_reg_group acc)]
   | AsyncSeq a b => spine_wg_defs a ++ spine_wg_defs b
