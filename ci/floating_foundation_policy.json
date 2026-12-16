@@ -401,7 +401,8 @@
     "src/numerics/registry/OnlineSoftmaxKernel.v": "Kcert.Numerics.registry.OnlineSoftmaxKernel",
     "src/numerics/online/ShuffleRow.v": "Kcert.Numerics.online.ShuffleRow",
     "src/numerics/online/SourceTails.v": "Kcert.Numerics.online.SourceTails",
-    "src/numerics/output/Tf32MmaBmmRefinement.v": "Kcert.Numerics.output.Tf32MmaBmmRefinement"
+    "src/numerics/output/Tf32MmaBmmRefinement.v": "Kcert.Numerics.output.Tf32MmaBmmRefinement",
+    "src/analyses/numerics/AtomicFloatReduction.v": "Kcert.Analyses.numerics.AtomicFloatReduction"
   },
   "results": {
     "Kcert.Analyses.numerics.PooledOrderedMax.pool_left_unordered": [],
@@ -24079,7 +24080,138 @@
       "Classical_Prop.classic",
       "FunctionalExtensionality.functional_extensionality_dep"
     ],
-    "Kcert.Spec.numerics.FloatingSubtraction.compute_half_subtract_flip_sign": []
+    "Kcert.Spec.numerics.FloatingSubtraction.compute_half_subtract_flip_sign": [],
+    "Kcert.Analyses.numerics.AtomicFloatReduction.f32": [],
+    "Kcert.Analyses.numerics.AtomicFloatReduction.f32_prec_gt_0": [],
+    "Kcert.Analyses.numerics.AtomicFloatReduction.f32_prec_lt_emax": [],
+    "Kcert.Analyses.numerics.AtomicFloatReduction.f32_qnan": [],
+    "Kcert.Analyses.numerics.AtomicFloatReduction.f32_add": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Analyses.numerics.AtomicFloatReduction.f32_to_R": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Analyses.numerics.AtomicFloatReduction.f32_is_finite": [],
+    "Kcert.Analyses.numerics.AtomicFloatReduction.fold_f32_add": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Analyses.numerics.AtomicFloatReduction.sum_R": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Analyses.numerics.AtomicFloatReduction.sum_R_abs": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Analyses.numerics.AtomicFloatReduction.u_f32": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Analyses.numerics.AtomicFloatReduction.eta_f32": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Analyses.numerics.AtomicFloatReduction.f32_max_R": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Analyses.numerics.AtomicFloatReduction.gamma_f32": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Analyses.numerics.AtomicFloatReduction.atomic_f32_envelope": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Analyses.numerics.AtomicFloatReduction.atomic_f32_recurrence": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Analyses.numerics.AtomicFloatReduction.u_f32_pos": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Analyses.numerics.AtomicFloatReduction.eta_f32_pos": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Analyses.numerics.AtomicFloatReduction.sum_R_perm": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Analyses.numerics.AtomicFloatReduction.sum_R_abs_perm": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Analyses.numerics.AtomicFloatReduction.sum_R_abs_nonneg": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Analyses.numerics.AtomicFloatReduction.sum_R_le_sum_R_abs": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Analyses.numerics.AtomicFloatReduction.atomic_f32_recurrence_nonneg": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Analyses.numerics.AtomicFloatReduction.atomic_f32_recurrence_mono": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Analyses.numerics.AtomicFloatReduction.atomic_f32_recurrence_closed": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Analyses.numerics.AtomicFloatReduction.higham_pow_bound": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Analyses.numerics.AtomicFloatReduction.atomic_f32_recurrence_le_envelope": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Analyses.numerics.AtomicFloatReduction.f32_round_error": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Analyses.numerics.AtomicFloatReduction.fold_f32_add_step_invariant": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Analyses.numerics.AtomicFloatReduction.atomic_add_f32_order_independent_bound": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Analyses.numerics.AtomicFloatReduction.atomic_add_f32_two_orders_diff": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Analyses.numerics.AtomicFloatReduction.sum_R_abs_bounded": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Analyses.numerics.AtomicFloatReduction.atomic_add_f32_bounded_summands": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ]
   },
   "roots": [
     "src/spec/numerics",
@@ -24136,5 +24268,5 @@
     "src/numerics/row_reduce"
   ],
   "schema": "kcert.floating-foundations/v1",
-  "strict_audit_sha256": "157f38be1e90ee4831239c2d3ef565744359371c7d4e1fad17569184c4122a9b"
+  "strict_audit_sha256": "e9a133e177acde251030d58c09b07b6732e23f0c04266d113cfd510ac366538c"
 }

@@ -24585,3 +24585,53 @@ Print Assumptions Kcert.Analyses.staged.PingPongWgmmaKernel.pingpong_gate_sound.
 Print Assumptions Kcert.Analyses.staged.PingPongWgmmaKernel.pp_example_128x128_4stage_accepted.
 Print Assumptions Kcert.Analyses.staged.PingPongWgmmaKernel.pp_example_128x128_4stage_sound.
 Print Assumptions Kcert.Analyses.staged.Fp8BlockComposite.fb_gate_one_role.
+Require Kcert.Analyses.staged.AtomicReductionTheory.
+Require Kcert.Analyses.staged.PtxAtomicsTheory.
+Require Kcert.Analyses.staged.AtomicReduceProtocol.
+Require Kcert.Analyses.ordered_gemm.MmaInt8Theory.
+Require Kcert.Analyses.ordered_gemm.Int8MmaTiling.
+Print Assumptions Kcert.Analyses.staged.AtomicReductionTheory.atomic_int_reduction_perm_invariant.
+Print Assumptions Kcert.Analyses.staged.AtomicReductionTheory.atomic_add_s32_exact_no_overflow.
+Print Assumptions Kcert.Analyses.staged.AtomicReductionTheory.atomic_add_u32_exact_mod.
+Print Assumptions Kcert.Analyses.staged.AtomicReductionTheory.regular_write_atomic_update_commute.
+Print Assumptions Kcert.Analyses.staged.AtomicReductionTheory.phase_separated_reduction_deterministic.
+Print Assumptions Kcert.Analyses.staged.PtxAtomicsTheory.ptx_atom_inst_validb_spec.
+Print Assumptions Kcert.Analyses.staged.PtxAtomicsTheory.ptx_atom_global_conforms.
+Print Assumptions Kcert.Analyses.staged.PtxAtomicsTheory.ptx_atom_shared_conforms.
+Print Assumptions Kcert.Analyses.staged.PtxAtomicsTheory.ptx_atom_global_conformance_satisfiable.
+Print Assumptions Kcert.Analyses.staged.PtxAtomicsTheory.ptx_tma_reduce_inst_validb_requires_sm90a.
+Print Assumptions Kcert.Analyses.staged.PtxAtomicsTheory.ptx_tma_reduce_rejects_sm80.
+Print Assumptions Kcert.Analyses.staged.PtxAtomicsTheory.ptx_tma_reduce_rejects_cas.
+Print Assumptions Kcert.Analyses.staged.PtxAtomicsTheory.ptx_tma_reduce_rejects_mbarrier.
+Print Assumptions Kcert.Analyses.staged.PtxAtomicsTheory.ptx_tma_reduce_rejects_zero_box.
+Print Assumptions Kcert.Analyses.staged.PtxAtomicsTheory.ptx_tma_reduce_rejects_oversized_box.
+Print Assumptions Kcert.Analyses.staged.PtxAtomicsTheory.ptx_tma_reduce_conforms.
+Print Assumptions Kcert.Analyses.staged.PtxAtomicsTheory.ptx_tma_reduce_conformance_satisfiable.
+Print Assumptions Kcert.Analyses.staged.AtomicReduceProtocol.atomic_reduce_protocol_sound.
+Print Assumptions Kcert.Analyses.staged.AtomicReduceProtocol.example_hopper_tma_reduce_two_epoch_pipelined_ok.
+Print Assumptions Kcert.Analyses.staged.AtomicReduceProtocol.neg_smem_overwrite_during_tma_read_rejected.
+Print Assumptions Kcert.Analyses.staged.AtomicReduceProtocol.neg_tma_wait_read_without_global_wait_rejected.
+Print Assumptions Kcert.Analyses.staged.AtomicReduceProtocol.neg_tma_reduce_undersized_footprint_rejected.
+Print Assumptions Kcert.Analyses.staged.AtomicReduceProtocol.neg_tma_reduce_oversized_box_rejected.
+Print Assumptions Kcert.Analyses.ordered_gemm.MmaInt8Theory.decode_int8_bounds.
+Print Assumptions Kcert.Analyses.ordered_gemm.MmaInt8Theory.mma_int8_a_lane_bijective.
+Print Assumptions Kcert.Analyses.ordered_gemm.MmaInt8Theory.mma_int8_b_lane_bijective.
+Print Assumptions Kcert.Analyses.ordered_gemm.MmaInt8Theory.mma_int8_d_lane_bijective.
+Print Assumptions Kcert.Analyses.ordered_gemm.MmaInt8Theory.mma_int8_exact_dot.
+Print Assumptions Kcert.Analyses.ordered_gemm.MmaInt8Theory.wgmma_int8_n_validb_spec.
+Print Assumptions Kcert.Analyses.ordered_gemm.MmaInt8Theory.wgmma_int8_n_40_rejected.
+Print Assumptions Kcert.Analyses.ordered_gemm.MmaInt8Theory.wgmma_int8_d_lane_bijective.
+Print Assumptions Kcert.Analyses.ordered_gemm.MmaInt8Theory.wgmma_int8_exact_dot.
+Print Assumptions Kcert.Analyses.ordered_gemm.MmaInt8Theory.int8_mma_chain_no_overflow.
+Print Assumptions Kcert.Analyses.ordered_gemm.MmaInt8Theory.int8_wgmma_chain_no_overflow.
+Print Assumptions Kcert.Analyses.ordered_gemm.MmaInt8Theory.int8_safe_k_u8_s8_exact.
+Print Assumptions Kcert.Analyses.ordered_gemm.MmaInt8Theory.int8_overflow_witness_u8_s8.
+Print Assumptions Kcert.Analyses.ordered_gemm.MmaInt8Theory.int8_safe_k_threshold_no_overflow.
+Print Assumptions Kcert.Analyses.ordered_gemm.Int8MmaTiling.int8_mma_gemm_tile_exact_refines.
+Print Assumptions Kcert.Analyses.ordered_gemm.Int8MmaTiling.int8_wgmma_gemm_tile_exact_refines.
+Print Assumptions Kcert.Analyses.ordered_gemm.Int8MmaTiling.int8_mma_guarded_exact_refines.
+Print Assumptions Kcert.Analyses.ordered_gemm.Int8MmaTiling.int8_wgmma_guarded_exact_refines.
+Print Assumptions Kcert.Analyses.ordered_gemm.Int8MmaTiling.int8_wgmma_tile_guard_rejects_n40.
+Print Assumptions Kcert.Analyses.staged.AtomicReduceProtocol.neg_shared_atomic_during_tma_read_rejected.
+Print Assumptions Kcert.Analyses.staged.AtomicReduceProtocol.neg_shared_atomic_without_proxy_fence_rejected.
+Print Assumptions Kcert.Analyses.staged.AtomicReduceProtocol.neg_tma_reduce_with_open_shared_region_rejected.
