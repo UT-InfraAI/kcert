@@ -17,7 +17,7 @@ All device records in this directory (`gh200.json`, `a100.json`) have been scrub
 
 ### 1. `stmatrix.sync.aligned.m8n8.x{1,2,4}{.trans}.shared.b16` (`gh200.json`, `sm_90a`)
 
-Validated exact byte placement in 128-byte swizzled shared memory (`stmatrix_smem_addr` / `stmatrix_lane_to_mrc`) and exact bit-for-bit round-trip with `ldmatrix.sync.aligned.m8n8.x{1,2,4}{.trans}.shared.b16`:
+Validated exact byte placement in 128-byte swizzled shared memory (`StMatrixTheory.stmatrix_smem_addr` / `PtxStMatrix.stmatrix_lane_to_mrc`) and exact bit-for-bit round-trip with `ldmatrix.sync.aligned.m8n8.x{1,2,4}{.trans}.shared.b16`:
 
 | Variant | SMEM Placement Mismatches | `ldmatrix` Round-Trip Mismatches | Status |
 | :--- | ---: | ---: | :--- |
