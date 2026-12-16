@@ -136,6 +136,12 @@
     ],
     "h100-ptx-shfl-sync-bfly-partial/v1": [
       "Kcert.Spec.target.PtxShflSync.h100_ptx_shfl_sync_bfly_partial"
+    ],
+    "h100-wgmma-f32-e4m3-e5m2-m64n8k32-envelope/v1": [
+      "Kcert.Spec.profiles.h100_v0.MmaFp8Numerics.h100_wgmma_e4m3_e5m2_numerical_conformance"
+    ],
+    "h100-wgmma-f32-e5m2-e4m3-m64n8k32-envelope/v1": [
+      "Kcert.Spec.profiles.h100_v0.MmaFp8Numerics.h100_wgmma_e5m2_e4m3_numerical_conformance"
     ]
   },
   "module": "src/spec/target/HardwareArithmetic.v",
@@ -223,7 +229,9 @@
     "Kcert.Spec.target.PtxClusterPremises.ptx_cluster_remote_arrive": "H1, APPROVED 2026-12-08 (#1702, review 008; validated by litmus v3 on GH200 (docs/validation/war_proxy_fence, 3 processes)): mapa of a CTA-relative mbarrier address to the peer rank, then mbarrier.arrive.shared::cluster.b64 by each warp's lead, is one arrival per warp on the peer's mbarrier at the same offset and on nothing else; counting and addressing only",
     "Kcert.Spec.target.PtxClusterPremises.ptx_tma_multicast_tx": "H2, APPROVED 2026-12-08 (#1702, review 008; validated by litmus v3 on GH200 (docs/validation/war_proxy_fence, 3 processes), MC_TX: clean form 0, hazard observed): a multicast tile load signals its bytes on the same-offset mbarrier of every CTA in the mask and no other, and a phase that receives the bytes before its own expect_tx does not complete before that expect_tx",
     "Kcert.Spec.target.PtxClusterPremises.ptx_cluster_barrier": "H3, APPROVED 2026-12-08 (#1702, review 008; validated by litmus v3 on GH200 (docs/validation/war_proxy_fence, 3 processes), CLUSTER_INIT and CLUSTER_EXIT: clean forms 0, both hazards observed): barrier.cluster.arrive.release and barrier.cluster.wait.acquire by every thread of both CTAs release only once all have arrived and order every arrived thread's earlier accesses before every arrived thread's later accesses in both CTAs; after a CTA passes its last cluster barrier no access of the peer reaches its shared memory",
-    "Kcert.Spec.target.PtxClusterPremises.ptx_remote_release_cta": "H5, APPROVED 2026-12-08 (#1702, review 011; validated by litmus v3 on GH200 (docs/validation/war_proxy_fence, 3 processes): clean forms 0 in both arms, the early-arrive, unfenced-LDS and no-warp-sync hazards observed): in a 2-CTA cluster launch that is cluster_wf, cluster_safe and settled or phased, whose remote arrives are the printed .release.cta warp-lead arrives and whose producer waits are .acquire.cluster, every word a run reads in the TMA clauses (TMA, wgmma) and (TMA, generic) is the assigned word"
+    "Kcert.Spec.target.PtxClusterPremises.ptx_remote_release_cta": "H5, APPROVED 2026-12-08 (#1702, review 011; validated by litmus v3 on GH200 (docs/validation/war_proxy_fence, 3 processes): clean forms 0 in both arms, the early-arrive, unfenced-LDS and no-warp-sync hazards observed): in a 2-CTA cluster launch that is cluster_wf, cluster_safe and settled or phased, whose remote arrives are the printed .release.cta warp-lead arrives and whose producer waits are .acquire.cluster, every word a run reads in the TMA clauses (TMA, wgmma) and (TMA, generic) is the assigned word",
+    "Kcert.Spec.profiles.h100_v0.MmaFp8Numerics.h100_wgmma_e4m3_e5m2_numerical_conformance": "guarded scalar results of h100-wgmma-f32-e4m3-e5m2-m64n8k32-envelope/v1 are within 34 allowances of 2^-13 of max(norm, 2^E) and of 2^-10 of the norm (fp8_mma_error, an error bound, not a device model); validated on GH200, not yet on an H100 (docs/validation/phase2_primitives/)",
+    "Kcert.Spec.profiles.h100_v0.MmaFp8Numerics.h100_wgmma_e5m2_e4m3_numerical_conformance": "guarded scalar results of h100-wgmma-f32-e5m2-e4m3-m64n8k32-envelope/v1 are within 34 allowances of 2^-13 of max(norm, 2^E) and of 2^-10 of the norm (fp8_mma_error, an error bound, not a device model); validated on GH200, not yet on an H100 (docs/validation/phase2_primitives/)"
   },
   "modules": {
     "src/spec/target/HardwareArithmetic.v": "Kcert.Spec.target.HardwareArithmetic",
@@ -1225,7 +1233,15 @@
     "Kcert.Spec.target.PtxClusterPhases.warp_pc": [],
     "Kcert.Spec.target.PtxClusterPhases.ctstep": [],
     "Kcert.Spec.target.PtxClusterPhases.ctreach": [],
-    "Kcert.Spec.target.PtxClusterPhases.cluster_phase_sound": []
+    "Kcert.Spec.target.PtxClusterPhases.cluster_phase_sound": [],
+    "Kcert.Spec.profiles.h100_v0.MmaFp8Numerics.h100_wgmma_e4m3_e5m2_envelope_name": [],
+    "Kcert.Spec.profiles.h100_v0.MmaFp8Numerics.h100_wgmma_e4m3_e5m2_instruction": [],
+    "Kcert.Spec.profiles.h100_v0.MmaFp8Numerics.h100_wgmma_e4m3_e5m2_numerical_conformance": [],
+    "Kcert.Spec.profiles.h100_v0.MmaFp8Numerics.h100_wgmma_e4m3_e5m2_native_checked": [],
+    "Kcert.Spec.profiles.h100_v0.MmaFp8Numerics.h100_wgmma_e5m2_e4m3_envelope_name": [],
+    "Kcert.Spec.profiles.h100_v0.MmaFp8Numerics.h100_wgmma_e5m2_e4m3_instruction": [],
+    "Kcert.Spec.profiles.h100_v0.MmaFp8Numerics.h100_wgmma_e5m2_e4m3_numerical_conformance": [],
+    "Kcert.Spec.profiles.h100_v0.MmaFp8Numerics.h100_wgmma_e5m2_e4m3_native_checked": []
   },
   "hypothesis_statements": {
     "Kcert.Analyses.numerics.HardwareNative.hardware_native_instruction_refinement": [
@@ -3414,6 +3430,34 @@
     ],
     "Kcert.Analyses.staged.ClusterPremiseRefutes.ptx_remote_release_cta_refutes": [
       "ptx_remote_release_cta"
+    ],
+    "Kcert.Spec.profiles.h100_v0.MmaFp8Numerics.h100_wgmma_e4m3_e5m2_native_checked": [
+      "h100_wgmma_e4m3_e5m2_numerical_conformance"
+    ],
+    "Kcert.Spec.profiles.h100_v0.MmaFp8Numerics.h100_wgmma_e5m2_e4m3_native_checked": [
+      "h100_wgmma_e5m2_e4m3_numerical_conformance"
+    ],
+    "Kcert.Numerics.output.Fp8BlockNativeRefinement.h100_fp8_e5m2_block_wgmma_candidate_refines": [
+      "h100_wgmma_e5m2_numerical_conformance"
+    ],
+    "Kcert.Numerics.output.Fp8BlockNativeRefinement.h100_fp8_e4m3_e5m2_block_wgmma_candidate_refines": [
+      "h100_wgmma_e4m3_e5m2_numerical_conformance"
+    ],
+    "Kcert.Numerics.output.Fp8BlockNativeRefinement.h100_fp8_e5m2_e4m3_block_wgmma_candidate_refines": [
+      "h100_wgmma_e5m2_e4m3_numerical_conformance"
+    ],
+    "Kcert.Core.WgmmaConvSplitK.wcs_strided_im2col_discharges_premise": [
+      "h100_tma_im2col_strided_conformance"
+    ],
+    "Kcert.Numerics.attention.MassScore.a100_sdpa_norm_mma_reference_row": [
+      "a100_mma_tf32_numerical_conformance"
+    ],
+    "Kcert.Numerics.attention.MmaRow.a100_sdpa_mma_prefix_row": [
+      "a100_mma_tf32_numerical_conformance"
+    ],
+    "Kcert.Numerics.attention.MmaScore.a100_implies_h100_mma_tf32_conformance": [
+      "a100_mma_tf32_numerical_conformance",
+      "h100_mma_tf32_numerical_conformance"
     ]
   },
   "kernel_statements": {

@@ -9,7 +9,7 @@
     - Proofs of associativity ([redux_op_assoc]) and commutativity ([redux_op_comm]);
     - Proof that [redux_warp_eval] equals the evaluation of ANY hardware reduction
       binary tree over ANY permutation of the 32 warp lanes ([redux_tree_order_independent],
-      [redux_butterfly_eq_warp]);
+      [redux_balanced_tree_eq_warp]);
     - Conditional device premises [redux_sync_conformance], [a100_redux_sync_conformance],
       and [h100_redux_sync_conformance] (zero axioms). *)
 From Stdlib Require Import ZArith.ZArith Lists.List Bool.Bool Arith.PeanoNat Sorting.Permutation Lia.

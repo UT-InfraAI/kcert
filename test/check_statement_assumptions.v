@@ -24537,11 +24537,7 @@ Print Assumptions Kcert.Core.WgmmaDirectRneCompositeEmission.orp_wide_labelled_n
 Print Assumptions Kcert.Core.WgmmaDirectRneCompositeEmission.small_tn_labelled_native_proved.
 Print Assumptions Kcert.Core.WgmmaDirectRneCompositeEmission.small_tn_labelled_native_legacy.
 Require Kcert.Numerics.attention.MmaScore.
-Require Kcert.Numerics.attention.MmaRow.
-Require Kcert.Numerics.attention.MassScore.
 Print Assumptions Kcert.Numerics.attention.MmaScore.a100_implies_h100_mma_tf32_conformance.
-Print Assumptions Kcert.Numerics.attention.MmaRow.a100_sdpa_mma_prefix_row.
-Print Assumptions Kcert.Numerics.attention.MassScore.a100_sdpa_norm_mma_reference_row.
 Require Kcert.Core.WgmmaConvSplitK.
 Require Kcert.Spec.profiles.a100_v0.Rsqrt.
 Require Kcert.Spec.problem.MmaNumericalProfiles.

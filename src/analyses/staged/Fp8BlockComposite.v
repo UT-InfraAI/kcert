@@ -1,16 +1,16 @@
-(** * The async-sync-proved blockwise-scaled FP8 E4M3 [wgmma] GEMM composite (KCert #1706 Wave 3)
+(** * The async-sync-proved blockwise-scaled FP8 (E4M3FN/E5M2) [wgmma] GEMM composite (KCert #1706 Wave 3)
 
     Replaces the inline-PTX kernel of emit/Fp8BlockPrinter.v ([contraction.fp8_block_mma_gemm])
-    with a typed MLIR [nvvm.wgmma.mma_async] (<e4m3>, m64n8k32) composite proved under
+    with a typed MLIR [nvvm.wgmma.mma_async] (<e4m3>/<e5m2>, m64n8k32) composite proved under
     AsyncWgmmaOneRole.v ([bridge_safe /\ thread_settled]):
     - 2 shared-memory operand buffers of depth 1 (4096 B each, SW32): buffer 0 for A
       (64 rows x 32 bytes = 2048 B) and buffer 1 for B (8 columns x 32 bytes = 256 B);
-    - Per K-block [blk in 0..blocks): all 128 threads pack 4 E4M3 bytes per [i32] word into
+    - Per K-block [blk in 0..blocks): all 128 threads pack 4 FP8 bytes per [i32] word into
       SW32 shared memory ([NvvmSmemStoreN]), fence + barrier, zero-seed the 4-[f32] wgmma
-      accumulator ([NvvmWgmmaAccZero]), issue one [NvvmWgmmaMmaAsyncFp8] (m64n8k32, e4m3,
-      scale_d=1, scale_a=1, scale_b=1), commit + wait_group 0, read [d0..d3] ([NvvmWgmmaAccRead]),
-      and apply the source's exact non-FMA update [acc_i := addf(acc_i, mulf(d_i, scale))]
-      followed by a barrier;
+      accumulator ([NvvmWgmmaAccZero]), issue one [NvvmWgmmaMmaAsyncFp8Fmt] (m64n8k32,
+      e4m3/e5m2 across all four format pairs, scale_d=1, scale_a=1, scale_b=1), commit +
+      wait_group 0, read [d0..d3] ([NvvmWgmmaAccRead]), and apply the source's exact non-FMA
+      update [acc_i := addf(acc_i, mulf(d_i, scale))] followed by a barrier;
     - After the block loop, each thread stores its 4 output cells [(base_row + {0,8}, base_col + {0,1})]
       guarded by [row < rows]. *)
 From Stdlib Require Import Strings.String Lists.List Arith.PeanoNat ZArith.ZArith Bool.Bool Lia.

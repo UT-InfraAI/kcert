@@ -496,6 +496,14 @@ Print Assumptions Kcert.Spec.profiles.h100_v0.MmaFp8Numerics.h100_wgmma_e5m2_ins
 Print Assumptions Kcert.Spec.profiles.h100_v0.MmaFp8Numerics.h100_wgmma_e5m2_numerical_conformance.
 Print Assumptions Kcert.Spec.profiles.h100_v0.MmaFp8Numerics.h100_wgmma_e4m3_native_checked.
 Print Assumptions Kcert.Spec.profiles.h100_v0.MmaFp8Numerics.h100_wgmma_e5m2_native_checked.
+Print Assumptions Kcert.Spec.profiles.h100_v0.MmaFp8Numerics.h100_wgmma_e4m3_e5m2_envelope_name.
+Print Assumptions Kcert.Spec.profiles.h100_v0.MmaFp8Numerics.h100_wgmma_e4m3_e5m2_instruction.
+Print Assumptions Kcert.Spec.profiles.h100_v0.MmaFp8Numerics.h100_wgmma_e4m3_e5m2_numerical_conformance.
+Print Assumptions Kcert.Spec.profiles.h100_v0.MmaFp8Numerics.h100_wgmma_e4m3_e5m2_native_checked.
+Print Assumptions Kcert.Spec.profiles.h100_v0.MmaFp8Numerics.h100_wgmma_e5m2_e4m3_envelope_name.
+Print Assumptions Kcert.Spec.profiles.h100_v0.MmaFp8Numerics.h100_wgmma_e5m2_e4m3_instruction.
+Print Assumptions Kcert.Spec.profiles.h100_v0.MmaFp8Numerics.h100_wgmma_e5m2_e4m3_numerical_conformance.
+Print Assumptions Kcert.Spec.profiles.h100_v0.MmaFp8Numerics.h100_wgmma_e5m2_e4m3_native_checked.
 (* #1649 PR C: the PTX synchronisation premises of the staged async machine (approved 2026-12-07)
    and their consumers. *)
 Require Kcert.Spec.target.PtxRoleLayout.

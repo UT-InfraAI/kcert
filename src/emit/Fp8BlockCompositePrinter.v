@@ -1,4 +1,4 @@
-(** * The async-sync-proved blockwise-scaled FP8 E4M3 [wgmma] GEMM printer (KCert #1706 Wave 3)
+(** * The async-sync-proved blockwise-scaled FP8 (E4M3FN/E5M2) [wgmma] GEMM printer (KCert #1706 Wave 3)
 
     Replaces the inline-PTX output of emit/Fp8BlockPrinter.v with the typed MLIR composite of
     analyses/staged/Fp8BlockComposite.v whenever its gate ([fb_gateb]) accepts it, returning

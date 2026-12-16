@@ -8297,9 +8297,14 @@ Record pingpong_kernel : Type := mk_pingpong_kernel {
   ppk_cons_regs : nat;
   ppk_ctiv : string;
   ppk_ptiv : string;
-  ppk_tlo : string;
-  ppk_tup : string;
-  ppk_tst : string;
+  ppk_ptlo : string;
+  ppk_ptup : string;
+  ppk_ptst : string;
+  ppk_ctlo : string;
+  ppk_ctup : string;
+  ppk_ctst : string;
+  ppk_c_init : string;
+  ppk_rpar : string;
   ppk_ctg : string;
   ppk_cg : string;
   ppk_ptg : string;
@@ -8374,20 +8379,20 @@ Section PpkStmt.
                              (AsyncNvvm (NvvmMbarArriveStage (ppk_prev_tok k) (mk_mbar_ref R) (R - 1) None)))
                    None)))))).
 
-  Definition ppk_prod_arm (tlo tst : string) (k : pingpong_kernel) : async_mlir_stmt :=
+  Definition ppk_prod_arm (ptlo ptst : string) (k : pingpong_kernel) : async_mlir_stmt :=
     AsyncSeq (AsyncNvvm (NvvmSetMaxRegister "decrease"%string (ppk_prod_regs k)))
       (AsyncSeq (ppk_prod_pre k)
         (AsyncRoleIf (ppk_prod_lead k) [pp_prod] true
-          (AsyncFor (ppk_ptiv k) tlo (ppk_tup k) tst [LaCounter (ppk_ptg k) "%c0"%string]
+          (AsyncFor (ppk_ptiv k) ptlo (ppk_ptup k) ptst [LaCounter (ppk_ptg k) "%c0"%string]
             (AsyncSeq (ppk_prod_tile_pre k)
               (AsyncFor (ppk_pk k) "%c0"%string (ppk_chunks k) "%c1"%string
                  [LaCounter (ppk_pg k) (ppk_ptg k)] (ppk_prod_inner k))))
           None)).
 
-  Definition ppk_cons_arm (tlo tst : string) (k : pingpong_kernel) : async_mlir_stmt :=
+  Definition ppk_cons_arm (ctlo ctst cinit : string) (k : pingpong_kernel) : async_mlir_stmt :=
     AsyncSeq (AsyncNvvm (NvvmSetMaxRegister "increase"%string (ppk_cons_regs k)))
       (AsyncSeq (ppk_cons_pre k)
-        (AsyncFor (ppk_ctiv k) tlo (ppk_tup k) tst [LaCounter (ppk_ctg k) "%c0"%string]
+        (AsyncFor (ppk_ctiv k) ctlo (ppk_ctup k) ctst [LaCounter (ppk_ctg k) cinit]
           (AsyncSeq (ppk_cons_tile_pre k)
             (AsyncSeq
               (AsyncRoleIf (ppk_is_cons0 k) [pp_cons0] false
@@ -8406,18 +8411,20 @@ Section PpkStmt.
                          (Some (AsyncNvvm (NvvmMbarArrive (ppk_ping1_tok k) (mk_mbar_ref (2 * R + 1)) None))))
                       (ppk_cons_tile_epi k))))))))).
 
-  Definition ppk_body_with (tlo tst : string) (k : pingpong_kernel) : async_mlir_stmt :=
+  Definition ppk_body_with (ptlo ptst ctlo ctst cinit : string) (k : pingpong_kernel) : async_mlir_stmt :=
     AsyncSeq (ppk_init k)
       (AsyncSeq (ppk_mbar_inits k)
         (AsyncSeq (AsyncBarrier 0%N)
           (AsyncSeq (AsyncRoleIf (ppk_is_cons k) [pp_cons0; pp_cons1] false
-                       (ppk_cons_arm tlo tst k) (Some (ppk_prod_arm tlo tst k)))
+                       (ppk_cons_arm ctlo ctst cinit k) (Some (ppk_prod_arm ptlo ptst k)))
             (AsyncSeq (ppk_tail_pre k)
               (AsyncSeq (if trailing_bar then AsyncBarrier 0%N else AsyncSkip)
                         (ppk_tail_post k)))))).
 
-  Definition ppk_print_prog (k : pingpong_kernel) : async_mlir_stmt := ppk_body_with (ppk_tlo k) (ppk_tst k) k.
-  Definition ppk_prog (k : pingpong_kernel) : async_mlir_stmt := ppk_body_with "%c0"%string "%c1"%string k.
+  Definition ppk_print_prog (k : pingpong_kernel) : async_mlir_stmt :=
+    ppk_body_with (ppk_ptlo k) (ppk_ptst k) (ppk_ctlo k) (ppk_ctst k) (ppk_c_init k) k.
+  Definition ppk_prog (k : pingpong_kernel) : async_mlir_stmt :=
+    ppk_body_with "%c0"%string "%c1"%string "%c0"%string "%c1"%string "%c0"%string k.
 End PpkStmt.
 
 Section PpkCheck.
@@ -8860,8 +8867,17 @@ Section PpkCheck.
   Qed.
 
   (** ** Printed MLIR body *)
+  Definition ppk_mbar (ctx : option string) (m : mbar_ref) : string :=
+    if 2 * R <=? mr_id m then mr_ptr_ssa m else kmbar ctx m.
+
   Definition ppk_op_pre (k : pingpong_kernel) (ind : string) (ctx : option string) (op : nvvm_op) : string :=
     match op with
+    | NvvmMbarTryWaitParity m par _ =>
+        if Nat.eqb (mr_id m) (2 * R) then
+          (ind ++ par ++ " = arith.xori " ++ ppk_rpar k ++ ", " ++ ppk_rpar k ++ "_zero : i32" ++ nvvm_newline)%string
+        else if Nat.eqb (mr_id m) (2 * R + 1) then
+          (ind ++ par ++ " = arith.xori " ++ ppk_rpar k ++ ", " ++ ppk_rpar k ++ "_one : i32" ++ nvvm_newline)%string
+        else kernel_op_pre rs ind ctx op
     | NvvmMbarArriveStage tok _ _ _ =>
         if String.eqb tok (ppk_last_tok k) then
           kernel_op_pre rs ind (Some (ppk_cg k ++ "_out")%string) op
@@ -8872,19 +8888,87 @@ Section PpkCheck.
   Definition ppk_kernel_hook (rp : normalized_primitive -> option string) (rt : normalized_type -> option string)
       (k : pingpong_kernel) : async_print_hook :=
     let h := ext_kernel_hook rp rt rs in
-    mk_async_print_hook (aph_slot h) (aph_slot_cl h) (aph_mbar h)
+    mk_async_print_hook (aph_slot h) (aph_slot_cl h) ppk_mbar
       (ppk_op_pre k) (aph_loop_pre h) (aph_prim h) (aph_ty h) (aph_elem_gep h).
+
+  Definition ppk_print_cons_arm (la : string -> string) (h : async_print_hook) (ind : string)
+      (k : pingpong_kernel) : string :=
+    let ind2 := (ind ++ "  ")%string in
+    let ctg := ppk_ctg k in
+    let rpar := ppk_rpar k in
+    let rpar_zero := (rpar ++ "_zero")%string in
+    let rpar_one := (rpar ++ "_one")%string in
+    let wait_stmt :=
+      AsyncRoleIf (ppk_is_cons0 k) [pp_cons0] false
+        (AsyncBranchIf (ppk_has_prev_round k)
+           (AsyncNvvm (NvvmMbarTryWaitParity (mk_mbar_ref (2 * R + 1)) (ppk_ping1_par k) (ppk_ticks k)))
+           None)
+        (Some (AsyncNvvm (NvvmMbarTryWaitParity (mk_mbar_ref (2 * R)) (ppk_ping0_par k) (ppk_ticks k)))) in
+    let inner_loop :=
+      AsyncFor (ppk_ck k) "%c0"%string (ppk_chunks k) "%c1"%string
+        (LaCounter (ppk_cg k) ctg :: ppk_cons_accs k) (ppk_cons_inner R k) in
+    let post_stmt :=
+      AsyncSeq (AsyncNvvm (NvvmWgmmaWaitGroup 0))
+        (AsyncSeq (AsyncNvvm (NvvmMbarArriveStage (ppk_last_tok k) (mk_mbar_ref R) (R - 1) None))
+          (AsyncSeq
+            (AsyncRoleIf (ppk_is_cons0 k) [pp_cons0] false
+               (AsyncNvvm (NvvmMbarArrive (ppk_ping0_tok k) (mk_mbar_ref (2 * R)) None))
+               (Some (AsyncNvvm (NvvmMbarArrive (ppk_ping1_tok k) (mk_mbar_ref (2 * R + 1)) None))))
+            (ppk_cons_tile_epi k))) in
+    (print_async_mlir_stmt_with_la la h None ind
+       (AsyncSeq (AsyncNvvm (NvvmSetMaxRegister "increase"%string (ppk_cons_regs k))) (ppk_cons_pre k)) ++
+     ind ++ ppk_c_init k ++ " = arith.select " ++ ppk_is_cons0 k ++ ", %c0, " ++ ppk_chunks k ++ " : index" ++ nvvm_newline ++
+     ind ++ rpar_zero ++ " = arith.constant 0 : i32" ++ nvvm_newline ++
+     ind ++ rpar_one ++ " = arith.constant 1 : i32" ++ nvvm_newline ++
+     ind ++ ctg ++ "_out, " ++ rpar ++ "_out = scf.for " ++ ppk_ctiv k ++
+       " = " ++ ppk_ctlo k ++ " to " ++ ppk_ctup k ++ " step " ++ ppk_ctst k ++
+       " iter_args(" ++ ctg ++ " = " ++ ppk_c_init k ++ ", " ++ rpar ++ " = " ++ rpar_zero ++ ") -> (index, i32) {" ++ nvvm_newline ++
+     print_async_mlir_stmt_with_la la h (Some ctg) ind2 (ppk_cons_tile_pre k) ++
+     print_async_mlir_stmt_with_la la h (Some ctg) ind2 wait_stmt ++
+     print_async_mlir_stmt_with_la la h (Some ctg) ind2 inner_loop ++
+     print_async_mlir_stmt_with_la la h (Some ctg) ind2 post_stmt ++
+     ind2 ++ ctg ++ "_next = arith.addi " ++ ppk_cg k ++ "_out, " ++ ppk_chunks k ++ " : index" ++ nvvm_newline ++
+     ind2 ++ rpar ++ "_next = arith.xori " ++ rpar ++ ", " ++ rpar_one ++ " : i32" ++ nvvm_newline ++
+     ind2 ++ "scf.yield " ++ ctg ++ "_next, " ++ rpar ++ "_next : index, i32" ++ nvvm_newline ++
+     ind ++ "}" ++ la (ppk_ctiv k) ++ nvvm_newline)%string.
 
   Definition ppk_print_body_la (la : string -> string) (rp : normalized_primitive -> option string)
       (rt : normalized_type -> option string) (plan : smem_plan) (ind : string) (k : pingpong_kernel) : string :=
     let prog := ppk_print_prog R trailing_bar k in
     let vp := ext_validator_prog (ppk_prog R trailing_bar k) in
-    ext_preamble rs pp_threads plan ind vp prog ++
-    print_async_mlir_stmt_with_la la (ppk_kernel_hook rp rt k) None ind prog.
+    let h := ppk_kernel_hook rp rt k in
+    (ext_preamble rs pp_threads plan ind vp prog ++
+     print_async_mlir_stmt_with_la la h None ind
+       (AsyncSeq (ppk_init k) (AsyncSeq (ppk_mbar_inits R k) (AsyncBarrier 0%N))) ++
+     ind ++ "scf.if " ++ ppk_is_cons k ++ " {" ++ nvvm_newline ++
+     ppk_print_cons_arm la h (ind ++ "  ")%string k ++
+     ind ++ "} else {" ++ nvvm_newline ++
+     print_async_mlir_stmt_with_la la h None (ind ++ "  ")%string
+       (ppk_prod_arm R (ppk_ptlo k) (ppk_ptst k) k) ++
+     ind ++ "}" ++ nvvm_role_if_attr [pp_cons0; pp_cons1] false ++ nvvm_newline ++
+     print_async_mlir_stmt_with_la la h None ind
+       (AsyncSeq (ppk_tail_pre k)
+         (AsyncSeq (if trailing_bar then AsyncBarrier 0%N else AsyncSkip) (ppk_tail_post k))))%string.
 
   Definition ppk_print_body (rp : normalized_primitive -> option string) (rt : normalized_type -> option string)
       (plan : smem_plan) (ind : string) (k : pingpong_kernel) : string :=
     ppk_print_body_la (fun _ => ""%string) rp rt plan ind k.
+
+  Definition ppk_print_kernel (rp : normalized_primitive -> option string)
+      (rt : normalized_type -> option string) (name : string)
+      (sig : list (string * string)) (plan : smem_plan) (k : pingpong_kernel) : string :=
+    let vp := ext_validator_prog (ppk_prog R trailing_bar k) in
+    ("module attributes {gpu.container_module} {" ++ nvvm_newline ++
+     "  gpu.module @kcert_async {" ++ nvvm_newline ++
+     "    gpu.func @" ++ name ++ "(" ++
+       nvvm_join ", " (map (fun a => (fst a ++ ": " ++ snd a)%string) (ext_kernel_args sig vp)) ++
+       ") kernel attributes {known_block_size = array<i32: 384, 1, 1>, kcert.dynamic_smem_bytes = " ++
+       nvvm_nat (sp_smem_bytes plan) ++ " : i64} {" ++ nvvm_newline ++
+     ppk_print_body rp rt plan "      "%string k ++
+     "      gpu.return" ++ nvvm_newline ++
+     "    }" ++ nvvm_newline ++
+     "  }" ++ nvvm_newline ++
+     "}" ++ nvvm_newline)%string.
 End PpkCheck.
 
 (** ** 8. Concrete Representative 128x128 4-Stage 2-Consumer Ping-Pong Kernel *)
@@ -8924,7 +9008,12 @@ Section PPExample128x128.
      ("%tma_b"%string, "!llvm.ptr"%string);
      ("%coord_x"%string, "i32"%string);
      ("%coord_y"%string, "i32"%string);
-     ("%tup"%string, "index"%string);
+     ("%ptlo"%string, "index"%string);
+     ("%ptup"%string, "index"%string);
+     ("%ptst"%string, "index"%string);
+     ("%ctlo"%string, "index"%string);
+     ("%ctup"%string, "index"%string);
+     ("%ctst"%string, "index"%string);
      ("%chunks"%string, "index"%string);
      ("%ticks"%string, "i32"%string);
      ("%pend"%string, "i1"%string);
@@ -8937,7 +9026,9 @@ Section PPExample128x128.
       "%pp_is_cons"%string "%pp_is_cons0"%string "%pp_prod_lead"%string
       pp_prod_reg_count pp_cons_reg_count
       "%pp_ctiv"%string "%pp_ptiv"%string
-      "%tlo"%string "%tup"%string "%tst"%string
+      "%ptlo"%string "%ptup"%string "%ptst"%string
+      "%ctlo"%string "%ctup"%string "%ctst"%string
+      "%pp_c_init"%string "%pp_rpar"%string
       "%pp_ctg"%string "%pp_cg"%string "%pp_ptg"%string "%pp_pg"%string
       "%pp_pk"%string "%pp_ck"%string
       "%chunks"%string "%ticks"%string
@@ -8953,13 +9044,17 @@ Section PPExample128x128.
        NvvmCpAsyncBulkTensorLoad (mk_smem_slot_ref 1 0) "%tma_b"%string (mk_mbar_ref 0)
          ["%coord_x"%string; "%coord_y"%string] None pp_ex_b_bytes]
       AsyncSkip
-      AsyncSkip AsyncSkip
-      []
       AsyncSkip
       (AsyncSeq
-         (AsyncNvvm (NvvmWgmmaMmaAsyncFp16 (mk_acc_reg_ref 10 0 0)
+         (AsyncNvvm (NvvmWgmmaAccZero "%pp_acc0_10"%string 128 10))
+         (AsyncNvvm (NvvmWgmmaAccZero "%pp_acc0_11"%string 128 11)))
+      [LaWgAcc "%pp_acca_10"%string "%pp_acc0_10"%string "%pp_accn_10"%string "%pp_acco_10"%string 128 10;
+       LaWgAcc "%pp_acca_11"%string "%pp_acc0_11"%string "%pp_accn_11"%string "%pp_acco_11"%string 128 11]
+      AsyncSkip
+      (AsyncSeq
+         (AsyncNvvm (NvvmWgmmaMmaAsyncFp16 (mk_acc_reg_ref_raw "%pp_accn_10"%string "%pp_acca_10"%string 10)
             (mk_wgmma_desc_ref 0 0) (mk_wgmma_desc_ref 1 0) 64 128 16 1%Z 1%Z 1%Z))
-         (AsyncNvvm (NvvmWgmmaMmaAsyncFp16 (mk_acc_reg_ref 11 0 0)
+         (AsyncNvvm (NvvmWgmmaMmaAsyncFp16 (mk_acc_reg_ref_raw "%pp_accn_11"%string "%pp_acca_11"%string 11)
             (mk_wgmma_desc_ref 0 0) (mk_wgmma_desc_ref 1 0) 64 128 16 1%Z 1%Z 1%Z)))
       AsyncSkip
       "%pend"%string

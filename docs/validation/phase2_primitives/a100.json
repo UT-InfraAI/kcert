@@ -16,6 +16,10 @@
     },
     "warp_uniformity_mismatches": 0,
     "total_mismatches": 0,
+    "negative_controls": {
+      "s32_vs_u32_min_mismatches_on_int_min_and_all_ones": 32,
+      "s32_vs_u32_max_mismatches_on_int_min_and_all_ones": 32
+    },
     "passed": true
   }
 }

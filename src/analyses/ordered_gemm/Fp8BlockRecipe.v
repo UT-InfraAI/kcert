@@ -1,4 +1,4 @@
-(** Checked decoded source shape of a blockwise-scaled E4M3 contraction tile (#1549).
+(** Checked decoded source shape of a blockwise-scaled FP8 (E4M3FN/E5M2) contraction tile (#1549).
 
     for row < rows { a_base = row*K; out_base = row*8;
       for col < 8 { b_base = col*K;
@@ -9,7 +9,7 @@
           yield acc + p*sv };
         out[out_base+col] = acc } }
 
-    with K = 32*NB, E4M3 operands widened exactly to FP32 and every
+    with K = 32*NB, FP8 (E4M3FN or E5M2) operands widened exactly to FP32 and every
     multiply and add a strict FP32 instruction. Parsing only proposes the
     decomposition; each fact is a boolean check of the decoded body. *)
 From Stdlib Require Import Lists.List Strings.String ZArith.ZArith Bool.Bool Arith.PeanoNat.

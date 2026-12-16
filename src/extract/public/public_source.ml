@@ -1523,7 +1523,7 @@ let validate_caller_status (s:session) (h:handle) caller = if not (owned s h) th
   let contract=(match h.core with Exact_core core -> K.source_api_input_check_evidence s.target s.checked core values entries evidence
    | Numerical_core core -> numerical_call s K.tracked_execution_api_input_check_evidence core values entries evidence) in
   if native_dot h && bfloat_dot_budgets s h values entries evidence=None then
-    false,Some (if h.fp8_block then "refused: E4M3 operands or FP32 scales are outside the checked native block domain"
+    false,Some (if h.fp8_block then "refused: FP8 operands or FP32 scales are outside the checked native block domain"
       else "refused: BF16 operand products are outside the checked native dot domain")
   else
   if s.declared_premises=[] && s.half_premises=[] && s.normal_premises=[] && s.split_normal_premises=[] && s.flag_premises=[] then contract,None
@@ -1942,7 +1942,7 @@ let numerical_evidence_json (s:session) h =
       "pass",String (native_string K.fp8_block_pass_name);
       "policy",String s.policy_name;"source_binding",String s.source_identity;
       "candidate_binding",String h.identity;
-      "operand_domain",String "finite E4M3 operands passing the zero-seeded wgmma envelope guard per K-block, finite FP32 scales, and FP32 headroom for every scaled block update"]]
+      "operand_domain",String "finite FP8 operands passing the zero-seeded wgmma envelope guard per K-block, finite FP32 scales, and FP32 headroom for every scaled block update"]]
   | Some schedule,_,_ -> ["execution",Object [
       "schema",String "kcert.bf16-native-execution-receipt/v1";
       "pass",String (native_string (K.bfloat_dot_pass_name schedule));
