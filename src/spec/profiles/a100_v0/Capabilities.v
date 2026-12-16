@@ -15,6 +15,7 @@ Definition a100_target_capabilities : target_capabilities :=
   {|capability_architecture:=a100_architecture;capability_dp4a:=true;capability_readonly_cache:=true;
     capability_ordered_shared_tree:=true;capability_tf32_mma_m16n8k8:=true;capability_f16_mma_m16n8k16:=true;
     capability_bf16_mma_m16n8k16:=true;capability_bf16_wgmma:=false;capability_fp8_wgmma:=false;
+    capability_stmatrix:=false;capability_redux_sync:=true;capability_fp16_wgmma:=false;
     capability_mma_policy_profiles:=[a100_scalar_fp_profile];capability_wgmma:=false;capability_tma_bulk_tensor:=false;
     capability_mbarrier:=false;capability_clusters:=false;capability_native_optin_workgroup_bytes:=max_smem_per_block|}.
 
@@ -35,4 +36,13 @@ Proof. intros capability architecture Member;repeat (destruct Member as [<-|Memb
 (** sm_80 has no FP8 warpgroup MMA (#1549). *)
 Theorem a100_fp8_wgmma_absent : forall architecture,
   capability_selectedb capability_fp8_wgmma a100_target_capabilities architecture=false.
+Proof. reflexivity. Qed.
+Theorem a100_stmatrix_absent : forall architecture,
+  capability_selectedb capability_stmatrix a100_target_capabilities architecture=false.
+Proof. reflexivity. Qed.
+Theorem a100_fp16_wgmma_absent : forall architecture,
+  capability_selectedb capability_fp16_wgmma a100_target_capabilities architecture=false.
+Proof. reflexivity. Qed.
+Theorem a100_redux_sync_selected : forall architecture,
+  capability_selectedb capability_redux_sync a100_target_capabilities architecture=String.eqb architecture "sm_80".
 Proof. reflexivity. Qed.

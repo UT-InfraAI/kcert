@@ -290,6 +290,18 @@ Definition lower_nvvm_op (cfg : async_check_cfg) (roles : list role_id)
       map (fun r => ActMbarTmaIssue r (acc_mbar_index cfg mbar it) [acc_slot_index cfg slot it]) roles
   | NvvmClusterCtaRankReg dst =>
       map (fun r => ActScalarRegWrite r dst) roles
+  | NvvmStMatrixAt _ srcs dst _ _ =>
+      flat_map (fun r => map (ActScalarRegRead r) srcs ++
+                         [ActGenericWrite r (acc_slot_index cfg dst it)]) roles
+  | NvvmReduxSync dst src _ =>
+      flat_map (fun r => [ActScalarRegRead r src; ActScalarRegWrite r dst]) roles
+  | NvvmWgmmaMmaAsyncFp16 acc da db _ _ _ _ _ _
+  | NvvmWgmmaMmaAsyncFp8Fmt _ _ acc da db _ _ _ _ _ _ =>
+      map (fun r => ActWgmmaIssue r
+             [acc_slot_index cfg da it; acc_slot_index cfg db it]
+             [acc.(arr_reg_group)]) roles
+  | NvvmHwSinF32 dst src | NvvmHwCosF32 dst src =>
+      flat_map (fun r => [ActScalarRegRead r src; ActScalarRegWrite r dst]) roles
   | _ => []
   end.
 

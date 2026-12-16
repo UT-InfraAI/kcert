@@ -1,0 +1,25 @@
+{
+  "device": "NVIDIA A100 80GB PCIe",
+  "sm_arch": "sm_80",
+  "redux_sync": {
+    "warps_tested": 4108,
+    "edge_warps": 12,
+    "random_warps": 4096,
+    "lane_checks_per_op": 131456,
+    "mismatches": {
+      "add_u32": 0,
+      "min_u32": 0,
+      "max_u32": 0,
+      "add_s32": 0,
+      "min_s32": 0,
+      "max_s32": 0
+    },
+    "warp_uniformity_mismatches": 0,
+    "total_mismatches": 0,
+    "negative_controls": {
+      "s32_vs_u32_min_mismatches_on_int_min_and_all_ones": 32,
+      "s32_vs_u32_max_mismatches_on_int_min_and_all_ones": 32
+    },
+    "passed": true
+  }
+}

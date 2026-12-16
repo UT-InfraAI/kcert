@@ -128,7 +128,9 @@ Fixpoint iss_sb (s : async_mlir_stmt) : bool :=
   match s with
   | AsyncSeq x y => iss_sb x && iss_sb y
   | AsyncNvvm (NvvmWgmmaMmaAsync acc da db _ _ _ _ _ _)
-  | AsyncNvvm (NvvmWgmmaMmaAsyncBf16 acc da db _ _ _ _ _ _) =>
+  | AsyncNvvm (NvvmWgmmaMmaAsyncBf16 acc da db _ _ _ _ _ _)
+  | AsyncNvvm (NvvmWgmmaMmaAsyncFp16 acc da db _ _ _ _ _ _)
+  | AsyncNvvm (NvvmWgmmaMmaAsyncFp8Fmt _ _ acc da db _ _ _ _ _ _) =>
       op_ref_okb 0 da && op_ref_okb 0 db && negb (Nat.eqb (ssr_buf da) (ssr_buf db)) && nat_in_list (arr_reg_group acc) AR
   | _ => scx_okb s
   end.

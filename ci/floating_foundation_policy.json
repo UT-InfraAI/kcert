@@ -23930,7 +23930,156 @@
       "ClassicalDedekindReals.sig_not_dec",
       "Classical_Prop.classic",
       "FunctionalExtensionality.functional_extensionality_dep"
-    ]
+    ],
+    "Kcert.Analyses.numerics.Fp8BlockDot.fp8_block_cell_budget_for": [],
+    "Kcert.Analyses.numerics.Fp8BlockDot.fp8_block_cell_refines_for": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Analyses.numerics.Fp8BlockDot.fp8_block_check_for": [],
+    "Kcert.Analyses.numerics.Fp8BlockDot.fp8_block_error_for": [],
+    "Kcert.Analyses.numerics.Fp8BlockDot.fp8_block_partial_for": [],
+    "Kcert.Analyses.numerics.Fp8BlockDot.fp8_block_partial_rounding_for": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Analyses.numerics.Fp8BlockDot.fp8_block_partials_bound_for": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Analyses.numerics.Fp8BlockDot.fp8_block_source_for": [],
+    "Kcert.Analyses.numerics.Fp8BlockDot.fp8_block_source_pairs_for": [],
+    "Kcert.Analyses.numerics.Fp8BlockDot.fp8_blocks_bound_for": [],
+    "Kcert.Analyses.numerics.Fp8BlockDot.fp8_blocks_perturb_for": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Analyses.numerics.Fp8BlockDot.fp8_decode_zero_for": [],
+    "Kcert.Analyses.numerics.Fp8BlockDot.fp8_e5m2_widen_shape": [],
+    "Kcert.Analyses.numerics.Fp8BlockDot.fp8_e5m2_widen_shape_table": [],
+    "Kcert.Analyses.numerics.Fp8BlockDot.fp8_e5m2_widen_shapeb": [],
+    "Kcert.Analyses.numerics.Fp8BlockDot.fp8_fine_product_for": [],
+    "Kcert.Analyses.numerics.Fp8BlockDot.fp8_fine_sums_for": [],
+    "Kcert.Analyses.numerics.Fp8BlockDot.fp8_is_fp8b": [],
+    "Kcert.Analyses.numerics.Fp8BlockDot.fp8_mma_products_terms_for": [],
+    "Kcert.Analyses.numerics.Fp8BlockDot.fp8_pair_cap_parameters": [],
+    "Kcert.Analyses.numerics.Fp8BlockDot.fp8_pair_product_scale": [],
+    "Kcert.Analyses.numerics.Fp8BlockDot.fp8_pair_spec": [],
+    "Kcert.Analyses.numerics.Fp8BlockDot.fp8_product_exact_for": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Analyses.numerics.Fp8BlockDot.fp8_product_word_for": [],
+    "Kcert.Analyses.numerics.Fp8BlockDot.fp8_split_step_for": [],
+    "Kcert.Analyses.numerics.Fp8BlockDot.fp8_split_trace_for": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Analyses.numerics.Fp8BlockDot.fp8_term_finite_for": [],
+    "Kcert.Analyses.numerics.Fp8BlockDot.fp8_term_product_for": [],
+    "Kcert.Analyses.numerics.Fp8BlockDot.fp8_unit_exp": [],
+    "Kcert.Analyses.numerics.Fp8BlockDot.fp8_units_range_for": [],
+    "Kcert.Analyses.numerics.Fp8BlockDot.fp8_unscaled_products_terms_for": [],
+    "Kcert.Analyses.numerics.Fp8BlockDot.fp8_widen_shape_for": [],
+    "Kcert.Analyses.numerics.Fp8BlockDot.fp8_widen_shift": [],
+    "Kcert.Analyses.numerics.Fp8BlockDot.fp8_widen_word_for": [],
+    "Kcert.Numerics.attention.MassScore.a100_sdpa_norm_mma_reference_row": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.attention.MmaRow.a100_sdpa_mma_prefix_row": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.attention.MmaScore.a100_implies_h100_mma_tf32_conformance": [],
+    "Kcert.Numerics.attention.MmaScore.mma_conformance_allowances_mono": [],
+    "Kcert.Numerics.output.Fp8BlockNativeRefinement.h100_fp8_block_wgmma_candidate_refines_for": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.output.Fp8BlockNativeRefinement.h100_fp8_e4m3_e5m2_block_wgmma_candidate_refines": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.output.Fp8BlockNativeRefinement.h100_fp8_e5m2_block_wgmma_candidate_refines": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.output.Fp8BlockNativeRefinement.h100_fp8_e5m2_e4m3_block_wgmma_candidate_refines": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.registry.Fp8NativePass.floating_format_eqb_eq": [],
+    "Kcert.Numerics.registry.Fp8NativePass.fp8_native_arguments_for": [],
+    "Kcert.Numerics.registry.Fp8NativePass.fp8_native_arguments_for_sound": [],
+    "Kcert.Numerics.registry.Fp8NativePass.fp8_native_caller_output_for": [],
+    "Kcert.Numerics.registry.Fp8NativePass.fp8_native_cell_budget_sound_for": [],
+    "Kcert.Numerics.registry.Fp8NativePass.fp8_native_cell_for": [],
+    "Kcert.Numerics.registry.Fp8NativePass.fp8_native_output_budgets_e4m3_eq": [],
+    "Kcert.Numerics.registry.Fp8NativePass.fp8_native_output_budgets_for": [],
+    "Kcert.Numerics.registry.Fp8NativePass.fp8_native_receipt_refines_all": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.registry.Fp8NativePass.fp8_native_receipt_refines_for": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.registry.Fp8NativePass.fp8_native_reference_at_for": [],
+    "Kcert.Numerics.registry.Fp8NativePass.fp8_native_words_for": [],
+    "Kcert.Spec.numerics.FloatingConversionBridge.compute_to_integer_checked_reference": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Spec.numerics.FloatingSubtraction.compute_half_subtract_decoded": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Spec.numerics.FloatingSubtraction.compute_half_subtract_exact_zero_nearest": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Spec.numerics.FloatingSubtraction.compute_half_subtract_finite_rounded": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Spec.numerics.FloatingSubtraction.compute_half_subtract_flip_sign": []
   },
   "roots": [
     "src/spec/numerics",
@@ -23987,5 +24136,5 @@
     "src/numerics/row_reduce"
   ],
   "schema": "kcert.floating-foundations/v1",
-  "strict_audit_sha256": "2d32ecb05920af7488581b5dd400d5403cf1b94a37b7c4bfa8ab0ad22ad8278e"
+  "strict_audit_sha256": "157f38be1e90ee4831239c2d3ef565744359371c7d4e1fad17569184c4122a9b"
 }

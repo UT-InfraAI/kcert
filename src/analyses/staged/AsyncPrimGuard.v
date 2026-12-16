@@ -301,7 +301,9 @@ Fixpoint local_body_ok (s : async_mlir_stmt) : bool :=
   | AsyncNvvm (NvvmHwEx2Approx _ _)
   | AsyncNvvm (NvvmHwRcpApprox _ _)
   | AsyncNvvm (NvvmHwTanhApprox _ _)
-  | AsyncNvvm (NvvmHwRsqrtApprox _ _) => true
+  | AsyncNvvm (NvvmHwRsqrtApprox _ _)
+  | AsyncNvvm (NvvmHwSinF32 _ _)
+  | AsyncNvvm (NvvmHwCosF32 _ _) => true
   | AsyncFor _ _ _ _ _ body => local_body_ok body
   | AsyncLocalIf _ body => local_body_ok body
   | _ => false
@@ -354,6 +356,10 @@ Proof.
     + cbn [stmt_trace lower_nvvm_op] in Ha.
       apply in_flat_map in Ha as [r [_ Ha]].
       destruct Ha as [<-|[<-|[]]]; [exists r, mref; left; reflexivity | exists r, dst; right; reflexivity].
+    + cbn [stmt_trace lower_nvvm_op] in Ha.
+      apply in_flat_map in Ha as [r [_ [<-|[<-|[]]]]]; eauto.
+    + cbn [stmt_trace lower_nvvm_op] in Ha.
+      apply in_flat_map in Ha as [r [_ [<-|[<-|[]]]]]; eauto.
     + cbn [stmt_trace lower_nvvm_op] in Ha.
       apply in_flat_map in Ha as [r [_ [<-|[<-|[]]]]]; eauto.
     + cbn [stmt_trace lower_nvvm_op] in Ha.

@@ -272,7 +272,9 @@ Definition op_slot_refs (op : nvvm_op) : list (smem_slot_ref * bool) :=
   match op with
   | NvvmWgmmaMmaAsync _ da db _ _ _ _ _ _
   | NvvmWgmmaMmaAsyncBf16 _ da db _ _ _ _ _ _
-  | NvvmWgmmaMmaAsyncFp8 _ da db _ _ _ _ _ _ => [(da, true); (db, true)]
+  | NvvmWgmmaMmaAsyncFp8 _ da db _ _ _ _ _ _
+  | NvvmWgmmaMmaAsyncFp16 _ da db _ _ _ _ _ _
+  | NvvmWgmmaMmaAsyncFp8Fmt _ _ _ da db _ _ _ _ _ _ => [(da, true); (db, true)]
   | _ => map (fun r => (r, false)) (nvvm_op_smem_slots op)
   end.
 
@@ -427,7 +429,10 @@ Definition elected_op_ok (el : bool) (op : nvvm_op) : bool :=
   | NvvmSmemLoadVec4At _ _ _ _ _ _ _ | NvvmSmemStoreVec2At _ _ _ _ _
   | NvvmSmemStoreVec4At _ _ _ _ _ _ _ | NvvmSmemStoreVec2N _ _ _ _
   | NvvmSmemStoreVec4N _ _ _ _ | NvvmSmemStoreCondN _ _ _ _ _
-  | NvvmClusterSync | NvvmMbarArriveRemoteWarps _ _ _ _ _ _ | NvvmClusterCtaRankReg _ => negb el
+  | NvvmClusterSync | NvvmMbarArriveRemoteWarps _ _ _ _ _ _ | NvvmClusterCtaRankReg _
+  | NvvmStMatrixAt _ _ _ _ _ | NvvmReduxSync _ _ _
+  | NvvmWgmmaMmaAsyncFp16 _ _ _ _ _ _ _ _ _ | NvvmWgmmaMmaAsyncFp8Fmt _ _ _ _ _ _ _ _ _ _ _
+  | NvvmHwSinF32 _ _ | NvvmHwCosF32 _ _ => negb el
   end.
 
 (** A role conditional inside an elected one is elected too.  The monitor takes
@@ -671,6 +676,14 @@ Definition occ_okb (rs : ring_spec) (o : occ) : bool :=
         cp_words_nil l && Nat.eqb l.(cl_bytes) 4 && (4 <=? l.(cl_span)) && Nat.eqb (l.(cl_base) mod 4) 0)
         (smem_store_words w0 ws)
   | NvvmWgmmaMmaAsyncRs _ _ _ _ _ _ _ _ _ _ n _ => Nat.ltb 0 n && Nat.even n
+  | NvvmStMatrixAt _ srcs _ l _ =>
+      (Nat.eqb (List.length srcs) 2 || Nat.eqb (List.length srcs) 4) && ld_line_okb l
+  | NvvmReduxSync _ _ op_kind =>
+      existsb (String.eqb op_kind)
+        ["add.s32"; "min.s32"; "max.s32"; "add.u32"; "min.u32"; "max.u32"]
+  | NvvmWgmmaMmaAsyncFp8Fmt a_fmt b_fmt _ _ _ _ _ _ _ _ _ =>
+      (String.eqb a_fmt "e4m3" || String.eqb a_fmt "e5m2") &&
+      (String.eqb b_fmt "e4m3" || String.eqb b_fmt "e5m2")
   | _ => true
   end.
 
@@ -1364,7 +1377,9 @@ Section KernelPrinter.
     | NvvmVoteSync _ _ mask pred => [(mask, "i32"); (pred, "i1")]
     | NvvmWgmmaMmaAsync acc _ _ _ n _ _ _ _
     | NvvmWgmmaMmaAsyncBf16 acc _ _ _ n _ _ _ _
-    | NvvmWgmmaMmaAsyncFp8 acc _ _ _ n _ _ _ _ => [(acc.(arr_acc_ssa), nvvm_repeat_type "f32" (n / 2))]
+    | NvvmWgmmaMmaAsyncFp8 acc _ _ _ n _ _ _ _
+    | NvvmWgmmaMmaAsyncFp16 acc _ _ _ n _ _ _ _
+    | NvvmWgmmaMmaAsyncFp8Fmt _ _ acc _ _ _ n _ _ _ _ => [(acc.(arr_acc_ssa), nvvm_repeat_type "f32" (n / 2))]
     | NvvmMbarTryWaitParity _ _ ticks
     | NvvmMbarTryWaitParityConst _ _ ticks _ => [(ticks, "i32")]
     | NvvmCpAsyncBulkTensorLoad _ tmap _ coords mask _ =>
@@ -1424,7 +1439,10 @@ Section KernelPrinter.
     | NvvmShflSyncBfly _ mask val off cl | NvvmShflSyncIdx _ mask val off cl =>
         [(vreg mask, "i32"); (vreg val, "i32"); (vreg off, "i32"); (vreg cl, "i32")]
     | NvvmHwEx2Approx _ src | NvvmHwRcpApprox _ src
-    | NvvmHwTanhApprox _ src | NvvmHwRsqrtApprox _ src => [(vreg src, "f32")]
+    | NvvmHwTanhApprox _ src | NvvmHwRsqrtApprox _ src
+    | NvvmHwSinF32 _ src | NvvmHwCosF32 _ src => [(vreg src, "f32")]
+    | NvvmStMatrixAt _ srcs _ l _ => (l.(cl_off), "i64") :: map (fun v => (vreg v, "i32")) srcs
+    | NvvmReduxSync _ src _ => [(vreg src, "i32")]
     | NvvmMbarArriveRemoteWarps _ _ _ wm l0 rk => [(wm, "i32"); (l0, "i1"); (rk, "i32")]
     | NvvmCpAsyncBulkTensorLoadOff _ _ off tmap _ cs mk _ =>
         (off, "i64") :: (tmap, "!llvm.ptr") :: map (fun c => (c, "i32")) cs ++
@@ -1440,6 +1458,8 @@ Section KernelPrinter.
     | NvvmWgmmaMmaAsync acc _ _ _ _ _ _ _ _
     | NvvmWgmmaMmaAsyncBf16 acc _ _ _ _ _ _ _ _
     | NvvmWgmmaMmaAsyncFp8 acc _ _ _ _ _ _ _ _
+    | NvvmWgmmaMmaAsyncFp16 acc _ _ _ _ _ _ _ _
+    | NvvmWgmmaMmaAsyncFp8Fmt _ _ acc _ _ _ _ _ _ _ _
     | NvvmWgmmaMmaAsyncDesc acc _ _ _ _ _ _ _ _ _ _
     | NvvmWgmmaMmaAsyncRs _ acc _ _ _ _ _ _ _ _ _ _ => [acc.(arr_dst_ssa)]
     | NvvmLdMatrixAt _ dsts _ _ _ | NvvmMmaSyncU _ dsts _ _ _ _ _
@@ -1450,6 +1470,7 @@ Section KernelPrinter.
     | NvvmTmapPtr dst _ | NvvmSmemDescSw128 dst _ _ _
     | NvvmShflSyncBfly dst _ _ _ _ | NvvmShflSyncIdx dst _ _ _ _
     | NvvmHwEx2Approx dst _ | NvvmHwRcpApprox dst _ | NvvmHwTanhApprox dst _ | NvvmHwRsqrtApprox dst _
+    | NvvmHwSinF32 dst _ | NvvmHwCosF32 dst _ | NvvmReduxSync dst _ _
     | NvvmClusterCtaRankReg dst => [vreg dst]
     | NvvmSmemLoadVec2At _ d0 d1 _ _ => [vreg d0; vreg d1]
     | NvvmSmemLoadVec4At _ d0 d1 d2 d3 _ _ => [vreg d0; vreg d1; vreg d2; vreg d3]

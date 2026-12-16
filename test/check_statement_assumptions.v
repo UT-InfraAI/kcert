@@ -24537,11 +24537,7 @@ Print Assumptions Kcert.Core.WgmmaDirectRneCompositeEmission.orp_wide_labelled_n
 Print Assumptions Kcert.Core.WgmmaDirectRneCompositeEmission.small_tn_labelled_native_proved.
 Print Assumptions Kcert.Core.WgmmaDirectRneCompositeEmission.small_tn_labelled_native_legacy.
 Require Kcert.Numerics.attention.MmaScore.
-Require Kcert.Numerics.attention.MmaRow.
-Require Kcert.Numerics.attention.MassScore.
 Print Assumptions Kcert.Numerics.attention.MmaScore.a100_implies_h100_mma_tf32_conformance.
-Print Assumptions Kcert.Numerics.attention.MmaRow.a100_sdpa_mma_prefix_row.
-Print Assumptions Kcert.Numerics.attention.MassScore.a100_sdpa_norm_mma_reference_row.
 Require Kcert.Core.WgmmaConvSplitK.
 Require Kcert.Spec.profiles.a100_v0.Rsqrt.
 Require Kcert.Spec.problem.MmaNumericalProfiles.
@@ -24557,3 +24553,35 @@ Print Assumptions Kcert.Spec.ir.FloatingCompute.floating_compute_half_subtract_t
 Print Assumptions Kcert.Spec.ir.FloatingConversions.floating_compute_fptosi_checked_total.
 Print Assumptions Kcert.Spec.ir.FloatingConversions.floating_compute_fptoui_checked_total.
 Print Assumptions Kcert.Analyses.base.ContractArguments.input_contract_floating_argument.
+Require Kcert.Analyses.staged.StMatrixTheory.
+Require Kcert.Analyses.integer.ReduxSyncTheory.
+Require Kcert.Analyses.wgmma.WgmmaFp16Theory.
+Require Kcert.Spec.profiles.a100_v0.Capabilities.
+Require Kcert.Spec.profiles.h100_v0.Capabilities.
+Require Kcert.Analyses.staged.PingPongWgmmaKernel.
+Require Kcert.Analyses.staged.Fp8BlockComposite.
+Print Assumptions Kcert.Analyses.staged.StMatrixTheory.stmatrix_lane_to_mrc_injective.
+Print Assumptions Kcert.Analyses.staged.StMatrixTheory.stmatrix_swizzle128_involutive.
+Print Assumptions Kcert.Analyses.staged.StMatrixTheory.stmatrix_no_write_race.
+Print Assumptions Kcert.Analyses.staged.StMatrixTheory.stmatrix_sw128_no_write_race.
+Print Assumptions Kcert.Analyses.staged.StMatrixTheory.stmatrix_spec_writes.
+Print Assumptions Kcert.Analyses.staged.StMatrixTheory.stmatrix_ldmatrix_roundtrip.
+Print Assumptions Kcert.Analyses.integer.ReduxSyncTheory.redux_op_comm.
+Print Assumptions Kcert.Analyses.integer.ReduxSyncTheory.redux_op_assoc.
+Print Assumptions Kcert.Analyses.integer.ReduxSyncTheory.redux_tree_order_independent.
+Print Assumptions Kcert.Analyses.integer.ReduxSyncTheory.redux_sync_uniform.
+Print Assumptions Kcert.Analyses.integer.ReduxSyncTheory.redux_sync_matches_any_tree.
+Print Assumptions Kcert.Analyses.wgmma.WgmmaFp16Theory.h100_wgmma_fp16_native_checked.
+Print Assumptions Kcert.Analyses.wgmma.WgmmaFp16Theory.wgmma_fp16_tile_budget_chunks.
+Print Assumptions Kcert.Analyses.wgmma.WgmmaFp16Theory.h100_wgmma_fp16_chain_error.
+Print Assumptions Kcert.Spec.profiles.a100_v0.Capabilities.a100_stmatrix_absent.
+Print Assumptions Kcert.Spec.profiles.a100_v0.Capabilities.a100_fp16_wgmma_absent.
+Print Assumptions Kcert.Spec.profiles.a100_v0.Capabilities.a100_redux_sync_selected.
+Print Assumptions Kcert.Spec.profiles.h100_v0.Capabilities.h100_stmatrix_selected.
+Print Assumptions Kcert.Spec.profiles.h100_v0.Capabilities.h100_fp16_wgmma_selected.
+Print Assumptions Kcert.Spec.profiles.h100_v0.Capabilities.h100_redux_sync_selected.
+Print Assumptions Kcert.Analyses.staged.PingPongWgmmaKernel.pingpong_okb_sound.
+Print Assumptions Kcert.Analyses.staged.PingPongWgmmaKernel.pingpong_gate_sound.
+Print Assumptions Kcert.Analyses.staged.PingPongWgmmaKernel.pp_example_128x128_4stage_accepted.
+Print Assumptions Kcert.Analyses.staged.PingPongWgmmaKernel.pp_example_128x128_4stage_sound.
+Print Assumptions Kcert.Analyses.staged.Fp8BlockComposite.fb_gate_one_role.

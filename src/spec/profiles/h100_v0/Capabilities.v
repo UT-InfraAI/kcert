@@ -32,6 +32,7 @@ Definition h100_target_capabilities : target_capabilities :=
   {|capability_architecture:=h100_architecture;capability_dp4a:=true;capability_readonly_cache:=true;
     capability_ordered_shared_tree:=true;capability_tf32_mma_m16n8k8:=true;capability_f16_mma_m16n8k16:=false;
     capability_bf16_mma_m16n8k16:=false;capability_bf16_wgmma:=true;capability_fp8_wgmma:=true;
+    capability_stmatrix:=true;capability_redux_sync:=true;capability_fp16_wgmma:=true;
     capability_mma_policy_profiles:=[h100_scalar_fp_profile];capability_wgmma:=true;capability_tma_bulk_tensor:=true;
     capability_mbarrier:=true;capability_clusters:=true;capability_native_optin_workgroup_bytes:=max_smem_per_block|}.
 
@@ -44,6 +45,15 @@ Proof. intros capability architecture Member;repeat (destruct Member as [<-|Memb
 (** FP8 E4M3 warpgroup MMA (#1549) is declared for ["sm_90a"] only. *)
 Theorem h100_fp8_wgmma_selected : forall architecture,
   capability_selectedb capability_fp8_wgmma h100_target_capabilities architecture=String.eqb architecture "sm_90a".
+Proof. reflexivity. Qed.
+Theorem h100_stmatrix_selected : forall architecture,
+  capability_selectedb capability_stmatrix h100_target_capabilities architecture=String.eqb architecture "sm_90a".
+Proof. reflexivity. Qed.
+Theorem h100_fp16_wgmma_selected : forall architecture,
+  capability_selectedb capability_fp16_wgmma h100_target_capabilities architecture=String.eqb architecture "sm_90a".
+Proof. reflexivity. Qed.
+Theorem h100_redux_sync_selected : forall architecture,
+  capability_selectedb capability_redux_sync h100_target_capabilities architecture=String.eqb architecture "sm_90a".
 Proof. reflexivity. Qed.
 Theorem h100_f16_mma_not_declared : forall architecture,
   capability_selectedb capability_f16_mma_m16n8k16 h100_target_capabilities architecture=false.
