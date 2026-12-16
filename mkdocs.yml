@@ -1,5 +1,6 @@
 site_name: KCert
 site_description: A verified compiler for GPU kernels
+site_url: https://ut-infraai.github.io/kcert/
 repo_url: https://github.com/ut-infraai/kcert
 repo_name: ut-infraai/kcert
 edit_uri: edit/main/docs/
@@ -13,7 +14,7 @@ exclude_docs: |
   passes/__pycache__/
   examples/
   hosts/
-  assets/
+  assets/awq/
   results/*.json
   *.json
   *.py
