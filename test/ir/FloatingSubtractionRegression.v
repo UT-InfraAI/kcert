@@ -139,8 +139,11 @@ Proof. reflexivity. Qed.
 Example fp32_subtraction_decoded : construct_normalized_floating Index64 (FloatingBinaryCode ComputeSubtract) []
   [FloatingType Binary32;FloatingType Binary32] (FloatingType Binary32)=Some (FloatBinary Binary32 NearestEven ComputeSubtract).
 Proof. reflexivity. Qed.
-Example fp16_subtraction_rejected : construct_normalized_floating Index64 (FloatingBinaryCode ComputeSubtract) []
-  [FloatingType Binary16;FloatingType Binary16] (FloatingType Binary16)=None.
+Example fp16_subtraction_decoded : construct_normalized_floating Index64 (FloatingBinaryCode ComputeSubtract) []
+  [FloatingType Binary16;FloatingType Binary16] (FloatingType Binary16)=Some (FloatBinary Binary16 NearestEven ComputeSubtract).
+Proof. reflexivity. Qed.
+Example bf16_subtraction_rejected : construct_normalized_floating Index64 (FloatingBinaryCode ComputeSubtract) []
+  [FloatingType BFloat16;FloatingType BFloat16] (FloatingType BFloat16)=None.
 Proof. reflexivity. Qed.
 Example subtraction_rounding_attribute_rejected : construct_normalized_floating Index64 (FloatingBinaryCode ComputeSubtract)
   [("roundingmode"%string,FloatingRounding TowardZero)]
@@ -162,6 +165,24 @@ Example subtraction_poison : eval_floating Index64 (FloatBinary Binary32 Nearest
   [FloatingBinding (FloatBits Binary32 1065353216);FloatingBinding (FloatPoison Binary32)]=
   Returned (FloatingBinding (FloatPoison Binary32)).
 Proof. vm_compute;reflexivity. Qed.
-Example a100_fp16_subtraction_unsupported :
-  floating_operation_supported a100_floating_capabilities (FloatBinary Binary16 NearestEven ComputeSubtract)=false.
-Proof. reflexivity. Qed.
+Example a100_fp16_subtraction_nearest_even :
+  floating_operation_supported a100_floating_capabilities (FloatBinary Binary16 NearestEven ComputeSubtract)=true /\
+  floating_operation_supported a100_floating_capabilities (FloatBinary Binary16 TowardZero ComputeSubtract)=false.
+Proof. split;reflexivity. Qed.
+
+(** Binary16 (FP16) nearest-even subtraction boundary checks. *)
+Example fp16_sub_zeros :
+  floating_compute_binary Binary16 NearestEven ComputeSubtract 0 0 = Some 0 /\
+  floating_compute_binary Binary16 NearestEven ComputeSubtract 32768 32768 = Some 0 /\
+  floating_compute_binary Binary16 NearestEven ComputeSubtract 32768 0 = Some 32768.
+Proof. vm_compute; repeat split; reflexivity. Qed.
+Example fp16_sub_finite :
+  floating_compute_binary Binary16 NearestEven ComputeSubtract 16896 15360 = Some 16384 /\
+  floating_compute_binary Binary16 NearestEven ComputeSubtract 15360 16896 = Some 49152 /\
+  floating_compute_binary Binary16 NearestEven ComputeSubtract 15360 15360 = Some 0.
+Proof. vm_compute; repeat split; reflexivity. Qed.
+Example fp16_sub_specials :
+  floating_compute_binary Binary16 NearestEven ComputeSubtract 31744 31744 = Some 32256 /\
+  floating_compute_binary Binary16 NearestEven ComputeSubtract 31743 64511 = Some 31744 /\
+  floating_compute_binary Binary16 NearestEven ComputeSubtract 1024 1023 = Some 1.
+Proof. vm_compute; repeat split; reflexivity. Qed.

@@ -168,3 +168,19 @@ Example bf16_parallel_join_with_cancellation :
   floating_budget_equivb Binary32 (bf16_checked_parallel_budget lhs rhs)
     (bf16_serial_dot lhs rhs) (bf16_checked_parallel_dot lhs rhs (fun i => i) balanced) = true.
 Proof. vm_compute; auto. Qed.
+
+(** Profile-parameterized H100 FP16 MMA budget (19 rounding allowances). *)
+Require Kcert.Spec.profiles.h100_v0.MmaNumerics.
+
+Example h100_mma_budget_exceeds_a100_by_extra_allowance :
+  mma_complete_output_budget 16 (2^48) < h100_mma_complete_output_budget 16 (2^48) /\
+  h100_mma_candidate_budget 16 (2^48) =
+    mma_half_error Kcert.Spec.profiles.h100_v0.MmaNumerics.h100_mma_half_envelope_parameters (2^48).
+Proof. split; [vm_compute; reflexivity | reflexivity]. Qed.
+
+Example h100_tile_chain_chunk_consumer : forall tiles norm,
+  h100_mma_sequential_tile_budget (S tiles) norm =
+    h100_mma_sequential_tile_budget tiles norm +
+    mma_half_error Kcert.Spec.profiles.h100_v0.MmaNumerics.h100_mma_half_envelope_parameters
+      (norm + h100_mma_sequential_tile_budget tiles norm).
+Proof. apply h100_mma_sequential_tile_budget_chunk. Qed.

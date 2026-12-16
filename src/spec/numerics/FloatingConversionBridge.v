@@ -99,3 +99,14 @@ Proof.
   intros f signed width raw V H; apply floating_raw_validb_spec in V.
   unfold floating_compute_to_integer; rewrite V,compute_truncate_reference by assumption; reflexivity.
 Qed.
+
+Theorem compute_to_integer_checked_reference : forall f signed width raw,
+  floating_raw_valid f raw -> reference_finite f (reference_from_bits f raw)=true ->
+  floating_compute_to_integer_checked f signed width raw =
+    if floating_integer_fitsb signed width (Binary.Btrunc _ _ (reference_from_bits f raw))
+    then Some (make_bits Index64 (Integer width) (Binary.Btrunc _ _ (reference_from_bits f raw)))
+    else None.
+Proof.
+  intros f signed width raw V H; apply floating_raw_validb_spec in V.
+  unfold floating_compute_to_integer_checked; rewrite V, compute_truncate_reference by assumption; reflexivity.
+Qed.

@@ -1,0 +1,1708 @@
+{
+  "schema": "kcert.h100-tma-bulk-store-litmus/v1",
+  "premise": "h100_tma_bulk_store_conformance",
+  "statement": "reads before reuse (wait_group.read 0 and a barrier), completion at exit (wait_group 0), clipping to the tensor map extents",
+  "created_utc": "2026-12-16T01:09:42.003699+00:00",
+  "scope": "finite observations; the premise stays an explicit hypothesis of the theorems that use it",
+  "source_sha256": {
+    "test/native/h100_tma_bulk_store.cu": "f4b22742fc0a7c9ce9a93223380d8d0a4339afce0f3c0c33b2821f4ccff35440",
+    "test/native/check_h100_tma_bulk_store.py": "0fb6f0ec8b9c3186b02b911eb2afd8503c5d44fbda8234522c734e44779ed3d8",
+    "src/spec/target/TmaBulkStore.v": "40e306ca59687950fd6f9c90cc503a2b948e258d0c8b382867355080088b4692",
+    "src/emit/WgmmaConvPrinter.v": "312d9553022e99f2dd3d98cf5257115e4a7ddcc113be80aecc16a89123555f62"
+  },
+  "library_sha256": "aa424c042095921150c99f8247901c7c0f70ef16c27dc690ec7fe453b17f981f",
+  "sass_sha256": "21108fd187a4a958766355509c90483bec0f7d6a13861fadfaffc6d0e810db44",
+  "compile_command": [
+    "<cuda-toolkit>/bin/nvcc",
+    "-std=c++17",
+    "-O2",
+    "-arch=sm_90a",
+    "-shared",
+    "-Xcompiler",
+    "-fPIC",
+    "<repo>/test/native/h100_tma_bulk_store.cu",
+    "-lcuda",
+    "-o",
+    "<out>/tma_bulk_store/probe.so"
+  ],
+  "nvcc": "nvcc: NVIDIA (R) Cuda compiler driver\nCopyright (c) 2005-2023 NVIDIA Corporation\nBuilt on Wed_Nov_22_11:03:34_PST_2023\nCuda compilation tools, release 12.3, V12.3.107\nBuild cuda_12.3.r12.3/compiler.33567101_0\n",
+  "gpu": "NVIDIA GH200 120GB, GPU-REDACTED, 615.71.09",
+  "sm_count": 132,
+  "cuda_visible_devices": null,
+  "seed": 20261115,
+  "rounds": 40,
+  "map_in_global_memory": false,
+  "features": [],
+  "row_pitch": 0,
+  "flag_bits": 0,
+  "stopped_at": null,
+  "protocol_runs": 16,
+  "protocol_failures": 0,
+  "protocol_tensor_words_checked": 986350080,
+  "results": [
+    {
+      "case": "edge-both",
+      "extents": [
+        1020,
+        300,
+        3
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 132,
+      "blocks_per_sm": 1,
+      "concurrent_kernel": false,
+      "mode": "protocol",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 40,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 36720000
+    },
+    {
+      "case": "edge-both",
+      "extents": [
+        1020,
+        300,
+        3
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 132,
+      "blocks_per_sm": 1,
+      "concurrent_kernel": false,
+      "mode": "control-no-wait-read",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 10,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 9180000
+    },
+    {
+      "case": "edge-both",
+      "extents": [
+        1020,
+        300,
+        3
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 132,
+      "blocks_per_sm": 1,
+      "concurrent_kernel": false,
+      "mode": "diagnostic-no-final-wait",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 10,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 9180000
+    },
+    {
+      "case": "edge-both",
+      "extents": [
+        1020,
+        300,
+        3
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 132,
+      "blocks_per_sm": 1,
+      "concurrent_kernel": false,
+      "mode": "control-overwrite-after-issue",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 10,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 7346648,
+      "guard_changed": 0,
+      "tensor_words_checked": 9180000
+    },
+    {
+      "case": "edge-both",
+      "extents": [
+        1020,
+        300,
+        3
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 132,
+      "blocks_per_sm": 1,
+      "concurrent_kernel": true,
+      "mode": "protocol",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 40,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 36720000
+    },
+    {
+      "case": "edge-both",
+      "extents": [
+        1020,
+        300,
+        3
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 132,
+      "blocks_per_sm": 1,
+      "concurrent_kernel": true,
+      "mode": "control-no-wait-read",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 10,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 9180000
+    },
+    {
+      "case": "edge-both",
+      "extents": [
+        1020,
+        300,
+        3
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 132,
+      "blocks_per_sm": 1,
+      "concurrent_kernel": true,
+      "mode": "diagnostic-no-final-wait",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 10,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 9180000
+    },
+    {
+      "case": "edge-both",
+      "extents": [
+        1020,
+        300,
+        3
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 132,
+      "blocks_per_sm": 1,
+      "concurrent_kernel": true,
+      "mode": "control-overwrite-after-issue",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 10,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 7374036,
+      "guard_changed": 0,
+      "tensor_words_checked": 9180000
+    },
+    {
+      "case": "edge-both",
+      "extents": [
+        1020,
+        300,
+        3
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 264,
+      "blocks_per_sm": 2,
+      "concurrent_kernel": false,
+      "mode": "protocol",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 40,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 36720000
+    },
+    {
+      "case": "edge-both",
+      "extents": [
+        1020,
+        300,
+        3
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 264,
+      "blocks_per_sm": 2,
+      "concurrent_kernel": false,
+      "mode": "control-no-wait-read",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 10,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 9180000
+    },
+    {
+      "case": "edge-both",
+      "extents": [
+        1020,
+        300,
+        3
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 264,
+      "blocks_per_sm": 2,
+      "concurrent_kernel": false,
+      "mode": "diagnostic-no-final-wait",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 10,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 9180000
+    },
+    {
+      "case": "edge-both",
+      "extents": [
+        1020,
+        300,
+        3
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 264,
+      "blocks_per_sm": 2,
+      "concurrent_kernel": false,
+      "mode": "control-overwrite-after-issue",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 10,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 7347528,
+      "guard_changed": 0,
+      "tensor_words_checked": 9180000
+    },
+    {
+      "case": "edge-both",
+      "extents": [
+        1020,
+        300,
+        3
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 264,
+      "blocks_per_sm": 2,
+      "concurrent_kernel": true,
+      "mode": "protocol",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 40,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 36720000
+    },
+    {
+      "case": "edge-both",
+      "extents": [
+        1020,
+        300,
+        3
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 264,
+      "blocks_per_sm": 2,
+      "concurrent_kernel": true,
+      "mode": "control-no-wait-read",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 10,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 9180000
+    },
+    {
+      "case": "edge-both",
+      "extents": [
+        1020,
+        300,
+        3
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 264,
+      "blocks_per_sm": 2,
+      "concurrent_kernel": true,
+      "mode": "diagnostic-no-final-wait",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 10,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 9180000
+    },
+    {
+      "case": "edge-both",
+      "extents": [
+        1020,
+        300,
+        3
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 264,
+      "blocks_per_sm": 2,
+      "concurrent_kernel": true,
+      "mode": "control-overwrite-after-issue",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 10,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 7383396,
+      "guard_changed": 0,
+      "tensor_words_checked": 9180000
+    },
+    {
+      "case": "conv63-like",
+      "extents": [
+        8176,
+        128,
+        4
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 132,
+      "blocks_per_sm": 1,
+      "concurrent_kernel": false,
+      "mode": "protocol",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 40,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 167444480
+    },
+    {
+      "case": "conv63-like",
+      "extents": [
+        8176,
+        128,
+        4
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 132,
+      "blocks_per_sm": 1,
+      "concurrent_kernel": false,
+      "mode": "control-no-wait-read",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 10,
+      "status": 0,
+      "stale_or_later_epoch": 9698008,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 41861120
+    },
+    {
+      "case": "conv63-like",
+      "extents": [
+        8176,
+        128,
+        4
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 132,
+      "blocks_per_sm": 1,
+      "concurrent_kernel": false,
+      "mode": "diagnostic-no-final-wait",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 10,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 41861120
+    },
+    {
+      "case": "conv63-like",
+      "extents": [
+        8176,
+        128,
+        4
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 132,
+      "blocks_per_sm": 1,
+      "concurrent_kernel": false,
+      "mode": "control-overwrite-after-issue",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 10,
+      "status": 0,
+      "stale_or_later_epoch": 8079248,
+      "other_mismatch": 25429368,
+      "guard_changed": 0,
+      "tensor_words_checked": 41861120
+    },
+    {
+      "case": "conv63-like",
+      "extents": [
+        8176,
+        128,
+        4
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 132,
+      "blocks_per_sm": 1,
+      "concurrent_kernel": true,
+      "mode": "protocol",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 40,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 167444480
+    },
+    {
+      "case": "conv63-like",
+      "extents": [
+        8176,
+        128,
+        4
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 132,
+      "blocks_per_sm": 1,
+      "concurrent_kernel": true,
+      "mode": "control-no-wait-read",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 10,
+      "status": 0,
+      "stale_or_later_epoch": 6324408,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 41861120
+    },
+    {
+      "case": "conv63-like",
+      "extents": [
+        8176,
+        128,
+        4
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 132,
+      "blocks_per_sm": 1,
+      "concurrent_kernel": true,
+      "mode": "diagnostic-no-final-wait",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 10,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 41861120
+    },
+    {
+      "case": "conv63-like",
+      "extents": [
+        8176,
+        128,
+        4
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 132,
+      "blocks_per_sm": 1,
+      "concurrent_kernel": true,
+      "mode": "control-overwrite-after-issue",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 10,
+      "status": 0,
+      "stale_or_later_epoch": 847200,
+      "other_mismatch": 32267056,
+      "guard_changed": 0,
+      "tensor_words_checked": 41861120
+    },
+    {
+      "case": "conv63-like",
+      "extents": [
+        8176,
+        128,
+        4
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 264,
+      "blocks_per_sm": 2,
+      "concurrent_kernel": false,
+      "mode": "protocol",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 40,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 167444480
+    },
+    {
+      "case": "conv63-like",
+      "extents": [
+        8176,
+        128,
+        4
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 264,
+      "blocks_per_sm": 2,
+      "concurrent_kernel": false,
+      "mode": "control-no-wait-read",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 10,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 41861120
+    },
+    {
+      "case": "conv63-like",
+      "extents": [
+        8176,
+        128,
+        4
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 264,
+      "blocks_per_sm": 2,
+      "concurrent_kernel": false,
+      "mode": "diagnostic-no-final-wait",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 10,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 41861120
+    },
+    {
+      "case": "conv63-like",
+      "extents": [
+        8176,
+        128,
+        4
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 264,
+      "blocks_per_sm": 2,
+      "concurrent_kernel": false,
+      "mode": "control-overwrite-after-issue",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 10,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 32999296,
+      "guard_changed": 0,
+      "tensor_words_checked": 41861120
+    },
+    {
+      "case": "conv63-like",
+      "extents": [
+        8176,
+        128,
+        4
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 264,
+      "blocks_per_sm": 2,
+      "concurrent_kernel": true,
+      "mode": "protocol",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 40,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 167444480
+    },
+    {
+      "case": "conv63-like",
+      "extents": [
+        8176,
+        128,
+        4
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 264,
+      "blocks_per_sm": 2,
+      "concurrent_kernel": true,
+      "mode": "control-no-wait-read",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 10,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 41861120
+    },
+    {
+      "case": "conv63-like",
+      "extents": [
+        8176,
+        128,
+        4
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 264,
+      "blocks_per_sm": 2,
+      "concurrent_kernel": true,
+      "mode": "diagnostic-no-final-wait",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 10,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 41861120
+    },
+    {
+      "case": "conv63-like",
+      "extents": [
+        8176,
+        128,
+        4
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 264,
+      "blocks_per_sm": 2,
+      "concurrent_kernel": true,
+      "mode": "control-overwrite-after-issue",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 10,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 32995464,
+      "guard_changed": 0,
+      "tensor_words_checked": 41861120
+    },
+    {
+      "case": "aligned",
+      "extents": [
+        4096,
+        128,
+        2
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 132,
+      "blocks_per_sm": 1,
+      "concurrent_kernel": false,
+      "mode": "protocol",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 40,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 41943040
+    },
+    {
+      "case": "aligned",
+      "extents": [
+        4096,
+        128,
+        2
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 132,
+      "blocks_per_sm": 1,
+      "concurrent_kernel": false,
+      "mode": "control-no-wait-read",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 10,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 10485760
+    },
+    {
+      "case": "aligned",
+      "extents": [
+        4096,
+        128,
+        2
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 132,
+      "blocks_per_sm": 1,
+      "concurrent_kernel": false,
+      "mode": "diagnostic-no-final-wait",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 10,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 10485760
+    },
+    {
+      "case": "aligned",
+      "extents": [
+        4096,
+        128,
+        2
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 132,
+      "blocks_per_sm": 1,
+      "concurrent_kernel": false,
+      "mode": "control-overwrite-after-issue",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 10,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 8336096,
+      "guard_changed": 0,
+      "tensor_words_checked": 10485760
+    },
+    {
+      "case": "aligned",
+      "extents": [
+        4096,
+        128,
+        2
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 132,
+      "blocks_per_sm": 1,
+      "concurrent_kernel": true,
+      "mode": "protocol",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 40,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 41943040
+    },
+    {
+      "case": "aligned",
+      "extents": [
+        4096,
+        128,
+        2
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 132,
+      "blocks_per_sm": 1,
+      "concurrent_kernel": true,
+      "mode": "control-no-wait-read",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 10,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 10485760
+    },
+    {
+      "case": "aligned",
+      "extents": [
+        4096,
+        128,
+        2
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 132,
+      "blocks_per_sm": 1,
+      "concurrent_kernel": true,
+      "mode": "diagnostic-no-final-wait",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 10,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 10485760
+    },
+    {
+      "case": "aligned",
+      "extents": [
+        4096,
+        128,
+        2
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 132,
+      "blocks_per_sm": 1,
+      "concurrent_kernel": true,
+      "mode": "control-overwrite-after-issue",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 10,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 8309896,
+      "guard_changed": 0,
+      "tensor_words_checked": 10485760
+    },
+    {
+      "case": "aligned",
+      "extents": [
+        4096,
+        128,
+        2
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 264,
+      "blocks_per_sm": 2,
+      "concurrent_kernel": false,
+      "mode": "protocol",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 40,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 41943040
+    },
+    {
+      "case": "aligned",
+      "extents": [
+        4096,
+        128,
+        2
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 264,
+      "blocks_per_sm": 2,
+      "concurrent_kernel": false,
+      "mode": "control-no-wait-read",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 10,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 10485760
+    },
+    {
+      "case": "aligned",
+      "extents": [
+        4096,
+        128,
+        2
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 264,
+      "blocks_per_sm": 2,
+      "concurrent_kernel": false,
+      "mode": "diagnostic-no-final-wait",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 10,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 10485760
+    },
+    {
+      "case": "aligned",
+      "extents": [
+        4096,
+        128,
+        2
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 264,
+      "blocks_per_sm": 2,
+      "concurrent_kernel": false,
+      "mode": "control-overwrite-after-issue",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 10,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 8332016,
+      "guard_changed": 0,
+      "tensor_words_checked": 10485760
+    },
+    {
+      "case": "aligned",
+      "extents": [
+        4096,
+        128,
+        2
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 264,
+      "blocks_per_sm": 2,
+      "concurrent_kernel": true,
+      "mode": "protocol",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 40,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 41943040
+    },
+    {
+      "case": "aligned",
+      "extents": [
+        4096,
+        128,
+        2
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 264,
+      "blocks_per_sm": 2,
+      "concurrent_kernel": true,
+      "mode": "control-no-wait-read",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 10,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 10485760
+    },
+    {
+      "case": "aligned",
+      "extents": [
+        4096,
+        128,
+        2
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 264,
+      "blocks_per_sm": 2,
+      "concurrent_kernel": true,
+      "mode": "diagnostic-no-final-wait",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 10,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 10485760
+    },
+    {
+      "case": "aligned",
+      "extents": [
+        4096,
+        128,
+        2
+      ],
+      "box": [
+        64,
+        128,
+        1
+      ],
+      "grid": 264,
+      "blocks_per_sm": 2,
+      "concurrent_kernel": true,
+      "mode": "control-overwrite-after-issue",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 10,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 8302576,
+      "guard_changed": 0,
+      "tensor_words_checked": 10485760
+    },
+    {
+      "case": "short-rows",
+      "extents": [
+        60,
+        40,
+        5
+      ],
+      "box": [
+        64,
+        16,
+        1
+      ],
+      "grid": 132,
+      "blocks_per_sm": 1,
+      "concurrent_kernel": false,
+      "mode": "protocol",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 40,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 480000
+    },
+    {
+      "case": "short-rows",
+      "extents": [
+        60,
+        40,
+        5
+      ],
+      "box": [
+        64,
+        16,
+        1
+      ],
+      "grid": 132,
+      "blocks_per_sm": 1,
+      "concurrent_kernel": false,
+      "mode": "control-no-wait-read",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 10,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 120000
+    },
+    {
+      "case": "short-rows",
+      "extents": [
+        60,
+        40,
+        5
+      ],
+      "box": [
+        64,
+        16,
+        1
+      ],
+      "grid": 132,
+      "blocks_per_sm": 1,
+      "concurrent_kernel": false,
+      "mode": "diagnostic-no-final-wait",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 10,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 120000
+    },
+    {
+      "case": "short-rows",
+      "extents": [
+        60,
+        40,
+        5
+      ],
+      "box": [
+        64,
+        16,
+        1
+      ],
+      "grid": 132,
+      "blocks_per_sm": 1,
+      "concurrent_kernel": false,
+      "mode": "control-overwrite-after-issue",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 10,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 66972,
+      "guard_changed": 0,
+      "tensor_words_checked": 120000
+    },
+    {
+      "case": "short-rows",
+      "extents": [
+        60,
+        40,
+        5
+      ],
+      "box": [
+        64,
+        16,
+        1
+      ],
+      "grid": 132,
+      "blocks_per_sm": 1,
+      "concurrent_kernel": true,
+      "mode": "protocol",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 40,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 480000
+    },
+    {
+      "case": "short-rows",
+      "extents": [
+        60,
+        40,
+        5
+      ],
+      "box": [
+        64,
+        16,
+        1
+      ],
+      "grid": 132,
+      "blocks_per_sm": 1,
+      "concurrent_kernel": true,
+      "mode": "control-no-wait-read",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 10,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 120000
+    },
+    {
+      "case": "short-rows",
+      "extents": [
+        60,
+        40,
+        5
+      ],
+      "box": [
+        64,
+        16,
+        1
+      ],
+      "grid": 132,
+      "blocks_per_sm": 1,
+      "concurrent_kernel": true,
+      "mode": "diagnostic-no-final-wait",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 10,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 120000
+    },
+    {
+      "case": "short-rows",
+      "extents": [
+        60,
+        40,
+        5
+      ],
+      "box": [
+        64,
+        16,
+        1
+      ],
+      "grid": 132,
+      "blocks_per_sm": 1,
+      "concurrent_kernel": true,
+      "mode": "control-overwrite-after-issue",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 10,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 65828,
+      "guard_changed": 0,
+      "tensor_words_checked": 120000
+    },
+    {
+      "case": "short-rows",
+      "extents": [
+        60,
+        40,
+        5
+      ],
+      "box": [
+        64,
+        16,
+        1
+      ],
+      "grid": 264,
+      "blocks_per_sm": 2,
+      "concurrent_kernel": false,
+      "mode": "protocol",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 40,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 480000
+    },
+    {
+      "case": "short-rows",
+      "extents": [
+        60,
+        40,
+        5
+      ],
+      "box": [
+        64,
+        16,
+        1
+      ],
+      "grid": 264,
+      "blocks_per_sm": 2,
+      "concurrent_kernel": false,
+      "mode": "control-no-wait-read",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 10,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 120000
+    },
+    {
+      "case": "short-rows",
+      "extents": [
+        60,
+        40,
+        5
+      ],
+      "box": [
+        64,
+        16,
+        1
+      ],
+      "grid": 264,
+      "blocks_per_sm": 2,
+      "concurrent_kernel": false,
+      "mode": "diagnostic-no-final-wait",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 10,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 120000
+    },
+    {
+      "case": "short-rows",
+      "extents": [
+        60,
+        40,
+        5
+      ],
+      "box": [
+        64,
+        16,
+        1
+      ],
+      "grid": 264,
+      "blocks_per_sm": 2,
+      "concurrent_kernel": false,
+      "mode": "control-overwrite-after-issue",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 10,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 65488,
+      "guard_changed": 0,
+      "tensor_words_checked": 120000
+    },
+    {
+      "case": "short-rows",
+      "extents": [
+        60,
+        40,
+        5
+      ],
+      "box": [
+        64,
+        16,
+        1
+      ],
+      "grid": 264,
+      "blocks_per_sm": 2,
+      "concurrent_kernel": true,
+      "mode": "protocol",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 40,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 480000
+    },
+    {
+      "case": "short-rows",
+      "extents": [
+        60,
+        40,
+        5
+      ],
+      "box": [
+        64,
+        16,
+        1
+      ],
+      "grid": 264,
+      "blocks_per_sm": 2,
+      "concurrent_kernel": true,
+      "mode": "control-no-wait-read",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 10,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 120000
+    },
+    {
+      "case": "short-rows",
+      "extents": [
+        60,
+        40,
+        5
+      ],
+      "box": [
+        64,
+        16,
+        1
+      ],
+      "grid": 264,
+      "blocks_per_sm": 2,
+      "concurrent_kernel": true,
+      "mode": "diagnostic-no-final-wait",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 10,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 120000
+    },
+    {
+      "case": "short-rows",
+      "extents": [
+        60,
+        40,
+        5
+      ],
+      "box": [
+        64,
+        16,
+        1
+      ],
+      "grid": 264,
+      "blocks_per_sm": 2,
+      "concurrent_kernel": true,
+      "mode": "control-overwrite-after-issue",
+      "map_in_global_memory": false,
+      "features": [],
+      "row_pitch": 0,
+      "rounds": 10,
+      "status": 0,
+      "stale_or_later_epoch": 0,
+      "other_mismatch": 65120,
+      "guard_changed": 0,
+      "tensor_words_checked": 120000
+    }
+  ]
+}

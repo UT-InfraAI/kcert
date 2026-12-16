@@ -270,3 +270,202 @@ Proof.
   destruct H as [Vx [Vy _]];apply floating_raw_validb_spec in Vx;apply floating_raw_validb_spec in Vy.
   unfold floating_compute_to_integer;rewrite Vx,Vy,E;reflexivity.
 Qed.
+
+(** ** Checked [fptosi] / [fptoui] conversions
+    Returns [Some (make_bits ...)] exactly when the raw word is valid, finite
+    (truncation yields an integer), and the truncated integer lies within the
+    representable [[MIN, MAX]] interval of the target signed or unsigned integer
+    width; returns [None] on invalid words, NaN, infinities, or out-of-range
+    values. *)
+Definition floating_to_integer_in_rangeb source (signed:bool) width raw : bool :=
+  floating_raw_validb source raw &&
+  match floating_truncate_value source (floating_compute_decode source raw) with
+  | Some integer => floating_integer_fitsb signed width integer
+  | None => false
+  end.
+
+Definition floating_to_integer_in_range source (signed:bool) width raw : Prop :=
+  floating_raw_valid source raw /\
+  exists integer,
+    floating_truncate_value source (floating_compute_decode source raw) = Some integer /\
+    floating_integer_fits signed width integer.
+
+Definition floating_fptosi_in_rangeb source width raw : bool :=
+  floating_to_integer_in_rangeb source true width raw.
+Definition floating_fptoui_in_rangeb source width raw : bool :=
+  floating_to_integer_in_rangeb source false width raw.
+Definition floating_fptosi_in_range source width raw : Prop :=
+  floating_to_integer_in_range source true width raw.
+Definition floating_fptoui_in_range source width raw : Prop :=
+  floating_to_integer_in_range source false width raw.
+
+Definition floating_compute_to_integer_checked source (signed:bool) width raw : option scalar_value :=
+  if floating_raw_validb source raw then
+    match floating_truncate_value source (floating_compute_decode source raw) with
+    | Some integer =>
+        if floating_integer_fitsb signed width integer then
+          Some (make_bits Index64 (Integer width) integer)
+        else None
+    | None => None
+    end
+  else None.
+
+Definition floating_compute_fptosi_checked source width raw : option scalar_value :=
+  floating_compute_to_integer_checked source true width raw.
+Definition floating_compute_fptoui_checked source width raw : option scalar_value :=
+  floating_compute_to_integer_checked source false width raw.
+
+Lemma floating_to_integer_in_rangeb_spec : forall source signed width raw,
+  floating_to_integer_in_rangeb source signed width raw = true <->
+  floating_to_integer_in_range source signed width raw.
+Proof.
+  intros source signed width raw.
+  unfold floating_to_integer_in_rangeb, floating_to_integer_in_range.
+  rewrite Bool.andb_true_iff, floating_raw_validb_spec.
+  split.
+  - intros [Hv Ht]. split; [exact Hv|].
+    destruct (floating_truncate_value source (floating_compute_decode source raw)) as [integer|]; [|discriminate].
+    exists integer; split; [reflexivity|apply floating_integer_fitsb_spec; exact Ht].
+  - intros [Hv [integer [Ht Hf]]]. split; [exact Hv|].
+    rewrite Ht; apply floating_integer_fitsb_spec; exact Hf.
+Qed.
+
+Lemma floating_fptosi_in_rangeb_spec : forall source width raw,
+  floating_fptosi_in_rangeb source width raw = true <->
+  floating_fptosi_in_range source width raw.
+Proof. intros; apply floating_to_integer_in_rangeb_spec. Qed.
+
+Lemma floating_fptoui_in_rangeb_spec : forall source width raw,
+  floating_fptoui_in_rangeb source width raw = true <->
+  floating_fptoui_in_range source width raw.
+Proof. intros; apply floating_to_integer_in_rangeb_spec. Qed.
+
+Theorem floating_compute_to_integer_checked_total : forall source signed width raw,
+  floating_to_integer_in_range source signed width raw ->
+  exists integer,
+    floating_truncate_value source (floating_compute_decode source raw) = Some integer /\
+    floating_integer_fits signed width integer /\
+    floating_compute_to_integer_checked source signed width raw =
+      Some (make_bits Index64 (Integer width) integer).
+Proof.
+  intros source signed width raw [Hv [integer [Ht Hf]]].
+  exists integer; repeat split; try assumption.
+  apply floating_raw_validb_spec in Hv.
+  apply floating_integer_fitsb_spec in Hf.
+  unfold floating_compute_to_integer_checked; rewrite Hv, Ht, Hf; reflexivity.
+Qed.
+
+Theorem floating_compute_fptosi_checked_total : forall source width raw,
+  floating_fptosi_in_range source width raw ->
+  exists integer,
+    floating_truncate_value source (floating_compute_decode source raw) = Some integer /\
+    floating_integer_fits true width integer /\
+    floating_compute_fptosi_checked source width raw =
+      Some (make_bits Index64 (Integer width) integer).
+Proof. intros; apply floating_compute_to_integer_checked_total; assumption. Qed.
+
+Theorem floating_compute_fptoui_checked_total : forall source width raw,
+  floating_fptoui_in_range source width raw ->
+  exists integer,
+    floating_truncate_value source (floating_compute_decode source raw) = Some integer /\
+    floating_integer_fits false width integer /\
+    floating_compute_fptoui_checked source width raw =
+      Some (make_bits Index64 (Integer width) integer).
+Proof. intros; apply floating_compute_to_integer_checked_total; assumption. Qed.
+
+Theorem floating_compute_to_integer_checked_some_iff : forall source signed width raw,
+  (exists result, floating_compute_to_integer_checked source signed width raw = Some result) <->
+  floating_to_integer_in_range source signed width raw.
+Proof.
+  intros source signed width raw; split.
+  - intros [result H]; unfold floating_compute_to_integer_checked in H.
+    destruct (floating_raw_validb source raw) eqn:Hv; [|discriminate].
+    destruct (floating_truncate_value source (floating_compute_decode source raw)) as [integer|] eqn:Ht; [|discriminate].
+    destruct (floating_integer_fitsb signed width integer) eqn:Hf; [|discriminate].
+    split; [apply floating_raw_validb_spec; exact Hv|].
+    exists integer; split; [exact Ht|apply floating_integer_fitsb_spec; exact Hf].
+  - intros Hr; destruct (floating_compute_to_integer_checked_total _ _ _ _ Hr) as [integer [_ [_ H]]].
+    eexists; exact H.
+Qed.
+
+Theorem floating_compute_to_integer_checked_none_iff : forall source signed width raw,
+  floating_compute_to_integer_checked source signed width raw = None <->
+  ~ floating_to_integer_in_range source signed width raw.
+Proof.
+  intros source signed width raw.
+  rewrite <- floating_compute_to_integer_checked_some_iff.
+  destruct (floating_compute_to_integer_checked source signed width raw); split; intro H.
+  - discriminate.
+  - exfalso; apply H; eexists; reflexivity.
+  - intros [r Hr]; discriminate.
+  - reflexivity.
+Qed.
+
+Lemma floating_compute_to_integer_checked_nan_none : forall source signed width raw,
+  floating_is_nan source raw ->
+  floating_compute_to_integer_checked source signed width raw = None.
+Proof.
+  intros source signed width raw Hnan.
+  unfold floating_compute_to_integer_checked.
+  destruct (floating_raw_validb source raw); [|reflexivity].
+  rewrite (floating_compute_decode_nan source raw Hnan); reflexivity.
+Qed.
+
+Lemma floating_compute_to_integer_checked_inf_none : forall source signed width raw sign,
+  floating_compute_decode source raw = S754_infinity sign ->
+  floating_compute_to_integer_checked source signed width raw = None.
+Proof.
+  intros source signed width raw sign Hinf.
+  unfold floating_compute_to_integer_checked.
+  destruct (floating_raw_validb source raw); [|reflexivity].
+  rewrite Hinf; reflexivity.
+Qed.
+
+Theorem floating_compute_to_integer_checked_agrees : forall source signed width raw result,
+  floating_compute_to_integer_checked source signed width raw = Some result ->
+  floating_compute_to_integer source signed width raw = Some result.
+Proof.
+  intros source signed width raw result H.
+  unfold floating_compute_to_integer_checked in H; unfold floating_compute_to_integer.
+  destruct (floating_raw_validb source raw); [|discriminate].
+  destruct (floating_truncate_value source (floating_compute_decode source raw)) as [integer|]; [|discriminate].
+  destruct (floating_integer_fitsb signed width integer); [exact H|discriminate].
+Qed.
+
+Lemma floating_compute_to_integer_checked_no_poison : forall source signed width raw result,
+  floating_compute_to_integer_checked source signed width raw = Some result ->
+  result <> Poison (Integer width).
+Proof.
+  intros source signed width raw result H.
+  unfold floating_compute_to_integer_checked in H.
+  destruct (floating_raw_validb source raw); [|discriminate].
+  destruct (floating_truncate_value source (floating_compute_decode source raw)) as [integer|]; [|discriminate].
+  destruct (floating_integer_fitsb signed width integer); [|discriminate].
+  injection H as <-; unfold make_bits; discriminate.
+Qed.
+
+Lemma floating_compute_to_integer_checked_type : forall source signed width raw result,
+  floating_compute_to_integer_checked source signed width raw = Some result ->
+  value_type result = Integer width.
+Proof.
+  intros source signed width raw result H.
+  eapply floating_compute_to_integer_type, floating_compute_to_integer_checked_agrees; exact H.
+Qed.
+
+Lemma floating_compute_to_integer_checked_valid : forall iw source signed width raw result,
+  floating_compute_to_integer_checked source signed width raw = Some result ->
+  value_well_formed iw result.
+Proof.
+  intros iw source signed width raw result H.
+  eapply floating_compute_to_integer_valid, floating_compute_to_integer_checked_agrees; exact H.
+Qed.
+
+Theorem floating_compute_to_integer_checked_congruent : forall source signed width x y,
+  floating_result_equiv source x y ->
+  floating_compute_to_integer_checked source signed width x =
+  floating_compute_to_integer_checked source signed width y.
+Proof.
+  intros source signed width x y H; pose proof (floating_compute_decode_equiv _ _ _ H) as E.
+  destruct H as [Vx [Vy _]]; apply floating_raw_validb_spec in Vx; apply floating_raw_validb_spec in Vy.
+  unfold floating_compute_to_integer_checked; rewrite Vx, Vy, E; reflexivity.
+Qed.

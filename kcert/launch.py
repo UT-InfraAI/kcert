@@ -17,6 +17,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import struct
 import subprocess
 import sys
 from typing import Any, Mapping
@@ -26,8 +27,32 @@ from kcert.diagnostics import Rejected
 from kcert.program import resolve_buffer_info
 from kcert.recipe import BUILD_RECEIPT_SCHEMA_VERSION, check_schema_version
 
-_VALID_ABI = frozenset({"pointer", "index64", "tensormap", "i8", "i16", "i32", "i64"})
+_VALID_ABI = frozenset({"pointer", "index64", "tensormap", "i8", "i16", "i32", "i64", "f32", "f16", "bf16"})
 _INTERNAL_ALIGN = 256
+
+
+def _float_to_bits(abi: str, value: Any) -> int:
+    """Convert a Python float (or scalar value) into raw IEEE 754 bits for f32/f16/bf16."""
+    fval = float(value)
+    if abi == "f32":
+        return struct.unpack("<I", struct.pack("<f", fval))[0]
+    if abi == "f16":
+        return struct.unpack("<H", struct.pack("<e", fval))[0]
+    if abi == "bf16":
+        u32 = struct.unpack("<I", struct.pack("<f", fval))[0]
+        if (u32 & 0x7FFFFFFF) > 0x7F800000:
+            return ((u32 >> 16) | 0x0040) & 0xFFFF
+        rounding_bias = 0x7FFF + ((u32 >> 16) & 1)
+        return ((u32 + rounding_bias) >> 16) & 0xFFFF
+    raise ValueError(f"Unsupported floating-point ABI {abi!r}")
+
+
+def _float_to_c_arg(abi: str, value: Any) -> Any:
+    if abi == "f32":
+        return ctypes.c_float(float(value))
+    if abi in ("f16", "bf16"):
+        return ctypes.c_uint16(_float_to_bits(abi, value))
+    raise ValueError(f"Unsupported floating-point ABI {abi!r}")
 
 
 @dataclass(frozen=True)
@@ -385,7 +410,7 @@ def _contract_violation(reason: str, **detail: Any) -> Rejected:
 def check_caller_contract(
     plan: LaunchPlan,
     buffers: Mapping[str | int, Any] | None,
-    scalars: Mapping[str | int, int] | None,
+    scalars: Mapping[str | int, int | float] | None,
     *,
     scratch_range: tuple[int, int] | None = None,
 ) -> None:
@@ -574,7 +599,7 @@ def prepare_launch_plan(
     build_dir_or_manifest: Path | str,
     *,
     buffers: Mapping[str | int, Any] | None = None,
-    scalars: Mapping[str | int, int] | None = None,
+    scalars: Mapping[str | int, int | float] | None = None,
     internal_base_addrs: Mapping[int, int] | None = None,
     allow_serial: bool = False,
 ) -> LaunchPlan:
@@ -678,7 +703,15 @@ def prepare_launch_plan(
         if raw_abi is not None:
             abi = tuple(str(a) for a in raw_abi)
         elif st_args is not None:
-            abi = tuple("pointer" if a.get("kind") == "buffer" else "index64" for a in st_args)
+            def _default_arg_abi(a: dict[str, Any]) -> str:
+                if a.get("kind") == "buffer":
+                    return "pointer"
+                if a.get("kind") == "float":
+                    pspec = pub_by_param.get(int(a["param"]))
+                    return pspec.elem if (pspec is not None and pspec.elem) else "f32"
+                return "index64"
+
+            abi = tuple(_default_arg_abi(a) for a in st_args)
         else:
             abi = ()
 
@@ -738,6 +771,20 @@ def prepare_launch_plan(
                                 view_nbytes=view_nbytes,
                             )
                         )
+                elif arg.get("kind") == "float":
+                    pidx = int(arg["param"])
+                    pspec = pub_by_param.get(pidx)
+                    pname = pspec.name if pspec is not None else None
+                    sval = _lookup_key(scalars, pidx, pname)
+                    bound.append(
+                        BoundArgument(
+                            abi=abi_tok,
+                            kind="float_scalar",
+                            value=float(sval) if sval is not None else None,
+                            name=pname,
+                            param=pidx,
+                        )
+                    )
                 else:
                     ik = arg.get("index_kind")
                     if ik == "const":
@@ -1208,7 +1255,7 @@ class CompiledPipeline:
         stage: StageLaunchPlan,
         *,
         buffers: Mapping[str | int, Any],
-        scalars: Mapping[str | int, int] | None = None,
+        scalars: Mapping[str | int, int | float] | None = None,
     ) -> tuple[BoundArgument, ...]:
         """Resolve runtime buffer pointers and scalars against the cached stage launch plan."""
         bound: list[BoundArgument] = []
@@ -1232,6 +1279,17 @@ class CompiledPipeline:
                         param=ba.param,
                     )
                 )
+            elif ba.kind == "float_scalar":
+                sval = _lookup_key(scalars, ba.param, ba.name)
+                bound.append(
+                    BoundArgument(
+                        abi=ba.abi,
+                        kind=ba.kind,
+                        value=float(sval) if sval is not None else None,
+                        name=ba.name,
+                        param=ba.param,
+                    )
+                )
             elif ba.kind == "scaled":
                 sval = _lookup_key(scalars, ba.param, ba.name)
                 bound.append(
@@ -1251,7 +1309,7 @@ class CompiledPipeline:
     def prepare(
         self,
         buffers: Mapping[str | int, Any],
-        scalars: Mapping[str | int, int] | None = None,
+        scalars: Mapping[str | int, int | float] | None = None,
         *,
         cuda_graph: bool = False,
         check_values: bool = False,
@@ -1295,6 +1353,8 @@ class CompiledPipeline:
                     c_args.append(ctypes.c_uint16(int(ba.value)))
                 elif ba.abi == "i8":
                     c_args.append(ctypes.c_uint8(int(ba.value)))
+                elif ba.abi in ("f32", "f16", "bf16"):
+                    c_args.append(_float_to_c_arg(ba.abi, ba.value))
                 else:
                     raise ValueError(f"Unsupported argument ABI {ba.abi!r}")
 
@@ -1322,6 +1382,8 @@ class CompiledPipeline:
                         stage_allocs.append({"identity": a_idx, "base": addr, "virtual_base": addr, "size": sz})
                         addr_map[a_idx] = addr
                         stage_caller_args.append({"allocation": a_idx, "offset": 0, "stride": 1})
+                    elif ba.abi in ("f32", "f16", "bf16"):
+                        stage_caller_args.append({"float_bits": _float_to_bits(ba.abi, ba.value)})
                     else:
                         stage_caller_args.append({"integer": int(ba.value)})
                 desc = {
@@ -1377,7 +1439,7 @@ class CompiledPipeline:
     def launch(
         self,
         buffers: Mapping[str | int, Any],
-        scalars: Mapping[str | int, int] | None = None,
+        scalars: Mapping[str | int, int | float] | None = None,
         *,
         stream: Any = None,
         check_values: bool = False,

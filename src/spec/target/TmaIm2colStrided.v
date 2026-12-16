@@ -14,7 +14,9 @@
     - a base pixel on the stride grid.
     Every tested map has equal corners in [W] and [H]. Rank 5 was not tested with strides and is not covered.
 
-    No theorem uses the premise yet: [conv_nhwc_splitk] is printed by an unverified printer (#1697). *)
+    Discharged for [conv_nhwc_splitk] by [wcs_strided_im2col_discharges_premise] in
+    [core/WgmmaConvSplitK.v] (emitted via the verified composite printer
+    [analyses/staged/WgmmaConvSplitKComposite.v]). *)
 From Stdlib Require Import ZArith.ZArith Bool.Bool Lia.
 From Kcert.Spec.target Require Import TmaIm2col.
 Open Scope Z_scope.

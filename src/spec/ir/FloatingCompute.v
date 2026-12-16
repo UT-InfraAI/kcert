@@ -372,10 +372,12 @@ Definition floating_compute_fused f mode x y z : spec_float :=
       end
   end.
 Inductive floating_compute_binary_operation := ComputeAdd | ComputeMultiply | ComputeDivide | ComputeSubtract.
-(** FP16 division and subtraction have no admitted strict native lowering in this profile. *)
+(** FP16 division and BF16 division/subtraction have no admitted strict native lowering in this profile. *)
 Definition floating_compute_binary_supported f operation := match f,operation with
-  | (Binary16 | BFloat16),(ComputeDivide | ComputeSubtract) => false
-  | (Float8E5M2 | Float8E4M3FN),_ => false | _,_ => true end.
+  | Binary16, ComputeDivide => false
+  | BFloat16, (ComputeDivide | ComputeSubtract) => false
+  | (Float8E5M2 | Float8E4M3FN), _ => false
+  | _, _ => true end.
 Definition floating_compute_binary f rounding operation x y : option Z :=
   if floating_raw_validb f x && floating_raw_validb f y then
     let mode := floating_compute_mode rounding in
@@ -453,3 +455,23 @@ Proof.
     apply floating_raw_validb_spec in Vz;apply floating_raw_validb_spec in Vz'.
   unfold floating_compute_fma;rewrite Vx,Vx',Vy,Vy',Vz,Vz',Ex,Ey,Ez;reflexivity.
 Qed.
+
+Lemma floating_compute_half_subtract_supported :
+  floating_compute_binary_supported Binary16 ComputeSubtract = true.
+Proof. reflexivity. Qed.
+
+Lemma floating_compute_half_subtract_total : forall x y,
+  floating_raw_valid Binary16 x -> floating_raw_valid Binary16 y ->
+  exists result, floating_compute_binary Binary16 NearestEven ComputeSubtract x y = Some result.
+Proof. intros x y Hx Hy; exact (floating_compute_binary_total Binary16 NearestEven ComputeSubtract x y Hx Hy). Qed.
+
+Lemma floating_compute_half_subtract_valid : forall x y result,
+  floating_compute_binary Binary16 NearestEven ComputeSubtract x y = Some result ->
+  floating_raw_valid Binary16 result.
+Proof. intros x y result H; exact (floating_compute_binary_valid Binary16 NearestEven ComputeSubtract x y result H). Qed.
+
+Theorem floating_compute_half_subtract_congruent : forall x x' y y',
+  floating_result_equiv Binary16 x x' -> floating_result_equiv Binary16 y y' ->
+  floating_compute_binary Binary16 NearestEven ComputeSubtract x y =
+    floating_compute_binary Binary16 NearestEven ComputeSubtract x' y'.
+Proof. intros; apply floating_compute_binary_congruent; assumption. Qed.

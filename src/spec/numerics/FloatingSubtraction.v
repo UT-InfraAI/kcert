@@ -191,3 +191,50 @@ Proof.
   unfold floating_compute_binary;rewrite Flipped,(proj2 (floating_raw_validb_spec f y) Valid).
   rewrite floating_compute_decode_flip_sign by exact Valid;reflexivity.
 Qed.
+
+(** ** Binary16 (FP16) nearest-even subtraction specializations *)
+
+Theorem compute_half_subtract_decoded : forall x y result,
+  floating_compute_binary Binary16 NearestEven ComputeSubtract x y = Some result ->
+  reference_from_bits Binary16 result = reference_binary Binary16 NearestEven FloatingSubtract
+    (reference_from_bits Binary16 x) (reference_from_bits Binary16 y).
+Proof. exact (compute_subtract_decoded Binary16 NearestEven). Qed.
+
+Theorem compute_half_subtract_finite_rounded : forall x y result,
+  reference_finite Binary16 (reference_from_bits Binary16 x) = true ->
+  reference_finite Binary16 (reference_from_bits Binary16 y) = true ->
+  reference_below_overflow Binary16 NearestEven
+    (reference_real Binary16 (reference_from_bits Binary16 x) -
+     reference_real Binary16 (reference_from_bits Binary16 y))%R = true ->
+  floating_compute_binary Binary16 NearestEven ComputeSubtract x y = Some result ->
+  reference_real Binary16 (reference_from_bits Binary16 result) =
+    reference_round Binary16 NearestEven
+      (reference_real Binary16 (reference_from_bits Binary16 x) -
+       reference_real Binary16 (reference_from_bits Binary16 y))%R /\
+  reference_finite Binary16 (reference_from_bits Binary16 result) = true /\
+  Binary.Bsign _ _ (reference_from_bits Binary16 result) =
+    match Rcompare (reference_real Binary16 (reference_from_bits Binary16 x) -
+                    reference_real Binary16 (reference_from_bits Binary16 y)) 0 with
+    | Eq => andb (Binary.Bsign _ _ (reference_from_bits Binary16 x))
+                 (negb (Binary.Bsign _ _ (reference_from_bits Binary16 y)))
+    | Lt => true | Gt => false end.
+Proof. exact (compute_subtract_finite_rounded Binary16 NearestEven). Qed.
+
+Theorem compute_half_subtract_exact_zero_nearest : forall x y result,
+  reference_finite Binary16 (reference_from_bits Binary16 x) = true ->
+  reference_finite Binary16 (reference_from_bits Binary16 y) = true ->
+  reference_real Binary16 (reference_from_bits Binary16 x) =
+    reference_real Binary16 (reference_from_bits Binary16 y) ->
+  floating_compute_binary Binary16 NearestEven ComputeSubtract x y = Some result ->
+  reference_real Binary16 (reference_from_bits Binary16 result) = 0%R /\
+  reference_finite Binary16 (reference_from_bits Binary16 result) = true /\
+  Binary.Bsign _ _ (reference_from_bits Binary16 result) =
+    andb (Binary.Bsign _ _ (reference_from_bits Binary16 x))
+         (negb (Binary.Bsign _ _ (reference_from_bits Binary16 y))).
+Proof. exact (compute_subtract_exact_zero_nearest Binary16). Qed.
+
+Theorem compute_half_subtract_flip_sign : forall x y,
+  floating_raw_valid Binary16 y ->
+  floating_compute_binary Binary16 NearestEven ComputeSubtract x y =
+    floating_compute_binary Binary16 NearestEven ComputeAdd x (floating_compute_flip_sign Binary16 y).
+Proof. exact (compute_subtract_flip_sign Binary16 NearestEven). Qed.

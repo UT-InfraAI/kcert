@@ -13,7 +13,7 @@ For the formal design, refinement proofs, and evaluation, see our paper: [*KCert
 
 - **End-to-end proved passes:** 96 formally proved MLIR-to-MLIR passes covering loop parallelization, vectorization, fusion, sub-byte quantized decode, warp/CTA reductions, Ampere TF32 `mma.sync` + `cp.async`, and Hopper TMA + `wgmma` (`a100@v0` / `sm_80`, `h100@v0` / `sm_90a`).
 - **Millisecond, solver-free verification:** Each pass is proved once in Rocq against a formal GPU execution model (memory safety, race-freedom, deadlock-freedom, termination, and refinement) and extracted to OCaml (`source_core`), validating candidate schedules symbolically in milliseconds without SMT solvers, compilation, or GPU runs.
-- **Explicit numerical policies & small TCB:** Guarantees bitwise-exact refinement or proved end-to-end floating-point error bounds (Flocq + Lipschitz error composition across 11 operator families), with zero `Admitted` and zero custom axioms across `20,975` closed theorems.
+- **Explicit numerical policies & small TCB:** Guarantees bitwise-exact refinement or proved end-to-end floating-point error bounds (Flocq + Lipschitz error composition across 11 operator families), with zero `Admitted` and zero custom axioms across `20,984` closed theorems.
 - **Built for both humans and coding agents:** Immutable `kcert.Session` Python API with structured diagnostics so untrusted agents can search over verified passes — or extend the pass library with Rocq-checked proofs — without risking silent miscompilation ([examples/agents/](examples/agents/README.md), [examples/skills/](examples/skills/README.md)).
 
 ## Quickstart

@@ -164,6 +164,10 @@ let attribute key obj = match field_s "kind" obj with
 let primitive obj = fields ["name";"operands";"results";"attributes";"regions";"site"] obj; {K.primitive_name=coq_string (field_s "name" obj);primitive_operands=bindings obj "operands";primitive_results=bindings obj "results";
   primitive_attributes=List.map (fun (key,value) -> attribute key value) (object_fields (get "attributes" obj));
   primitive_region_count=nat (List.length (array (get "regions" obj)));primitive_static_site=coq_n (int (get "site" obj))}
+let empty_yield_region site =
+  K.NormalizedRegion ({K.normalized_block_count=nat 1;normalized_block_arguments=[];normalized_region_attributes=[]},
+    K.NormalizedEnd {K.primitive_name=coq_string "scf.yield";primitive_operands=[];primitive_results=[];
+      primitive_attributes=[];primitive_region_count=nat 0;primitive_static_site=coq_n site})
 let rec region obj = fields ["arguments";"operations"] obj;
   K.NormalizedRegion ({K.normalized_block_count=nat 1;normalized_block_arguments=bindings obj "arguments";normalized_region_attributes=[]},body (array (get "operations" obj)))
 and body = function
@@ -172,7 +176,13 @@ and body = function
   | operation::rest -> let regions=array (get "regions" operation) in
       let instruction=match regions with [] -> K.NormalizedPrimitiveInstruction (primitive operation)
         | [nested] when field_s "name" operation="scf.for" -> K.NormalizedForInstruction (primitive operation,region nested)
-        | [yes;no] when field_s "name" operation="scf.if" -> K.NormalizedIfInstruction (primitive operation,region yes,region no)
+        | [yes;no] when field_s "name" operation="scf.if" ->
+            let p=primitive operation in
+            let no_reg =
+              if p.K.primitive_results=[] && array (get "arguments" no)=[] && array (get "operations" no)=[]
+              then empty_yield_region (int (get "site" operation))
+              else region no
+            in K.NormalizedIfInstruction (p,region yes,no_reg)
         | _ -> failwith "unsupported structured operation" in K.NormalizedDo (instruction,body rest)
 let envelope name = {K.envelope_operation=coq_string name;envelope_region_count=nat 1;envelope_block_count=nat 1;
   envelope_block_arguments=[];envelope_operands=[];envelope_results=[];envelope_extra_fields=[]}
@@ -317,6 +327,8 @@ let caller_of_json fn obj =
     | K.NormalizedIndex -> fields ["integer"] arg;K.ScalarBinding (K.Bits (K.Index,field_z "integer" arg))
     | K.NormalizedInteger (width,K.Signless) -> fields ["integer"] arg;
         K.ScalarBinding (K.Bits (K.Integer (integer_width (native_nat width)),field_z "integer" arg))
+    | K.NormalizedFloating format -> fields ["float_bits"] arg;
+        K.FloatingBinding (K.FloatBits (format,field_z "float_bits" arg))
     | K.NormalizedMemref (width,K.GlobalSpace,[Some extent],K.NormalizedIdentity) ->
         fields ["allocation";"offset";"extent";"stride"] arg;
         let default key value = match optional key arg with None -> value | Some v -> z (integer v) in
@@ -1373,6 +1385,9 @@ let conv_tensor_maps (s:session) (h:handle) = if not s.tf32 then [] else match h
 let winograd_pass = "contraction.winograd_f2x2_3x3"
 let describe (s:session) (h:handle) = if not (owned s h) then None else
   let abi (_,ty)=match ty with K.NormalizedIndex -> "index64" | K.NormalizedInteger (width,K.Signless) -> "i"^string_of_int (native_nat width)
+    | K.NormalizedFloating K.Binary32 -> "f32" | K.NormalizedFloating K.Binary16 -> "f16"
+    | K.NormalizedFloating K.BFloat16 -> "bf16" | K.NormalizedFloating K.Float8E5M2 -> "f8E5M2"
+    | K.NormalizedFloating K.Float8E4M3FN -> "f8E4M3FN"
     | K.NormalizedMemref _ | K.NormalizedFloatingMemref _ -> "pointer" | _ -> failwith "unsupported ABI" in
   let registry=s.catalog.catalog_registry @
     (if grid_enabled s then [persistent_rnn,1] else []) @

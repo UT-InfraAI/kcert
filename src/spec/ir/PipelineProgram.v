@@ -51,7 +51,8 @@ Inductive pipeline_buffer :=
 
 Inductive pipeline_stage_arg :=
   | StageBufferArg (buf : nat)
-  | StageIndexArg (idx : pipeline_index_arg).
+  | StageIndexArg (idx : pipeline_index_arg)
+  | StageFloatArg (param : nat).
 
 Record pipeline_stage_call := {
   psc_id : string;
@@ -522,6 +523,7 @@ Definition stage_arg_wfb (prog : pipeline_program) (arg : pipeline_stage_arg) : 
       | Some _ => true
       | None => false
       end
+  | StageFloatArg p => (p <? pp_public_arity prog)%nat
   end.
 
 Definition buffer_entry_wfb (prog : pipeline_program) (idx : nat) (buf : pipeline_buffer) : bool :=
@@ -600,7 +602,7 @@ Fixpoint derive_stage_scalars_aux (reqs : list scalar_requirement) (pos : nat)
   (args : list pipeline_stage_arg) : option (list scalar_requirement) :=
   match args with
   | [] => Some []
-  | StageBufferArg _ :: rest => derive_stage_scalars_aux reqs (S pos) rest
+  | StageBufferArg _ :: rest | StageFloatArg _ :: rest => derive_stage_scalars_aux reqs (S pos) rest
   | StageIndexArg idx :: rest =>
       match derive_index_bounds reqs idx, derive_stage_scalars_aux reqs (S pos) rest with
       | Some (lo, hi), Some tail =>
@@ -655,7 +657,7 @@ Fixpoint derive_stage_buffers_aux (prog : pipeline_program) (call : pipeline_sta
   (pos : nat) (args : list pipeline_stage_arg) : option (list buffer_requirement) :=
   match args with
   | [] => Some []
-  | StageIndexArg _ :: rest => derive_stage_buffers_aux prog call (S pos) rest
+  | StageIndexArg _ :: rest | StageFloatArg _ :: rest => derive_stage_buffers_aux prog call (S pos) rest
   | StageBufferArg b :: rest =>
       match derive_one_buffer_req prog call pos b, derive_stage_buffers_aux prog call (S pos) rest with
       | Some br, Some tail => Some (br :: tail)
@@ -671,7 +673,7 @@ Fixpoint indexed_buffer_args_aux (pos : nat) (args : list pipeline_stage_arg) : 
   match args with
   | [] => []
   | StageBufferArg b :: rest => (pos, b) :: indexed_buffer_args_aux (S pos) rest
-  | StageIndexArg _ :: rest => indexed_buffer_args_aux (S pos) rest
+  | StageIndexArg _ :: rest | StageFloatArg _ :: rest => indexed_buffer_args_aux (S pos) rest
   end.
 
 Fixpoint pairs_of_list {A : Type} (xs : list A) : list (A * A) :=
@@ -704,12 +706,15 @@ Lemma indexed_buffer_args_nth : forall args pos p b,
   (pos <= p)%nat /\ nth_error args (p - pos) = Some (StageBufferArg b).
 Proof.
   induction args as [|a rest IH]; intros pos p b Hin; cbn in Hin; [contradiction|].
-  destruct a as [b0|idx].
+  destruct a as [b0|idx|p0].
   - destruct Hin as [Heq|Hrest].
     + injection Heq as <- <-; split; [lia|rewrite Nat.sub_diag; reflexivity].
     + destruct (IH (S pos) p b Hrest) as [Hle Hnth].
       split; [lia|].
       replace (p - pos)%nat with (S (p - S pos))%nat by lia; exact Hnth.
+  - destruct (IH (S pos) p b Hin) as [Hle Hnth].
+    split; [lia|].
+    replace (p - pos)%nat with (S (p - S pos))%nat by lia; exact Hnth.
   - destruct (IH (S pos) p b Hin) as [Hle Hnth].
     split; [lia|].
     replace (p - pos)%nat with (S (p - S pos))%nat by lia; exact Hnth.
@@ -763,7 +768,7 @@ Lemma derive_stage_scalars_aux_sound : forall reqs env args pos derived,
 Proof.
   intros reqs env args; induction args as [|a rest IH]; intros pos derived Henv Hder sr Hin; cbn in Hder.
   - injection Hder as <-; contradiction.
-  - destruct a as [b|idx].
+  - destruct a as [b|idx|p0].
     + destruct (IH (S pos) derived Henv Hder sr Hin) as [idx' [v [Hle [Hnth Hrest]]]].
       exists idx', v; split; [lia|].
       replace (scalar_argument sr - pos)%nat with (S (scalar_argument sr - S pos))%nat by lia.
@@ -779,6 +784,10 @@ Proof.
         exists idx', v; split; [lia|].
         replace (scalar_argument sr - pos)%nat with (S (scalar_argument sr - S pos))%nat by lia.
         split; [exact Hnth|exact Hrest'].
+    + destruct (IH (S pos) derived Henv Hder sr Hin) as [idx' [v [Hle [Hnth Hrest]]]].
+      exists idx', v; split; [lia|].
+      replace (scalar_argument sr - pos)%nat with (S (scalar_argument sr - S pos))%nat by lia.
+      split; [exact Hnth|exact Hrest].
 Qed.
 
 Theorem derive_stage_scalars_sound : forall prog call env derived,

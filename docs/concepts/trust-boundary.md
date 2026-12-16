@@ -44,7 +44,7 @@ The compiler then gives these guarantees.
 ### Axioms
 
 The development declares no axioms of its own.
-The strict audit checks `20,975` listed statements (`20,965` statement + `10` division theorems) under the global context, and `ci/check_assumptions.py` pins the SHA-256 hash of `src/spec/contract/SourceGuarantee.v` (`source_refines` and `source_numerical_refines`).
+The strict audit checks `20,984` listed statements (`20,974` statement + `10` division theorems) under the global context, and `ci/check_assumptions.py` pins the SHA-256 hash of `src/spec/contract/SourceGuarantee.v` (`source_refines` and `source_numerical_refines`).
 Numerical results use at most four standard axioms from the Rocq real numbers and Flocq (see [numerical correctness](numerics.md#mathematical-foundations)), including `src/spec/profiles/h100_v0/Tanh.v`, which imports classical `Stdlib.Reals.Reals` within this same set of four axioms.
 They do not assert anything about kernels, compilers or devices.
 

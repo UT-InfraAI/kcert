@@ -459,6 +459,24 @@ def _normalize_stage_region(region: dict[str, Any], *, is_top: bool = False) -> 
             operands = [map_use(b) for b in op["operands"]]
             regions = [convert_reg(r, False) for r in op["regions"]]
             results = [map_def(b) for b in op["results"]]
+            if (
+                name == "scf.if"
+                and not results
+                and len(regions) == 2
+                and not regions[1]["arguments"]
+                and not regions[1]["operations"]
+            ):
+                next_site[0] += 1
+                regions[1]["operations"].append(
+                    {
+                        "name": "scf.yield",
+                        "operands": [],
+                        "results": [],
+                        "attributes": {},
+                        "regions": [],
+                        "site": next_site[0],
+                    }
+                )
             next_site[0] += 1
             attrs = copy.deepcopy(op["attributes"])
             ops.append(
@@ -736,6 +754,10 @@ def parse_program_mlir(
             p_name = raw_name.lstrip("%")
             ssa_to_idx[ssa_id] = {"kind": "index", "index_kind": "arg", "param": pos}
             public_params.append({"param": pos, "kind": "index", "name": p_name})
+        elif ty_str in ("f32", "f16", "bf16"):
+            p_name = raw_name.lstrip("%")
+            ssa_to_idx[ssa_id] = {"kind": "float", "param": pos}
+            public_params.append({"param": pos, "kind": "float", "name": p_name, "elem": ty_str})
         else:
             raise Rejected(
                 f"Unsupported @pipeline parameter type {ty_str!r} at argument {pos}",
@@ -962,6 +984,10 @@ def _wrap_single_stage_program(
             p_name = f"arg{pos}"
             public_params.append({"param": pos, "kind": "index", "name": p_name})
             call_args.append({"kind": "index", "index_kind": "arg", "param": pos})
+        elif ty_str in ("f32", "f16", "bf16"):
+            p_name = f"arg{pos}"
+            public_params.append({"param": pos, "kind": "float", "name": p_name, "elem": ty_str})
+            call_args.append({"kind": "float", "param": pos})
         else:
             raise Rejected(f"Unsupported single-kernel parameter type {ty_str!r}", code="unsupported_type")
     return {
@@ -1100,9 +1126,12 @@ def _format_op_pretty(
         for ci, child in enumerate(op["regions"][0]["operations"]):
             lines.extend(_format_op_pretty(child, indent + "  ", label_by_path, path + (0, ci), overrides))
         if len(op["regions"]) > 1 and op["regions"][1]["operations"]:
-            lines.append(f"{indent}}} else {{")
+            else_lines: list[str] = []
             for ci, child in enumerate(op["regions"][1]["operations"]):
-                lines.extend(_format_op_pretty(child, indent + "  ", label_by_path, path + (1, ci), overrides))
+                else_lines.extend(_format_op_pretty(child, indent + "  ", label_by_path, path + (1, ci), overrides))
+            if else_lines:
+                lines.append(f"{indent}}} else {{")
+                lines.extend(else_lines)
         lines.append(f"{indent}}}{lbl_suffix}")
         return lines
     if name == "arith.cmpf":
@@ -1216,6 +1245,8 @@ def format_program_mlir(
     for p in pub_params:
         if p["kind"] == "memref":
             param_strs.append(f"%{p['name']}: memref<{p['extent']}x{p['elem']}>")
+        elif p["kind"] == "float":
+            param_strs.append(f"%{p['name']}: {p['elem']}")
         else:
             param_strs.append(f"%{p['name']}: index")
     lines.append(f"  func.func @pipeline({', '.join(param_strs)}) {{")
@@ -1342,6 +1373,10 @@ def format_program_mlir(
                 else:
                     arg_ssas.append(buf_names[bi])
                     arg_tys.append(buf_types[bi])
+            elif a["kind"] == "float":
+                p = pub_params[a["param"]]
+                arg_ssas.append(f"%{p['name']}")
+                arg_tys.append(p["elem"])
             else:
                 ik = a["index_kind"]
                 if ik == "const":

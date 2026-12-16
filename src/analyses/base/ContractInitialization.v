@@ -29,7 +29,7 @@ Proof.
 Qed.
 
 Definition serial_argument_type ty := match ty with
-  | ScalarType _ | MemrefType _ | FloatingMemrefType _ _=>true | _=>false end.
+  | ScalarType _ | MemrefType _ | FloatingType _ | FloatingMemrefType _ _=>true end.
 Theorem caller_serial_argument_checked : forall iw cfg memory ty binding,
   serial_argument_type ty=true -> runtime_binding_check iw ty binding=true ->
   caller_binding_valid iw cfg memory binding -> check_argument iw cfg memory ty binding=true.
@@ -38,7 +38,8 @@ Proof.
   destruct ty as [scalar|constraints|format|format constraints].
   - eapply caller_integer_argument_checked;eassumption || reflexivity.
   - eapply caller_integer_argument_checked;eassumption || reflexivity.
-  - discriminate.
+  - destruct binding as [scalar|view|[actual raw|actual]|actual view];cbn in Htype,Hcaller;try discriminate;try contradiction.
+    exact Htype.
   - destruct binding as [scalar|view|floating|actual view];try discriminate.
     apply runtime_floating_memref_binding_spec in Htype;destruct Htype as [-> [Htyped Hcast]].
     destruct Hcaller as [Hglobal [Hadmit [allocation [Ea Hlive]]]].

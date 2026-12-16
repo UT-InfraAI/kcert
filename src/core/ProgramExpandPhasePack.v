@@ -605,14 +605,17 @@ Definition pk_stage_arg_eqb (a b:pipeline_stage_arg) :=
   match a,b with
   | StageBufferArg x,StageBufferArg y => Nat.eqb x y
   | StageIndexArg x,StageIndexArg y => pipeline_index_arg_eqb x y
+  | StageFloatArg x,StageFloatArg y => Nat.eqb x y
   | _,_ => false end.
 Lemma pk_stage_arg_eqb_spec : forall a b, pk_stage_arg_eqb a b=true <-> a=b.
 Proof.
-  intros [x|x] [y|y]; cbn; split; intro H; try discriminate; try congruence.
+  intros [x|x|x] [y|y|y]; cbn; split; intro H; try discriminate; try congruence.
   - apply Nat.eqb_eq in H. subst. reflexivity.
   - injection H as ->. apply Nat.eqb_refl.
   - apply pipeline_index_arg_eqb_spec in H. subst. reflexivity.
   - injection H as ->. apply pipeline_index_arg_eqb_spec. reflexivity.
+  - apply Nat.eqb_eq in H. subst. reflexivity.
+  - injection H as ->. apply Nat.eqb_refl.
 Qed.
 
 Fixpoint pk_replace_nth {A} (n:nat) (x:A) (xs:list A) : list A :=
@@ -694,8 +697,8 @@ Proof.
   destruct (pk_conv_body _ _ _ _) as [body|] eqn:Rebuilt; [|discriminate].
   apply structured_region_equalb_spec in Body.
   unfold pk_calls_checkb in Calls.
-  destruct (nth_error (psc_args original_call) weight) as [[w|]|] eqn:Wt; try discriminate.
-  destruct (psc_args c_pack) as [|[w'|] [|[wp|] [|]]] eqn:Ap; try discriminate.
+  destruct (nth_error (psc_args original_call) weight) as [[w| |]|] eqn:Wt; try discriminate.
+  destruct (psc_args c_pack) as [|[w'| |] [|[wp| |] [|]]] eqn:Ap; try discriminate.
   repeat rewrite andb_true_iff in Calls. destruct Calls as [[[[[[[Ew Rp] Wp] Ac] Rc] Wc] Int] Ext].
   apply Nat.eqb_eq in Ew. subst w'.
   apply (list_equalb_spec _ _ Nat.eqb_eq) in Rp, Wp, Rc, Wc.

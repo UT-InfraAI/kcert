@@ -213,20 +213,23 @@ Definition caller_binding_valid iw cfg memory binding : Prop := match binding wi
   | ScalarBinding (Bits ty bits)=>value_well_formed iw (Bits ty bits)
   | ScalarBinding (Poison _)=>False
   | MemrefBinding view | FloatingMemrefBinding _ view=>caller_view_valid iw cfg memory view
-  | FloatingBinding value=>floating_value_valid value end.
+  | FloatingBinding (FloatBits format raw)=>floating_raw_valid format raw
+  | FloatingBinding (FloatPoison _)=>False end.
 Definition check_caller_binding iw cfg memory binding := match binding with
   | ScalarBinding (Bits ty bits)=>value_wfb iw (Bits ty bits)
   | ScalarBinding (Poison _)=>false
   | MemrefBinding view | FloatingMemrefBinding _ view=>check_caller_view iw cfg memory view
-  | FloatingBinding value=>floating_value_validb value end.
+  | FloatingBinding (FloatBits format raw)=>floating_raw_validb format raw
+  | FloatingBinding (FloatPoison _)=>false end.
 Lemma check_caller_binding_spec : forall iw cfg memory binding,
   check_caller_binding iw cfg memory binding=true <-> caller_binding_valid iw cfg memory binding.
 Proof.
-  intros iw cfg memory [ [ty bits|ty] |view|value|format view];cbn [check_caller_binding caller_binding_valid].
+  intros iw cfg memory [ [ty bits|ty] |view|[format raw|format]|format view];cbn [check_caller_binding caller_binding_valid].
   - apply value_wfb_spec.
   - split;[discriminate|contradiction].
   - apply check_caller_view_spec.
-  - apply floating_value_validb_spec.
+  - apply floating_raw_validb_spec.
+  - split;[discriminate|contradiction].
   - apply check_caller_view_spec.
 Qed.
 

@@ -239,7 +239,7 @@ def validate_ptx(ptx: bytes, entry_point: str, argument_abi: list[str],
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", entry_point):
         raise ValueError("Unsupported entry point name")
     legacy_relu = argument_abi == ["input:pointer", "output:pointer"]
-    if not legacy_relu and (any(item not in ("pointer", "i1", "i8", "i16", "i32", "i64", "index64", "tensormap")
+    if not legacy_relu and (any(item not in ("pointer", "i1", "i8", "i16", "i32", "i64", "index64", "f32", "f16", "bf16", "tensormap")
                                 for item in argument_abi)):
         raise ValueError("Unsupported typed argument ABI")
     # A "tensormap" argument (#585) is the global address of a host-encoded CUtensorMap: a pointer parameter
@@ -266,6 +266,10 @@ def validate_ptx(ptx: bytes, entry_point: str, argument_abi: list[str],
             pattern = r"\.param\s+\.align\s+64\s+\.b8\s+\w+\[128\]"
         elif abi in ("pointer", "tensormap") or legacy_relu:
             pattern = r"\.param\s+\.u64\s+\.ptr\s+\.align\s+1\s+\w+"
+        elif abi == "f32":
+            pattern = r"\.param\s+\.[bfu]32\s+\w+"
+        elif abi in ("f16", "bf16"):
+            pattern = r"\.param\s+(?:\.[bfu]16\s+\w+|\.align\s+2\s+\.b8\s+\w+\[2\])"
         else:
             width = 64 if abi == "index64" else max(8, int(abi[1:]))
             pattern = rf"\.param\s+\.[bu]{width}\s+\w+"

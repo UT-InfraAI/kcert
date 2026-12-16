@@ -1,0 +1,192 @@
+{
+  "schema": "kcert.a100_fp32_approx_sweep/v1",
+  "device": {
+    "name": "NVIDIA A100 80GB PCIe",
+    "uuid": "GPU-REDACTED",
+    "compute_capability": "8.0",
+    "arch": "sm_80",
+    "vbios": "92.00.90.00.0F",
+    "driver": "580.178.04",
+    "ecc": "Enabled",
+    "mig": "Disabled"
+  },
+  "toolchain": {
+    "nvcc": "13.0.88",
+    "ptxas": "13.0.88",
+    "compile_flags": "-O3 -arch=sm_80"
+  },
+  "rsqrt": {
+    "ptx": "rsqrt.approx.f32",
+    "sass": "MUFU.RSQ",
+    "supported_sm80": true,
+    "inputs": 4294967296,
+    "device_seconds": 0.2102,
+    "violations": 0,
+    "slots": {
+      "nan_to_nan": {"count": 16777214, "violations": 0},
+      "pos_inf_to_pos_zero": {"count": 1, "violations": 0},
+      "neg_inf_to_nan": {"count": 1, "violations": 0},
+      "pos_zero_to_pos_inf": {"count": 1, "violations": 0},
+      "neg_zero_to_neg_inf": {"count": 1, "violations": 0},
+      "neg_normal_to_nan": {"count": 2130706432, "violations": 0},
+      "neg_subnormal_to_nan": {"count": 8388607, "violations": 0},
+      "pos_subnormal_rel_err": {
+        "count": 8388607,
+        "violations": 0,
+        "max_rel_err": 1.246685072948685e-07,
+        "max_ulp_err": 1.5099368039518595,
+        "worst_rel_input": "0x00000041",
+        "worst_rel_output": "0x63339f18",
+        "worst_ulp_input": "0x002080f1",
+        "worst_ulp_output": "0x5f7e023d"
+      },
+      "pos_normal_declared_bound": {
+        "count": 2130706432,
+        "bound_numerator": 8990688,
+        "bound_denominator": 70368744177664,
+        "bound_description": "8990688 / 2^46 (rounds 2^-22.9 upward)",
+        "violations": 0,
+        "within_limit": true,
+        "max_rel_err": 1.246685072948685e-07,
+        "max_ratio_to_bound": 0.975761398554,
+        "max_ulp_err": 1.5144851226359606,
+        "worst_rel_input": "0x01020000",
+        "worst_rel_output": "0x5eb39f18",
+        "worst_ulp_input": "0x00820399",
+        "worst_ulp_output": "0x5efe0267",
+        "exact_integer_check_pass": true
+      }
+    }
+  },
+  "tanh": {
+    "ptx": "tanh.approx.f32",
+    "sass": "MUFU.TANH",
+    "supported_sm80": true,
+    "inputs": 4294967296,
+    "device_seconds": 0.3859,
+    "violations": 0,
+    "slots": {
+      "nan_to_nan": {"count": 16777214, "violations": 0},
+      "pos_inf_to_pos_one": {"count": 1, "violations": 0},
+      "neg_inf_to_neg_one": {"count": 1, "violations": 0},
+      "zero_to_self": {"count": 2, "violations": 0},
+      "subnormal_to_self": {"count": 16777214, "violations": 0, "max_rel_err": 0.0},
+      "odd_symmetry_non_nan": {"count": 2139095041, "violations": 0},
+      "normal_declared_bound": {
+        "count": 4261412864,
+        "bound_denominator": 2048,
+        "bound_description": "2^-11 relative error (PTX ISA 8.8)",
+        "violations": 0,
+        "within_limit": true,
+        "max_rel_err": 1.112610830650169e-05,
+        "max_ratio_to_bound": 0.022786269812,
+        "max_abs_err": 7.984215021055962e-06,
+        "max_ulp_err": 133.95289999805391,
+        "worst_rel_input": "0x3f17040f",
+        "worst_rel_output": "0x3f07a268",
+        "worst_abs_ulp_input": "0x3f9bfff8",
+        "worst_abs_ulp_output": "0x3f56dbe4"
+      },
+      "finite_saturation": {
+        "max_abs_x_below_one": 7.999999523162842,
+        "max_x_below_one_word": "0x40ffffff",
+        "output_word": "0x3f7ffffc",
+        "saturates_to_unit_at_abs_x_ge": 8.0
+      }
+    }
+  },
+  "sin": {
+    "ptx": "sin.approx.f32",
+    "sass": "MUFU.SIN",
+    "supported_sm80": true,
+    "inputs": 4294967296,
+    "device_seconds": 0.2423,
+    "violations": 0,
+    "slots": {
+      "nan_to_nan": {"count": 16777214, "violations": 0},
+      "inf_to_nan": {"count": 2, "violations": 0},
+      "zero_to_self": {"count": 2, "violations": 0},
+      "subnormal_to_signed_zero": {"count": 16777214, "violations": 0},
+      "odd_symmetry_finite": {"count": 2139095040, "violations": 0},
+      "all_finite_output_in_unit_interval": {"count": 4278190078, "violations": 0},
+      "abs_x_le_pi": {
+        "count": 2157060022,
+        "max_abs_err": 3.474486040290911e-07,
+        "max_ratio_to_2m20_9": 0.679856854311,
+        "worst_input": "0x3f274c12",
+        "worst_output": "0x3f1ba411"
+      },
+      "abs_x_le_2pi_declared": {
+        "count": 2173837238,
+        "bound_denominator": 1048576,
+        "bound_description": "2^-20 absolute error on [-2*pi, 2*pi]",
+        "violations": 0,
+        "within_limit": true,
+        "max_abs_err": 6.504711294208109e-07,
+        "max_ratio_to_2m20": 0.682068415,
+        "diagnostic_2m20_9_violations": 327300,
+        "worst_input": "0x40527e14",
+        "worst_output": "0xbe1657c8"
+      },
+      "abs_x_le_2p16_declared": {
+        "count": 2399141890,
+        "bound_denominator": 64,
+        "bound_description": "2^-6 absolute error on [-2^16, 2^16]",
+        "violations": 0,
+        "within_limit": true,
+        "max_abs_err": 0.00877452583894617,
+        "worst_input": "0x477ffa74",
+        "worst_output": "0x3d16c306"
+      },
+      "zero_flush_max_tiny_normal": {
+        "max_abs_x_flushed_to_zero": 1.87253519357e-07,
+        "word": "0x34490fdb"
+      }
+    }
+  },
+  "cos": {
+    "ptx": "cos.approx.f32",
+    "sass": "MUFU.COS",
+    "supported_sm80": true,
+    "inputs": 4294967296,
+    "device_seconds": 0.2556,
+    "violations": 0,
+    "slots": {
+      "nan_to_nan": {"count": 16777214, "violations": 0},
+      "inf_to_nan": {"count": 2, "violations": 0},
+      "zero_to_pos_one": {"count": 2, "violations": 0},
+      "subnormal_to_pos_one": {"count": 16777214, "violations": 0},
+      "even_symmetry_finite": {"count": 2139095040, "violations": 0},
+      "all_finite_output_in_unit_interval": {"count": 4278190078, "violations": 0},
+      "abs_x_le_pi": {
+        "count": 2157060022,
+        "max_abs_err": 4.038222069641842e-07,
+        "max_ratio_to_2m20_9": 0.790163759986,
+        "worst_input": "0x3fe11dca",
+        "worst_output": "0xbe3f4dec"
+      },
+      "abs_x_le_2pi_declared": {
+        "count": 2173837238,
+        "bound_denominator": 1048576,
+        "bound_description": "2^-20 absolute error on [-2*pi, 2*pi]",
+        "violations": 0,
+        "within_limit": true,
+        "max_abs_err": 7.094573089978895e-07,
+        "max_ratio_to_2m20": 0.7439199072,
+        "diagnostic_2m20_9_violations": 436298,
+        "worst_input": "0x409ccdb6",
+        "worst_output": "0x3e3f198d"
+      },
+      "abs_x_le_2p16_declared": {
+        "count": 2399141890,
+        "bound_denominator": 64,
+        "bound_description": "2^-6 absolute error on [-2^16, 2^16]",
+        "violations": 0,
+        "within_limit": true,
+        "max_abs_err": 0.008771013948694802,
+        "worst_input": "0x477fa740",
+        "worst_output": "0xbc490e80"
+      }
+    }
+  }
+}

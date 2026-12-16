@@ -28,7 +28,7 @@ KCert never accepts a program that it cannot prove.
 | Nested bounded serial `scf.for` | ✅ | Including dynamic lower bounds with a positive constant step |
 | Loop-carried scalars (`iter_args`) | ✅ | Ordered lists of integer, index, FP16, BF16 and FP32 carries |
 | Readonly `scf.if` with one scalar result | ✅ | Both branches complete and typed; may contain readonly loops |
-| Stores inside conditional branches | ⏳ | Needs further intake support |
+| Stores inside conditional branches (`scf.if`) | ✅ | Void `scf.if` (with explicit `else` or single-branch) admits `memref.store` in serial intake and emission |
 | Barriers and scratch declarations in source | ⏳ | The model has them; source intake does not yet. Passes generate them |
 | Kernel return values | ❌ | Kernels return no values |
 | Unstructured control flow (`cf` dialect) | ❌ | |
@@ -38,7 +38,7 @@ KCert never accepts a program that it cannot prove.
 | Feature | Status | Notes |
 | --- | --- | --- |
 | Integer and index scalar parameters | ✅ | Checked against the contract |
-| Floating-point scalar parameters | ⏳ | |
+| Floating-point scalar parameters (`f32`, `f16`, `bf16`) | ✅ | Admitted as typed floating scalar arguments, lowered, and marshaled in launch ABI |
 | Memrefs of `i8`, `i16`, `i32`, `i64`, `f16`, `bf16`, `f32` | ✅ | Static, rank-one, identity layout |
 | Multi-dimensional memrefs | 🟡 | Write the kernel over flat rank-one views with explicit index arithmetic |
 | Strided or non-identity layouts | ⏳ | |
@@ -74,7 +74,7 @@ See [math functions](../guides/math-functions.md) and [low precision](../guides/
 | --- | --- | --- | --- |
 | Loads, stores, raw constants | ✅ | ✅ | Exact bits, including NaN payloads and signed zeros |
 | `addf`, `mulf` | ✅ | ✅ | |
-| `subf` | ✅ | ❌ | |
+| `subf` | ✅ | ✅ | |
 | `divf` | ✅ | ❌ | Strict, or declared approximate `fp32-div-approx/v1` |
 | `math.fma` | ✅ | ✅ | |
 | `math.sqrt` | ✅ | ❌ | Strict |
@@ -85,7 +85,7 @@ See [math functions](../guides/math-functions.md) and [low precision](../guides/
 | `cmpf` (OLE, OGT, UNO), `select` | ✅ | ✅ | |
 | Integer to float (`sitofp`, `uitofp`) | ✅ | ✅ | |
 | FP16 ↔ FP32 conversion | ✅ | ✅ | |
-| Float to integer | ⏳ | ⏳ | Needs further definedness premises |
+| Float to integer (`fptosi`, `fptoui`) | 🟡 | 🟡 | Checked semantics proved in the IR spec (`FloatingConversions.v`); source intake pending |
 | Unannotated `math.exp`, `math.log`, `math.erf` | ❌ | ❌ | Refused; add a declared profile |
 | Vector dialect operations in source | ⏳ | ⏳ | Arbitrary vector MLIR intake is future work. Passes generate vector transport |
 

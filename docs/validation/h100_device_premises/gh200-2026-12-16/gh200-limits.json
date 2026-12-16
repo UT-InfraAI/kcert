@@ -1,0 +1,80 @@
+{
+  "schema": "kcert.h100-device-limits-check/v1",
+  "device_name": "NVIDIA GH200 120GB",
+  "compute_capability": [
+    9,
+    0
+  ],
+  "properties": {
+    "multiProcessorCount": 132,
+    "warpSize": 32,
+    "maxThreadsPerBlock": 1024,
+    "maxThreadsDim": [
+      1024,
+      1024,
+      64
+    ],
+    "maxGridSize": [
+      2147483647,
+      65535,
+      65535
+    ],
+    "maxThreadsPerMultiProcessor": 2048,
+    "maxBlocksPerMultiProcessor": 32,
+    "regsPerBlock": 65536,
+    "regsPerMultiprocessor": 65536,
+    "sharedMemPerBlock": 49152,
+    "sharedMemPerBlockOptin": 232448,
+    "sharedMemPerMultiprocessor": 233472,
+    "reservedSharedMemPerBlock": 1024
+  },
+  "cu_attributes": {
+    "MULTIPROCESSOR_COUNT": 132,
+    "WARP_SIZE": 32,
+    "MAX_THREADS_PER_BLOCK": 1024,
+    "MAX_BLOCK_DIM": [
+      1024,
+      1024,
+      64
+    ],
+    "MAX_GRID_DIM": [
+      2147483647,
+      65535,
+      65535
+    ],
+    "MAX_THREADS_PER_MULTIPROCESSOR": 2048,
+    "MAX_BLOCKS_PER_MULTIPROCESSOR": 32,
+    "MAX_REGISTERS_PER_BLOCK": 65536,
+    "MAX_REGISTERS_PER_MULTIPROCESSOR": 65536,
+    "MAX_SHARED_MEMORY_PER_BLOCK": 49152,
+    "MAX_SHARED_MEMORY_PER_BLOCK_OPTIN": 232448,
+    "MAX_SHARED_MEMORY_PER_MULTIPROCESSOR": 233472,
+    "RESERVED_SHARED_MEMORY_PER_BLOCK": 1024
+  },
+  "optin_smem_check": {
+    "bytes_232448_set_err": 0,
+    "bytes_232448_launch_err": 0,
+    "bytes_232448_checksum_ok": true,
+    "bytes_233472_set_err": 1,
+    "bytes_233472_set_err_name": "cudaErrorInvalidValue",
+    "verified": true
+  },
+  "register_sub_partition_check": {
+    "heavy_kernel_num_regs": 199,
+    "heavy_warp_regs_rounded_256": 6400,
+    "heavy_288_flat_regs": 57600,
+    "heavy_288_subpart4_regs": 76800,
+    "heavy_256_launch_err": 0,
+    "heavy_256_max_blocks_per_sm": 1,
+    "heavy_288_launch_err": 701,
+    "heavy_288_launch_err_name": "cudaErrorLaunchOutOfResources",
+    "heavy_288_max_blocks_per_sm": 0,
+    "medium_kernel_num_regs": 167,
+    "medium_288_subpart4_regs": 64512,
+    "medium_288_launch_err": 0,
+    "medium_288_max_blocks_per_sm": 1,
+    "verified": true
+  },
+  "all_limits_match_h100_v0": true,
+  "overall_passed": true
+}

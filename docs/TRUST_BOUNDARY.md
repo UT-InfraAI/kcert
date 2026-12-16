@@ -23,7 +23,7 @@ Thus, "checked by CI" identifies a check that the local gate runs, though GitHub
 ## Summary
 
 The development declares no axioms.
-The strict audit closes `20,975` listed statements (`20,965` in `test/check_statement_assumptions.v` and `10` in `test/check_division_assumptions.v`) under the global context.
+The strict audit closes `20,984` listed statements (`20,974` in `test/check_statement_assumptions.v` and `10` in `test/check_division_assumptions.v`) under the global context.
 Numerical results use at most four standard library axioms from the Rocq real numbers and Flocq 4.2.2 (including `src/spec/profiles/h100_v0/Tanh.v`, which imports classical `Stdlib.Reals.Reals` within this same set of four axioms):
 
 - `ClassicalDedekindReals.sig_forall_dec`

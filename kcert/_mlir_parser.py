@@ -280,6 +280,19 @@ class Parser:
                     or regions[0]["operations"][-1]["name"] != "scf.yield"
                     or [binding[1] for binding in regions[0]["operations"][-1]["operands"]] != output_types):
                 raise ConversionError("Unsupported scalar loop carry shape")
+        elif name == "scf.if" and len(output_types) == 0 and len(regions) == 2:
+            if not regions[1]["arguments"] and not regions[1]["operations"]:
+                self.site += 1
+                regions[1]["operations"].append(
+                    {
+                        "name": "scf.yield",
+                        "operands": [],
+                        "results": [],
+                        "attributes": {},
+                        "regions": [],
+                        "site": self.site,
+                    }
+                )
         elif name == "scf.if" and len(output_types) > 1:
             scalar = lambda ty: ty in ("index", "f16", "bf16", "f8E4M3FN", "f8E5M2", "f32") or re.fullmatch(r"i(?:1|8|16|32|64)", ty)
             if (input_types != ["i1"] or not all(scalar(ty) for ty in output_types)

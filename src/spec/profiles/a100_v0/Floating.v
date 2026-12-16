@@ -49,9 +49,10 @@ Proof. reflexivity. Qed.
 Theorem a100_half_division_excluded : forall mode,
   floating_operation_supported a100_floating_capabilities (FloatBinary Binary16 mode ComputeDivide)=false.
 Proof. reflexivity. Qed.
-Theorem a100_half_subtraction_excluded : forall mode,
-  floating_operation_supported a100_floating_capabilities (FloatBinary Binary16 mode ComputeSubtract)=false.
-Proof. reflexivity. Qed.
+Theorem a100_half_subtraction_nearest_even : forall mode,
+  floating_operation_supported a100_floating_capabilities (FloatBinary Binary16 mode ComputeSubtract)=true <->
+    mode=NearestEven.
+Proof. destruct mode;cbn;split;intros H;try discriminate;reflexivity. Qed.
 Theorem a100_single_subtraction_rounding : forall mode,
   floating_operation_supported a100_floating_capabilities (FloatBinary Binary32 mode ComputeSubtract)=true <->
     mode<>NearestAway.

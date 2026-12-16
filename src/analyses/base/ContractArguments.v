@@ -1,7 +1,7 @@
 (** * Source-derived argument and bound facts for generic admission.
     The source signature determines types. Contract clauses provide caller facts. *)
 From Stdlib Require Import Lists.List ZArith.ZArith Bool.Bool Lia.
-From Kcert.Spec.ir Require Import Scalar ScalarSemantics ExecutionOutcome RuntimeBinding RuntimeTypes.
+From Kcert.Spec.ir Require Import Scalar ScalarSemantics FloatingValue ExecutionOutcome RuntimeBinding RuntimeTypes.
 From Kcert.Spec.machine Require Import ByteEncoding ByteMemory Memref RankedLayout FiniteMemory KernelArguments TypedStorage TypedMemref.
 From Kcert.Spec.problem Require Import InputContract.
 From Kcert.Analyses Require Import base.InputFacts.
@@ -39,6 +39,19 @@ Proof.
   destruct value as [[actual bits|actual]|view|floating|format view];cbn in Htype,Hdefined;try contradiction;try discriminate.
   apply Bool.andb_true_iff in Htype as [Etype Hvalid];apply scalar_type_eqb_spec in Etype;subst actual.
   exists bits;split;[reflexivity|apply value_wfb_spec;exact Hvalid].
+Qed.
+
+Theorem input_contract_floating_argument : forall iw cfg signature schema values entries position format value,
+  input_contract_valid iw cfg signature schema values entries ->
+  nth_error signature position=Some (FloatingType format) -> nth_error values position=Some value ->
+  exists raw,value=FloatingBinding (FloatBits format raw) /\ floating_raw_valid format raw.
+Proof.
+  intros iw cfg signature schema values entries position format value Hi Hty Hv.
+  pose proof (input_contract_argument_type _ _ _ _ _ _ _ _ _ Hi Hty Hv) as Htype.
+  pose proof (input_contract_caller_binding _ _ _ _ _ _ _ _ Hi Hv) as Hdefined.
+  destruct value as [scalar|view|[actual raw|actual]|actual view];cbn in Htype,Hdefined;try contradiction;try discriminate.
+  apply Bool.andb_true_iff in Htype as [Eformat Hvalid];apply floating_format_eqb_spec in Eformat;subst actual.
+  exists raw;split;[reflexivity|exact Hdefined].
 Qed.
 
 Definition rank_one_constraints width extent : memref_constraints :=

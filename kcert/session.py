@@ -320,7 +320,7 @@ def _wire_single_stage_program(
                     cur = b["base"]
                 else:
                     break
-        elif a["kind"] == "index" and a["index_kind"] in ("arg", "scaled"):
+        elif (a["kind"] == "index" and a["index_kind"] in ("arg", "scaled")) or a["kind"] == "float":
             ref_scalar_params.add(int(a["param"]))
 
     # Preserve ascending buffer index order so subview base < subview idx holds.

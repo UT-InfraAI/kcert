@@ -1177,7 +1177,7 @@ let check_subgraph_lower (cache : Program.admitted_stage Cache.t) (req : J.t) : 
          let used = List.exists (fun st ->
            List.exists (function
              | K.StageBufferArg b -> not (K.buffers_disjointb coq_prog workspace b)
-             | K.StageIndexArg _ -> false) st.K.psc_args
+             | K.StageIndexArg _ | K.StageFloatArg _ -> false) st.K.psc_args
          ) coq_prog.K.pp_stages in
          if used then
            Program.fail_diag ~stages:(Some slice_ids) ~code:"live_intermediate"

@@ -39,6 +39,7 @@ let make_binding_table_full (prog : K.pipeline_program) : binding_table =
       | K.StageIndexArg (K.PConst c) -> K.PipelineIndex c
       | K.StageIndexArg (K.PArg p) -> K.PipelineArgument (base_pub + p)
       | K.StageIndexArg (K.PScaledArg (p, stride)) -> K.PipelineArgument (scaled_id p stride)
+      | K.StageFloatArg p -> K.PipelineArgument (base_pub + p)
     ) args
   in
   {

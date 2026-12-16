@@ -188,6 +188,8 @@ def synthesize_witness(
                     "stride": 1,
                 }
             )
+        elif p["kind"] == "float":
+            arguments.append({"float_bits": 0})
         else:
             val = int(scalar_map.get(idx, 0))
             arguments.append({"integer": val})

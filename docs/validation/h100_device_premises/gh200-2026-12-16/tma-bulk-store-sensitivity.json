@@ -1,0 +1,40 @@
+{
+  "schema": "kcert.h100-tma-bulk-store-sensitivity/v1",
+  "device_name": "NVIDIA GH200 120GB",
+  "sm_count": 132,
+  "rounds": 20,
+  "results": [
+    {
+      "mode": "protocol_with_post_wait_poison",
+      "status": 0,
+      "mismatch": 0,
+      "poison_words": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 20889600
+    },
+    {
+      "mode": "neg_overwrite_no_wait_read",
+      "status": 0,
+      "mismatch": 20236800,
+      "poison_words": 20236800,
+      "guard_changed": 0,
+      "tensor_words_checked": 20889600
+    },
+    {
+      "mode": "neg_missing_fence_after_write",
+      "status": 0,
+      "mismatch": 0,
+      "poison_words": 0,
+      "guard_changed": 0,
+      "tensor_words_checked": 20889600
+    },
+    {
+      "mode": "neg_unclipped_extent",
+      "status": 0,
+      "mismatch": 53252,
+      "poison_words": 0,
+      "guard_changed": 80,
+      "tensor_words_checked": 20889600
+    }
+  ]
+}

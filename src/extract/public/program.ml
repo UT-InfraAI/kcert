@@ -149,6 +149,22 @@ let primitive_of_json obj =
     primitive_static_site = Coq_conv.coq_n (J.field_int "site" obj);
   }
 
+let empty_yield_region site =
+  K.NormalizedRegion (
+    {
+      K.normalized_block_count = Coq_conv.nat 1;
+      normalized_block_arguments = [];
+      normalized_region_attributes = [];
+    },
+    K.NormalizedEnd {
+      K.primitive_name = Coq_conv.coq_string "scf.yield";
+      primitive_operands = [];
+      primitive_results = [];
+      primitive_attributes = [];
+      primitive_region_count = Coq_conv.nat 0;
+      primitive_static_site = Coq_conv.coq_n site;
+    })
+
 let rec region_of_json obj =
   K.NormalizedRegion (
     {
@@ -165,7 +181,14 @@ and body_of_json = function
     let instr = match regs with
       | [] -> K.NormalizedPrimitiveInstruction (primitive_of_json op)
       | [nested] when J.field_s "name" op = "scf.for" -> K.NormalizedForInstruction (primitive_of_json op, region_of_json nested)
-      | [yes; no] when J.field_s "name" op = "scf.if" -> K.NormalizedIfInstruction (primitive_of_json op, region_of_json yes, region_of_json no)
+      | [yes; no] when J.field_s "name" op = "scf.if" ->
+        let p = primitive_of_json op in
+        let no_reg =
+          if p.K.primitive_results = [] && J.array (J.get "arguments" no) = [] && J.array (J.get "operations" no) = []
+          then empty_yield_region (J.field_int "site" op)
+          else region_of_json no
+        in
+        K.NormalizedIfInstruction (p, region_of_json yes, no_reg)
       | _ -> failwith "unsupported structured operation"
     in K.NormalizedDo (instr, body_of_json rest)
 
@@ -332,6 +355,7 @@ let pipeline_stage_arg_of_json obj =
      | "arg" -> K.StageIndexArg (K.PArg (Coq_conv.nat (J.field_int "param" obj)))
      | "scaled" -> K.StageIndexArg (K.PScaledArg (Coq_conv.nat (J.field_int "param" obj), Coq_conv.z_of_int64 (J.field_i64 "stride" obj)))
      | k -> failwith ("unknown index_kind: " ^ k))
+  | "float" -> K.StageFloatArg (Coq_conv.nat (J.field_int "param" obj))
   | k -> failwith ("unknown stage arg kind: " ^ k)
 
 let pipeline_stage_call_of_json obj =
@@ -433,6 +457,8 @@ let caller_of_json (fn : K.normalized_function) (obj : J.t) =
       K.ScalarBinding (K.Bits (K.Index, Coq_conv.z_of_int64 (J.field_i64 "integer" arg)))
     | K.NormalizedInteger (w, K.Signless) ->
       K.ScalarBinding (K.Bits (K.Integer (integer_width_of_bits w), Coq_conv.z_of_int64 (J.field_i64 "integer" arg)))
+    | K.NormalizedFloating fmt ->
+      K.FloatingBinding (K.FloatBits (fmt, Coq_conv.z_of_int64 (J.field_i64 "float_bits" arg)))
     | K.NormalizedMemref (w, K.GlobalSpace, [Some ext], K.NormalizedIdentity) ->
       let def k v = match J.optional k arg with None -> v | Some x -> Coq_conv.z_of_int64 (J.integer x) in
       K.MemrefBinding {
@@ -544,7 +570,7 @@ let minimal_stage_witness (norm_source : J.t) (contract_json : J.t) : J.t =
          ] :: !allocs;
          J.Object [("allocation", J.of_int id); ("offset", J.of_int 0); ("extent", J.Integer ext); ("stride", J.of_int 1)]
        | `Floating _ ->
-         failwith "scalar floating parameters not supported in minimal witness")
+         J.Object [("float_bits", J.of_int 0)])
     | _ -> failwith "malformed parameter"
   ) params in
   J.Object [("arguments", J.Array args); ("allocations", J.Array (List.rev !allocs))]
@@ -1008,6 +1034,11 @@ let diagnose_program_wf_failure (coq_prog : K.pipeline_program) (prog_json : J.t
              ~hint:(Some "Check memref.subview offset >= 0, len > 0, and offset + len <= base extent")
              "invalid buffer or subview slice"
          | Some _ -> ())
+      | K.StageFloatArg p ->
+        if p >= coq_prog.K.pp_public_arity then
+          fail_diag ~stage:(Some sid) ~code:"invalid_float_arg"
+            ~detail:("Float scalar parameter " ^ string_of_int p ^ " in stage '" ^ sid ^ "' exceeds public arity")
+            "float parameter out of range"
     ) st_coq.K.psc_args
   ) stages coq_prog.K.pp_stages;
   fail_diag ~code:"program_invalid"
@@ -1041,7 +1072,7 @@ let build_fast_prog_index (coq_prog : K.pipeline_program) : fast_prog_index =
       if pos >= 0 && pos < n then
         match args.(pos) with
         | K.StageBufferArg b -> acc := b :: !acc
-        | K.StageIndexArg _ -> ()
+        | K.StageIndexArg _ | K.StageFloatArg _ -> ()
     ) positions;
     Array.of_list (List.rev !acc)
   in
@@ -1080,7 +1111,7 @@ let fast_derive_stage_contract (coq_prog : K.pipeline_program) (idx : fast_prog_
     List.iteri (fun pos arg ->
       match arg with
       | K.StageBufferArg b -> bargs := (pos, b) :: !bargs
-      | K.StageIndexArg _ -> ()
+      | K.StageIndexArg _ | K.StageFloatArg _ -> ()
     ) st_coq.K.psc_args;
     let arr = Array.of_list (List.rev !bargs) in
     let m = Array.length arr in
@@ -1133,7 +1164,7 @@ let fast_stage_producers_json (idx : fast_prog_index) (stage_ids : string array)
             J.Object [("stage", J.String prev_id); ("index", J.of_int !found)]
         in
         out := J.Object [("argument", J.of_int pos); ("producer", pval)] :: !out
-      | K.StageIndexArg _ -> ()
+      | K.StageIndexArg _ | K.StageFloatArg _ -> ()
   ) st_coq.K.psc_reads;
   J.Array (List.rev !out)
 
@@ -1382,6 +1413,9 @@ let stage_caller_of_program_caller (prog_json : J.t) (stage_json : J.t) (caller_
               ~detail:(Printf.sprintf "Scaled argument %d value %Ld * stride %Ld overflows 64-bit bounds" p v stride)
               "scaled-index-overflow")
        | k -> failwith ("unknown index_kind: " ^ k))
+    | "float" ->
+      let p = J.field_int "param" arg in
+      prog_args.(p)
     | k -> failwith ("unknown arg kind: " ^ k)
   ) (J.array (J.get "args" stage_json)) in
   J.Object [("arguments", J.Array stage_args); ("allocations", allocs)]

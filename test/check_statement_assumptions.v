@@ -15291,7 +15291,7 @@ Print Assumptions Kcert.Spec.ir.FloatingCompute.floating_compute_subtract.
 Print Assumptions Kcert.Spec.ir.FloatingCompute.ComputeSubtract.
 Print Assumptions Kcert.Spec.ir.FloatingCompute.floating_compute_binary_supported.
 Require Import Kcert.Spec.profiles.a100_v0.Floating.
-Print Assumptions Kcert.Spec.profiles.a100_v0.Floating.a100_half_subtraction_excluded.
+Print Assumptions Kcert.Spec.profiles.a100_v0.Floating.a100_half_subtraction_nearest_even.
 Print Assumptions Kcert.Spec.profiles.a100_v0.Floating.a100_single_subtraction_rounding.
 Require Import Kcert.Spec.numerics.FloatingSubtraction.
 Print Assumptions Kcert.Spec.numerics.FloatingComputeBridge.compute_opposite_reference.
@@ -24542,3 +24542,18 @@ Require Kcert.Numerics.attention.MassScore.
 Print Assumptions Kcert.Numerics.attention.MmaScore.a100_implies_h100_mma_tf32_conformance.
 Print Assumptions Kcert.Numerics.attention.MmaRow.a100_sdpa_mma_prefix_row.
 Print Assumptions Kcert.Numerics.attention.MassScore.a100_sdpa_norm_mma_reference_row.
+Require Kcert.Core.WgmmaConvSplitK.
+Require Kcert.Spec.profiles.a100_v0.Rsqrt.
+Require Kcert.Spec.problem.MmaNumericalProfiles.
+Require Kcert.Spec.ir.FloatingCompute.
+Require Kcert.Spec.ir.FloatingConversions.
+Require Kcert.Analyses.base.ContractArguments.
+Print Assumptions Kcert.Core.WgmmaConvSplitK.wcs_strided_im2col_discharges_premise.
+Print Assumptions Kcert.Core.WgmmaConvSplitK.wcs_partials_maps_strided_matches_i2s_map.
+Print Assumptions Kcert.Spec.profiles.a100_v0.Rsqrt.a100_rsqrt_fp32_a100_witness.
+Print Assumptions Kcert.Spec.problem.MmaNumericalProfiles.mma_sequential_tile_budget_chunk_at.
+Print Assumptions Kcert.Spec.problem.MmaNumericalProfiles.h100_mma_sequential_tile_budget_chunk.
+Print Assumptions Kcert.Spec.ir.FloatingCompute.floating_compute_half_subtract_total.
+Print Assumptions Kcert.Spec.ir.FloatingConversions.floating_compute_fptosi_checked_total.
+Print Assumptions Kcert.Spec.ir.FloatingConversions.floating_compute_fptoui_checked_total.
+Print Assumptions Kcert.Analyses.base.ContractArguments.input_contract_floating_argument.

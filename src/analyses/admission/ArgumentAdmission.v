@@ -55,6 +55,7 @@ Definition derive_argument_fact iw cfg schema position ty : option admission_fac
           else Some (AdmissionScalar Index)
       | None=>Some (AdmissionScalar Index) end
   | ScalarType scalar=>Some (AdmissionScalar scalar)
+  | FloatingType format=>Some (AdmissionFloating format)
   | MemrefType {|constraint_element:=width;constraint_space:=GlobalSpace;constraint_offset:=Some offset;
       constraint_extents:=[Some extent];constraint_strides:=[Some stride];constraint_identity:=true|}=>
       match find_buffer_requirement (contract_buffers schema) position with
@@ -134,6 +135,8 @@ Proof.
         (normalize_bits iw (storage_type (view_element view)) 0) Hadmit Ea Ho He Hs Hlive Hdomain
         (Hwrite Ewrite) Hconfig Hbase Hindex (make_bits_well_formed _ _ _)) as [final [Estore _]].
       rewrite Hwidth in Estore;exists final;exact Estore.
+  - cbn [derive_argument_fact] in E;inversion E;subst fact.
+    exact (input_contract_floating_argument _ _ _ _ _ _ _ _ _ Hi Hty Hv).
   - destruct space;try discriminate;destruct offset as [offset|];try discriminate;
       destruct extents as [|[extent|] [|extra rest]];try discriminate;
       destruct strides as [|[stride|] [|extra rest]];try discriminate;

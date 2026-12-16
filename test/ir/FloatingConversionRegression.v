@@ -200,3 +200,28 @@ Proof. vm_compute. reflexivity. Qed.
 Example fp8_e5m2_exhaustive_roundtrip :
   forallb (fp8_roundtrip_ok Float8E5M2) (map Z.of_nat (seq 0 256)) = true.
 Proof. vm_compute. reflexivity. Qed.
+
+(** Checked fptosi / fptoui regressions: in-range returns Some bits; NaN/Inf/OOB returns None. *)
+Example checked_fptosi_in_range :
+  floating_fptosi_in_rangeb Binary32 W32 3228565504 = true /\
+  floating_compute_fptosi_checked Binary32 W32 3228565504 = Some (make_bits Index64 (Integer W32) (-3)) /\
+  floating_compute_fptosi_checked Binary32 W8 3271557120 = Some (make_bits Index64 (Integer W8) (-128)) /\
+  floating_compute_fptosi_checked Binary32 W8 1124040704 = Some (make_bits Index64 (Integer W8) 127) /\
+  floating_compute_fptosi_checked Binary16 W32 16896 = Some (make_bits Index64 (Integer W32) 3).
+Proof. vm_compute; repeat split; reflexivity. Qed.
+
+Example checked_fptoui_in_range :
+  floating_fptoui_in_rangeb Binary32 W8 1132429312 = true /\
+  floating_compute_fptoui_checked Binary32 W8 1132429312 = Some (make_bits Index64 (Integer W8) 255) /\
+  floating_compute_fptoui_checked Binary32 W8 3204448256 = Some (make_bits Index64 (Integer W8) 0).
+Proof. vm_compute; repeat split; reflexivity. Qed.
+
+Example checked_fptoi_specials_and_oob_none :
+  floating_compute_fptosi_checked Binary32 W32 2143289344 = None /\
+  floating_compute_fptosi_checked Binary32 W64 4286578688 = None /\
+  floating_compute_fptoui_checked Binary32 W64 2139095040 = None /\
+  floating_compute_fptoui_checked Binary32 W8 3212836864 = None /\
+  floating_compute_fptosi_checked Binary32 W8 1124073472 = None /\
+  floating_compute_fptoui_checked Binary32 W8 1132462080 = None /\
+  floating_compute_fptosi_checked Binary16 W32 65536 = None.
+Proof. vm_compute; repeat split; reflexivity. Qed.
