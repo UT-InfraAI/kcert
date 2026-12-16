@@ -6,7 +6,7 @@ Live device litmus results supporting the Phase 2 conditional hardware premises 
 - `src/spec/target/PtxReduxSync.v` (`a100_redux_sync_conformance`, `h100_redux_sync_conformance`)
 - `src/spec/profiles/h100_v0/MmaNumerics.v` (`h100_mma_half_envelope_parameters`)
 - `src/spec/target/WgmmaFp16Numerics.v` (`h100_wgmma_fp16_parameters`)
-- `src/spec/profiles/h100_v0/MmaFp8Numerics.v` (`h100_wgmma_e5m2_parameters`, `h100_wgmma_e4m3_e5m2_parameters`, `h100_wgmma_e5m2_e4m3_parameters`)
+- `src/spec/profiles/h100_v0/MmaFp8Numerics.v` (`h100_wgmma_e5m2_numerical_conformance`, `h100_wgmma_e4m3_e5m2_numerical_conformance`, `h100_wgmma_e5m2_e4m3_numerical_conformance`)
 
 All device records in this directory (`gh200.json`, `a100.json`) have been scrubbed of hostnames, GPU UUIDs, and local filesystem paths. Reproducible litmus sources are checked in alongside the records:
 
