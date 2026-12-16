@@ -1,0 +1,169 @@
+{
+  "schema": "kcert.phase4b.scoped_sync_litmus/v1",
+  "date": "2026-12-16",
+  "toolchain": {
+    "nvcc_release": "13.0",
+    "nvcc_version": "V13.0.88",
+    "a100_arch": "sm_80",
+    "gh200_compile_check_arch": "sm_90a"
+  },
+  "device": {
+    "name": "NVIDIA A100 80GB PCIe",
+    "compute_capability": "8.0",
+    "sm_count": 108,
+    "cuda_driver_version": 13000,
+    "cuda_runtime_version": 13000
+  },
+  "live_a100_tests": {
+    "mp_release_acquire_gpu_u32": {
+      "ptx": [
+        "st.release.gpu.global.u32",
+        "ld.acquire.gpu.global.u32"
+      ],
+      "sass_observed": [
+        "MEMBAR.ALL.GPU",
+        "STG.E.STRONG.GPU",
+        "LDG.E.STRONG.GPU",
+        "CCTL.IVALL"
+      ],
+      "pairs": 32,
+      "cross_sm_pairs": 32,
+      "rounds_per_pair": 4096,
+      "total_trials": 131072,
+      "payload_words_checked": 1048576,
+      "stale_reads": 0,
+      "status": "PASS"
+    },
+    "mp_release_acquire_gpu_u64": {
+      "ptx": [
+        "st.release.gpu.global.u64",
+        "ld.acquire.gpu.global.u64"
+      ],
+      "sass_observed": [
+        "MEMBAR.ALL.GPU",
+        "STG.E.64.STRONG.GPU",
+        "LDG.E.64.STRONG.GPU",
+        "CCTL.IVALL"
+      ],
+      "pairs": 32,
+      "rounds_per_pair": 4096,
+      "total_trials": 131072,
+      "payload_words_checked": 1048576,
+      "stale_reads": 0,
+      "status": "PASS"
+    },
+    "streamk_4cta_chain_fence_acq_rel_gpu": {
+      "ptx": [
+        "fence.acq_rel.gpu",
+        "st.relaxed.gpu.global.u32",
+        "ld.relaxed.gpu.global.u32"
+      ],
+      "sass_observed": [
+        "MEMBAR.ALL.GPU",
+        "CCTL.IVALL",
+        "STG.E.STRONG.GPU",
+        "LDG.E.STRONG.GPU"
+      ],
+      "chains": 16,
+      "chain_length": 4,
+      "rounds_per_chain": 2048,
+      "total_hops": 131072,
+      "payload_words_checked": 1048448,
+      "stale_reads": 0,
+      "status": "PASS"
+    },
+    "mp_release_acquire_sys_u32": {
+      "ptx": [
+        "st.release.sys.global.u32",
+        "ld.acquire.sys.global.u32"
+      ],
+      "sass_observed": [
+        "MEMBAR.ALL.SYS",
+        "STG.E.STRONG.SYS",
+        "LDG.E.STRONG.SYS",
+        "CCTL.IVALL"
+      ],
+      "pairs": 32,
+      "rounds_per_pair": 4096,
+      "total_trials": 131072,
+      "payload_words_checked": 1048576,
+      "stale_reads": 0,
+      "status": "PASS"
+    },
+    "mp_fence_acq_rel_sys_u32": {
+      "ptx": [
+        "fence.acq_rel.sys",
+        "st.relaxed.sys.global.u32",
+        "ld.relaxed.sys.global.u32"
+      ],
+      "sass_observed": [
+        "MEMBAR.ALL.SYS",
+        "CCTL.IVALL",
+        "STG.E.STRONG.SYS",
+        "LDG.E.STRONG.SYS"
+      ],
+      "pairs": 32,
+      "rounds_per_pair": 4096,
+      "total_trials": 131072,
+      "payload_words_checked": 1048576,
+      "stale_reads": 0,
+      "status": "PASS"
+    },
+    "negative_control_relaxed_gpu_no_acq_rel": {
+      "ptx": [
+        "st.relaxed.gpu.global.u32",
+        "ld.relaxed.gpu.global.u32"
+      ],
+      "sass_observed": [
+        "STG.E.STRONG.GPU",
+        "LDG.E.STRONG.GPU (no MEMBAR, no CCTL.IVALL)"
+      ],
+      "pairs": 32,
+      "cross_sm_pairs": 32,
+      "rounds_per_pair": 256,
+      "total_trials": 8192,
+      "payload_words_checked": 65536,
+      "stale_reads": 65456,
+      "expected_failure_observed": true
+    },
+    "negative_control_cta_scope_cross_cta": {
+      "ptx": [
+        "st.release.cta.global.u32",
+        "ld.acquire.cta.global.u32"
+      ],
+      "sass_observed": [
+        "MEMBAR.ALL.CTA",
+        "STG.E.STRONG.SM",
+        "LDG.E.STRONG.SM"
+      ],
+      "pairs": 32,
+      "rounds_per_pair": 256,
+      "stale_reads": 0,
+      "spin_timeouts": 64,
+      "expected_failure_observed": true
+    }
+  },
+  "ptxas_scope_capability_checks": {
+    "sm_80_rejects_cluster_scope": {
+      "instructions_tested": [
+        "fence.acq_rel.cluster",
+        "st.release.cluster.global.u32",
+        "ld.acquire.cluster.global.u32"
+      ],
+      "command": "ptxas -arch=sm_80 -O3",
+      "exit_code": 255,
+      "error_excerpt": "Feature '.cluster scope' requires .target sm_90 or higher",
+      "expected_rejection_observed": true
+    },
+    "sm_90a_accepts_gh200_litmus": {
+      "source": "docs/validation/phase4_scoped_sync/gh200_scoped_sync_litmus.cu",
+      "ptx_command": "nvcc -arch=sm_90a -O3 -ptx",
+      "ptxas_command": "ptxas -arch=sm_90a -O3 --fmad=false",
+      "exit_code": 0,
+      "errors": 0,
+      "warnings": 0,
+      "c7515_warnings": 0,
+      "status": "PASS"
+    }
+  }
+}

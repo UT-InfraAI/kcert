@@ -1,0 +1,50 @@
+{
+  "schema": "kcert.phase4a.gh200_cluster_dsmem_litmus/v1",
+  "device": {
+    "name": "NVIDIA GH200 120GB",
+    "compute_capability": "9.0",
+    "sm_count": 132
+  },
+  "clusters": {
+    "cluster_4": {
+      "cluster_dims": [4, 1, 1],
+      "num_clusters": 32,
+      "max_potential_cluster_size": 8,
+      "ring_exchange_mismatches": 0,
+      "disjoint_remote_store_mismatches": 0,
+      "tree_reduction_device_mismatches": 0,
+      "tree_reduction_host_mismatches": 0,
+      "neg_control_missing_wait_stale_reads": 393216,
+      "status": "PASS"
+    },
+    "cluster_8": {
+      "cluster_dims": [8, 1, 1],
+      "num_clusters": 16,
+      "max_potential_cluster_size": 8,
+      "ring_exchange_mismatches": 0,
+      "disjoint_remote_store_mismatches": 0,
+      "tree_reduction_device_mismatches": 0,
+      "tree_reduction_host_mismatches": 0,
+      "neg_control_missing_wait_stale_reads": 458752,
+      "status": "PASS"
+    },
+    "cluster_16": {
+      "cluster_dims": [16, 1, 1],
+      "num_clusters": 8,
+      "max_potential_cluster_size": 16,
+      "ring_exchange_mismatches": 0,
+      "disjoint_remote_store_mismatches": 0,
+      "tree_reduction_device_mismatches": 0,
+      "tree_reduction_host_mismatches": 0,
+      "neg_control_missing_wait_stale_reads": 491520,
+      "status": "PASS"
+    }
+  },
+  "summary": {
+    "cluster4": "PASS",
+    "cluster8": "PASS",
+    "cluster16": "PASS",
+    "all_positive_passed": true,
+    "negative_controls_triggered": true
+  }
+}

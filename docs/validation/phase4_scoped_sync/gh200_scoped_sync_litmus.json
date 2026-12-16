@@ -1,0 +1,23 @@
+{
+  "schema": "kcert.phase4b.gh200_scoped_sync_litmus/v1",
+  "device": {
+    "name": "NVIDIA GH200 120GB",
+    "compute_capability": "9.0",
+    "sm_count": 132,
+    "cuda_driver_version": 13040,
+    "cuda_runtime_version": 12050
+  },
+  "tests": {
+    "mp_release_acquire_cta_u32": { "total_trials": 131072, "stale_reads": 0, "status": "PASS" },
+    "mp_fence_acq_rel_cta_u32": { "total_trials": 131072, "stale_reads": 0, "status": "PASS" },
+    "mp_release_acquire_cluster_u32": { "clusters": 32, "cross_sm_clusters": 32, "total_trials": 131072, "stale_reads": 0, "status": "PASS" },
+    "mp_fence_acq_rel_cluster_u32": { "clusters": 32, "total_trials": 131072, "stale_reads": 0, "status": "PASS" },
+    "mp_release_acquire_gpu_u32": { "cross_sm_pairs": 32, "total_trials": 131072, "stale_reads": 0, "status": "PASS" },
+    "streamk_4cta_chain_fence_acq_rel_gpu": { "total_hops": 131072, "stale_reads": 0, "status": "PASS" },
+    "mp_release_acquire_sys_u32": { "total_trials": 131072, "stale_reads": 0, "status": "PASS" },
+    "mp_fence_acq_rel_sys_u32": { "total_trials": 131072, "stale_reads": 0, "status": "PASS" },
+    "negative_control_relaxed_gpu_no_acq_rel": { "stale_reads": 65529, "expected_failure_observed": true },
+    "negative_control_cta_scope_cross_cta": { "stale_reads": 0, "spin_timeouts": 64, "expected_failure_observed": true },
+    "negative_control_cluster_scope_cross_cluster": { "stale_reads": 0, "spin_timeouts": 0, "observed_hardware_failure": false, "note": "PTX ISA forbids cross-cluster .cluster sync; sm_90a SASS conservatively lowers global .cluster to .gpu" }
+  }
+}
