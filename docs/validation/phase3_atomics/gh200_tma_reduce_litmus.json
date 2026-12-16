@@ -1,0 +1,43 @@
+{
+  "schema": "kcert.phase3a.gh200_tma_reduce_litmus/v1",
+  "device": {
+    "name": "NVIDIA GH200 120GB",
+    "compute_capability": "9.0",
+    "cuda_runtime_version": 12050
+  },
+  "parameters": {
+    "tensor_w": 24,
+    "tensor_h": 24,
+    "tile_w": 16,
+    "tile_h": 16,
+    "num_ctas": 32,
+    "epochs_per_cta": 4
+  },
+  "positive_tests": {
+    "tma_reduce_2d_add_s32": {
+      "inbounds_mismatches": 0,
+      "clipped_untouched_mismatches": 0
+    },
+    "tma_reduce_2d_add_f32": {
+      "num_trials": 4,
+      "nonfinite_count": 0,
+      "envelope_violations": 0,
+      "untouched_mismatches": 0,
+      "elements_with_nonzero_rounding_error": 320,
+      "elements_with_trial_bit_variance": 0,
+      "max_observed_abs_error": 4.296875000000e-01,
+      "max_error_to_envelope_ratio": 1.609541602504e-03
+    }
+  },
+  "negative_controls": {
+    "omit_wait_group_0_and_read_0": {
+      "expected_clean_total": 512,
+      "corrupted_elements": 256,
+      "negative_control_triggered": true
+    }
+  },
+  "summary": {
+    "all_positive_passed": true,
+    "negative_control_triggered": true
+  }
+}

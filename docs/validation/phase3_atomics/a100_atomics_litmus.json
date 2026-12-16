@@ -1,0 +1,66 @@
+{
+  "schema": "kcert.phase3a.atomics_litmus/v1",
+  "device": {
+    "name": "NVIDIA A100 80GB PCIe",
+    "compute_capability": "8.0",
+    "cuda_runtime_version": 13000
+  },
+  "parameters": {
+    "num_ctas": 64,
+    "threads_per_cta": 256,
+    "num_slots": 64,
+    "updates_per_slot": 256,
+    "int_trials": 8,
+    "f32_trials": 8
+  },
+  "positive_tests": {
+    "atom_global_add_s32": {
+      "checks": 512,
+      "mismatches": 0,
+      "max_abs_mass": 69171751,
+      "no_overflow_guard_holds": true
+    },
+    "atom_global_min_s32": { "checks": 512, "mismatches": 0 },
+    "atom_global_max_s32": { "checks": 512, "mismatches": 0 },
+    "atom_global_add_u32": { "checks": 512, "mismatches": 0 },
+    "atom_global_min_u32": { "checks": 512, "mismatches": 0 },
+    "atom_global_max_u32": { "checks": 512, "mismatches": 0 },
+    "atom_shared_add_s32": { "checks": 8192, "mismatches": 0 },
+    "atom_global_add_f32": {
+      "checks": 512,
+      "nonfinite_count": 0,
+      "envelope_violations": 0,
+      "max_observed_abs_error": 1.132812500000e-01,
+      "min_proved_envelope": 3.221172786965e+00,
+      "max_proved_envelope": 5.530627062352e+00,
+      "max_error_to_envelope_ratio": 2.359506407322e-02,
+      "slots_with_arrival_order_bit_variance": 37
+    }
+  },
+  "negative_controls": {
+    "unfenced_read_during_active_epoch": {
+      "expected_post_fence_total": 30720,
+      "post_kernel_final_exact_slots": 64,
+      "total_unfenced_reads": 512,
+      "stale_or_torn_reads": 512,
+      "min_observed_unfenced_read": 0,
+      "max_observed_unfenced_read": 37,
+      "negative_control_triggered": true
+    },
+    "signed_overflow_guard_violated": {
+      "exact_i64_sum": 2256000000,
+      "gpu_wrapped_s32": -2038967296,
+      "negative_control_triggered": true
+    },
+    "incompatible_op_mixing": {
+      "slots_tested": 64,
+      "nondeterministic_slots": 64,
+      "max_distinct_outcomes_per_slot": 5,
+      "negative_control_triggered": true
+    }
+  },
+  "summary": {
+    "all_positive_passed": true,
+    "all_negative_controls_triggered": true
+  }
+}
