@@ -10,7 +10,8 @@
        8x4 / 8x8 register-blocked ([math.fma]) persistent tile-pipelined FP32 GEMM +
        full-duplex interleaved NVLink P2P-push ReduceScatter — ZERO whole-GPU grid barrier.
     3. [tp_gemm_reducescatter_tf32_labelled_text] -> [@kcert_tp_gemm_reducescatter_tf32]
-       Multi-stage [nvvm.cp.async.shared.global] + exact [tf32-rna/v1] operand rounding +
+       Multi-stage [nvvm.cp.async.shared.global] + finite-normal fast-path [tf32-rna/v1]
+       operand rounding (relying on [a100_mma_tf32_operand_bits_conformance]) +
        A100 Tensor Core [nvvm.mma.sync] ([m16n8k8], [HMMA.1688.F32.TF32]) persistent
        tile-pipelined GEMM + full-duplex interleaved NVLink P2P-push ReduceScatter —
        ZERO whole-GPU grid barrier ([MEMBAR.ALL.GPU = 0]).
@@ -521,7 +522,13 @@ Definition twoshot_allreduce_labelled_text (W N blocks threads : nat)
     Double-buffered bank-conflict-free SMEM ([As: 2x16x68], [Bs: 2x16xBN]) with
     [nvvm.cp.async.shared.global] for [Bs], register-prefetched [LDG.E.128] for [As],
     unrolled [k = 0..15] [LDS.128] + [math.fma] loop (1 [gpu.barrier] per K-step),
-    full-duplex bidirectional interleaved tile order, and NVLink P2P push ([CRemoteWrite]). *)
+    full-duplex bidirectional interleaved tile order, and NVLink P2P push ([CRemoteWrite]).
+
+    Correspondence boundary: the Rocq gate checks [pipelined_gemm_rs_protocol] (the
+    symbolic per-tile overlap protocol) while this concrete A100 emitter uses
+    generic-proxy [CRemoteWrite] push + per-tile [SettleCta] (zero [SettleGrid]).
+    The emitter therefore remains in Layer 2 (external correspondence boundary,
+    mirroring [GridBarrierPrinter.v] and [FusedSdpaCompositePrinter.v]). *)
 
 Definition tp_gemm_reducescatter_gateb (W M N K BM BN BK blocks : nat) : bool :=
   ((2 <=? W) && (W <=? 8) &&
@@ -1063,9 +1070,19 @@ Definition tp_gemm_reducescatter_labelled_text (W M N K BM BN BK blocks : nat)
     - [(BM=64,  BN=128, BK=16)]: 128 threads (2x2 warps, 32x64/warp = 64 accs), 3-stage cp.async (41.5 KB SMEM)
     - [(BM=128, BN=128, BK=16)]: 256 threads (2x4 warps, 64x32/warp = 64 accs), 2-stage cp.async (37.9 KB SMEM)
 
-    Uses exact KCert [tf32-rna/v1] integer operand rounding (zero extra target premise)
-    and [nvvm.mma.sync] ([m16n8k8], [row/col], [tf32] -> [HMMA.1688.F32.TF32]) with
-    zero-bank-conflict padded SMEM ([As: BK_PAD=20], [Bs: BN_PAD=BN+8]). *)
+    Operand rounding: [tf32_rna_round] implements the finite-normal fast path
+    [(w + 0x1000)] relying on the A100 hardware truncation premise
+    [a100_mma_tf32_operand_bits_conformance] ([docs/A100_TF32_MMA_NUMERICAL_ENVELOPE.md])
+    and requires finite non-overflowing FP32 inputs ([|x| < 3.4028235e38], excluding
+    NaNs/Infs where 32-bit wraparound would occur). Uses [nvvm.mma.sync] ([m16n8k8],
+    [row/col], [tf32] -> [HMMA.1688.F32.TF32]) with zero-bank-conflict padded SMEM
+    ([As: BK_PAD=20], [Bs: BN_PAD=BN+8]).
+
+    Correspondence boundary: the Rocq gate checks [pipelined_gemm_rs_protocol] (the
+    symbolic per-tile overlap protocol) while this concrete A100 emitter uses
+    generic-proxy [CRemoteWrite] push + per-tile [SettleCta] (zero [SettleGrid]).
+    The emitter therefore remains in Layer 2 (external correspondence boundary,
+    mirroring [GridBarrierPrinter.v] and [FusedSdpaCompositePrinter.v]). *)
 
 Definition tp_gemm_reducescatter_tf32_gateb (W M N K BM BN BK blocks : nat) : bool :=
   ((2 <=? W) && (W <=? 8) &&
@@ -1077,9 +1094,12 @@ Definition tp_gemm_reducescatter_tf32_gateb (W M N K BM BN BK blocks : nat) : bo
   let T := ((M / BM) * (N / BN))%nat in
   mgpu_protocol_ok grs_rank (pipelined_gemm_rs_protocol W (Nat.min T W) (fun _ _ _ => 0)).
 
-(** Fast KCert [tf32-rna/v1] operand rounding on raw FP32 word [w_ssa : i32] -> [dst_ssa : i32]:
-    [w + 0x1000] (A100 [mma.sync.m16n8k8.tf32] hardware truncates the low 13 bits, matching
-    [Tf32MmaComposite.v] for all finite non-NaN operands with 1 single [IADD3] instruction!). *)
+(** Finite-normal fast-path [tf32-rna/v1] operand rounding on raw FP32 word
+    [w_ssa : i32] -> [dst_ssa : i32]: emits [(w + 0x1000)], relying on the A100
+    hardware truncation premise [a100_mma_tf32_operand_bits_conformance]
+    ([docs/A100_TF32_MMA_NUMERICAL_ENVELOPE.md]). Requires finite non-overflowing
+    FP32 inputs ([|x| < 3.4028235e38], excluding NaNs/Infs where 32-bit wraparound
+    would occur). *)
 Definition tf32_rna_round (indent dst_ssa w_ssa : string) : string :=
   kmgpu_line indent (dst_ssa ++ " = arith.addi " ++ w_ssa ++ ", %c_tf32_rnd : i32").
 
@@ -1374,12 +1394,8 @@ Definition tp_gemm_reducescatter_tf32_print_module (W M N K BM BN blocks : nat) 
     kmgpu_l6 "%c0_i32 = arith.constant 0 : i32" ++
     kmgpu_l6 "%c1_i32 = arith.constant 1 : i32" ++
     kmgpu_l6 "%c2_i32 = arith.constant 2 : i32" ++
-    (* Exact KCert tf32-rna/v1 integer rounding constants *)
-    kmgpu_l6 "%c_abs_mask = arith.constant 2147483647 : i32" ++
-    kmgpu_l6 "%c_inf_bits = arith.constant 2139095040 : i32" ++
-    kmgpu_l6 "%c_qnan_bits = arith.constant 2143289344 : i32" ++
+    (* Finite-normal fast-path tf32-rna/v1 rounding bias (0x1000) *)
     kmgpu_l6 "%c_tf32_rnd = arith.constant 4096 : i32" ++
-    kmgpu_l6 "%c_tf32_msk = arith.constant -8192 : i32" ++
     kmgpu_l6 "%zero_f32 = arith.constant 0.000000e+00 : f32" ++
     kmgpu_l6 "%ep1 = arith.addi %epoch_base, %c1_i32 : i32" ++
     kmgpu_l6 "%ep2 = arith.addi %epoch_base, %c2_i32 : i32" ++

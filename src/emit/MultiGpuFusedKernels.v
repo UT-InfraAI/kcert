@@ -26,6 +26,19 @@
        strict IEEE [sqrt.rn.f32] + [div.rn.f32] normalization, and 128-bit dual-write
        broadcast to both local [%Y] and peers' [%Y].
 
+    Operand rounding: all three kernels reuse [tf32_rna_round], which implements the
+    finite-normal fast path [(w + 0x1000)] relying on the A100 hardware truncation
+    premise [a100_mma_tf32_operand_bits_conformance]
+    ([docs/A100_TF32_MMA_NUMERICAL_ENVELOPE.md]) and requires finite non-overflowing
+    FP32 inputs ([|x| < 3.4028235e38], excluding NaNs/Infs where 32-bit wraparound
+    would occur).
+
+    Correspondence boundary: every emitter checks shape/launch preconditions and runs
+    the Layer 1 protocol checker [mgpu_protocol_ok] before emitting MLIR, while the
+    concrete A100 MLIR emitters remain in Layer 2 (external correspondence boundary,
+    mirroring [GridBarrierPrinter.v] and [FusedSdpaCompositePrinter.v]); see per-kernel
+    notes below for the exact protocol-gate mapping and caller preconditions.
+
     Zero custom axioms. Zero [Admitted]. Strict Layer 2 ([Kcert.Emit]) compliance. *)
 
 From Stdlib Require Import Lists.List Strings.String Arith.PeanoNat ZArith.ZArith Bool.Bool Lia.
@@ -329,7 +342,10 @@ Definition bk32_emit_load_frags (bn m_tiles n_tiles ks : nat)
   kmgpu_line indent ("%" ++ tag ++ "_bs1_" ++ kss ++ " = arith.addi " ++ sb_ssa ++ ", %" ++ tag ++ "_bo1_" ++ kss ++ " : i64") ++
   kmgpu_concat (map (fun ni => bk32_emit_load_b_one bn ks ni indent tag) (seq 0 n_tiles)).
 
-(** Apply exact KCert [tf32-rna/v1] rounding to preloaded [ks] fragments. *)
+(** Apply finite-normal fast-path [tf32-rna/v1] rounding [(w + 0x1000)] to preloaded
+    [ks] fragments, relying on [a100_mma_tf32_operand_bits_conformance]
+    ([docs/A100_TF32_MMA_NUMERICAL_ENVELOPE.md]) for finite non-overflowing FP32 inputs
+    ([|x| < 3.4028235e38], excluding NaNs/Infs where 32-bit wraparound would occur). *)
 Definition bk32_emit_rna_frags (m_tiles n_tiles ks : nat) (indent tag : string) : string :=
   let kss := kmgpu_nat ks in
   let rna_a :=
@@ -843,7 +859,16 @@ Definition bk32_p2p_push_from_scalar (threads n_vecs : nat) (indent res_pfx : st
      (seq 0 n_vecs)).
 
 (** ** 2. Kernel 1: High-Throughput BK = 32 TF32 GEMM + P2P-Push ReduceScatter
-          ([@kcert_tp_gemm_reducescatter_tf32_bk32]) *)
+          ([@kcert_tp_gemm_reducescatter_tf32_bk32])
+
+    Correspondence boundary: the Rocq gate checks [pipelined_gemm_rs_protocol] (the
+    symbolic per-tile overlap protocol) while this concrete A100 emitter uses
+    L2-swizzled super-tile scheduling, generic-proxy [CRemoteWrite] 128-bit push +
+    per-tile [SettleCta] (zero [SettleGrid]), and finite-normal fast-path
+    [tf32-rna/v1] operand rounding ([a100_mma_tf32_operand_bits_conformance],
+    requiring finite non-overflowing FP32 inputs [|x| < 3.4028235e38]). The emitter
+    therefore remains in Layer 2 (external correspondence boundary, mirroring
+    [GridBarrierPrinter.v] and [FusedSdpaCompositePrinter.v]). *)
 
 Definition tp_gemm_rs_tf32_bk32_gateb (W M N K BM BN blocks : nat) : bool :=
   ((2 <=? W) && (W <=? 8) &&
@@ -1111,7 +1136,17 @@ Definition tp_gemm_rs_tf32_bk32_labelled_text (W M N K BM BN blocks : nat)
     - [%C : memref<(M*N)xf32>] (rank's local output)
     - [%peer_bufs : memref<Wxi64>] (symmetric staging buffers, [M*K] f32 per rank)
     - [%sig_bufs : memref<Wxi64>] (128B-strided signal buffers, [tiles_per_rank + (W-1)*chunk_tiles] channels)
-    - ZERO whole-GPU grid barrier ([MEMBAR.ALL.GPU = 0]). *)
+    - ZERO whole-GPU grid barrier ([MEMBAR.ALL.GPU = 0]).
+
+    Correspondence boundary: for [W = 2], the Rocq gate checks
+    [ring_allgather_2gpu_protocol_with_settle SettleCta]; for [W > 2], the Rocq gate
+    checks [ring_allgather_protocol W] while this concrete A100 emitter uses direct
+    all-to-all per-row-tile broadcast push ([CRemoteWrite]) + per-tile [SettleCta] +
+    per-tile exit-bracket waits (zero [SettleGrid]), plus finite-normal fast-path
+    [tf32-rna/v1] operand rounding ([a100_mma_tf32_operand_bits_conformance],
+    requiring finite non-overflowing FP32 inputs [|x| < 3.4028235e38]). The emitter
+    therefore remains in Layer 2 (external correspondence boundary, mirroring
+    [GridBarrierPrinter.v] and [FusedSdpaCompositePrinter.v]). *)
 
 Definition tp_allgather_gemm_tf32_gateb (W M N K BM BN BK blocks : nat) : bool :=
   ((2 <=? W) && (W <=? 8) &&
@@ -1448,7 +1483,22 @@ Definition tp_allgather_gemm_tf32_labelled_text (W M N K BM BN BK blocks : nat)
     - [%peer_bufs : memref<(2*W)xi64>] ([0..W-1]: staging [M/W * N * (W-1)] f32s; [W..2W-1]: peers' [%Y])
     - [%sig_bufs : memref<Wxi64>]
     - [%eps : f32], [%rank : i32], [%epoch_base : i32], [optional %kgrid_counter]
-    Uses strict IEEE [sqrt.rn.f32] + [div.rn.f32] (zero approximations; passes [validate_ptx]). *)
+    Uses strict IEEE [sqrt.rn.f32] + [div.rn.f32] (zero approximations; passes [validate_ptx]).
+
+    Caller preconditions:
+    - [%eps] MUST be strictly positive and finite ([%eps > 0], finite FP32), as
+      required by [CollectiveMultiPrecBounds.rmsnorm_lipschitz_bound] (the kernel
+      uses exact [%eps] without silent clamping; enforced by the runtime/caller).
+    - Inputs to the TF32 GEMM stage must be finite non-overflowing FP32 values
+      ([|x| < 3.4028235e38], excluding NaNs/Infs) for finite-normal fast-path
+      [tf32-rna/v1] rounding under [a100_mma_tf32_operand_bits_conformance].
+
+    Correspondence boundary: the Rocq gate checks
+    [twoshot_push_protocol_with_settle kind W] while this concrete A100 emitter fuses
+    Phase 0 [BK = 32] TF32 GEMM + P2P push and Phase 1 local row reduction +
+    strict-IEEE FP32 RMSNorm + dual-write broadcast. The emitter therefore remains in
+    Layer 2 (external correspondence boundary, mirroring [GridBarrierPrinter.v] and
+    [FusedSdpaCompositePrinter.v]). *)
 
 Definition rmsnorm_use_bm128 (W M N : nat) : bool :=
   ((M mod (W * 128) =? 0) && (N mod 128 =? 0) && (512 <=? M) && (1024 <=? N))%nat.

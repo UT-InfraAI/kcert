@@ -215,9 +215,25 @@ Proof.
         * rewrite HSp; lia.
         * rewrite HSp; lia.
         * rewrite HSp; lia.
-        * intros p Hp. split.
+        * intros p Hp. split; [| split].
           -- intros _. rewrite Hmp by lia. apply grs_peer_writes_tile; [lia |].
              rewrite Hacq1. destruct (Nat.leb_spec 0 p); destruct (Nat.ltb_spec p (0 + W)); rewrite Nat.eqb_refl; cbn; lia.
+          -- intros q Hq _. rewrite Hmp by (rewrite HWp in *; lia).
+             apply peer_push_writes_ordered_before_no_writes.
+             unfold grs_prog, grs_exit_tail. apply Forall_app; split.
+             ++ apply Forall_forall. intros op Hin.
+                apply in_concat in Hin as [blk [Hblk Hop]].
+                apply in_map_iff in Hblk as [t0 [<- _]].
+                unfold tile_block in Hop. apply in_app_or in Hop as [Hp1 | Hp2].
+                ** cbn [In] in Hp1. destruct Hp1 as [<- | [<- | [<- | [<- | []]]]]; reflexivity.
+                ** destruct (t0 mod W =? q); [| contradiction].
+                   apply in_app_or in Hp2 as [Ha1 | Ha2].
+                   --- apply in_map_iff in Ha1 as [x [<- _]]. reflexivity.
+                   --- destruct Ha2 as [<- | Ha3]; [reflexivity |].
+                       apply in_map_iff in Ha3 as [x [<- _]]. reflexivity.
+             ++ repeat (apply Forall_app; split);
+                  try (apply Forall_map, Forall_forall; intros; reflexivity);
+                  repeat constructor.
           -- rewrite suffix_releases_app, existsb_app.
              unfold grs_exit_tail. cbn [app suffix_releases scope_cross_gpu_validb existsb].
              rewrite Hmp by lia. rewrite grs_has_acquire_exit by lia.

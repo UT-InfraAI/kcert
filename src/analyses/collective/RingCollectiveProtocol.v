@@ -389,6 +389,20 @@ Proof.
                      (mp_prog P q)) (seq 0 W) = true)
         by (apply ring_other_gpus_no_remote_write; lia).
       rewrite Hwaw.
+      assert (Hmix : forallb (fun q =>
+        if q =? g then true
+        else peer_no_remote_read_before_g_rel g (ring_next W g) (ring_src W g start) (acq q) ep (mp_prog P q))
+        (seq 0 W) = true).
+      { apply forallb_forall. intros q Hq. apply in_seq in Hq.
+        destruct (Nat.eqb_spec q g); [reflexivity |].
+        rewrite Hmp by lia. apply peer_no_remote_read_before_g_rel_no_reads.
+        unfold ring_prog, ring_init_phase, ring_exit_tail.
+        repeat (apply Forall_app; split); try repeat constructor.
+        apply Forall_forall. intros op Hin.
+        apply in_concat in Hin as [blk [Hblk Hop]].
+        apply in_map_iff in Hblk as [st0 [<- _]].
+        unfold ring_round in Hop. cbn [In] in Hop. intuition (subst op; reflexivity). }
+      rewrite Hmix.
       assert (Hbr : existsb (fun '(ch, e) => has_acquire_before_exit g ch e (ring_prog W shard (ring_next W g)))
                       (suffix_releases
                         (CGpuSettle SettleGrid 0 (start + 2) :: CSysRelease ScopeSys 0 (start + 2) ::

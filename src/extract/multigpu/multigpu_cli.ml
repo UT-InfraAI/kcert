@@ -67,6 +67,7 @@ let emit_compile_json
     ~(grid_dim : int list)
     ~(block_dim : int list)
     ~(cooperative : bool)
+    ~(requires_coresidency : bool)
     ~(dynamic_smem_bytes : int)
     ~(elapsed_ms : float)
     ~(label : K.mgpu_compile_label)
@@ -79,7 +80,7 @@ let emit_compile_json
   let status = if certified then "certified" else "rejected" in
   let mlir = if certified then native_string mlir_coq else "" in
   Printf.printf
-    "{\n  \"status\": %s,\n  \"protocol_verified\": %b,\n  \"check_and_emit_ms\": %.6f,\n  \"entry_point\": %s,\n  \"binding\": {\n    \"entry_point\": %s,\n    \"argument_abi\": %s,\n    \"grid_dim\": %s,\n    \"block_dim\": %s,\n    \"cooperative\": %b,\n    \"dynamic_smem_bytes\": %d,\n    \"target\": {\"architecture\": \"sm_80\", \"profile\": \"a100@v0\"}\n  },\n  \"mlir\": %s\n}\n"
+    "{\n  \"status\": %s,\n  \"protocol_verified\": %b,\n  \"check_and_emit_ms\": %.6f,\n  \"entry_point\": %s,\n  \"binding\": {\n    \"entry_point\": %s,\n    \"argument_abi\": %s,\n    \"grid_dim\": %s,\n    \"block_dim\": %s,\n    \"cooperative\": %b,\n    \"requires_coresidency\": %b,\n    \"dynamic_smem_bytes\": %d,\n    \"target\": {\"architecture\": \"sm_80\", \"profile\": \"a100@v0\"}\n  },\n  \"mlir\": %s\n}\n"
     (json_escape status)
     certified
     elapsed_ms
@@ -89,6 +90,7 @@ let emit_compile_json
     (json_int_list grid_dim)
     (json_int_list block_dim)
     cooperative
+    requires_coresidency
     dynamic_smem_bytes
     (json_escape mlir)
 
@@ -108,6 +110,7 @@ let run_compile (args : string list) =
       ~grid_dim:[ blocks; 1; 1 ]
       ~block_dim:[ threads; 1; 1 ]
       ~cooperative:(blocks > 1)
+      ~requires_coresidency:true
       ~dynamic_smem_bytes:0
       ~elapsed_ms:((t1 -. t0) *. 1000.0)
       ~label
@@ -130,6 +133,7 @@ let run_compile (args : string list) =
       ~grid_dim:[ blocks; 1; 1 ]
       ~block_dim:[ 128; 1; 1 ]
       ~cooperative:false
+      ~requires_coresidency:true
       ~dynamic_smem_bytes:0
       ~elapsed_ms:((t1 -. t0) *. 1000.0)
       ~label
@@ -153,6 +157,7 @@ let run_compile (args : string list) =
       ~grid_dim:[ blocks; 1; 1 ]
       ~block_dim:[ threads; 1; 1 ]
       ~cooperative:false
+      ~requires_coresidency:true
       ~dynamic_smem_bytes:0
       ~elapsed_ms:((t1 -. t0) *. 1000.0)
       ~label
@@ -176,6 +181,7 @@ let run_compile (args : string list) =
       ~grid_dim:[ blocks; 1; 1 ]
       ~block_dim:[ threads; 1; 1 ]
       ~cooperative:false
+      ~requires_coresidency:true
       ~dynamic_smem_bytes:smem_bytes
       ~elapsed_ms:((t1 -. t0) *. 1000.0)
       ~label
@@ -200,6 +206,7 @@ let run_compile (args : string list) =
       ~grid_dim:[ blocks; 1; 1 ]
       ~block_dim:[ threads; 1; 1 ]
       ~cooperative:false
+      ~requires_coresidency:true
       ~dynamic_smem_bytes:smem_bytes
       ~elapsed_ms:((t1 -. t0) *. 1000.0)
       ~label
@@ -223,6 +230,7 @@ let run_compile (args : string list) =
       ~grid_dim:[ blocks; 1; 1 ]
       ~block_dim:[ threads; 1; 1 ]
       ~cooperative:(blocks > 1)
+      ~requires_coresidency:true
       ~dynamic_smem_bytes:smem_bytes
       ~elapsed_ms:((t1 -. t0) *. 1000.0)
       ~label
@@ -241,6 +249,7 @@ let run_compile (args : string list) =
       ~grid_dim:[ blocks; 1; 1 ]
       ~block_dim:[ threads; 1; 1 ]
       ~cooperative:(blocks > 1)
+      ~requires_coresidency:true
       ~dynamic_smem_bytes:0
       ~elapsed_ms:((t1 -. t0) *. 1000.0)
       ~label

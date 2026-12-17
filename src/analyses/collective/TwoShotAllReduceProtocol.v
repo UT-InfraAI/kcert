@@ -204,18 +204,30 @@ Proof.
       { intros p Hp. rewrite Hmp by lia. split; [reflexivity | apply twoshot_has_release_rank; lia]. }
       rewrite HCp, Hrk1_val, Hrk2_val. cbn [app check_gpu_ops gcs_exited gcs_dirty_async negb andb ts_rank Nat.leb]. reflexivity.
     + apply Forall_forall. intros c Hc. apply filter_In in Hc as [Hc _]. apply in_seq in Hc.
-      repeat split; [rewrite HWp; lia | rewrite HSp; lia | |].
+      repeat split; [rewrite HWp; lia | rewrite HSp; lia | | |].
       * intros _. rewrite Hmp by lia. apply twoshot_peer_writes_ep2; [lia |].
         rewrite Hacq2. destruct (Nat.leb_spec 0 c); destruct (Nat.ltb_spec c (0 + W)); cbn; lia.
+      * intros q Hq _. rewrite Hmp by (rewrite HWp in *; lia).
+        apply peer_push_writes_ordered_before_no_writes.
+        unfold ts_prog, ts_phase0, ts_phase1, ts_phase2.
+        repeat (apply Forall_app; split);
+          try (apply Forall_map, Forall_forall; intros; reflexivity);
+          repeat constructor.
       * cbn [app suffix_releases scope_cross_gpu_validb existsb].
         rewrite Hmp by lia. rewrite twoshot_has_acquire_ep3 by lia. reflexivity.
   - rewrite HWp; lia.
   - rewrite HSp; lia.
   - rewrite HSp; lia.
   - rewrite HSp; lia.
-  - intros p Hp. split.
+  - intros p Hp. split; [| split].
     + intros _. rewrite Hmp by lia. apply twoshot_peer_writes_ep1; [lia |].
       rewrite Hacq1. destruct (Nat.leb_spec 0 p); destruct (Nat.ltb_spec p (0 + W)); cbn; lia.
+    + intros q Hq _. rewrite Hmp by (rewrite HWp in *; lia).
+      apply peer_push_writes_ordered_before_no_writes.
+      unfold ts_prog, ts_phase0, ts_phase1, ts_phase2.
+      repeat (apply Forall_app; split);
+        try (apply Forall_map, Forall_forall; intros; reflexivity);
+        repeat constructor.
     + cbn [app suffix_releases scope_cross_gpu_validb existsb].
       rewrite !suffix_releases_app, !existsb_app.
       cbn [app suffix_releases scope_cross_gpu_validb existsb].
@@ -819,6 +831,8 @@ Lemma check_ts_remote_writes_list : forall P rank g lo_fn do_fn l set0 ep rk acq
          if q =? g then true
          else forallb (fun op0 => negb (op_remote_writes_target p (do_fn p) op0)) (mp_prog P q))
          (seq 0 (mp_world_size P)) = true) /\
+    (forall q, q < mp_world_size P -> q <> g ->
+       peer_no_remote_read_before_g_rel g p (do_fn p) (acq q) ep (mp_prog P q) = true) /\
     existsb (fun '(ch, e) => has_acquire_before_exit g ch e (mp_prog P p)) (suffix_releases rest) = true) l ->
   check_gpu_ops P rank g (mk_gpu_check_state false set0 ep rk acq false)
     (map (fun p => CRemoteWrite p (lo_fn p) (do_fn p)) l ++ rest) =
@@ -826,7 +840,7 @@ Lemma check_ts_remote_writes_list : forall P rank g lo_fn do_fn l set0 ep rk acq
     (mk_gpu_check_state false (match l with [] => set0 | _ => fun _ => false end) ep rk acq false) rest.
 Proof.
   intros P rank g lo_fn do_fn l. induction l as [|p r IH]; intros set0 ep rk acq rest Hall; [reflexivity |].
-  inversion Hall as [| ? ? [Hp [Hlo [Hdo [Hdrf Hbr]]]] Hrest]; subst.
+  inversion Hall as [| ? ? [Hp [Hlo [Hdo [Hdrf [Hmix Hbr]]]]] Hrest]; subst.
   cbn [map app check_gpu_ops gcs_exited gcs_dirty_async gcs_ep gcs_rank gcs_acq negb andb].
   destruct (Nat.ltb_spec p (mp_world_size P)); [| lia].
   destruct (Nat.ltb_spec (lo_fn p) (mp_buf_slots P)); [| lia].
@@ -840,7 +854,12 @@ Proof.
                        (seq 0 (mp_world_size P))) = true).
   { destruct (Nat.eqb_spec p g); [reflexivity |].
     destruct (Hdrf n) as [Hnt Hwaw]. rewrite Hnt, Hwaw. reflexivity. }
-  rewrite Hd. cbn [andb].
+  assert (Hm : forallb (fun q => if q =? g then true
+                        else peer_no_remote_read_before_g_rel g p (do_fn p) (acq q) ep (mp_prog P q))
+                       (seq 0 (mp_world_size P)) = true).
+  { apply forallb_forall. intros q Hq. apply in_seq in Hq.
+    destruct (Nat.eqb_spec q g); [reflexivity | apply Hmix; lia]. }
+  rewrite Hd, Hm. cbn [andb].
   rewrite IH by exact Hrest. destruct r; reflexivity.
 Qed.
 
@@ -1019,18 +1038,30 @@ Proof.
       rewrite HCp, Hrk1_val. cbn [app check_gpu_ops gcs_exited gcs_dirty_async negb andb ts_rank Nat.leb]. reflexivity.
     + apply Forall_forall. intros p Hp. apply filter_In in Hp as [Hp Hne].
       apply in_seq in Hp. apply Bool.negb_true_iff, Nat.eqb_neq in Hne.
-      split_and; [rewrite HWp; lia | rewrite HSp; lia | rewrite HSp; lia | |].
+      split_and; [rewrite HWp; lia | rewrite HSp; lia | rewrite HSp; lia | | |].
       * intros _. split.
         -- rewrite Hmp by lia. apply twoshot_push_peer_no_touch_out; lia.
         -- rewrite HWp. apply twoshot_push_waw_disjoint; [lia | lia | right; reflexivity].
+      * intros q Hq _. rewrite Hmp by (rewrite HWp in *; lia).
+        apply peer_no_remote_read_before_g_rel_no_reads.
+        unfold ts_push_prog, ts_push_phase0, ts_push_phase1.
+        repeat (apply Forall_app; split);
+          try (apply Forall_map, Forall_forall; intros; reflexivity);
+          repeat constructor.
       * cbn [app suffix_releases scope_cross_gpu_validb existsb].
         rewrite Hmp by lia. rewrite twoshot_push_has_acquire_ep2 by lia. reflexivity.
   - apply Forall_forall. intros p Hp. apply filter_In in Hp as [Hp Hne].
     apply in_seq in Hp. apply Bool.negb_true_iff, Nat.eqb_neq in Hne.
-    split_and; [rewrite HWp; lia | rewrite HSp; lia | rewrite HSp; lia | |].
+    split_and; [rewrite HWp; lia | rewrite HSp; lia | rewrite HSp; lia | | |].
     + intros _. split.
       * rewrite Hmp by lia. apply twoshot_push_peer_no_touch_stg; lia.
       * rewrite HWp. apply twoshot_push_waw_disjoint; [lia | lia | left; reflexivity].
+    + intros q Hq _. rewrite Hmp by (rewrite HWp in *; lia).
+      apply peer_no_remote_read_before_g_rel_no_reads.
+      unfold ts_push_prog, ts_push_phase0, ts_push_phase1.
+      repeat (apply Forall_app; split);
+        try (apply Forall_map, Forall_forall; intros; reflexivity);
+        repeat constructor.
     + repeat (try rewrite !suffix_releases_app; try rewrite !existsb_app;
               cbn [app suffix_releases scope_cross_gpu_validb existsb]).
       rewrite Hmp by lia. rewrite twoshot_push_has_acquire_ep2 by lia.

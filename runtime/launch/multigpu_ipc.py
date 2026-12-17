@@ -20,6 +20,8 @@ import hashlib
 import math
 from pathlib import Path
 from typing import Any, Mapping, Sequence
+import warnings
+import weakref
 
 try:
     import torch
@@ -90,6 +92,36 @@ if ctypes.sizeof(CUipcMemHandle) != CU_IPC_HANDLE_SIZE:  # pragma: no cover - in
 def _check_cuda(result: int, what: str) -> None:
     if result != CUDA_SUCCESS:
         raise RuntimeError(f"multigpu_ipc: {what}: CUDA error code {result}")
+
+
+def _save_current_context(cuda: Any) -> tuple[bool, ctypes.c_void_p | None]:
+    """Capture the caller's active CUcontext if ``cuCtxGetCurrent`` is available."""
+    if not hasattr(cuda, "cuCtxGetCurrent"):
+        return False, None
+    prev = ctypes.c_void_p()
+    res = cuda.cuCtxGetCurrent(ctypes.byref(prev))
+    if res != CUDA_SUCCESS:
+        return False, None
+    return True, prev
+
+
+def _restore_current_context(
+    cuda: Any, has_saved: bool, saved_ctx: ctypes.c_void_p | None
+) -> None:
+    """Restore a previously saved CUcontext (no-op if unavailable)."""
+    if has_saved and saved_ctx is not None:
+        cuda.cuCtxSetCurrent(saved_ctx)
+
+
+def _sync_local_gpu(cuda: Any, device_id: int) -> None:
+    """Synchronize all in-flight local GPU work before unmapping or freeing IPC memory."""
+    if torch is not None and torch.cuda.is_available() and torch.cuda.is_initialized():
+        torch.cuda.synchronize(device_id)
+    elif hasattr(cuda, "cuStreamSynchronize"):
+        _check_cuda(
+            cuda.cuStreamSynchronize(ctypes.c_void_p(0)),
+            f"cuStreamSynchronize(0, dev={device_id})",
+        )
 
 
 def _require_torch() -> Any:
@@ -398,7 +430,8 @@ class IpcSymmetricAllocation:
         self._peer_ptrs_dev: Any = None
         self._exported_handle: bytes | None = None
         self._remote_closed: bool = False
-        self.closed: bool = False
+        self._closed: bool = False
+        self._live_views: list[weakref.ref[Any]] = []
 
         th.cuda.set_device(self.device_id)
         raw_ptr = ctypes.c_uint64()
@@ -435,14 +468,18 @@ class IpcSymmetricAllocation:
             raise
 
     @property
+    def closed(self) -> bool:
+        return self._closed
+
+    @property
     def local_ptr(self) -> int:
-        if self.closed:
+        if self._closed:
             raise RuntimeError("multigpu_ipc: allocation has been closed")
         return self._local_ptr
 
     @property
     def peer_ptrs(self) -> tuple[int, ...]:
-        if self.closed:
+        if self._closed:
             raise RuntimeError("multigpu_ipc: allocation has been closed")
         if not self._peer_ptrs:
             raise RuntimeError(
@@ -452,7 +489,7 @@ class IpcSymmetricAllocation:
 
     @property
     def peer_ptrs_dev(self) -> Any:
-        if self.closed:
+        if self._closed:
             raise RuntimeError("multigpu_ipc: allocation has been closed")
         if self._peer_ptrs_dev is None:
             raise RuntimeError(
@@ -557,8 +594,15 @@ class IpcSymmetricAllocation:
         )
 
     def local_tensor(self, dtype: Any, shape: int | Sequence[int]) -> Any:
-        """Return a zero-copy PyTorch CUDA tensor view over ``self.local_ptr``."""
-        if self.closed:
+        """Return a non-owning zero-copy PyTorch CUDA tensor view over ``self.local_ptr``.
+
+        Warning:
+            The returned tensor is a **non-owning** view whose underlying device
+            memory is owned by this ``IpcSymmetricAllocation``. It is valid ONLY
+            while this allocation remains open; accessing it after ``close()`` or
+            ``free_local()`` is a device memory use-after-free.
+        """
+        if self._closed:
             raise RuntimeError("multigpu_ipc: cannot create tensor view on a closed allocation")
         th = _require_torch()
         if isinstance(shape, int):
@@ -590,6 +634,11 @@ class IpcSymmetricAllocation:
                 f"multigpu_ipc: zero-copy invariant violated: tensor.data_ptr()=0x{tensor.data_ptr():x} "
                 f"!= local_ptr=0x{self._local_ptr:x}"
             )
+        try:
+            self._live_views = [r for r in self._live_views if r() is not None]
+            self._live_views.append(weakref.ref(tensor))
+        except TypeError:
+            pass
         return tensor
 
     def close_remote_handles(self) -> None:
@@ -611,7 +660,7 @@ class IpcSymmetricAllocation:
     def free_local(self) -> None:
         """Free this rank's local ``cuMemAlloc_v2`` allocation (idempotent)."""
         if self._local_ptr == 0:
-            self.closed = True
+            self._closed = True
             return
         th = _require_torch()
         th.cuda.set_device(self.device_id)
@@ -619,21 +668,30 @@ class IpcSymmetricAllocation:
         self._local_ptr = 0
         self._peer_ptrs = ()
         self._peer_ptrs_dev = None
-        self.closed = True
+        self._closed = True
         res = self._cuda.cuMemFree_v2(int(ptr))
         if res != CUDA_SUCCESS:
             raise RuntimeError(f"multigpu_ipc: cuMemFree_v2(0x{ptr:x}) failed: code {res}")
 
-    def close(self, *, barrier: bool = False) -> None:
-        """Close all remote IPC handles and free local allocation (idempotent).
+    def close(self, *, barrier: bool = True) -> None:
+        """Synchronize the local GPU, close remote IPC handles, and free local memory (idempotent).
 
-        When ``barrier=True`` and ``torch.distributed`` is initialized with
-        ``world_size > 1``, executes ``dist.barrier`` between closing remote
-        handles and freeing local memory so no peer frees an exported region
-        while another rank still holds an open IPC mapping.
+        Synchronizes this rank's local GPU stream BEFORE closing any remote IPC
+        mapping or freeing local memory so no in-flight NVLink kernel can touch
+        unmapped or freed IPC addresses. When ``barrier=True`` and
+        ``torch.distributed`` is initialized with ``world_size > 1``, executes
+        ``dist.barrier`` between closing remote handles and freeing local memory
+        so no peer frees an exported region while another rank still holds an
+        open IPC mapping.
         """
-        if self.closed and self._remote_closed:
+        if self._closed and self._remote_closed:
             return
+        sync_err: Exception | None = None
+        try:
+            _sync_local_gpu(self._cuda, self.device_id)
+        except Exception as exc:
+            sync_err = exc
+
         remote_err: Exception | None = None
         try:
             self.close_remote_handles()
@@ -649,6 +707,8 @@ class IpcSymmetricAllocation:
         except Exception as exc:
             free_err = exc
 
+        if sync_err is not None:
+            raise sync_err
         if remote_err is not None:
             raise remote_err
         if free_err is not None:
@@ -658,6 +718,15 @@ class IpcSymmetricAllocation:
         return self
 
     def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> bool:
+        if exc_type is not None:
+            warnings.warn(
+                f"IpcSymmetricAllocation.__exit__ skipped dist.barrier() due to active exception "
+                f"({exc_type.__name__}); local GPU stream was synchronized before teardown, "
+                f"but peer ranks may still hold IPC mappings—ensure collective error handling "
+                f"or process-group teardown rather than continuing after a rank exception.",
+                RuntimeWarning,
+                stacklevel=2,
+            )
         self.close(barrier=(exc_type is None))
         return False
 
@@ -798,7 +867,11 @@ class IpcWorkspace:
     epoch_manager: SignalEpochManager
     validation_report: dict[str, Any]
     _group: Any = None
-    closed: bool = False
+    _closed: bool = False
+
+    @property
+    def closed(self) -> bool:
+        return self._closed
 
     @property
     def staging_alloc(self) -> IpcSymmetricAllocation:
@@ -884,13 +957,19 @@ class IpcWorkspace:
                 self.epoch_manager.signal_init_bounds[g][ch] = 0
 
     def close(self, *, barrier: bool = True) -> None:
-        """Close all remote IPC handles, optionally barrier, and free all local buffers."""
-        if self.closed:
+        """Synchronize the local GPU, close remote IPC handles, optionally barrier, and free local buffers."""
+        if self._closed:
             return
-        self.closed = True
+        self._closed = True
 
         ipc_allocs = [self.payload_alloc, self.signal_alloc, *self.extra_allocs.values()]
         errors: list[Exception] = []
+
+        # Phase 0: synchronize local GPU stream so NO in-flight NVLink kernel touches unmapped/freed memory.
+        try:
+            _sync_local_gpu(self.payload_alloc._cuda, self.device_id)
+        except Exception as exc:
+            errors.append(exc)
 
         # Phase 1: close every remote IPC mapping on this rank before any rank frees memory.
         for alloc in ipc_allocs:
@@ -917,6 +996,15 @@ class IpcWorkspace:
         return self
 
     def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> bool:
+        if exc_type is not None:
+            warnings.warn(
+                f"IpcWorkspace.__exit__ skipped dist.barrier() due to active exception "
+                f"({exc_type.__name__}); local GPU stream was synchronized before teardown, "
+                f"but peer ranks may still hold IPC mappings—ensure collective error handling "
+                f"or process-group teardown rather than continuing after a rank exception.",
+                RuntimeWarning,
+                stacklevel=2,
+            )
         self.close(barrier=(exc_type is None))
         return False
 
@@ -944,6 +1032,7 @@ class PreparedIpcLaunch:
         epoch_arg_index: int | None = None,
     ) -> None:
         self._context = context
+        self._loaded = loaded
         self._cuda = context.cuda
         self._device_id = context.device_id
         self._ctx = context.primary_context
@@ -954,7 +1043,11 @@ class PreparedIpcLaunch:
         self._counter_ptr = counter_ptr
         self._workspace = workspace
         self._epoch_arg_index = epoch_arg_index
-        self._is_coop = bool(binding.get("cooperative", False))
+        self._uses_grid_barrier = bool(binding.get("cooperative", False))
+        self._needs_coresidency = bool(
+            binding.get("requires_coresidency", self._uses_grid_barrier)
+        )
+        self._is_coop = self._uses_grid_barrier
         self._grid_dim = tuple(int(v) for v in binding["grid_dim"])
         self._block_dim = tuple(int(v) for v in binding["block_dim"])
         self._dynamic_smem = int(binding.get("dynamic_smem_bytes", 0))
@@ -976,6 +1069,11 @@ class PreparedIpcLaunch:
         is ``None``, automatically advances ``SignalEpochManager`` via
         ``prepare_epoch()`` / ``commit_epoch()``.
         """
+        if self._loaded.unloaded:
+            raise RuntimeError("Cannot launch unloaded IpcLoadedKernel")
+        if self._workspace is not None and self._workspace.closed:
+            raise RuntimeError("Cannot launch on closed IpcWorkspace")
+
         managed_epoch = False
         if epoch_base is None and self._workspace is not None and self._epoch_scalar is not None:
             _, epoch_base = self._workspace.prepare_epoch()
@@ -993,11 +1091,11 @@ class PreparedIpcLaunch:
             res = cuda.cuCtxSetCurrent(self._ctx)
             if res != CUDA_SUCCESS:
                 _check_cuda(res, f"cuCtxSetCurrent(dev={self._device_id})")
-            if self._is_coop:
-                if self._counter_ptr is not None:
-                    res = cuda.cuMemsetD32Async(self._counter_ptr, 0, COUNTER_BYTES // 4, stream)
-                    if res != CUDA_SUCCESS:
-                        _check_cuda(res, f"cuMemsetD32Async(kgrid_counter, dev={self._device_id})")
+            if self._uses_grid_barrier and self._counter_ptr is not None:
+                res = cuda.cuMemsetD32Async(self._counter_ptr, 0, 1, stream)
+                if res != CUDA_SUCCESS:
+                    _check_cuda(res, f"cuMemsetD32Async(kgrid_counter, dev={self._device_id})")
+            if self._needs_coresidency:
                 res = cuda.cuLaunchCooperativeKernel(
                     self._fn, gx, gy, gz, bx, by, bz, smem, stream, self._packed_array
                 )
@@ -1020,15 +1118,19 @@ class PreparedIpcLaunch:
                         res, f"cuLaunchKernel(rank={self._context.rank}, dev={self._device_id})"
                     )
 
-        if synchronize:
-            with LaunchWatchdog(watchdog_label, seconds=watchdog_seconds):
+        has_saved_ctx, saved_ctx = _save_current_context(cuda)
+        try:
+            if synchronize:
+                with LaunchWatchdog(watchdog_label, seconds=watchdog_seconds):
+                    _enqueue()
+                    _check_cuda(
+                        cuda.cuStreamSynchronize(stream),
+                        f"cuStreamSynchronize(rank={self._context.rank}, dev={self._device_id})",
+                    )
+            else:
                 _enqueue()
-                _check_cuda(
-                    cuda.cuStreamSynchronize(stream),
-                    f"cuStreamSynchronize(rank={self._context.rank}, dev={self._device_id})",
-                )
-        else:
-            _enqueue()
+        finally:
+            _restore_current_context(cuda, has_saved_ctx, saved_ctx)
 
         if managed_epoch and self._workspace is not None:
             self._workspace.commit_epoch()
@@ -1114,7 +1216,7 @@ class MultiGpuIpcProcessContext:
             require_multicast=self.require_multicast,
         )
 
-        self._kernel_cache: dict[tuple[Path, str], IpcLoadedKernel] = {}
+        self._kernel_cache: dict[tuple[Path, str, int, int], IpcLoadedKernel] = {}
         self._coop_capacity_checked: set[
             tuple[str, str, tuple[int, int, int], tuple[int, int, int], int]
         ] = set()
@@ -1388,7 +1490,8 @@ class MultiGpuIpcProcessContext:
         """Load a certified KCert cubin into this rank process's CUDA context."""
         th = _require_torch()
         resolved = Path(cubin_path).expanduser().resolve()
-        cache_key = (resolved, entry_point)
+        st = resolved.stat()
+        cache_key = (resolved, entry_point, st.st_mtime_ns, st.st_size)
         cached = self._kernel_cache.get(cache_key)
         if cached is not None and not cached.unloaded:
             if expected_sha256 is not None and cached.cubin_sha256 != expected_sha256:
@@ -1451,6 +1554,10 @@ class MultiGpuIpcProcessContext:
         workspace: IpcWorkspace | None = None,
     ) -> tuple[list[Any], Any, ctypes.c_void_p, int | None]:
         th = _require_torch()
+        if loaded.unloaded:
+            raise RuntimeError("Cannot launch unloaded IpcLoadedKernel")
+        if workspace is not None and workspace.closed:
+            raise RuntimeError("Cannot launch on closed IpcWorkspace")
         if loaded.device_id != self.device_id:
             raise ValueError(
                 f"Loaded kernel device {loaded.device_id} differs from context device {self.device_id}"
@@ -1461,31 +1568,38 @@ class MultiGpuIpcProcessContext:
         if len(grid_dim) != 3 or len(block_dim) != 3:
             raise ValueError("binding grid_dim and block_dim must each have 3 elements")
         dynamic_smem = int(binding.get("dynamic_smem_bytes", 0))
-        is_coop = bool(binding.get("cooperative", False))
+        uses_grid_barrier = bool(binding.get("cooperative", False))
+        needs_coresidency = bool(binding.get("requires_coresidency", uses_grid_barrier))
 
-        if dynamic_smem > 0:
-            loaded.ensure_dynamic_smem(dynamic_smem)
+        orig_dev = th.cuda.current_device()
+        has_saved_ctx, saved_ctx = _save_current_context(self.cuda)
+        try:
+            if dynamic_smem > 0:
+                loaded.ensure_dynamic_smem(dynamic_smem)
 
-        stream_ptr = _resolve_stream_ptr(stream, self.device_id)
+            stream_ptr = _resolve_stream_ptr(stream, self.device_id)
 
-        if is_coop:
-            cap_key = (loaded.cubin_sha256, loaded.entry_point, grid_dim, block_dim, dynamic_smem)
-            if cap_key not in self._coop_capacity_checked:
-                th.cuda.set_device(self.device_id)
-                check_per_device_cooperative_capacity(
-                    self.cuda,
-                    self.device_id,
-                    loaded.get_function(),
-                    binding,
-                    context=self.primary_context,
-                )
-                self._coop_capacity_checked.add(cap_key)
+            if needs_coresidency:
+                cap_key = (loaded.cubin_sha256, loaded.entry_point, grid_dim, block_dim, dynamic_smem)
+                if cap_key not in self._coop_capacity_checked:
+                    th.cuda.set_device(self.device_id)
+                    check_per_device_cooperative_capacity(
+                        self.cuda,
+                        self.device_id,
+                        loaded.get_function(),
+                        binding,
+                        context=self.primary_context,
+                    )
+                    self._coop_capacity_checked.add(cap_key)
+        finally:
+            th.cuda.set_device(orig_dev)
+            _restore_current_context(self.cuda, has_saved_ctx, saved_ctx)
 
         declared_abi = binding.get("argument_abi")
         rank_args = list(kernel_args)
         counter_ptr: int | None = None
 
-        if is_coop:
+        if uses_grid_barrier:
             if isinstance(declared_abi, list):
                 expected_public = len(declared_abi)
                 if len(rank_args) == expected_public + 1:

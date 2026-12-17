@@ -144,6 +144,37 @@ Definition op_remote_writes_target (peer dst_off : nat) (op : coarse_op) : bool 
   | _ => false
   end.
 
+Definition op_remote_reads_target (peer off : nat) (op : coarse_op) : bool :=
+  match op with
+  | CRemoteCopy p po _ | CRemoteAdd p po _ _ => (p =? peer) && (po =? off)
+  | _ => false
+  end.
+
+Definition op_reads_payload (g owner off : nat) (op : coarse_op) : bool :=
+  match op with
+  | CLocalPhase reads _ _ _ => (g =? owner) && existsb (Nat.eqb off) reads
+  | CRemoteCopy p po _ => (p =? owner) && (po =? off)
+  | CRemoteAdd p po lo _ => ((p =? owner) && (po =? off)) || ((g =? owner) && (lo =? off))
+  | CRemoteWrite _ lo _ => (g =? owner) && (lo =? off)
+  | _ => false
+  end.
+
+Definition op_writes_payload (g owner off : nat) (op : coarse_op) : bool :=
+  match op with
+  | CLocalPhase _ writes _ _ => (g =? owner) && existsb (Nat.eqb off) writes
+  | CRemoteCopy _ _ dst_off => (g =? owner) && (dst_off =? off)
+  | CRemoteAdd _ _ _ dst_off => (g =? owner) && (dst_off =? off)
+  | CRemoteWrite p _ dst_off => (p =? owner) && (dst_off =? off)
+  | _ => false
+  end.
+
+Definition ops_payload_conflict (g1 : nat) (op1 : coarse_op)
+    (g2 : nat) (op2 : coarse_op) (owner off : nat) : Prop :=
+  (op_writes_payload g1 owner off op1 = true /\
+   (op_reads_payload g2 owner off op2 = true \/ op_writes_payload g2 owner off op2 = true)) \/
+  (op_reads_payload g1 owner off op1 = true /\
+   op_writes_payload g2 owner off op2 = true).
+
 (** ** 4. Coarse Sync-Point State Machine *)
 
 Record coarse_state : Type := mk_coarse_state {
@@ -326,6 +357,24 @@ Fixpoint no_touch_before_acquire (g off : nat) (sig_g : nat -> nat) (ops : list 
       op_touches_local_off off op = false /\ no_touch_before_acquire g off sig_g rest
   end.
 
+Fixpoint no_remote_read_before_acquire (g peer off : nat) (sig_g : nat -> nat)
+    (ops : list coarse_op) : Prop :=
+  match ops with
+  | [] => True
+  | CSysAcquire ScopeSys p ch ep :: rest =>
+      if (p =? g) && (sig_g ch <? ep) then True
+      else no_remote_read_before_acquire g peer off sig_g rest
+  | op :: rest =>
+      op_remote_reads_target peer off op = false /\
+      no_remote_read_before_acquire g peer off sig_g rest
+  end.
+
+Definition trace_cross_gpu_ordered (tr : list (nat * coarse_op)) (g1 g2 k1 k2 : nat) : Prop :=
+  exists k_rel k_acq ch ep_rel ep_acq,
+    k1 < k_rel /\ k_rel < k_acq /\ k_acq < k2 /\
+    nth_error tr k_rel = Some (g1, CSysRelease ScopeSys ch ep_rel) /\
+    nth_error tr k_acq = Some (g2, CSysAcquire ScopeSys g1 ch ep_acq).
+
 Record protocol_semantic_ok (P : mgpu_protocol) : Prop := mk_protocol_semantic_ok {
   ps_dims_ok :
     1 <= mp_world_size P /\ 1 <= mp_buf_slots P /\ 1 <= mp_num_channels P /\
@@ -359,5 +408,26 @@ Record protocol_semantic_ok (P : mgpu_protocol) : Prop := mk_protocol_semantic_o
       rem g = CRemoteWrite peer lo dst_off :: rest_g ->
       no_touch_before_acquire g dst_off (cs_sig st g) (rem peer) /\
       (forall q, q < mp_world_size P -> q <> g ->
-         Forall (fun op_q => op_remote_writes_target peer dst_off op_q = false) (rem q))
+         Forall (fun op_q => op_remote_writes_target peer dst_off op_q = false) (rem q));
+  ps_mixed_push_pull_drf_ra :
+    forall m0 tr st rem g peer peer_off op_g rest_g,
+      cprog_steps (mp_world_size P) (mp_buf_slots P)
+        (coarse_init m0, rem_init P) tr (st, rem) ->
+      g < mp_world_size P -> rem g = op_g :: rest_g ->
+      (op_remote_reads_target peer peer_off op_g = true ->
+       forall q, q < mp_world_size P -> q <> g ->
+         Forall (fun op_q => op_remote_writes_target peer peer_off op_q = false) (rem q)) /\
+      (op_remote_writes_target peer peer_off op_g = true ->
+       forall q, q < mp_world_size P -> q <> g ->
+         no_remote_read_before_acquire g peer peer_off (cs_sig st g) (rem q));
+  ps_cross_gpu_conflict_ordered :
+    forall m0 tr st rem k1 k2 g1 op1 g2 op2 owner off,
+      cprog_steps (mp_world_size P) (mp_buf_slots P)
+        (coarse_init m0, rem_init P) tr (st, rem) ->
+      k1 < k2 ->
+      nth_error tr k1 = Some (g1, op1) ->
+      nth_error tr k2 = Some (g2, op2) ->
+      g1 <> g2 ->
+      ops_payload_conflict g1 op1 g2 op2 owner off ->
+      trace_cross_gpu_ordered tr g1 g2 k1 k2
 }.

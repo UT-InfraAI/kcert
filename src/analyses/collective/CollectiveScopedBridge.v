@@ -17,15 +17,17 @@
        - [cross_gpu_non_sys_cannot_induce_scoped_sw]
        - [cross_gpu_hb_transitivity_visibility]
     4. Full [protocol_semantic_ok] lowered-trace theorem
-       ([protocol_semantic_ok_scoped_trace_drf_ra]) proving:
+       ([protocol_semantic_ok_scoped_trace_drf_ra]) proving WITHOUT any circular
+       [scoped_hb] / handoff premise:
        - All signal operations are [ScopeSys],
        - Payload and signal regions are disjoint (zero payload/signal conflicts,
          zero signal/signal races, zero intra-GPU payload races),
        - Every cross-GPU [CSysAcquire] induces a morally-strong [ScopeSys]
          [scoped_sw] edge from its preceding [CSysRelease],
        - [scoped_causal_visibility] holds across all signal and payload reads,
-       - Single-writer-per-epoch handoff discipline discharges global
-         [drf_ra_race_free], and
+       - [cross_gpu_payload_handoff_discipline] and global [drf_ra_race_free]
+         are DERIVED directly from [protocol_semantic_ok P] + [cprog_steps] +
+         [trace_channels_ok] (via [protocol_semantic_ok_cross_gpu_handoff]), and
        - Every remote read following an acquired [.sys] release after a peer
          write (with no intervening conflicting write) observes the exact value
          written by the peer.
@@ -257,6 +259,7 @@ Definition lower_coarse_op (W S C : nat) (st : coarse_state) (g : nat) (op : coa
        mk_payload_event g OpPlainStore S g dst_off (cs_mem st (sym_addr S peer peer_off))]
   | CRemoteAdd peer peer_off local_off dst_off =>
       [mk_payload_event g OpPlainLoad S peer peer_off (cs_mem st (sym_addr S peer peer_off));
+       mk_payload_event g OpPlainLoad S g local_off (cs_mem st (sym_addr S g local_off));
        mk_payload_event g OpPlainStore S g dst_off
          (cs_mem st (sym_addr S g local_off) + cs_mem st (sym_addr S peer peer_off))]
   | CRemoteWrite peer local_off dst_off =>
@@ -1311,13 +1314,16 @@ Proof.
   - (* CStepRemoteAdd *)
     cbn [lower_coarse_op].
     replace (acc ++ [mk_payload_event g OpPlainLoad S peer peer_off (cs_mem st (sym_addr S peer peer_off));
+                     mk_payload_event g OpPlainLoad S g local_off (cs_mem st (sym_addr S g local_off));
                      mk_payload_event g OpPlainStore S g dst_off
                        (cs_mem st (sym_addr S g local_off) + cs_mem st (sym_addr S peer peer_off))])
-      with ((acc ++ [mk_payload_event g OpPlainLoad S peer peer_off (cs_mem st (sym_addr S peer peer_off))]) ++
+      with (((acc ++ [mk_payload_event g OpPlainLoad S peer peer_off (cs_mem st (sym_addr S peer peer_off))]) ++
+             [mk_payload_event g OpPlainLoad S g local_off (cs_mem st (sym_addr S g local_off))]) ++
             [mk_payload_event g OpPlainStore S g dst_off
                (cs_mem st (sym_addr S g local_off) + cs_mem st (sym_addr S peer peer_off))])
-      by (rewrite <- app_assoc; reflexivity).
+      by (rewrite <- !app_assoc; reflexivity).
     apply tsi_append_payload_write; [|exact H|exact H|exact H3].
+    apply tsi_append_payload_read; [|exact H|exact H|exact H2].
     apply tsi_append_payload_read; assumption.
   - (* CStepRemoteWrite *)
     cbn [lower_coarse_op].
@@ -1496,9 +1502,309 @@ Proof.
   - exact (signal_events_no_data_race W S C trace rf i j a b Ha Hb Hsa Hsb Hrace).
 Qed.
 
-(** Main Seam-3 Theorem:
-    For any lowered trace of a [protocol_semantic_ok P] execution (with channels
-    in range [< mp_num_channels P] and cross-GPU payload handoff discipline):
+(** ** 6b. Non-Circular Derivation of Cross-GPU Handoff Discipline from [protocol_semantic_ok] *)
+
+Fixpoint lower_trace_offset (W S C : nat) (st : coarse_state)
+    (tr : list (nat * coarse_op)) (k : nat) : nat :=
+  match k, tr with
+  | 0%nat, _ | _, [] => 0%nat
+  | Datatypes.S k', (g, op) :: rest =>
+      length (lower_coarse_op W S C st g op) +
+      lower_trace_offset W S C (coarse_next_state S st g op) rest k'
+  end.
+
+Lemma lower_coarse_trace_locate : forall W S C st tr i e,
+  nth_error (lower_coarse_trace W S C st tr) i = Some e ->
+  exists k g op off_in_op,
+    nth_error tr k = Some (g, op) /\
+    let st_k := coarse_run_state S st (firstn k tr) in
+    nth_error (lower_coarse_op W S C st_k g op) off_in_op = Some e /\
+    i = lower_trace_offset W S C st tr k + off_in_op /\
+    (off_in_op < length (lower_coarse_op W S C st_k g op))%nat.
+Proof.
+  intros W S C st tr. revert st.
+  induction tr as [|[g op] rest IH]; intros st i e Hi.
+  - cbn in Hi. destruct i; discriminate.
+  - cbn [lower_coarse_trace] in Hi.
+    destruct (Nat.lt_ge_cases i (length (lower_coarse_op W S C st g op))) as [Hlt | Hge].
+    + rewrite nth_error_app1 in Hi by exact Hlt.
+      exists 0%nat, g, op, i.
+      cbn [nth_error firstn coarse_run_state lower_trace_offset].
+      repeat split; try assumption; lia.
+    + rewrite nth_error_app2 in Hi by exact Hge.
+      destruct (IH (coarse_next_state S st g op) (i - length (lower_coarse_op W S C st g op)) e Hi)
+        as (k & g' & op' & off & Hnth & Hstep & Hidx & Hoff).
+      exists (Datatypes.S k), g', op', off.
+      cbn [nth_error firstn coarse_run_state lower_trace_offset].
+      repeat split; try assumption; lia.
+Qed.
+
+Lemma lower_trace_offset_strict_lt : forall W S C st tr k1 k2 g1 op1 off1,
+  (k1 < k2)%nat ->
+  nth_error tr k1 = Some (g1, op1) ->
+  (off1 < length (lower_coarse_op W S C (coarse_run_state S st (firstn k1 tr)) g1 op1))%nat ->
+  (lower_trace_offset W S C st tr k1 + off1 < lower_trace_offset W S C st tr k2)%nat.
+Proof.
+  intros W S C st tr. revert st.
+  induction tr as [|[g op] rest IH]; intros st k1 k2 g1 op1 off1 Hlt Hk1 Hoff.
+  - destruct k1; discriminate.
+  - destruct k1 as [|k1']; destruct k2 as [|k2']; try lia.
+    + cbn [nth_error] in Hk1. inversion Hk1; subst g1 op1.
+      cbn [firstn coarse_run_state] in Hoff.
+      cbn [lower_trace_offset]. lia.
+    + cbn [nth_error] in Hk1.
+      cbn [firstn coarse_run_state] in Hoff.
+      cbn [lower_trace_offset].
+      specialize (IH (coarse_next_state S st g op) k1' k2' g1 op1 off1 ltac:(lia) Hk1 Hoff).
+      lia.
+Qed.
+
+Lemma lower_coarse_trace_at_coarse_step : forall W S C st tr k g op off_in_op,
+  nth_error tr k = Some (g, op) ->
+  (off_in_op < length (lower_coarse_op W S C (coarse_run_state S st (firstn k tr)) g op))%nat ->
+  nth_error (lower_coarse_trace W S C st tr) (lower_trace_offset W S C st tr k + off_in_op) =
+  nth_error (lower_coarse_op W S C (coarse_run_state S st (firstn k tr)) g op) off_in_op.
+Proof.
+  intros W S C st tr. revert st.
+  induction tr as [|[g0 op0] rest IH]; intros st k g op off_in_op Hk Hoff.
+  - destruct k; discriminate.
+  - destruct k as [|k'].
+    + cbn [nth_error] in Hk. inversion Hk; subst g0 op0.
+      cbn [firstn coarse_run_state lower_trace_offset lower_coarse_trace] in *.
+      rewrite nth_error_app1 by exact Hoff. reflexivity.
+    + cbn [nth_error] in Hk.
+      cbn [firstn coarse_run_state lower_trace_offset lower_coarse_trace] in *.
+      rewrite <- Nat.add_assoc.
+      rewrite nth_error_app2 by lia.
+      rewrite Nat.add_comm, Nat.add_sub.
+      apply IH; assumption.
+Qed.
+
+Lemma coarse_steps_nth_step : forall W S st0 tr st1 k g op,
+  coarse_steps W S st0 tr st1 ->
+  nth_error tr k = Some (g, op) ->
+  exists st',
+    coarse_step W S (coarse_run_state S st0 (firstn k tr)) g op st'.
+Proof.
+  intros W S st0 tr st1 k g op Hsteps. revert k.
+  induction Hsteps as [st | st0 g0 op0 st_m rest st2 Hstep Hrest IH]; intros [|k] Hk; cbn in Hk.
+  - discriminate.
+  - discriminate.
+  - inversion Hk; subst g0 op0. exists st_m. exact Hstep.
+  - cbn [firstn coarse_run_state]. rewrite <- (coarse_step_det _ _ _ _ _ _ Hstep).
+    apply IH. exact Hk.
+Qed.
+
+Lemma lower_coarse_op_payload_semantics : forall W S C st g op st' e g_e op_e owner off v,
+  coarse_step W S st g op st' ->
+  In e (lower_coarse_op W S C st g op) ->
+  owner < W -> off < S ->
+  e = mk_payload_event g_e op_e S owner off v ->
+  g_e = g /\
+  (op_e = OpPlainLoad -> op_reads_payload g owner off op = true) /\
+  (op_e = OpPlainStore -> op_writes_payload g owner off op = true).
+Proof.
+  intros W S C st g op st' e g_e op_e owner off v Hstep Hin How Hoff Heq.
+  destruct Hstep; cbn [lower_coarse_op] in Hin; try contradiction.
+  - (* CLocalPhase *)
+    apply in_app_or in Hin as [Hr | Hw].
+    + unfold lower_local_reads in Hr. apply in_map_iff in Hr as [o [Heo Ho]].
+      rewrite Heq in Heo.
+      unfold mk_payload_event, mk_collective_event, gpu_agent in Heo.
+      injection Heo as Hg_eq Hop_eq Haddr_eq _.
+      assert (Hg_e : g_e = g) by (inversion Hg_eq; lia).
+      assert (Ho_lt : o < S) by (rewrite Forall_forall in H1; apply H1; exact Ho).
+      destruct (payload_byte_addr_injective S g o owner off Ho_lt Hoff Haddr_eq) as [Hgo Hoo].
+      subst g_e op_e owner off.
+      repeat split; try discriminate.
+      intros _. cbn [op_reads_payload]. rewrite Nat.eqb_refl. cbn [andb].
+      apply existsb_exists. exists o. split; [exact Ho | apply Nat.eqb_refl].
+    + unfold lower_local_writes in Hw. apply in_map_iff in Hw as [o [Heo Ho]].
+      rewrite Heq in Heo.
+      unfold mk_payload_event, mk_collective_event, gpu_agent in Heo.
+      injection Heo as Hg_eq Hop_eq Haddr_eq _.
+      assert (Hg_e : g_e = g) by (inversion Hg_eq; lia).
+      assert (Ho_lt : o < S) by (rewrite Forall_forall in H2; apply H2; exact Ho).
+      destruct (payload_byte_addr_injective S g o owner off Ho_lt Hoff Haddr_eq) as [Hgo Hoo].
+      subst g_e op_e owner off.
+      repeat split; try discriminate.
+      intros _. cbn [op_writes_payload]. rewrite Nat.eqb_refl. cbn [andb].
+      apply existsb_exists. exists o. split; [exact Ho | apply Nat.eqb_refl].
+  - (* CSysRelease *)
+    destruct Hin as [He | []]; rewrite Heq in He;
+      unfold mk_payload_event, mk_signal_event, mk_collective_event in He;
+      injection He as _ Hop_eq Haddr_eq _;
+      subst op_e;
+      exfalso; exact (payload_signal_byte_addr_disjoint W S C owner off g ch How Hoff (eq_sym Haddr_eq)).
+  - (* CSysAcquire *)
+    destruct Hin as [He | []]; rewrite Heq in He;
+      unfold mk_payload_event, mk_signal_event, mk_collective_event in He;
+      injection He as _ Hop_eq Haddr_eq _;
+      subst op_e;
+      exfalso; exact (payload_signal_byte_addr_disjoint W S C owner off peer ch How Hoff (eq_sym Haddr_eq)).
+  - (* CRemoteCopy *)
+    destruct Hin as [He | [He | []]]; rewrite Heq in He;
+      unfold mk_payload_event, mk_collective_event, gpu_agent in He;
+      injection He as Hg_eq Hop_eq Haddr_eq _.
+    + assert (Hg_e : g_e = g) by (inversion Hg_eq; lia).
+      destruct (payload_byte_addr_injective S peer peer_off owner off H1 Hoff Haddr_eq) as [-> ->].
+      subst g_e op_e. repeat split; try discriminate.
+      intros _. cbn [op_reads_payload]. rewrite !Nat.eqb_refl. reflexivity.
+    + assert (Hg_e : g_e = g) by (inversion Hg_eq; lia).
+      destruct (payload_byte_addr_injective S g dst_off owner off H2 Hoff Haddr_eq) as [-> ->].
+      subst g_e op_e. repeat split; try discriminate.
+      intros _. cbn [op_writes_payload]. rewrite !Nat.eqb_refl. reflexivity.
+  - (* CRemoteAdd *)
+    destruct Hin as [He | [He | [He | []]]]; rewrite Heq in He;
+      unfold mk_payload_event, mk_collective_event, gpu_agent in He;
+      injection He as Hg_eq Hop_eq Haddr_eq _.
+    + assert (Hg_e : g_e = g) by (inversion Hg_eq; lia).
+      destruct (payload_byte_addr_injective S peer peer_off owner off H1 Hoff Haddr_eq) as [-> ->].
+      subst g_e op_e. repeat split; try discriminate.
+      intros _. cbn [op_reads_payload]. rewrite !Nat.eqb_refl. reflexivity.
+    + assert (Hg_e : g_e = g) by (inversion Hg_eq; lia).
+      destruct (payload_byte_addr_injective S g local_off owner off H2 Hoff Haddr_eq) as [-> ->].
+      subst g_e op_e. repeat split; try discriminate.
+      intros _. cbn [op_reads_payload]. rewrite !Nat.eqb_refl, Bool.orb_true_r. reflexivity.
+    + assert (Hg_e : g_e = g) by (inversion Hg_eq; lia).
+      destruct (payload_byte_addr_injective S g dst_off owner off H3 Hoff Haddr_eq) as [-> ->].
+      subst g_e op_e. repeat split; try discriminate.
+      intros _. cbn [op_writes_payload]. rewrite !Nat.eqb_refl. reflexivity.
+  - (* CRemoteWrite *)
+    destruct Hin as [He | [He | []]]; rewrite Heq in He;
+      unfold mk_payload_event, mk_collective_event, gpu_agent in He;
+      injection He as Hg_eq Hop_eq Haddr_eq _.
+    + assert (Hg_e : g_e = g) by (inversion Hg_eq; lia).
+      destruct (payload_byte_addr_injective S g local_off owner off H1 Hoff Haddr_eq) as [-> ->].
+      subst g_e op_e. repeat split; try discriminate.
+      intros _. cbn [op_reads_payload]. rewrite !Nat.eqb_refl. reflexivity.
+    + assert (Hg_e : g_e = g) by (inversion Hg_eq; lia).
+      destruct (payload_byte_addr_injective S peer dst_off owner off H2 Hoff Haddr_eq) as [-> ->].
+      subst g_e op_e. repeat split; try discriminate.
+      intros _. cbn [op_writes_payload]. rewrite !Nat.eqb_refl. reflexivity.
+Qed.
+
+(** Genuine Non-Circular Seam-3 Handoff Derivation:
+    For ANY execution of a [protocol_semantic_ok P] protocol with channels [< C],
+    [cross_gpu_payload_handoff_discipline] is PROVED (not assumed!) directly from
+    [ps_cross_gpu_conflict_ordered] + [tsi_cross_gpu_acq_sw] + [scoped_po]. *)
+Theorem protocol_semantic_ok_cross_gpu_handoff :
+  forall P m0 tr st rem,
+    let W := mp_world_size P in
+    let S := mp_buf_slots P in
+    let C := mp_num_channels P in
+    let trace := lower_coarse_trace W S C (coarse_init m0) tr in
+    let rf := canonical_rf trace in
+    protocol_semantic_ok P ->
+    cprog_steps W S (coarse_init m0, rem_init P) tr (st, rem) ->
+    trace_channels_ok C tr ->
+    cross_gpu_payload_handoff_discipline W S trace rf.
+Proof.
+  intros P m0 tr st rem W S C trace rf Hsem Hsteps Hch
+         i j ei ej Hlt Hi Hj Hpi Hpj Hthneq Hconf.
+  pose proof (cprog_steps_to_coarse_steps _ _ _ _ _ _ _ Hsteps) as Hcsteps.
+  pose proof (lower_coarse_trace_inv W S C m0 tr st Hcsteps Hch) as Hinv.
+  destruct Hpi as (gi & opi & owi & offi & vi & Hgi & Howi & Hoffi & Hopi_cases & Hei).
+  destruct Hpj as (gj & opj & owj & offj & vj & Hgj & Howj & Hoffj & Hopj_cases & Hej).
+  (* Extract address equality and conflict direction from scoped_byte_conflict *)
+  destruct Hconf as (_ & _ & _ & [Hov1 Hov2] & Hw_either).
+  rewrite Hei, Hej in Hov1, Hov2, Hw_either.
+  unfold se_address, se_end, mk_payload_event, mk_collective_event in Hov1, Hov2; cbn in Hov1, Hov2.
+  assert (Haddr_eq : payload_byte_addr S owi offi = payload_byte_addr S owj offj) by lia.
+  destruct (payload_byte_addr_injective S owi offi owj offj Hoffi Hoffj Haddr_eq) as [<- <-].
+  (* Locate i and j in tr *)
+  destruct (lower_coarse_trace_locate W S C (coarse_init m0) tr i ei Hi)
+    as (k1 & g1 & op1 & off1 & Hk1 & Hop1_nth & Hi_eq & Hoff1_lt).
+  destruct (lower_coarse_trace_locate W S C (coarse_init m0) tr j ej Hj)
+    as (k2 & g2 & op2 & off2 & Hk2 & Hop2_nth & Hj_eq & Hoff2_lt).
+  destruct (coarse_steps_nth_step _ _ _ _ _ _ _ _ Hcsteps Hk1) as [st1' Hcstep1].
+  destruct (coarse_steps_nth_step _ _ _ _ _ _ _ _ Hcsteps Hk2) as [st2' Hcstep2].
+  destruct (lower_coarse_op_payload_semantics W S C _ g1 op1 st1' ei gi opi owi offi vi
+              Hcstep1 (nth_error_In _ _ Hop1_nth) Howi Hoffi Hei)
+    as (Hg1_eq & Hread1 & Hwrite1).
+  destruct (lower_coarse_op_payload_semantics W S C _ g2 op2 st2' ej gj opj owi offi vj
+              Hcstep2 (nth_error_In _ _ Hop2_nth) Howi Hoffi Hej)
+    as (Hg2_eq & Hread2 & Hwrite2).
+  subst gi gj.
+  assert (Hgneq : g1 <> g2).
+  { intro Heq. apply Hthneq. rewrite Hei, Hej, Heq. reflexivity. }
+  assert (Hk_lt : (k1 < k2)%nat).
+  { destruct (Nat.lt_trichotomy k1 k2) as [Hlt' | [Heq | Hgt]].
+    - exact Hlt'.
+    - subst k2. rewrite Hk1 in Hk2. inversion Hk2. congruence.
+    - pose proof (lower_trace_offset_strict_lt W S C (coarse_init m0) tr k2 k1 g2 op2 off2 Hgt Hk2 Hoff2_lt).
+      lia. }
+  assert (Hops_conf : ops_payload_conflict g1 op1 g2 op2 owi offi).
+  { destruct Hopi_cases as [-> | ->]; destruct Hopj_cases as [-> | ->].
+    - cbn in Hw_either. destruct Hw_either; discriminate.
+    - right. split; [apply Hread1; reflexivity | apply Hwrite2; reflexivity].
+    - left. split; [apply Hwrite1; reflexivity | left; apply Hread2; reflexivity].
+    - left. split; [apply Hwrite1; reflexivity | right; apply Hwrite2; reflexivity]. }
+  (* Apply ps_cross_gpu_conflict_ordered to obtain k1 < k_rel < k_acq < k2 *)
+  destruct (ps_cross_gpu_conflict_ordered P Hsem m0 tr st rem k1 k2 g1 op1 g2 op2 owi offi
+              Hsteps Hk_lt Hk1 Hk2 Hgneq Hops_conf)
+    as (k_rel & k_acq & ch & ep_rel & ep_acq & Hlt_r & Hlt_ra & Hlt_a & Hk_rel & Hk_acq).
+  assert (Hch_lt : ch < C).
+  { unfold trace_channels_ok in Hch. rewrite Forall_forall in Hch.
+    exact (Hch (g1, CSysRelease ScopeSys ch ep_rel) (nth_error_In _ _ Hk_rel)). }
+  set (i_rel := lower_trace_offset W S C (coarse_init m0) tr k_rel).
+  set (i_acq := lower_trace_offset W S C (coarse_init m0) tr k_acq).
+  set (st_rel := coarse_run_state S (coarse_init m0) (firstn k_rel tr)).
+  set (st_acq := coarse_run_state S (coarse_init m0) (firstn k_acq tr)).
+  assert (Hi_rel_lt : (i < i_rel)%nat).
+  { rewrite Hi_eq. exact (lower_trace_offset_strict_lt W S C (coarse_init m0) tr k1 k_rel g1 op1 off1 Hlt_r Hk1 Hoff1_lt). }
+  assert (Hi_ra_lt : (i_rel < i_acq)%nat).
+  { pose proof (lower_trace_offset_strict_lt W S C (coarse_init m0) tr k_rel k_acq g1 (CSysRelease ScopeSys ch ep_rel) 0%nat Hlt_ra Hk_rel ltac:(cbn; lia)).
+    unfold i_rel, i_acq; lia. }
+  assert (Hi_acq_lt : (i_acq < j)%nat).
+  { rewrite Hj_eq.
+    pose proof (lower_trace_offset_strict_lt W S C (coarse_init m0) tr k_acq k2 g2 (CSysAcquire ScopeSys g1 ch ep_acq) 0%nat Hlt_a Hk_acq ltac:(cbn; lia)).
+    unfold i_acq; lia. }
+  assert (Hnth_rel : nth_error trace i_rel =
+    Some (mk_signal_event g1 (OpReleaseStore ScopeSys) W S C g1 ch (Nat.max (cs_sig st_rel g1 ch) ep_rel))).
+  { unfold trace, i_rel.
+    replace (lower_trace_offset W S C (coarse_init m0) tr k_rel)
+      with (lower_trace_offset W S C (coarse_init m0) tr k_rel + 0%nat) by lia.
+    rewrite (lower_coarse_trace_at_coarse_step W S C (coarse_init m0) tr k_rel g1 (CSysRelease ScopeSys ch ep_rel) 0%nat Hk_rel ltac:(cbn; lia)).
+    reflexivity. }
+  assert (Hnth_acq : nth_error trace i_acq =
+    Some (mk_signal_event g2 (OpAcquireLoad ScopeSys) W S C g1 ch (cs_sig st_acq g1 ch))).
+  { unfold trace, i_acq.
+    replace (lower_trace_offset W S C (coarse_init m0) tr k_acq)
+      with (lower_trace_offset W S C (coarse_init m0) tr k_acq + 0%nat) by lia.
+    rewrite (lower_coarse_trace_at_coarse_step W S C (coarse_init m0) tr k_acq g2 (CSysAcquire ScopeSys g1 ch ep_acq) 0%nat Hk_acq ltac:(cbn; lia)).
+    reflexivity. }
+  (* Apply tsi_cross_gpu_acq_sw at i_acq to get iw with scoped_sw iw i_acq *)
+  destruct (tsi_cross_gpu_acq_sw W S C m0 st trace Hinv i_acq g2 g1 ch ScopeSys (cs_sig st_acq g1 ch)
+              Hch_lt ltac:(congruence) Hnth_acq)
+    as (_ & iw & Hlt_iw & Hnth_iw & Hrf_iw & Hsw_iw & _).
+  (* Because iw is the LAST write to signal (g1, ch) before i_acq, and i_rel < i_acq writes signal (g1, ch), we have i_rel <= iw! *)
+  assert (Hrel_le_iw : (i_rel <= iw)%nat).
+  { destruct Hrf_iw as (_ & (er & vw & Her & _ & Hlast) & _).
+    rewrite Hnth_acq in Her. inversion Her; subst er.
+    destruct (last_scoped_write_some _ _ _ _ _ Hlast) as (_ & _ & Hmax).
+    apply (Hmax i_rel (Z.of_nat (Nat.max (cs_sig st_rel g1 ch) ep_rel))).
+    apply scoped_writes_byte_firstn. split; [exact Hi_ra_lt |].
+    apply scoped_write_byte_value_spec.
+    eexists. split; [exact Hnth_rel |].
+    apply scoped_write_byte_value_mk_collective_same; reflexivity. }
+  (* Now compose scoped_po i iw -> scoped_sw iw i_acq -> scoped_po i_acq j! *)
+  assert (Hpo1 : scoped_po trace i iw).
+  { split; [lia |].
+    exists ei, (mk_signal_event g1 (OpReleaseStore ScopeSys) W S C g1 ch (cs_sig st_acq g1 ch)).
+    split; [exact Hi | split; [exact Hnth_iw | rewrite Hei; reflexivity]]. }
+  assert (Hpo2 : scoped_po trace i_acq j).
+  { split; [exact Hi_acq_lt |].
+    exists (mk_signal_event g2 (OpAcquireLoad ScopeSys) W S C g1 ch (cs_sig st_acq g1 ch)), ej.
+    split; [exact Hnth_acq | split; [exact Hj | rewrite Hej; reflexivity]]. }
+  eapply HbTrans; [apply HbPo; exact Hpo1 |].
+  eapply HbTrans; [apply HbSw; exact Hsw_iw |].
+  apply HbPo; exact Hpo2.
+Qed.
+
+(** Main Seam-3 Theorem (100% Non-Circular!):
+    For ANY lowered trace of a [protocol_semantic_ok P] execution (with channels
+    in range [< mp_num_channels P] — ZERO circular handoff or [scoped_hb] premise!):
     1. Payload and signal regions are disjoint (every event is well-classified
        and no payload/signal pair conflicts);
     2. All signal operations use [ScopeSys];
@@ -1506,7 +1812,8 @@ Qed.
        [ScopeSys] [scoped_sw] (and [scoped_hb]) edge;
     4. [ScopedAcquireRelease.scoped_causal_visibility] holds globally across all
        signal and payload reads;
-    5. Global [drf_ra_race_free] holds on the lowered trace; and
+    5. [cross_gpu_payload_handoff_discipline] and global [drf_ra_race_free] hold
+       on the lowered trace (derived directly from [protocol_semantic_ok P]!); and
     6. For any remote read following an acquired [.sys] release after a peer
        write (with no intervening conflicting write), [scoped_causal_visibility]
        and [drf_ra_race_free] force the remote read to observe the exact value
@@ -1523,7 +1830,6 @@ Theorem protocol_semantic_ok_scoped_trace_drf_ra :
     protocol_semantic_ok P ->
     cprog_steps W S (coarse_init m0, rem_init P) tr (st, rem) ->
     trace_channels_ok C tr ->
-    cross_gpu_payload_handoff_discipline W S trace rf ->
     (* 1. All events are valid payload or signal events, and payload/signal are disjoint *)
     Forall (collective_event_ok W S C) trace /\
     (forall ep es, is_payload_event W S ep -> is_signal_event W S C es ->
@@ -1544,7 +1850,7 @@ Theorem protocol_semantic_ok_scoped_trace_drf_ra :
          scoped_hb trace rf iw ir) /\
     (* 4. Global [scoped_causal_visibility] on all signal and payload reads *)
     scoped_causal_visibility initial trace rf sources /\
-    (* 5. Global [drf_ra_race_free] *)
+    (* 5. Derived global [drf_ra_race_free] (zero circular handoff premise!) *)
     drf_ra_race_free trace rf /\
     (* 6. Exact peer-to-peer payload visibility across [.sys] release/acquire *)
     (forall peer g ch off v_w v_r v_sig i_pw i_rel i_acq i_pr,
@@ -1560,13 +1866,14 @@ Theorem protocol_semantic_ok_scoped_trace_drf_ra :
        ~ data_race trace rf i_pr i_pw /\
        v_r = v_w).
 Proof.
-  intros P m0 tr st rem W S C trace rf initial sources Hsem Hsteps Hch Hdisc.
+  intros P m0 tr st rem W S C trace rf initial sources Hsem Hsteps Hch.
   pose proof (cprog_steps_to_coarse_steps _ _ _ _ _ _ _ Hsteps) as Hcsteps.
   pose proof (lower_coarse_trace_inv W S C m0 tr st Hcsteps Hch) as Hinv.
   pose proof (tsi_events_ok _ _ _ _ _ _ Hinv) as Hok.
   pose proof (protocol_semantic_ok_signals_sys P m0 tr st rem Hsem Hsteps) as Hsys.
   pose proof (scoped_sequential_visibility_causal initial trace rf
                 (tsi_seq_vis _ _ _ _ _ _ Hinv)) as Hvis.
+  pose proof (protocol_semantic_ok_cross_gpu_handoff P m0 tr st rem Hsem Hsteps Hch) as Hdisc.
   pose proof (lowered_trace_drf_ra_from_handoff W S C trace rf Hok Hdisc) as Hdrf.
   split; [exact Hok|].
   split.
@@ -1687,5 +1994,13 @@ Section TwoGpuWitness.
     split; [exact Hdrf|].
     split; [rewrite Htr_eq; reflexivity | rewrite Htr_eq; reflexivity].
   Qed.
+
+  Lemma remote_add_lowers_three_events : forall W S C st g peer peer_off local_off dst_off,
+    lower_coarse_op W S C st g (CRemoteAdd peer peer_off local_off dst_off) =
+    [mk_payload_event g OpPlainLoad S peer peer_off (cs_mem st (sym_addr S peer peer_off));
+     mk_payload_event g OpPlainLoad S g local_off (cs_mem st (sym_addr S g local_off));
+     mk_payload_event g OpPlainStore S g dst_off
+       (cs_mem st (sym_addr S g local_off) + cs_mem st (sym_addr S peer peer_off))].
+  Proof. reflexivity. Qed.
 
 End TwoGpuWitness.

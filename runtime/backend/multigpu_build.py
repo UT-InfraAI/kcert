@@ -225,6 +225,10 @@ def build_multigpu_emission(
     else:
         normalized_binding["smem_optin"] = bool(normalized_binding["smem_optin"])
     normalized_binding["cooperative"] = bool(normalized_binding.get("cooperative", False))
+    if "requires_coresidency" in normalized_binding:
+        normalized_binding["requires_coresidency"] = bool(
+            normalized_binding["requires_coresidency"]
+        )
 
     emission_digest = mlir_nvvm.sha256(emitted)
     provenance = dict(compiler_provenance)
@@ -448,6 +452,7 @@ def compile_certified_multigpu_kernel(
                 "block_dim",
                 "dynamic_smem_bytes",
                 "cooperative",
+                "requires_coresidency",
                 "smem_optin",
                 "target",
                 "numerical_contract",
@@ -504,8 +509,6 @@ def compile_certified_multigpu_kernel(
 
 
 __all__ = [
-    "DEFAULT_HOST_PINS",
-    "DEFAULT_HOST_TOOL_PATHS",
     "DEFAULT_PROFILE",
     "SCHEMA",
     "audit_sass_collective_hygiene",

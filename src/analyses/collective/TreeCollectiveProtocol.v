@@ -417,6 +417,25 @@ Proof.
     { apply tree_peer_writes_ordered; [lia |].
       unfold nat_upd2. rewrite !Nat.eqb_refl. cbn. lia. }
     rewrite Hdrf.
+    assert (Hmix : forallb (fun q =>
+      if q =? g then true
+      else peer_push_writes_ordered_before (Nat.lxor g (2 ^ start)) start
+             (nat_upd2 acq (Nat.lxor g (2 ^ start)) 0 (Nat.max (acq (Nat.lxor g (2 ^ start)) 0) (start + 1)) q)
+             (mp_prog (tree_allreduce_protocol k init_val) q)) (seq 0 (2 ^ k)) = true).
+    { apply forallb_forall. intros q Hq. apply in_seq in Hq.
+      destruct (Nat.eqb_spec q g); [reflexivity |].
+      rewrite tree_mp_prog by lia.
+      apply peer_push_writes_ordered_before_no_writes.
+      unfold tree_prog, tree_exit_tail.
+      repeat (apply Forall_app; split);
+        try (apply Forall_map, Forall_forall; intros; reflexivity);
+        try repeat constructor.
+      apply Forall_forall. intros op Hin.
+      apply in_concat in Hin as [blk [Hblk Hop]].
+      apply in_map_iff in Hblk as [s0 [<- _]].
+      unfold tree_round_ops in Hop. cbn [In] in Hop.
+      intuition (subst; reflexivity). }
+    rewrite Hmix.
     assert (Hbr : existsb
       (fun '(ch, ep) => has_acquire_before_exit g ch ep (tree_prog k init_val (Nat.lxor g (2 ^ start))))
       (suffix_releases

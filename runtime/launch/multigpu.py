@@ -77,6 +77,9 @@ def _bind(cuda: Any) -> None:
     cuda.cuDeviceGetP2PAttribute.restype = ctypes.c_int
     cuda.cuCtxSetCurrent.argtypes = [ctypes.c_void_p]
     cuda.cuCtxSetCurrent.restype = ctypes.c_int
+    if hasattr(cuda, "cuCtxGetCurrent"):
+        cuda.cuCtxGetCurrent.argtypes = [ctypes.POINTER(ctypes.c_void_p)]
+        cuda.cuCtxGetCurrent.restype = ctypes.c_int
     cuda.cuCtxGetDevice.argtypes = [ctypes.POINTER(ctypes.c_int)]
     cuda.cuCtxGetDevice.restype = ctypes.c_int
     cuda.cuOccupancyMaxActiveBlocksPerMultiprocessor.argtypes = [
@@ -109,6 +112,25 @@ def _bind(cuda: Any) -> None:
     ]
     cuda.cuMemsetD32Async.restype = ctypes.c_int
     cuda._kdsl_multigpu_bound = True
+
+
+def _save_current_context(cuda: Any) -> tuple[bool, ctypes.c_void_p | None]:
+    """Capture the caller's active CUcontext if ``cuCtxGetCurrent`` is available."""
+    if not hasattr(cuda, "cuCtxGetCurrent"):
+        return False, None
+    prev = ctypes.c_void_p()
+    res = cuda.cuCtxGetCurrent(ctypes.byref(prev))
+    if res != 0:
+        return False, None
+    return True, prev
+
+
+def _restore_current_context(
+    cuda: Any, has_saved: bool, saved_ctx: ctypes.c_void_p | None
+) -> None:
+    """Restore a previously saved CUcontext (no-op if none was captured)."""
+    if has_saved and saved_ctx is not None:
+        cuda.cuCtxSetCurrent(saved_ctx)
 
 
 def load_cuda_driver(library_name: str = "libcuda.so.1") -> ctypes.CDLL:
@@ -516,30 +538,36 @@ class SignalEpochManager:
                     f"{SIGNAL_ALIGNMENT}-byte aligned"
                 )
 
-        # Phase 1: wait for all in-flight kernels across every rank to finish.
-        for rank in range(self.world_size):
-            if contexts is not None:
-                _check(cuda.cuCtxSetCurrent(contexts[rank]), f"cuCtxSetCurrent(rank={rank})")
-            _check(cuda.cuStreamSynchronize(streams[rank]), f"cuStreamSynchronize(rank={rank})")
+        has_saved, saved_ctx = (
+            _save_current_context(cuda) if contexts is not None else (False, None)
+        )
+        try:
+            # Phase 1: wait for all in-flight kernels across every rank to finish.
+            for rank in range(self.world_size):
+                if contexts is not None:
+                    _check(cuda.cuCtxSetCurrent(contexts[rank]), f"cuCtxSetCurrent(rank={rank})")
+                _check(cuda.cuStreamSynchronize(streams[rank]), f"cuStreamSynchronize(rank={rank})")
 
-        # Phase 2: zero every rank's signal buffer asynchronously on its stream.
-        words = signal_bytes // 4
-        for rank in range(self.world_size):
-            if contexts is not None:
-                _check(cuda.cuCtxSetCurrent(contexts[rank]), f"cuCtxSetCurrent(rank={rank})")
-            _check(
-                cuda.cuMemsetD32Async(int(signal_bases[rank]), 0, words, streams[rank]),
-                f"cuMemsetD32Async(rank={rank})",
-            )
+            # Phase 2: zero every rank's signal buffer asynchronously on its stream.
+            words = signal_bytes // 4
+            for rank in range(self.world_size):
+                if contexts is not None:
+                    _check(cuda.cuCtxSetCurrent(contexts[rank]), f"cuCtxSetCurrent(rank={rank})")
+                _check(
+                    cuda.cuMemsetD32Async(int(signal_bases[rank]), 0, words, streams[rank]),
+                    f"cuMemsetD32Async(rank={rank})",
+                )
 
-        # Phase 3: ensure all memsets complete before any rank begins launch 0.
-        for rank in range(self.world_size):
-            if contexts is not None:
-                _check(cuda.cuCtxSetCurrent(contexts[rank]), f"cuCtxSetCurrent(rank={rank})")
-            _check(
-                cuda.cuStreamSynchronize(streams[rank]),
-                f"cuStreamSynchronize post-zero(rank={rank})",
-            )
+            # Phase 3: ensure all memsets complete before any rank begins launch 0.
+            for rank in range(self.world_size):
+                if contexts is not None:
+                    _check(cuda.cuCtxSetCurrent(contexts[rank]), f"cuCtxSetCurrent(rank={rank})")
+                _check(
+                    cuda.cuStreamSynchronize(streams[rank]),
+                    f"cuStreamSynchronize post-zero(rank={rank})",
+                )
+        finally:
+            _restore_current_context(cuda, has_saved, saved_ctx)
 
         self.launch_gen = 0
         for g in range(self.world_size):
@@ -562,45 +590,49 @@ def check_per_device_cooperative_capacity(
     except CooperativePlanRejected as exc:
         raise MultiGpuPlanRejected(str(exc)) from exc
 
-    if context is not None:
-        _check(cuda.cuCtxSetCurrent(context), f"cuCtxSetCurrent(device={device_id})")
+    has_saved, saved_ctx = _save_current_context(cuda) if context is not None else (False, None)
+    try:
+        if context is not None:
+            _check(cuda.cuCtxSetCurrent(context), f"cuCtxSetCurrent(device={device_id})")
 
-    coop_supported = query_device_attribute(cuda, CU_DEVICE_ATTRIBUTE_COOPERATIVE_LAUNCH, device_id)
-    if coop_supported != 1:
-        raise MultiGpuPlanRejected(
-            f"multigpu: device {device_id} does not support cooperative launch"
+        coop_supported = query_device_attribute(cuda, CU_DEVICE_ATTRIBUTE_COOPERATIVE_LAUNCH, device_id)
+        if coop_supported != 1:
+            raise MultiGpuPlanRejected(
+                f"multigpu: device {device_id} does not support cooperative launch"
+            )
+
+        sm_count = query_device_attribute(cuda, CU_DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT, device_id)
+        if sm_count <= 0:
+            raise MultiGpuPlanRejected(
+                f"multigpu: device {device_id} reported invalid SM count {sm_count}"
+            )
+
+        block_dim = binding["block_dim"]
+        threads = int(block_dim[0]) * int(block_dim[1]) * int(block_dim[2])
+        dynamic_smem = int(binding.get("dynamic_smem_bytes", 0))
+
+        per_sm = ctypes.c_int()
+        _check(
+            cuda.cuOccupancyMaxActiveBlocksPerMultiprocessor(
+                ctypes.byref(per_sm), function, threads, dynamic_smem
+            ),
+            f"cuOccupancyMaxActiveBlocksPerMultiprocessor(device={device_id})",
         )
-
-    sm_count = query_device_attribute(cuda, CU_DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT, device_id)
-    if sm_count <= 0:
-        raise MultiGpuPlanRejected(
-            f"multigpu: device {device_id} reported invalid SM count {sm_count}"
-        )
-
-    block_dim = binding["block_dim"]
-    threads = int(block_dim[0]) * int(block_dim[1]) * int(block_dim[2])
-    dynamic_smem = int(binding.get("dynamic_smem_bytes", 0))
-
-    per_sm = ctypes.c_int()
-    _check(
-        cuda.cuOccupancyMaxActiveBlocksPerMultiprocessor(
-            ctypes.byref(per_sm), function, threads, dynamic_smem
-        ),
-        f"cuOccupancyMaxActiveBlocksPerMultiprocessor(device={device_id})",
-    )
-    capacity = int(per_sm.value) * sm_count
-    if blocks > capacity:
-        raise MultiGpuPlanRejected(
-            f"multigpu: device {device_id} cooperative grid {blocks} exceeds "
-            f"{per_sm.value} blocks/SM x {sm_count} SMs = {capacity}"
-        )
-    return {
-        "device_id": int(device_id),
-        "grid_blocks": blocks,
-        "blocks_per_sm": int(per_sm.value),
-        "multiprocessors": sm_count,
-        "co_resident_capacity": capacity,
-    }
+        capacity = int(per_sm.value) * sm_count
+        if blocks > capacity:
+            raise MultiGpuPlanRejected(
+                f"multigpu: device {device_id} cooperative grid {blocks} exceeds "
+                f"{per_sm.value} blocks/SM x {sm_count} SMs = {capacity}"
+            )
+        return {
+            "device_id": int(device_id),
+            "grid_blocks": blocks,
+            "blocks_per_sm": int(per_sm.value),
+            "multiprocessors": sm_count,
+            "co_resident_capacity": capacity,
+        }
+    finally:
+        _restore_current_context(cuda, has_saved, saved_ctx)
 
 
 def launch_multigpu_cooperative(
@@ -668,37 +700,43 @@ def launch_multigpu_cooperative(
         occupancy_reports.append(occ)
 
     def _enqueue_and_optionally_sync() -> None:
-        for rank in range(w):
-            if contexts is not None:
-                _check(cuda.cuCtxSetCurrent(contexts[rank]), f"cuCtxSetCurrent(rank={rank})")
-            b = bindings[rank]
-            res = cuda.cuLaunchCooperativeKernel(
-                functions[rank],
-                int(b["grid_dim"][0]),
-                int(b["grid_dim"][1]),
-                int(b["grid_dim"][2]),
-                int(b["block_dim"][0]),
-                int(b["block_dim"][1]),
-                int(b["block_dim"][2]),
-                int(b.get("dynamic_smem_bytes", 0)),
-                streams[rank],
-                parameters_per_rank[rank],
-            )
-            if res == CUDA_ERROR_COOPERATIVE_LAUNCH_TOO_LARGE:
-                raise MultiGpuPlanRejected(
-                    f"multigpu: rank {rank} (device {devices[rank]}) refused cooperative launch "
-                    f"(CUDA_ERROR_COOPERATIVE_LAUNCH_TOO_LARGE)"
-                )
-            _check(res, f"cuLaunchCooperativeKernel(rank={rank})")
-
-        if synchronize:
+        has_saved, saved_ctx = (
+            _save_current_context(cuda) if contexts is not None else (False, None)
+        )
+        try:
             for rank in range(w):
                 if contexts is not None:
                     _check(cuda.cuCtxSetCurrent(contexts[rank]), f"cuCtxSetCurrent(rank={rank})")
-                _check(
-                    cuda.cuStreamSynchronize(streams[rank]),
-                    f"cuStreamSynchronize(rank={rank})",
+                b = bindings[rank]
+                res = cuda.cuLaunchCooperativeKernel(
+                    functions[rank],
+                    int(b["grid_dim"][0]),
+                    int(b["grid_dim"][1]),
+                    int(b["grid_dim"][2]),
+                    int(b["block_dim"][0]),
+                    int(b["block_dim"][1]),
+                    int(b["block_dim"][2]),
+                    int(b.get("dynamic_smem_bytes", 0)),
+                    streams[rank],
+                    parameters_per_rank[rank],
                 )
+                if res == CUDA_ERROR_COOPERATIVE_LAUNCH_TOO_LARGE:
+                    raise MultiGpuPlanRejected(
+                        f"multigpu: rank {rank} (device {devices[rank]}) refused cooperative launch "
+                        f"(CUDA_ERROR_COOPERATIVE_LAUNCH_TOO_LARGE)"
+                    )
+                _check(res, f"cuLaunchCooperativeKernel(rank={rank})")
+
+            if synchronize:
+                for rank in range(w):
+                    if contexts is not None:
+                        _check(cuda.cuCtxSetCurrent(contexts[rank]), f"cuCtxSetCurrent(rank={rank})")
+                    _check(
+                        cuda.cuStreamSynchronize(streams[rank]),
+                        f"cuStreamSynchronize(rank={rank})",
+                    )
+        finally:
+            _restore_current_context(cuda, has_saved, saved_ctx)
 
     if synchronize:
         with LaunchWatchdog(watchdog_label, seconds=watchdog_seconds):

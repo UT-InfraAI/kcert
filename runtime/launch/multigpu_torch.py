@@ -12,6 +12,7 @@ from __future__ import annotations
 import ctypes
 from dataclasses import dataclass
 import hashlib
+import logging
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -35,6 +36,8 @@ from runtime.launch.multigpu import (
     check_per_device_cooperative_capacity,
     load_cuda_driver,
 )
+
+_LOGGER = logging.getLogger(__name__)
 
 # CUDA Driver API constants
 CUDA_SUCCESS = 0
@@ -172,6 +175,25 @@ def gemm_collective_error_bound(
 def _check_cuda(result: int, what: str) -> None:
     if result != CUDA_SUCCESS:
         raise RuntimeError(f"multigpu_torch: {what}: CUDA error code {result}")
+
+
+def _save_current_context(cuda: Any) -> tuple[bool, ctypes.c_void_p | None]:
+    """Capture the caller's active CUcontext if ``cuCtxGetCurrent`` is available."""
+    if not hasattr(cuda, "cuCtxGetCurrent"):
+        return False, None
+    prev = ctypes.c_void_p()
+    res = cuda.cuCtxGetCurrent(ctypes.byref(prev))
+    if res != CUDA_SUCCESS:
+        return False, None
+    return True, prev
+
+
+def _restore_current_context(
+    cuda: Any, has_saved: bool, saved_ctx: ctypes.c_void_p | None
+) -> None:
+    """Restore a previously saved CUcontext (no-op if unavailable)."""
+    if has_saved and saved_ctx is not None:
+        cuda.cuCtxSetCurrent(saved_ctx)
 
 
 def _bind_torch_driver(cuda: Any) -> None:
@@ -421,6 +443,11 @@ class MultiGpuWorkspace:
     validation_report: dict[str, Any]
     _signal_backings: list[Any]
     _counter_backings: list[Any]
+    closed: bool = False
+
+    def close(self) -> None:
+        """Mark this workspace closed so subsequent launches are rejected."""
+        self.closed = True
 
     @property
     def world_size(self) -> int:
@@ -532,7 +559,7 @@ class MultiGpuTorchContext:
                     if res not in (CUDA_SUCCESS, CUDA_ERROR_PEER_ACCESS_ALREADY_ENABLED):
                         _check_cuda(res, f"cuCtxEnablePeerAccess({src} -> {dst})")
 
-        self._kernel_cache: dict[tuple[Path, str], MultiGpuLoadedKernel] = {}
+        self._kernel_cache: dict[tuple[Path, str, int, int], MultiGpuLoadedKernel] = {}
         self._coop_capacity_checked: set[tuple[str, str, tuple[int, int, int], tuple[int, int, int], int]] = set()
         self._internal_grid_counters: list[Any] | None = None
         self._internal_counter_backings: list[Any] = []
@@ -593,7 +620,8 @@ class MultiGpuTorchContext:
         """Load a certified cubin onto every device in ``self.device_ids``."""
         th = _require_torch()
         resolved = Path(cubin_path).expanduser().resolve()
-        cache_key = (resolved, entry_point)
+        st = resolved.stat()
+        cache_key = (resolved, entry_point, st.st_mtime_ns, st.st_size)
         cached = self._kernel_cache.get(cache_key)
         if cached is not None and not cached.unloaded:
             if expected_sha256 is not None and cached.cubin_sha256 != expected_sha256:
@@ -801,8 +829,12 @@ class MultiGpuTorchContext:
         watchdog_seconds: float = 30.0,
         watchdog_label: str = "multigpu-torch-launch",
     ) -> None:
-        """Validate co-residency (when cooperative) and launch across all ``W`` GPUs."""
+        """Validate co-residency (when required) and launch across all ``W`` GPUs."""
         th = _require_torch()
+        if loaded.unloaded:
+            raise RuntimeError("Cannot launch unloaded MultiGpuLoadedKernel")
+        if workspace is not None and getattr(workspace, "closed", False):
+            raise RuntimeError("Cannot launch on closed MultiGpuWorkspace")
         w = len(self.device_ids)
         if len(kernel_args_per_rank) != w:
             raise ValueError(
@@ -818,133 +850,162 @@ class MultiGpuTorchContext:
         if len(grid_dim) != 3 or len(block_dim) != 3:
             raise ValueError("binding grid_dim and block_dim must each have 3 elements")
         dynamic_smem = int(binding.get("dynamic_smem_bytes", 0))
-        is_coop = bool(binding.get("cooperative", False))
+        uses_grid_barrier = bool(binding.get("cooperative", False))
+        needs_coresidency = bool(binding.get("requires_coresidency", uses_grid_barrier))
 
-        if dynamic_smem > 0:
-            loaded.ensure_dynamic_smem(dynamic_smem)
+        orig_dev = th.cuda.current_device()
+        has_saved_ctx, saved_ctx = _save_current_context(self.cuda)
+        try:
+            if dynamic_smem > 0:
+                loaded.ensure_dynamic_smem(dynamic_smem)
 
-        stream_ptrs = self._resolve_streams(streams)
+            stream_ptrs = self._resolve_streams(streams)
 
-        # Enforce per-device cooperative capacity on ALL ranks before enqueuing ANY rank.
-        # Cached per immutable (cubin_sha256, entry_point, grid_dim, block_dim, dynamic_smem)
-        # so back-to-back launches avoid redundant driver occupancy queries.
-        if is_coop:
-            cap_key = (loaded.cubin_sha256, loaded.entry_point, grid_dim, block_dim, dynamic_smem)
-            if cap_key not in self._coop_capacity_checked:
-                for dev in self.device_ids:
-                    th.cuda.set_device(dev)
-                    check_per_device_cooperative_capacity(
-                        self.cuda,
-                        dev,
-                        loaded.function_for(dev),
-                        binding,
-                        context=self.primary_contexts[dev],
-                    )
-                self._coop_capacity_checked.add(cap_key)
+            # Enforce per-device cooperative capacity on ALL ranks before enqueuing ANY rank.
+            # Cached per immutable (cubin_sha256, entry_point, grid_dim, block_dim, dynamic_smem)
+            # so back-to-back launches avoid redundant driver occupancy queries.
+            if needs_coresidency:
+                cap_key = (loaded.cubin_sha256, loaded.entry_point, grid_dim, block_dim, dynamic_smem)
+                if cap_key not in self._coop_capacity_checked:
+                    for dev in self.device_ids:
+                        th.cuda.set_device(dev)
+                        check_per_device_cooperative_capacity(
+                            self.cuda,
+                            dev,
+                            loaded.function_for(dev),
+                            binding,
+                            context=self.primary_contexts[dev],
+                        )
+                    self._coop_capacity_checked.add(cap_key)
 
-        # Pack per-rank arguments and identify per-rank cooperative grid-barrier counters.
-        declared_abi = binding.get("argument_abi")
-        packed_scalars: list[list[Any]] = []
-        packed_arrays: list[Any] = []
-        counter_ptrs: list[int | None] = []
+            # Pack per-rank arguments and identify per-rank cooperative grid-barrier counters.
+            declared_abi = binding.get("argument_abi")
+            packed_scalars: list[list[Any]] = []
+            packed_arrays: list[Any] = []
+            counter_ptrs: list[int | None] = []
 
-        for rank in range(w):
-            rank_args = list(kernel_args_per_rank[rank])
-            counter_ptr: int | None = None
+            for rank in range(w):
+                rank_args = list(kernel_args_per_rank[rank])
+                counter_ptr: int | None = None
 
-            if is_coop:
-                if isinstance(declared_abi, list):
-                    expected_public = len(declared_abi)
-                    if len(rank_args) == expected_public + 1:
-                        counter_ptr = int(rank_args[-1][1])
-                    elif len(rank_args) == expected_public:
+                if uses_grid_barrier:
+                    if isinstance(declared_abi, list):
+                        expected_public = len(declared_abi)
+                        if len(rank_args) == expected_public + 1:
+                            counter_ptr = int(rank_args[-1][1])
+                        elif len(rank_args) == expected_public:
+                            if workspace is not None:
+                                counter_ptr = workspace.grid_counter_ptrs[rank]
+                            else:
+                                counter_ptr = self._ensure_internal_grid_counters()[rank]
+                            rank_args.append(("pointer", counter_ptr))
+                        else:
+                            raise ValueError(
+                                f"Rank {rank} cooperative kernel expects {expected_public} "
+                                f"(or {expected_public + 1} with kgrid_counter) args, got {len(rank_args)}"
+                            )
+                    else:
                         if workspace is not None:
                             counter_ptr = workspace.grid_counter_ptrs[rank]
-                        else:
-                            counter_ptr = self._ensure_internal_grid_counters()[rank]
-                        rank_args.append(("pointer", counter_ptr))
-                    else:
-                        raise ValueError(
-                            f"Rank {rank} cooperative kernel expects {expected_public} "
-                            f"(or {expected_public + 1} with kgrid_counter) args, got {len(rank_args)}"
-                        )
-                else:
-                    if workspace is not None:
-                        counter_ptr = workspace.grid_counter_ptrs[rank]
-                    elif rank_args and rank_args[-1][0] == "pointer":
-                        counter_ptr = int(rank_args[-1][1])
-            elif isinstance(declared_abi, list) and len(rank_args) != len(declared_abi):
-                raise ValueError(
-                    f"Rank {rank} kernel expects {len(declared_abi)} args, got {len(rank_args)}"
-                )
-
-            c_vals = [_pack_kernel_arg(abi_type, val) for abi_type, val in rank_args]
-            arr = (ctypes.c_void_p * len(c_vals))(*(ctypes.addressof(v) for v in c_vals))
-            packed_scalars.append(c_vals)
-            packed_arrays.append(arr)
-            counter_ptrs.append(counter_ptr)
-
-        def _enqueue_all() -> None:
-            for rank, dev in enumerate(self.device_ids):
-                th.cuda.set_device(dev)
-                fn = loaded.function_for(dev)
-                stream_ptr = stream_ptrs[rank]
-                params = packed_arrays[rank]
-
-                if is_coop:
-                    cnt_ptr = counter_ptrs[rank]
-                    if cnt_ptr is not None:
-                        _check_cuda(
-                            self.cuda.cuMemsetD32Async(
-                                int(cnt_ptr), 0, COUNTER_BYTES // 4, stream_ptr
-                            ),
-                            f"cuMemsetD32Async(kgrid_counter, rank={rank}, dev={dev})",
-                        )
-                    res = self.cuda.cuLaunchCooperativeKernel(
-                        fn,
-                        grid_dim[0],
-                        grid_dim[1],
-                        grid_dim[2],
-                        block_dim[0],
-                        block_dim[1],
-                        block_dim[2],
-                        dynamic_smem,
-                        stream_ptr,
-                        params,
+                        elif rank_args and rank_args[-1][0] == "pointer":
+                            counter_ptr = int(rank_args[-1][1])
+                elif isinstance(declared_abi, list) and len(rank_args) != len(declared_abi):
+                    raise ValueError(
+                        f"Rank {rank} kernel expects {len(declared_abi)} args, got {len(rank_args)}"
                     )
-                    if res == CUDA_ERROR_COOPERATIVE_LAUNCH_TOO_LARGE:
-                        raise MultiGpuPlanRejected(
-                            f"multigpu_torch: rank {rank} (device {dev}) refused cooperative launch "
-                            f"(CUDA_ERROR_COOPERATIVE_LAUNCH_TOO_LARGE)"
-                        )
-                    _check_cuda(res, f"cuLaunchCooperativeKernel(rank={rank}, dev={dev})")
-                else:
-                    res = self.cuda.cuLaunchKernel(
-                        fn,
-                        grid_dim[0],
-                        grid_dim[1],
-                        grid_dim[2],
-                        block_dim[0],
-                        block_dim[1],
-                        block_dim[2],
-                        dynamic_smem,
-                        stream_ptr,
-                        params,
-                        None,
-                    )
-                    _check_cuda(res, f"cuLaunchKernel(rank={rank}, dev={dev})")
 
-        if synchronize:
-            with LaunchWatchdog(watchdog_label, seconds=watchdog_seconds):
-                _enqueue_all()
+                c_vals = [_pack_kernel_arg(abi_type, val) for abi_type, val in rank_args]
+                arr = (ctypes.c_void_p * len(c_vals))(*(ctypes.addressof(v) for v in c_vals))
+                packed_scalars.append(c_vals)
+                packed_arrays.append(arr)
+                counter_ptrs.append(counter_ptr)
+
+            def _enqueue_all() -> None:
+                enqueued_ranks = 0
                 for rank, dev in enumerate(self.device_ids):
-                    th.cuda.set_device(dev)
-                    _check_cuda(
-                        self.cuda.cuStreamSynchronize(stream_ptrs[rank]),
-                        f"cuStreamSynchronize(rank={rank}, dev={dev})",
-                    )
-        else:
-            _enqueue_all()
+                    try:
+                        th.cuda.set_device(dev)
+                        fn = loaded.function_for(dev)
+                        stream_ptr = stream_ptrs[rank]
+                        params = packed_arrays[rank]
+
+                        if uses_grid_barrier:
+                            cnt_ptr = counter_ptrs[rank]
+                            if cnt_ptr is not None:
+                                _check_cuda(
+                                    self.cuda.cuMemsetD32Async(
+                                        int(cnt_ptr), 0, 1, stream_ptr
+                                    ),
+                                    f"cuMemsetD32Async(kgrid_counter, rank={rank}, dev={dev})",
+                                )
+
+                        if needs_coresidency:
+                            res = self.cuda.cuLaunchCooperativeKernel(
+                                fn,
+                                grid_dim[0],
+                                grid_dim[1],
+                                grid_dim[2],
+                                block_dim[0],
+                                block_dim[1],
+                                block_dim[2],
+                                dynamic_smem,
+                                stream_ptr,
+                                params,
+                            )
+                            if res == CUDA_ERROR_COOPERATIVE_LAUNCH_TOO_LARGE:
+                                raise MultiGpuPlanRejected(
+                                    f"multigpu_torch: rank {rank} (device {dev}) refused cooperative launch "
+                                    f"(CUDA_ERROR_COOPERATIVE_LAUNCH_TOO_LARGE)"
+                                )
+                            _check_cuda(res, f"cuLaunchCooperativeKernel(rank={rank}, dev={dev})")
+                        else:
+                            res = self.cuda.cuLaunchKernel(
+                                fn,
+                                grid_dim[0],
+                                grid_dim[1],
+                                grid_dim[2],
+                                block_dim[0],
+                                block_dim[1],
+                                block_dim[2],
+                                dynamic_smem,
+                                stream_ptr,
+                                params,
+                                None,
+                            )
+                            _check_cuda(res, f"cuLaunchKernel(rank={rank}, dev={dev})")
+                        enqueued_ranks += 1
+                    except Exception:
+                        if enqueued_ranks > 0:
+                            _LOGGER.error(
+                                "Partial multi-GPU launch failure on rank %d (device %d): "
+                                "ranks 0..%d were already enqueued on their streams; "
+                                "marking SignalEpochManager dirty and advancing epoch to prevent stale epoch reuse.",
+                                rank,
+                                dev,
+                                enqueued_ranks - 1,
+                            )
+                            if workspace is not None:
+                                workspace.epoch_manager._dirty = True  # type: ignore[attr-defined]
+                                try:
+                                    workspace.commit_epoch()
+                                except Exception:
+                                    pass
+                        raise
+
+            if synchronize:
+                with LaunchWatchdog(watchdog_label, seconds=watchdog_seconds):
+                    _enqueue_all()
+                    for rank, dev in enumerate(self.device_ids):
+                        th.cuda.set_device(dev)
+                        _check_cuda(
+                            self.cuda.cuStreamSynchronize(stream_ptrs[rank]),
+                            f"cuStreamSynchronize(rank={rank}, dev={dev})",
+                        )
+            else:
+                _enqueue_all()
+        finally:
+            th.cuda.set_device(orig_dev)
+            _restore_current_context(self.cuda, has_saved_ctx, saved_ctx)
 
     def prepare_launch(
         self,
@@ -958,6 +1019,10 @@ class MultiGpuTorchContext:
     ) -> PreparedMultiGpuLaunch:
         """Validate co-residency and pre-pack a reusable ``PreparedMultiGpuLaunch``."""
         th = _require_torch()
+        if loaded.unloaded:
+            raise RuntimeError("Cannot launch unloaded MultiGpuLoadedKernel")
+        if workspace is not None and getattr(workspace, "closed", False):
+            raise RuntimeError("Cannot launch on closed MultiGpuWorkspace")
         w = len(self.device_ids)
         if len(kernel_args_per_rank) != w:
             raise ValueError(
@@ -969,25 +1034,35 @@ class MultiGpuTorchContext:
             )
         grid_dim = tuple(int(v) for v in binding["grid_dim"])
         block_dim = tuple(int(v) for v in binding["block_dim"])
+        if len(grid_dim) != 3 or len(block_dim) != 3:
+            raise ValueError("binding grid_dim and block_dim must each have 3 elements")
         dynamic_smem = int(binding.get("dynamic_smem_bytes", 0))
-        is_coop = bool(binding.get("cooperative", False))
-        if dynamic_smem > 0:
-            loaded.ensure_dynamic_smem(dynamic_smem)
-        stream_ptrs = self._resolve_streams(streams)
+        uses_grid_barrier = bool(binding.get("cooperative", False))
+        needs_coresidency = bool(binding.get("requires_coresidency", uses_grid_barrier))
 
-        if is_coop:
-            cap_key = (loaded.cubin_sha256, loaded.entry_point, grid_dim, block_dim, dynamic_smem)
-            if cap_key not in self._coop_capacity_checked:
-                for dev in self.device_ids:
-                    th.cuda.set_device(dev)
-                    check_per_device_cooperative_capacity(
-                        self.cuda,
-                        dev,
-                        loaded.function_for(dev),
-                        binding,
-                        context=self.primary_contexts[dev],
-                    )
-                self._coop_capacity_checked.add(cap_key)
+        orig_dev = th.cuda.current_device()
+        has_saved_ctx, saved_ctx = _save_current_context(self.cuda)
+        try:
+            if dynamic_smem > 0:
+                loaded.ensure_dynamic_smem(dynamic_smem)
+            stream_ptrs = self._resolve_streams(streams)
+
+            if needs_coresidency:
+                cap_key = (loaded.cubin_sha256, loaded.entry_point, grid_dim, block_dim, dynamic_smem)
+                if cap_key not in self._coop_capacity_checked:
+                    for dev in self.device_ids:
+                        th.cuda.set_device(dev)
+                        check_per_device_cooperative_capacity(
+                            self.cuda,
+                            dev,
+                            loaded.function_for(dev),
+                            binding,
+                            context=self.primary_contexts[dev],
+                        )
+                    self._coop_capacity_checked.add(cap_key)
+        finally:
+            th.cuda.set_device(orig_dev)
+            _restore_current_context(self.cuda, has_saved_ctx, saved_ctx)
 
         declared_abi = binding.get("argument_abi")
         packed_scalars: list[list[Any]] = []
@@ -996,21 +1071,28 @@ class MultiGpuTorchContext:
         for rank in range(w):
             rank_args = list(kernel_args_per_rank[rank])
             counter_ptr: int | None = None
-            if is_coop and isinstance(declared_abi, list):
-                expected_public = len(declared_abi)
-                if len(rank_args) == expected_public + 1:
-                    counter_ptr = int(rank_args[-1][1])
-                elif len(rank_args) == expected_public:
-                    counter_ptr = (
-                        workspace.grid_counter_ptrs[rank]
-                        if workspace is not None
-                        else self._ensure_internal_grid_counters()[rank]
-                    )
-                    rank_args.append(("pointer", counter_ptr))
+            if uses_grid_barrier:
+                if isinstance(declared_abi, list):
+                    expected_public = len(declared_abi)
+                    if len(rank_args) == expected_public + 1:
+                        counter_ptr = int(rank_args[-1][1])
+                    elif len(rank_args) == expected_public:
+                        counter_ptr = (
+                            workspace.grid_counter_ptrs[rank]
+                            if workspace is not None
+                            else self._ensure_internal_grid_counters()[rank]
+                        )
+                        rank_args.append(("pointer", counter_ptr))
+                    else:
+                        raise ValueError(
+                            f"Rank {rank} cooperative kernel expects {expected_public} "
+                            f"(or {expected_public + 1} with kgrid_counter) args, got {len(rank_args)}"
+                        )
                 else:
-                    raise ValueError(
-                        f"Rank {rank} cooperative kernel expects {expected_public} args, got {len(rank_args)}"
-                    )
+                    if workspace is not None:
+                        counter_ptr = workspace.grid_counter_ptrs[rank]
+                    elif rank_args and rank_args[-1][0] == "pointer":
+                        counter_ptr = int(rank_args[-1][1])
             elif isinstance(declared_abi, list) and len(rank_args) != len(declared_abi):
                 raise ValueError(
                     f"Rank {rank} kernel expects {len(declared_abi)} args, got {len(rank_args)}"
@@ -1058,6 +1140,7 @@ class PreparedMultiGpuLaunch:
         epoch_arg_index: int | None = None,
     ) -> None:
         self._context = context
+        self._loaded = loaded
         self._cuda = context.cuda
         self._device_ids = context.device_ids
         self._ctxs = [context.primary_contexts[d] for d in context.device_ids]
@@ -1068,7 +1151,11 @@ class PreparedMultiGpuLaunch:
         self._counter_ptrs = counter_ptrs
         self._workspace = workspace
         self._epoch_arg_index = epoch_arg_index
-        self._is_coop = bool(binding.get("cooperative", False))
+        self._uses_grid_barrier = bool(binding.get("cooperative", False))
+        self._needs_coresidency = bool(
+            binding.get("requires_coresidency", self._uses_grid_barrier)
+        )
+        self._is_coop = self._uses_grid_barrier
         self._grid_dim = tuple(int(v) for v in binding["grid_dim"])
         self._block_dim = tuple(int(v) for v in binding["block_dim"])
         self._dynamic_smem = int(binding.get("dynamic_smem_bytes", 0))
@@ -1085,6 +1172,11 @@ class PreparedMultiGpuLaunch:
         is ``None``, automatically advances ``SignalEpochManager`` via
         ``prepare_epoch()`` / ``commit_epoch()``.
         """
+        if self._loaded.unloaded:
+            raise RuntimeError("Cannot launch unloaded MultiGpuLoadedKernel")
+        if self._workspace is not None and getattr(self._workspace, "closed", False):
+            raise RuntimeError("Cannot launch on closed MultiGpuWorkspace")
+
         managed_epoch = False
         if epoch_base is None and self._workspace is not None and self._epoch_scalars is not None:
             _, epoch_base = self._workspace.prepare_epoch()
@@ -1102,38 +1194,59 @@ class PreparedMultiGpuLaunch:
         fns = self._fns
         streams = self._stream_ptrs
         arrs = self._packed_arrays
+        cnts = self._counter_ptrs
 
-        if self._is_coop:
-            cnts = self._counter_ptrs
+        has_saved_ctx, saved_ctx = _save_current_context(cuda)
+        enqueued_ranks = 0
+        try:
             for rank in range(len(ctxs)):
-                res = cuda.cuCtxSetCurrent(ctxs[rank])
-                if res != CUDA_SUCCESS:
-                    _check_cuda(res, f"cuCtxSetCurrent(rank={rank})")
-                cnt = cnts[rank]
-                if cnt is not None:
-                    res = cuda.cuMemsetD32Async(cnt, 0, 1, streams[rank])
+                try:
+                    res = cuda.cuCtxSetCurrent(ctxs[rank])
                     if res != CUDA_SUCCESS:
-                        _check_cuda(res, f"cuMemsetD32Async(rank={rank})")
-                res = cuda.cuLaunchCooperativeKernel(
-                    fns[rank], gx, gy, gz, bx, by, bz, smem, streams[rank], arrs[rank]
-                )
-                if res != CUDA_SUCCESS:
-                    if res == CUDA_ERROR_COOPERATIVE_LAUNCH_TOO_LARGE:
-                        raise MultiGpuPlanRejected(
-                            f"multigpu_torch: rank {rank} refused cooperative launch "
-                            f"(CUDA_ERROR_COOPERATIVE_LAUNCH_TOO_LARGE)"
+                        _check_cuda(res, f"cuCtxSetCurrent(rank={rank})")
+                    if self._uses_grid_barrier:
+                        cnt = cnts[rank]
+                        if cnt is not None:
+                            res = cuda.cuMemsetD32Async(cnt, 0, 1, streams[rank])
+                            if res != CUDA_SUCCESS:
+                                _check_cuda(res, f"cuMemsetD32Async(rank={rank})")
+                    if self._needs_coresidency:
+                        res = cuda.cuLaunchCooperativeKernel(
+                            fns[rank], gx, gy, gz, bx, by, bz, smem, streams[rank], arrs[rank]
                         )
-                    _check_cuda(res, f"cuLaunchCooperativeKernel(rank={rank})")
-        else:
-            for rank in range(len(ctxs)):
-                res = cuda.cuCtxSetCurrent(ctxs[rank])
-                if res != CUDA_SUCCESS:
-                    _check_cuda(res, f"cuCtxSetCurrent(rank={rank})")
-                res = cuda.cuLaunchKernel(
-                    fns[rank], gx, gy, gz, bx, by, bz, smem, streams[rank], arrs[rank], None
-                )
-                if res != CUDA_SUCCESS:
-                    _check_cuda(res, f"cuLaunchKernel(rank={rank})")
+                        if res != CUDA_SUCCESS:
+                            if res == CUDA_ERROR_COOPERATIVE_LAUNCH_TOO_LARGE:
+                                raise MultiGpuPlanRejected(
+                                    f"multigpu_torch: rank {rank} refused cooperative launch "
+                                    f"(CUDA_ERROR_COOPERATIVE_LAUNCH_TOO_LARGE)"
+                                )
+                            _check_cuda(res, f"cuLaunchCooperativeKernel(rank={rank})")
+                    else:
+                        res = cuda.cuLaunchKernel(
+                            fns[rank], gx, gy, gz, bx, by, bz, smem, streams[rank], arrs[rank], None
+                        )
+                        if res != CUDA_SUCCESS:
+                            _check_cuda(res, f"cuLaunchKernel(rank={rank})")
+                    enqueued_ranks += 1
+                except Exception:
+                    if enqueued_ranks > 0:
+                        _LOGGER.error(
+                            "Partial PreparedMultiGpuLaunch failure on rank %d (device %d): "
+                            "ranks 0..%d were already enqueued on their streams; "
+                            "marking SignalEpochManager dirty and advancing epoch to prevent stale epoch reuse.",
+                            rank,
+                            self._device_ids[rank],
+                            enqueued_ranks - 1,
+                        )
+                        if self._workspace is not None:
+                            self._workspace.epoch_manager._dirty = True  # type: ignore[attr-defined]
+                            try:
+                                self._workspace.commit_epoch()
+                            except Exception:
+                                pass
+                    raise
+        finally:
+            _restore_current_context(cuda, has_saved_ctx, saved_ctx)
 
         if managed_epoch and self._workspace is not None:
             self._workspace.commit_epoch()

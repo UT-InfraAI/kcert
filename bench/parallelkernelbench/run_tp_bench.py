@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import ctypes
 import json
+import math
 import os
 from pathlib import Path
 import socket
@@ -63,6 +64,25 @@ ALLGATHER_SHAPES = [
     {"name": "ag_64KB", "N": 16_384, "blocks": 1, "threads": 128, "warmup": 30, "iters": 200},
     {"name": "ag_1MB", "N": 262_144, "blocks": 108, "threads": 256, "warmup": 30, "iters": 200},
     {"name": "ag_16MB", "N": 4_194_304, "blocks": 108, "threads": 256, "warmup": 30, "iters": 200},
+]
+
+# Section 4: Certified BK=32 Swizzled-SMEM Fused Kernels (MultiGpuFusedKernels.v)
+# All grids stay strictly within A100 108-SM co-resident capacity (<= 216 CTAs/GPU at 2 CTAs/SM).
+GEMM_RS_TF32_BK32_SHAPES = [
+    {"name": "tp_gemm_rs_tf32_bk32_1024x2048x2048", "M": 1024, "N": 2048, "K": 2048, "BM": 64, "BN": 128, "BK": 32, "blocks": 216, "warmup": 20, "iters": 100},
+    {"name": "tp_gemm_rs_tf32_bk32_2048x4096x2048", "M": 2048, "N": 4096, "K": 2048, "BM": 128, "BN": 128, "BK": 32, "blocks": 216, "warmup": 15, "iters": 50},
+    {"name": "tp_gemm_rs_tf32_bk32_2048x4096x4096", "M": 2048, "N": 4096, "K": 4096, "BM": 128, "BN": 128, "BK": 32, "blocks": 216, "warmup": 15, "iters": 50},
+]
+
+ALLGATHER_GEMM_TF32_SHAPES = [
+    {"name": "tp_allgather_gemm_tf32_1024x2048x2048", "M": 1024, "N": 2048, "K": 2048, "BM": 64, "BN": 128, "BK": 32, "blocks": 216, "warmup": 20, "iters": 100},
+    {"name": "tp_allgather_gemm_tf32_2048x4096x4096", "M": 2048, "N": 4096, "K": 4096, "BM": 128, "BN": 128, "BK": 32, "blocks": 216, "warmup": 15, "iters": 50},
+]
+
+GEMM_AR_RMSNORM_TF32_SHAPES = [
+    {"name": "tp_gemm_allreduce_rmsnorm_tf32_512x2048x1024", "M": 512, "N": 2048, "K": 1024, "blocks": 108, "eps": 1e-5, "warmup": 20, "iters": 100},
+    {"name": "tp_gemm_allreduce_rmsnorm_tf32_1024x2048x2048", "M": 1024, "N": 2048, "K": 2048, "blocks": 128, "eps": 1e-5, "warmup": 20, "iters": 100},
+    {"name": "tp_gemm_allreduce_rmsnorm_tf32_2048x4096x4096", "M": 2048, "N": 4096, "K": 4096, "blocks": 216, "eps": 1e-5, "warmup": 15, "iters": 50},
 ]
 
 
@@ -548,6 +568,524 @@ def _bench_kcert_ring_allgather(ctx: MultiGpuTorchContext) -> list[dict[str, Any
     return results
 
 
+def _bench_kcert_tp_gemm_rs_tf32_bk32(ctx: MultiGpuTorchContext) -> list[dict[str, Any]]:
+    W = 2
+    results: list[dict[str, Any]] = []
+    for cfg in GEMM_RS_TF32_BK32_SHAPES:
+        name = cfg["name"]
+        M, N, K = cfg["M"], cfg["N"], cfg["K"]
+        BM, BN, BK = cfg["BM"], cfg["BN"], cfg["BK"]
+        blocks = cfg["blocks"]
+        warmup = cfg["warmup"]
+        iters = cfg["iters"]
+        T = (M // BM) * (N // BN)
+        dest = BUILD_ROOT / name
+
+        receipt = compile_certified_multigpu_kernel(
+            CORE_PATH,
+            [
+                "compile",
+                "tp_gemm_rs_tf32_bk32",
+                str(W),
+                str(M),
+                str(N),
+                str(K),
+                str(BM),
+                str(BN),
+                str(blocks),
+            ],
+            dest,
+            profile="a100@v0",
+            disassemble=True,
+        )
+        assert verify_multigpu_receipt(Path(receipt["receipt_path"]))
+        assert receipt["sass_audit"]["MEMBAR.ALL.GPU"] == 0, "Expected ZERO whole-GPU grid barriers in BK=32 TP GEMM+RS!"
+        hmma_cnt = sum(
+            v for k, v in receipt["sass_audit"]["opcode_counts"].items() if k.startswith("HMMA")
+        )
+        assert hmma_cnt > 0, "Expected A100 TF32 Tensor Core HMMA instructions!"
+        binding = receipt["binding"]
+        cubin_path = Path(receipt["files"]["cubin"]["path"])
+        loaded = ctx.load_cubin(
+            cubin_path,
+            binding["entry_point"],
+            expected_sha256=receipt["files"]["cubin"]["sha256"],
+            dynamic_smem_bytes=int(binding.get("dynamic_smem_bytes", 0)),
+        )
+
+        ws = ctx.allocate_workspace(
+            buf_bytes=(W - 1) * (M // W) * N * 4,
+            num_signal_channels=2 * T,
+            max_ep_per_launch=2,
+            cooperative=bool(binding.get("cooperative", False)),
+        )
+
+        gen = torch.Generator(device="cpu").manual_seed(4000 + M + N + K)
+        scale = 1.0 / (K ** 0.5)
+        A_cpu = [torch.randn(M, K, generator=gen, dtype=torch.float32) * scale for _ in range(W)]
+        B_cpu = [torch.randn(K, N, generator=gen, dtype=torch.float32) * 0.5 for _ in range(W)]
+        A_dev = [A_cpu[r].to(f"cuda:{r}").contiguous() for r in range(W)]
+        B_dev = [B_cpu[r].to(f"cuda:{r}").contiguous() for r in range(W)]
+        out_dev = [torch.empty((M // W, N), dtype=torch.float32, device=f"cuda:{r}") for r in range(W)]
+
+        prepared = ctx.prepare_launch(
+            loaded,
+            binding,
+            [
+                [
+                    ("pointer", A_dev[r].data_ptr()),
+                    ("pointer", B_dev[r].data_ptr()),
+                    ("pointer", out_dev[r].data_ptr()),
+                    ("pointer", ws.peer_buf_ptrs_dev[r].data_ptr()),
+                    ("pointer", ws.sig_buf_ptrs_dev[r].data_ptr()),
+                    ("i32", r),
+                    ("i32", 0),
+                ]
+                for r in range(W)
+            ],
+            workspace=ws,
+            epoch_arg_index=6,
+        )
+
+        for _ in range(4):
+            prepared.launch()
+        ctx.synchronize()
+
+        A_tf32 = [_tf32_rna_tensor(A_cpu[r]) for r in range(W)]
+        B_tf32 = [_tf32_rna_tensor(B_cpu[r]) for r in range(W)]
+        torch.cuda.set_device(0)
+        C0_tf32_ref = A_tf32[0].to("cuda:0", dtype=torch.float64) @ B_tf32[0].to("cuda:0", dtype=torch.float64)
+        C1_tf32_ref = A_tf32[1].to("cuda:0", dtype=torch.float64) @ B_tf32[1].to("cuda:0", dtype=torch.float64)
+        C_tf32_ref = (C0_tf32_ref + C1_tf32_ref).cpu()
+        abs_dot0 = (A_tf32[0].to("cuda:0", dtype=torch.float64).abs() @ B_tf32[0].to("cuda:0", dtype=torch.float64).abs()).max().item()
+        abs_dot1 = (A_tf32[1].to("cuda:0", dtype=torch.float64).abs() @ B_tf32[1].to("cuda:0", dtype=torch.float64).abs()).max().item()
+        max_abs_dot = float(max(abs_dot0, abs_dot1))
+        max_abs_sum_exact = float((C0_tf32_ref.abs() + C1_tf32_ref.abs()).max().item())
+        tf32_composed = gemm_collective_error_bound(
+            W=W,
+            K=int(round(2.5 * K)),
+            max_abs_dot_per_rank=max_abs_dot,
+            max_abs_sum_exact=max_abs_sum_exact,
+        )
+        del C0_tf32_ref, C1_tf32_ref
+
+        shard_rows = M // W
+        max_err_vs_tf32_ref = 0.0
+        pkb_tf32_allclose = True
+        for r in range(W):
+            got = out_dev[r].cpu()
+            exp_tf32 = C_tf32_ref[r * shard_rows : (r + 1) * shard_rows, :]
+            max_err_vs_tf32_ref = max(max_err_vs_tf32_ref, float((got.double() - exp_tf32).abs().max().item()))
+            if not torch.allclose(got, exp_tf32.float(), atol=2e-4, rtol=2e-4):
+                pkb_tf32_allclose = False
+
+        bound_pass = max_err_vs_tf32_ref <= tf32_composed["total_error_bound"]
+        bound_ratio = max_err_vs_tf32_ref / tf32_composed["total_error_bound"]
+        assert pkb_tf32_allclose and bound_pass, (
+            f"{name}: tf32_err={max_err_vs_tf32_ref}, bound={tf32_composed['total_error_bound']}"
+        )
+
+        for _ in range(warmup):
+            prepared.launch()
+        ctx.synchronize()
+
+        torch.cuda.set_device(0)
+        start_ev = torch.cuda.Event(enable_timing=True)
+        end_ev = torch.cuda.Event(enable_timing=True)
+        start_ev.record(torch.cuda.current_stream(0))
+        for _ in range(iters):
+            prepared.launch()
+        torch.cuda.set_device(0)
+        end_ev.record(torch.cuda.current_stream(0))
+        ctx.synchronize()
+        kcert_us = (start_ev.elapsed_time(end_ev) * 1000.0) / iters
+
+        per_gpu_tflops = (2.0 * M * N * K) / (kcert_us * 1e-6) / 1e12
+
+        results.append(
+            {
+                "name": name,
+                "workload": "tp_gemm_rs_tf32_bk32",
+                "W": W,
+                "M": M,
+                "N": N,
+                "K": K,
+                "BM": BM,
+                "BN": BN,
+                "BK": BK,
+                "tiles_T": T,
+                "blocks": blocks,
+                "threads": binding["block_dim"][0],
+                "dynamic_smem_bytes": int(binding.get("dynamic_smem_bytes", 0)),
+                "check_and_emit_ms": float(receipt["compiler_provenance"]["check_and_emit_ms"]),
+                "receipt_sha256": receipt["receipt_sha256"],
+                "resources": receipt["resources"],
+                "sass_audit": receipt["sass_audit"],
+                "hmma_instructions": hmma_cnt,
+                "zero_grid_barrier_confirmed": receipt["sass_audit"]["MEMBAR.ALL.GPU"] == 0,
+                "pkb_tf32_allclose_pass": pkb_tf32_allclose,
+                "max_err_vs_tf32_ref": max_err_vs_tf32_ref,
+                "kcert_tf32_composed_bound": tf32_composed["total_error_bound"],
+                "kcert_bound_pass": bound_pass,
+                "kcert_bound_ratio": bound_ratio,
+                "kcert_us": kcert_us,
+                "kcert_per_gpu_tflops": per_gpu_tflops,
+            }
+        )
+        print(
+            f"[KCert BK=32 TP GEMM+RS] {name}: {kcert_us:.2f} us ({per_gpu_tflops:.2f} TFLOPS/GPU) | "
+            f"err_tf32={max_err_vs_tf32_ref:.2e} ({bound_ratio*100:.2f}% of bound), "
+            f"HMMA={hmma_cnt}, MEMBAR.GPU=0, emit={receipt['compiler_provenance']['check_and_emit_ms']:.2f} ms"
+        )
+    return results
+
+
+def _bench_kcert_tp_allgather_gemm_tf32(ctx: MultiGpuTorchContext) -> list[dict[str, Any]]:
+    W = 2
+    results: list[dict[str, Any]] = []
+    for cfg in ALLGATHER_GEMM_TF32_SHAPES:
+        name = cfg["name"]
+        M, N, K = cfg["M"], cfg["N"], cfg["K"]
+        BM, BN, BK = cfg["BM"], cfg["BN"], cfg["BK"]
+        blocks = cfg["blocks"]
+        warmup = cfg["warmup"]
+        iters = cfg["iters"]
+        tiles_m = M // BM
+        tiles_n = N // BN
+        tiles_per_rank = tiles_m // W
+        chunk_tiles = tiles_per_rank * tiles_n
+        num_sig_channels = tiles_per_rank + (W - 1) * chunk_tiles
+        dest = BUILD_ROOT / name
+
+        receipt = compile_certified_multigpu_kernel(
+            CORE_PATH,
+            [
+                "compile",
+                "tp_allgather_gemm_tf32",
+                str(W),
+                str(M),
+                str(N),
+                str(K),
+                str(BM),
+                str(BN),
+                str(BK),
+                str(blocks),
+            ],
+            dest,
+            profile="a100@v0",
+            disassemble=True,
+        )
+        assert verify_multigpu_receipt(Path(receipt["receipt_path"]))
+        assert receipt["sass_audit"]["MEMBAR.ALL.GPU"] == 0, "Expected ZERO whole-GPU grid barriers in AllGather+GEMM!"
+        hmma_cnt = sum(
+            v for k, v in receipt["sass_audit"]["opcode_counts"].items() if k.startswith("HMMA")
+        )
+        assert hmma_cnt > 0, "Expected A100 TF32 Tensor Core HMMA instructions!"
+        binding = receipt["binding"]
+        cubin_path = Path(receipt["files"]["cubin"]["path"])
+        loaded = ctx.load_cubin(
+            cubin_path,
+            binding["entry_point"],
+            expected_sha256=receipt["files"]["cubin"]["sha256"],
+            dynamic_smem_bytes=int(binding.get("dynamic_smem_bytes", 0)),
+        )
+
+        # Staging holds full gathered A [M, K] f32 per rank; signals have tiles_per_rank + (W-1)*chunk_tiles channels
+        ws = ctx.allocate_workspace(
+            buf_bytes=M * K * 4,
+            num_signal_channels=num_sig_channels,
+            max_ep_per_launch=2,
+            cooperative=bool(binding.get("cooperative", False)),
+        )
+
+        gen = torch.Generator(device="cpu").manual_seed(5000 + M + N + K)
+        scale = 1.0 / (K ** 0.5)
+        A_shard_cpu = [torch.randn(M // W, K, generator=gen, dtype=torch.float32) * scale for _ in range(W)]
+        B_cpu = [torch.randn(K, N, generator=gen, dtype=torch.float32) * 0.5 for _ in range(W)]
+        A_shard_dev = [A_shard_cpu[r].to(f"cuda:{r}").contiguous() for r in range(W)]
+        B_dev = [B_cpu[r].to(f"cuda:{r}").contiguous() for r in range(W)]
+        C_dev = [torch.empty((M, N), dtype=torch.float32, device=f"cuda:{r}") for r in range(W)]
+
+        prepared = ctx.prepare_launch(
+            loaded,
+            binding,
+            [
+                [
+                    ("pointer", A_shard_dev[r].data_ptr()),
+                    ("pointer", B_dev[r].data_ptr()),
+                    ("pointer", C_dev[r].data_ptr()),
+                    ("pointer", ws.peer_buf_ptrs_dev[r].data_ptr()),
+                    ("pointer", ws.sig_buf_ptrs_dev[r].data_ptr()),
+                    ("i32", r),
+                    ("i32", 0),
+                ]
+                for r in range(W)
+            ],
+            workspace=ws,
+            epoch_arg_index=6,
+        )
+
+        for _ in range(4):
+            prepared.launch()
+        ctx.synchronize()
+
+        A_full_tf32 = torch.cat([_tf32_rna_tensor(A_shard_cpu[r]) for r in range(W)], dim=0)
+        torch.cuda.set_device(0)
+        A_full_64 = A_full_tf32.to("cuda:0", dtype=torch.float64)
+        A_abs_64 = A_full_64.abs()
+        max_err_vs_tf32_ref = 0.0
+        max_bound_ratio = 0.0
+        max_bound = 0.0
+        pkb_tf32_allclose = True
+        bound_pass = True
+        for r in range(W):
+            B_tf32_64 = _tf32_rna_tensor(B_cpu[r]).to("cuda:0", dtype=torch.float64)
+            C_ref = (A_full_64 @ B_tf32_64).cpu()
+            max_abs_dot = float((A_abs_64 @ B_tf32_64.abs()).max().item())
+            max_abs_c = float(C_ref.abs().max().item())
+            tf32_bound = gemm_collective_error_bound(
+                W=1,
+                K=int(round(2.5 * K)),
+                max_abs_dot_per_rank=max_abs_dot,
+                max_abs_sum_exact=max_abs_c,
+            )
+            got = C_dev[r].cpu()
+            err = float((got.double() - C_ref).abs().max().item())
+            max_err_vs_tf32_ref = max(max_err_vs_tf32_ref, err)
+            max_bound = max(max_bound, tf32_bound["total_error_bound"])
+            max_bound_ratio = max(max_bound_ratio, err / tf32_bound["total_error_bound"])
+            if err > tf32_bound["total_error_bound"]:
+                bound_pass = False
+            if not torch.allclose(got, C_ref.float(), atol=2e-4, rtol=2e-4):
+                pkb_tf32_allclose = False
+        del A_full_64, A_abs_64
+
+        assert pkb_tf32_allclose and bound_pass, (
+            f"{name}: tf32_err={max_err_vs_tf32_ref}, bound={max_bound}"
+        )
+
+        for _ in range(warmup):
+            prepared.launch()
+        ctx.synchronize()
+
+        torch.cuda.set_device(0)
+        start_ev = torch.cuda.Event(enable_timing=True)
+        end_ev = torch.cuda.Event(enable_timing=True)
+        start_ev.record(torch.cuda.current_stream(0))
+        for _ in range(iters):
+            prepared.launch()
+        torch.cuda.set_device(0)
+        end_ev.record(torch.cuda.current_stream(0))
+        ctx.synchronize()
+        kcert_us = (start_ev.elapsed_time(end_ev) * 1000.0) / iters
+
+        per_gpu_tflops = (2.0 * M * N * K) / (kcert_us * 1e-6) / 1e12
+
+        results.append(
+            {
+                "name": name,
+                "workload": "tp_allgather_gemm_tf32",
+                "W": W,
+                "M": M,
+                "N": N,
+                "K": K,
+                "BM": BM,
+                "BN": BN,
+                "BK": BK,
+                "blocks": blocks,
+                "threads": binding["block_dim"][0],
+                "dynamic_smem_bytes": int(binding.get("dynamic_smem_bytes", 0)),
+                "check_and_emit_ms": float(receipt["compiler_provenance"]["check_and_emit_ms"]),
+                "receipt_sha256": receipt["receipt_sha256"],
+                "resources": receipt["resources"],
+                "sass_audit": receipt["sass_audit"],
+                "hmma_instructions": hmma_cnt,
+                "zero_grid_barrier_confirmed": receipt["sass_audit"]["MEMBAR.ALL.GPU"] == 0,
+                "pkb_tf32_allclose_pass": pkb_tf32_allclose,
+                "max_err_vs_tf32_ref": max_err_vs_tf32_ref,
+                "kcert_tf32_composed_bound": max_bound,
+                "kcert_bound_pass": bound_pass,
+                "kcert_bound_ratio": max_bound_ratio,
+                "kcert_us": kcert_us,
+                "kcert_per_gpu_tflops": per_gpu_tflops,
+            }
+        )
+        print(
+            f"[KCert AllGather+GEMM TF32] {name}: {kcert_us:.2f} us ({per_gpu_tflops:.2f} TFLOPS/GPU) | "
+            f"err_tf32={max_err_vs_tf32_ref:.2e} ({max_bound_ratio*100:.2f}% of bound), "
+            f"HMMA={hmma_cnt}, MEMBAR.GPU=0, emit={receipt['compiler_provenance']['check_and_emit_ms']:.2f} ms"
+        )
+    return results
+
+
+def _bench_kcert_tp_gemm_allreduce_rmsnorm_tf32(ctx: MultiGpuTorchContext) -> list[dict[str, Any]]:
+    W = 2
+    results: list[dict[str, Any]] = []
+    for cfg in GEMM_AR_RMSNORM_TF32_SHAPES:
+        name = cfg["name"]
+        M, N, K = cfg["M"], cfg["N"], cfg["K"]
+        blocks = cfg["blocks"]
+        eps = float(cfg["eps"])
+        if not (math.isfinite(eps) and eps > 0.0):
+            raise ValueError(f"{name}: RMSNorm eps must be finite and strictly positive, got {eps!r}")
+        warmup = cfg["warmup"]
+        iters = cfg["iters"]
+        dest = BUILD_ROOT / name
+
+        receipt = compile_certified_multigpu_kernel(
+            CORE_PATH,
+            [
+                "compile",
+                "tp_gemm_allreduce_rmsnorm_tf32",
+                str(W),
+                str(M),
+                str(N),
+                str(K),
+                str(blocks),
+            ],
+            dest,
+            profile="a100@v0",
+            disassemble=True,
+        )
+        assert verify_multigpu_receipt(Path(receipt["receipt_path"]))
+        hmma_cnt = sum(
+            v for k, v in receipt["sass_audit"]["opcode_counts"].items() if k.startswith("HMMA")
+        )
+        assert hmma_cnt > 0, "Expected A100 TF32 Tensor Core HMMA instructions!"
+        assert receipt["sass_audit"]["MEMBAR.ALL.SYS"] >= 2, "Expected >= 2 MEMBAR.ALL.SYS in GEMM+AR+RMSNorm!"
+        binding = receipt["binding"]
+        cubin_path = Path(receipt["files"]["cubin"]["path"])
+        loaded = ctx.load_cubin(
+            cubin_path,
+            binding["entry_point"],
+            expected_sha256=receipt["files"]["cubin"]["sha256"],
+            dynamic_smem_bytes=int(binding.get("dynamic_smem_bytes", 0)),
+        )
+
+        # Staging holds (W - 1) * (M / W) * N f32s; peer_bufs has 2*W pointers [stg_0..stg_{W-1}, Y_0..Y_{W-1}]
+        ws = ctx.allocate_workspace(
+            buf_bytes=(W - 1) * (M // W) * N * 4,
+            num_signal_channels=1,
+            max_ep_per_launch=2,
+            cooperative=bool(binding["cooperative"]),
+        )
+
+        gen = torch.Generator(device="cpu").manual_seed(6000 + M + N + K)
+        scale = 1.0 / (K ** 0.5)
+        A_cpu = [torch.randn(M, K, generator=gen, dtype=torch.float32) * scale for _ in range(W)]
+        B_cpu = [torch.randn(K, N, generator=gen, dtype=torch.float32) * 0.5 for _ in range(W)]
+        gamma_cpu = torch.randn(N, generator=gen, dtype=torch.float32) * 0.25 + 1.0
+
+        A_dev = [A_cpu[r].to(f"cuda:{r}").contiguous() for r in range(W)]
+        B_dev = [B_cpu[r].to(f"cuda:{r}").contiguous() for r in range(W)]
+        gamma_dev = [gamma_cpu.to(f"cuda:{r}").contiguous() for r in range(W)]
+        Y_dev = [torch.empty((M, N), dtype=torch.float32, device=f"cuda:{r}") for r in range(W)]
+
+        peer_and_y_ptrs = [_ptr_i64(ws.payload_bufs[r].data_ptr()) for r in range(W)] + [
+            _ptr_i64(Y_dev[r].data_ptr()) for r in range(W)
+        ]
+        peer_tables = [
+            torch.tensor(peer_and_y_ptrs, dtype=torch.int64, device=f"cuda:{r}") for r in range(W)
+        ]
+
+        prepared = ctx.prepare_launch(
+            loaded,
+            binding,
+            [
+                [
+                    ("pointer", A_dev[r].data_ptr()),
+                    ("pointer", B_dev[r].data_ptr()),
+                    ("pointer", gamma_dev[r].data_ptr()),
+                    ("pointer", Y_dev[r].data_ptr()),
+                    ("pointer", peer_tables[r].data_ptr()),
+                    ("pointer", ws.sig_buf_ptrs_dev[r].data_ptr()),
+                    ("f32", eps),
+                    ("i32", r),
+                    ("i32", 0),
+                ]
+                for r in range(W)
+            ],
+            workspace=ws,
+            epoch_arg_index=8,
+        )
+
+        for _ in range(4):
+            prepared.launch()
+        ctx.synchronize()
+
+        A_tf32 = [_tf32_rna_tensor(A_cpu[r]) for r in range(W)]
+        B_tf32 = [_tf32_rna_tensor(B_cpu[r]) for r in range(W)]
+        torch.cuda.set_device(0)
+        X_tf32_64 = (
+            A_tf32[0].to("cuda:0", dtype=torch.float64) @ B_tf32[0].to("cuda:0", dtype=torch.float64)
+            + A_tf32[1].to("cuda:0", dtype=torch.float64) @ B_tf32[1].to("cuda:0", dtype=torch.float64)
+        )
+        rms_64 = torch.sqrt(X_tf32_64.pow(2).mean(dim=-1, keepdim=True) + eps)
+        Y_ref_64 = ((X_tf32_64 / rms_64) * gamma_cpu.to("cuda:0", dtype=torch.float64).unsqueeze(0)).cpu()
+        del X_tf32_64, rms_64
+
+        y0 = Y_dev[0].cpu()
+        y1 = Y_dev[1].cpu()
+        all_finite = bool(torch.isfinite(y0).all().item() and torch.isfinite(y1).all().item())
+        rank_bit_identical = bool(torch.equal(y0, y1))
+        max_err_vs_tf32_ref = float((y0.double() - Y_ref_64).abs().max().item())
+        pkb_tf32_allclose = bool(torch.allclose(y0, Y_ref_64.float(), atol=2e-4, rtol=2e-4))
+        assert all_finite and rank_bit_identical and pkb_tf32_allclose, (
+            f"{name}: finite={all_finite}, bit_eq={rank_bit_identical}, err={max_err_vs_tf32_ref}"
+        )
+
+        for _ in range(warmup):
+            prepared.launch()
+        ctx.synchronize()
+
+        torch.cuda.set_device(0)
+        start_ev = torch.cuda.Event(enable_timing=True)
+        end_ev = torch.cuda.Event(enable_timing=True)
+        start_ev.record(torch.cuda.current_stream(0))
+        for _ in range(iters):
+            prepared.launch()
+        torch.cuda.set_device(0)
+        end_ev.record(torch.cuda.current_stream(0))
+        ctx.synchronize()
+        kcert_us = (start_ev.elapsed_time(end_ev) * 1000.0) / iters
+
+        per_gpu_tflops = (2.0 * M * N * K) / (kcert_us * 1e-6) / 1e12
+
+        results.append(
+            {
+                "name": name,
+                "workload": "tp_gemm_allreduce_rmsnorm_tf32",
+                "W": W,
+                "M": M,
+                "N": N,
+                "K": K,
+                "eps": eps,
+                "blocks": blocks,
+                "threads": binding["block_dim"][0],
+                "cooperative": bool(binding["cooperative"]),
+                "dynamic_smem_bytes": int(binding.get("dynamic_smem_bytes", 0)),
+                "check_and_emit_ms": float(receipt["compiler_provenance"]["check_and_emit_ms"]),
+                "receipt_sha256": receipt["receipt_sha256"],
+                "resources": receipt["resources"],
+                "sass_audit": receipt["sass_audit"],
+                "hmma_instructions": hmma_cnt,
+                "all_finite": all_finite,
+                "rank_bit_identical": rank_bit_identical,
+                "pkb_tf32_allclose_pass": pkb_tf32_allclose,
+                "max_err_vs_tf32_ref": max_err_vs_tf32_ref,
+                "kcert_us": kcert_us,
+                "kcert_per_gpu_tflops": per_gpu_tflops,
+            }
+        )
+        print(
+            f"[KCert GEMM+AR+RMSNorm TF32] {name}: {kcert_us:.2f} us ({per_gpu_tflops:.2f} TFLOPS/GPU) | "
+            f"err_tf32={max_err_vs_tf32_ref:.2e}, bit_eq={rank_bit_identical}, "
+            f"HMMA={hmma_cnt}, MEMBAR.SYS={receipt['sass_audit']['MEMBAR.ALL.SYS']}, "
+            f"emit={receipt['compiler_provenance']['check_and_emit_ms']:.2f} ms"
+        )
+    return results
+
+
 def _nccl_worker(rank: int, world_size: int, port: int, out_file: str) -> None:
     os.environ["MASTER_ADDR"] = "127.0.0.1"
     os.environ["MASTER_PORT"] = str(port)
@@ -646,6 +1184,162 @@ def _nccl_worker(rank: int, world_size: int, port: int, out_file: str) -> None:
             us = (s.elapsed_time(e) * 1000.0) / cfg["iters"]
             nccl_results[cfg["name"]] = {"nccl_us": us}
 
+        # 4. PyTorch TF32 cuBLAS matmul + NCCL reduce_scatter_tensor (BK=32 shapes)
+        for cfg in GEMM_RS_TF32_BK32_SHAPES:
+            M, N, K = cfg["M"], cfg["N"], cfg["K"]
+            A = torch.randn(M, K, dtype=torch.float32, device=f"cuda:{rank}") * (1.0 / (K ** 0.5))
+            B = torch.randn(K, N, dtype=torch.float32, device=f"cuda:{rank}") * 0.5
+            out = torch.empty((M // world_size, N), dtype=torch.float32, device=f"cuda:{rank}")
+            for _ in range(cfg["warmup"]):
+                partial = torch.matmul(A, B)
+                dist.reduce_scatter_tensor(out, partial, op=dist.ReduceOp.SUM)
+            torch.cuda.synchronize(rank)
+            dist.barrier()
+            s = torch.cuda.Event(enable_timing=True)
+            e = torch.cuda.Event(enable_timing=True)
+            s.record()
+            for _ in range(cfg["iters"]):
+                partial = torch.matmul(A, B)
+                dist.reduce_scatter_tensor(out, partial, op=dist.ReduceOp.SUM)
+            e.record()
+            torch.cuda.synchronize(rank)
+            us = (s.elapsed_time(e) * 1000.0) / cfg["iters"]
+
+            s1 = torch.cuda.Event(enable_timing=True)
+            e1 = torch.cuda.Event(enable_timing=True)
+            s1.record()
+            for _ in range(cfg["iters"]):
+                partial = torch.matmul(A, B)
+            e1.record()
+            torch.cuda.synchronize(rank)
+            gemm_only_us = (s1.elapsed_time(e1) * 1000.0) / cfg["iters"]
+
+            dist.barrier()
+            s2 = torch.cuda.Event(enable_timing=True)
+            e2 = torch.cuda.Event(enable_timing=True)
+            s2.record()
+            for _ in range(cfg["iters"]):
+                dist.reduce_scatter_tensor(out, partial, op=dist.ReduceOp.SUM)
+            e2.record()
+            torch.cuda.synchronize(rank)
+            rs_only_us = (s2.elapsed_time(e2) * 1000.0) / cfg["iters"]
+            nccl_results[cfg["name"]] = {
+                "nccl_us": us,
+                "pytorch_tf32_gemm_only_us": gemm_only_us,
+                "nccl_rs_only_us": rs_only_us,
+            }
+
+        # 5. NCCL all_gather_into_tensor + PyTorch TF32 cuBLAS matmul (AllGather + GEMM baseline)
+        for cfg in ALLGATHER_GEMM_TF32_SHAPES:
+            M, N, K = cfg["M"], cfg["N"], cfg["K"]
+            A_shard = torch.randn(M // world_size, K, dtype=torch.float32, device=f"cuda:{rank}") * (1.0 / (K ** 0.5))
+            A_full = torch.empty((M, K), dtype=torch.float32, device=f"cuda:{rank}")
+            B = torch.randn(K, N, dtype=torch.float32, device=f"cuda:{rank}") * 0.5
+            for _ in range(cfg["warmup"]):
+                dist.all_gather_into_tensor(A_full, A_shard)
+                _ = torch.matmul(A_full, B)
+            torch.cuda.synchronize(rank)
+            dist.barrier()
+            s = torch.cuda.Event(enable_timing=True)
+            e = torch.cuda.Event(enable_timing=True)
+            s.record()
+            for _ in range(cfg["iters"]):
+                dist.all_gather_into_tensor(A_full, A_shard)
+                _ = torch.matmul(A_full, B)
+            e.record()
+            torch.cuda.synchronize(rank)
+            us = (s.elapsed_time(e) * 1000.0) / cfg["iters"]
+
+            dist.barrier()
+            s1 = torch.cuda.Event(enable_timing=True)
+            e1 = torch.cuda.Event(enable_timing=True)
+            s1.record()
+            for _ in range(cfg["iters"]):
+                dist.all_gather_into_tensor(A_full, A_shard)
+            e1.record()
+            torch.cuda.synchronize(rank)
+            ag_only_us = (s1.elapsed_time(e1) * 1000.0) / cfg["iters"]
+
+            s2 = torch.cuda.Event(enable_timing=True)
+            e2 = torch.cuda.Event(enable_timing=True)
+            s2.record()
+            for _ in range(cfg["iters"]):
+                _ = torch.matmul(A_full, B)
+            e2.record()
+            torch.cuda.synchronize(rank)
+            gemm_only_us = (s2.elapsed_time(e2) * 1000.0) / cfg["iters"]
+            nccl_results[cfg["name"]] = {
+                "nccl_us": us,
+                "nccl_ag_only_us": ag_only_us,
+                "pytorch_tf32_gemm_only_us": gemm_only_us,
+            }
+
+        # 6. PyTorch TF32 cuBLAS matmul + NCCL all_reduce + PyTorch RMSNorm baseline
+        rms_norm_fn = getattr(torch.nn.functional, "rms_norm", None)
+        for cfg in GEMM_AR_RMSNORM_TF32_SHAPES:
+            M, N, K = cfg["M"], cfg["N"], cfg["K"]
+            eps = float(cfg["eps"])
+            A = torch.randn(M, K, dtype=torch.float32, device=f"cuda:{rank}") * (1.0 / (K ** 0.5))
+            B = torch.randn(K, N, dtype=torch.float32, device=f"cuda:{rank}") * 0.5
+            gamma = torch.randn(N, dtype=torch.float32, device=f"cuda:{rank}") * 0.25 + 1.0
+
+            def _apply_rmsnorm(x: torch.Tensor) -> torch.Tensor:
+                if rms_norm_fn is not None:
+                    return rms_norm_fn(x, (N,), weight=gamma, eps=eps)
+                return x * torch.rsqrt(x.pow(2).mean(dim=-1, keepdim=True) + eps) * gamma
+
+            for _ in range(cfg["warmup"]):
+                partial = torch.matmul(A, B)
+                dist.all_reduce(partial, op=dist.ReduceOp.SUM)
+                _ = _apply_rmsnorm(partial)
+            torch.cuda.synchronize(rank)
+            dist.barrier()
+            s = torch.cuda.Event(enable_timing=True)
+            e = torch.cuda.Event(enable_timing=True)
+            s.record()
+            for _ in range(cfg["iters"]):
+                partial = torch.matmul(A, B)
+                dist.all_reduce(partial, op=dist.ReduceOp.SUM)
+                _ = _apply_rmsnorm(partial)
+            e.record()
+            torch.cuda.synchronize(rank)
+            us = (s.elapsed_time(e) * 1000.0) / cfg["iters"]
+
+            s1 = torch.cuda.Event(enable_timing=True)
+            e1 = torch.cuda.Event(enable_timing=True)
+            s1.record()
+            for _ in range(cfg["iters"]):
+                partial = torch.matmul(A, B)
+            e1.record()
+            torch.cuda.synchronize(rank)
+            gemm_only_us = (s1.elapsed_time(e1) * 1000.0) / cfg["iters"]
+
+            dist.barrier()
+            s2 = torch.cuda.Event(enable_timing=True)
+            e2 = torch.cuda.Event(enable_timing=True)
+            s2.record()
+            for _ in range(cfg["iters"]):
+                dist.all_reduce(partial, op=dist.ReduceOp.SUM)
+            e2.record()
+            torch.cuda.synchronize(rank)
+            ar_only_us = (s2.elapsed_time(e2) * 1000.0) / cfg["iters"]
+
+            s3 = torch.cuda.Event(enable_timing=True)
+            e3 = torch.cuda.Event(enable_timing=True)
+            s3.record()
+            for _ in range(cfg["iters"]):
+                _ = _apply_rmsnorm(partial)
+            e3.record()
+            torch.cuda.synchronize(rank)
+            rmsnorm_only_us = (s3.elapsed_time(e3) * 1000.0) / cfg["iters"]
+
+            nccl_results[cfg["name"]] = {
+                "nccl_us": us,
+                "pytorch_tf32_gemm_only_us": gemm_only_us,
+                "nccl_ar_only_us": ar_only_us,
+                "pytorch_rmsnorm_only_us": rmsnorm_only_us,
+            }
+
         if rank == 0:
             Path(out_file).write_text(json.dumps(nccl_results, indent=2) + "\n")
     finally:
@@ -715,7 +1409,38 @@ def _render_markdown(payload: dict[str, Any]) -> str:
 
     lines += [
         "",
-        "## Verification & Hardware Hygiene",
+        "## 4. PKB-TP-4 & PKB-TP-5: Certified `BK=32` Swizzled-SMEM Fused Kernels (`MultiGpuFusedKernels.v`) vs. PyTorch TF32 + NCCL",
+        "",
+        "Verified by `tp_gemm_rs_tf32_bk32_labelled_text_certified`, `tp_allgather_gemm_tf32_labelled_text_certified`, and `tp_gemm_allreduce_rmsnorm_tf32_labelled_text_certified` (all `Closed under the global context`, `stack_bytes = 0`, `local_bytes = 0`, `validate_ptx` PASS).",
+        "",
+        "| Certified Kernel & Shape | Config | Emit+Check | KCert Latency (TFLOPS/GPU) | PyTorch TF32 + NCCL | Speedup | Max Abs Err vs TF32 Ref | SASS Audit |",
+        "| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |",
+    ]
+    for r in payload.get("tp_gemm_rs_tf32_bk32", []):
+        lines.append(
+            f"| **`tp_gemm_rs_tf32_bk32`** `{r['M']}×{r['N']}×{r['K']}` | `{r['BM']}×{r['BN']}, BK={r['BK']}, b={r['blocks']}` | "
+            f"{r['check_and_emit_ms']:.2f} ms | **{r['kcert_us']:.1f} μs** ({r['kcert_per_gpu_tflops']:.1f} TF) | "
+            f"{r['nccl_us']:.1f} μs | **{r['speedup_vs_nccl']:.2f}×** | `{r['max_err_vs_tf32_ref']:.2e}` | "
+            f"`{r['hmma_instructions']} HMMA`, `MEMBAR.GPU = {r['sass_audit']['MEMBAR.ALL.GPU']}` |"
+        )
+    for r in payload.get("tp_allgather_gemm_tf32", []):
+        lines.append(
+            f"| **`tp_allgather_gemm_tf32`** `{r['M']}×{r['N']}×{r['K']}` | `{r['BM']}×{r['BN']}, BK={r['BK']}, b={r['blocks']}` | "
+            f"{r['check_and_emit_ms']:.2f} ms | **{r['kcert_us']:.1f} μs** ({r['kcert_per_gpu_tflops']:.1f} TF) | "
+            f"{r['nccl_us']:.1f} μs | **{r['speedup_vs_nccl']:.2f}×** | `{r['max_err_vs_tf32_ref']:.2e}` | "
+            f"`{r['hmma_instructions']} HMMA`, `MEMBAR.GPU = {r['sass_audit']['MEMBAR.ALL.GPU']}` |"
+        )
+    for r in payload.get("tp_gemm_allreduce_rmsnorm_tf32", []):
+        lines.append(
+            f"| **`tp_gemm_allreduce_rmsnorm_tf32`** `{r['M']}×{r['N']}×{r['K']}` | `b={r['blocks']}` | "
+            f"{r['check_and_emit_ms']:.2f} ms | **{r['kcert_us']:.1f} μs** ({r['kcert_per_gpu_tflops']:.1f} TF) | "
+            f"{r['nccl_us']:.1f} μs | **{r['speedup_vs_nccl']:.2f}×** | `{r['max_err_vs_tf32_ref']:.2e}` (`bit_eq={r['rank_bit_identical']}`) | "
+            f"`{r['hmma_instructions']} HMMA`, `MEMBAR.SYS = {r['sass_audit']['MEMBAR.ALL.SYS']}` |"
+        )
+
+    lines += [
+        "",
+        "## 5. Verification & Hardware Hygiene",
         "- All cubins compiled strictly from extracted Rocq emitters (`outputs/public/multigpu_core`) → `mlir-opt 22.1.8` → `validate_ptx` → `ptxas 12.3 (-arch=sm_80 -O3 --fmad=false)` with signed `build.json` receipts, `stack_bytes = 0`, `local_bytes = 0`, and `cuobjdump --dump-sass` verification.",
         "- Every benchmark ran across 50–200 back-to-back GPU launches using `SignalEpochManager` with **zero host sync and zero signal-buffer reset** (`P_M2` `launch_gen_epoch_separation`).",
         "",
@@ -737,6 +1462,9 @@ def main() -> None:
         ar_res = _bench_kcert_twoshot_allreduce(ctx)
         grs_res = _bench_kcert_tp_gemm_rs_tf32(ctx)
         ag_res = _bench_kcert_ring_allgather(ctx)
+        bk32_res = _bench_kcert_tp_gemm_rs_tf32_bk32(ctx)
+        agg_res = _bench_kcert_tp_allgather_gemm_tf32(ctx)
+        rms_res = _bench_kcert_tp_gemm_allreduce_rmsnorm_tf32(ctx)
     torch.cuda.empty_cache()
 
     print("\n=== Step 3: Live 2x A100 NV12 PyTorch 2.11 (TF32 Enabled) + NCCL Baseline ===")
@@ -750,21 +1478,27 @@ def main() -> None:
         if os.path.exists(nccl_tmp):
             os.unlink(nccl_tmp)
 
-    for grp in (ar_res, grs_res, ag_res):
+    for grp in (ar_res, grs_res, ag_res, bk32_res, agg_res, rms_res):
         for r in grp:
             n_entry = nccl_data[r["name"]]
             r["nccl_us"] = float(n_entry["nccl_us"])
             r["speedup_vs_nccl"] = r["nccl_us"] / r["kcert_us"]
-            if "pytorch_tf32_gemm_only_us" in n_entry:
-                r["pytorch_tf32_gemm_only_us"] = float(n_entry["pytorch_tf32_gemm_only_us"])
-                r["nccl_rs_only_us"] = float(n_entry["nccl_rs_only_us"])
+            for extra_key in (
+                "pytorch_tf32_gemm_only_us",
+                "nccl_rs_only_us",
+                "nccl_ag_only_us",
+                "nccl_ar_only_us",
+                "pytorch_rmsnorm_only_us",
+            ):
+                if extra_key in n_entry:
+                    r[extra_key] = float(n_entry[extra_key])
             print(
-                f"  {r['name']:34s} | KCert: {r['kcert_us']:7.1f} us | "
+                f"  {r['name']:44s} | KCert: {r['kcert_us']:7.1f} us | "
                 f"PyTorch(TF32)+NCCL: {r['nccl_us']:7.1f} us | Speedup: {r['speedup_vs_nccl']:.2f}x"
             )
 
     payload = {
-        "schema": "kcert.parallelkernelbench-tp-tf32-results/v2",
+        "schema": "kcert.parallelkernelbench-tp-tf32-results/v3",
         "hardware": {
             "world_size": 2,
             "gpu_name": torch.cuda.get_device_name(0),
@@ -775,6 +1509,9 @@ def main() -> None:
         "twoshot_allreduce": ar_res,
         "tp_gemm_reducescatter_tf32": grs_res,
         "ring_allgather": ag_res,
+        "tp_gemm_rs_tf32_bk32": bk32_res,
+        "tp_allgather_gemm_tf32": agg_res,
+        "tp_gemm_allreduce_rmsnorm_tf32": rms_res,
     }
     OUT_JSON.write_text(json.dumps(payload, indent=2) + "\n")
     OUT_MD.write_text(_render_markdown(payload))

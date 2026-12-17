@@ -24713,6 +24713,7 @@ Print Assumptions Kcert.Spec.target.MultiGpuCapabilities.a100_nvlink_selects_p2p
 Print Assumptions Kcert.Spec.target.MultiGpuCapabilities.h100_nvlink_selects_multimem.
 Print Assumptions Kcert.Spec.target.MultiGpuCapabilities.gh200_ndr_selects_ibgda.
 Print Assumptions Kcert.Spec.ir.ShardedPipelineProgram.sharded_pipeline_ok_collective_dist_sound.
+Print Assumptions Kcert.Spec.ir.ShardedPipelineProgram.sharded_pipeline_ok_local_stage_sound.
 Print Assumptions Kcert.Spec.ir.ShardedPipelineProgram.single_gpu_pipeline_embeds.
 Print Assumptions Kcert.Spec.ir.ShardedPipelineProgram.gemm_allreduce_rmsnorm_sharded_pipeline_ok.
 Print Assumptions Kcert.Analyses.collective.CollectiveFineValidation.fine_to_coarse_sync_reduction.
@@ -24722,9 +24723,11 @@ Print Assumptions Kcert.Analyses.collective.CollectiveFineValidation.missing_exi
 Print Assumptions Kcert.Analyses.collective.MultiGpuProtocolChecker.mgpu_protocol_fault_free.
 Print Assumptions Kcert.Analyses.collective.MultiGpuProtocolChecker.mgpu_protocol_drf_ra.
 Print Assumptions Kcert.Analyses.collective.MultiGpuProtocolChecker.mgpu_protocol_push_drf_ra.
+Print Assumptions Kcert.Analyses.collective.MultiGpuProtocolChecker.mgpu_protocol_mixed_push_pull_drf_ra.
 Print Assumptions Kcert.Analyses.collective.MultiGpuProtocolChecker.mgpu_protocol_deadlock_free.
 Print Assumptions Kcert.Analyses.collective.MultiGpuProtocolChecker.mgpu_protocol_terminates.
 Print Assumptions Kcert.Analyses.collective.MultiGpuProtocolChecker.mgpu_protocol_ok_implies_semantic_ok.
+Print Assumptions Kcert.Analyses.collective.MultiGpuProtocolChecker.neg_w3_mixed_push_pull_race_rejected.
 Print Assumptions Kcert.Analyses.collective.TwoShotAllReduceProtocol.twoshot_a100_device_refines_allreduce.
 Print Assumptions Kcert.Analyses.collective.TwoShotAllReduceProtocol.twoshot_push_a100_device_refines_allreduce.
 Print Assumptions Kcert.Analyses.collective.TilePipelinedProtocol.pipelined_gemm_rs_h100_device_refines_spec.

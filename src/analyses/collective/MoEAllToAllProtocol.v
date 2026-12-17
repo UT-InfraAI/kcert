@@ -265,6 +265,22 @@ Proof.
     rewrite moe_mp_prog by lia.
     eapply moe_other_gpu_no_remote_write_target; try lia; exact Hval. }
   rewrite Hpush_ok.
+  assert (Hmix : forallb (fun q =>
+    if q =? g then true
+    else peer_no_remote_read_before_g_rel g d (offsets d g + start) (acq q) ep0
+           (mp_prog (moe_alltoall_protocol W S offsets lens payload) q)) (seq 0 W) = true).
+  { apply forallb_forall. intros q Hq. apply in_seq in Hq.
+    destruct (Nat.eqb_spec q g); [reflexivity |].
+    rewrite moe_mp_prog by lia. apply peer_no_remote_read_before_g_rel_no_reads.
+    unfold moe_prog, moe_stage_ops, moe_push_ops, moe_exit_tail.
+    repeat (apply Forall_app; split);
+      try (apply Forall_map, Forall_forall; intros; reflexivity);
+      try repeat constructor.
+    apply Forall_forall. intros op Hin.
+    apply in_concat in Hin as [blk [Hblk Hop]].
+    apply in_map_iff in Hblk as [d0 [<- _]].
+    unfold moe_push_dst_ops in Hop. apply in_map_iff in Hop as [k0 [<- _]]. reflexivity. }
+  rewrite Hmix.
   assert (Hbr :
     existsb (fun '(ch, ep) =>
       has_acquire_before_exit g ch ep (mp_prog (moe_alltoall_protocol W S offsets lens payload) d))

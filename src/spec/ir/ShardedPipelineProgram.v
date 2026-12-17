@@ -113,9 +113,33 @@ Definition collective_stage_okb (dists : list buffer_distribution)
   | _, _, _ => false
   end.
 
+Definition is_non_scratch_distb (d : buffer_distribution) : bool :=
+  match d with
+  | DistSymmetricScratch _ => false
+  | _ => true
+  end.
+
+Definition local_buf_okb (dists : list buffer_distribution) (buf : nat) : bool :=
+  match nth_error dists buf with
+  | Some d => is_non_scratch_distb d
+  | None => false
+  end.
+
+Definition stage_arg_okb (dists : list buffer_distribution) (arg : pipeline_stage_arg) : bool :=
+  match arg with
+  | StageBufferArg buf => local_buf_okb dists buf
+  | StageIndexArg _ | StageFloatArg _ => true
+  end.
+
+Definition local_compute_stage_okb (dists : list buffer_distribution)
+    (stage : pipeline_stage_call) : bool :=
+  forallb (local_buf_okb dists) (psc_reads stage) &&
+  forallb (local_buf_okb dists) (psc_writes stage) &&
+  forallb (stage_arg_okb dists) (psc_args stage).
+
 Definition sharded_stage_okb (dists : list buffer_distribution) (st : sharded_stage) : bool :=
   match st with
-  | LocalComputeStage _ => true
+  | LocalComputeStage stage => local_compute_stage_okb dists stage
   | CollectiveStage cs => collective_stage_okb dists cs
   end.
 
@@ -194,7 +218,68 @@ Proof.
   repeat split; assumption.
 Qed.
 
+Lemma local_buf_okb_sound : forall dists b,
+  local_buf_okb dists b = true ->
+  exists d,
+    nth_error dists b = Some d /\
+    (b < length dists)%nat /\
+    (forall eb, d <> DistSymmetricScratch eb).
+Proof.
+  intros dists b H.
+  unfold local_buf_okb in H.
+  destruct (nth_error dists b) as [d|] eqn:Ed; [| discriminate].
+  assert (Hlt : (b < length dists)%nat) by (apply nth_error_Some; rewrite Ed; discriminate).
+  exists d. split; [reflexivity | split; [exact Hlt |]].
+  destruct d; cbn [is_non_scratch_distb] in H; intros eb Heq; discriminate.
+Qed.
+
+Theorem sharded_pipeline_ok_local_stage_sound : forall spp stage,
+  sharded_pipeline_ok spp = true ->
+  In (LocalComputeStage stage) (spp_stages spp) ->
+  (forall b, In b (psc_reads stage) ->
+     exists d, nth_error (spp_dists spp) b = Some d /\
+       (b < length (pp_buffers (spp_base spp)))%nat /\
+       (forall eb, d <> DistSymmetricScratch eb)) /\
+  (forall b, In b (psc_writes stage) ->
+     exists d, nth_error (spp_dists spp) b = Some d /\
+       (b < length (pp_buffers (spp_base spp)))%nat /\
+       (forall eb, d <> DistSymmetricScratch eb)) /\
+  (forall b, In (StageBufferArg b) (psc_args stage) ->
+     exists d, nth_error (spp_dists spp) b = Some d /\
+       (b < length (pp_buffers (spp_base spp)))%nat /\
+       (forall eb, d <> DistSymmetricScratch eb)).
+Proof.
+  intros spp stage Hok Hin.
+  assert (Hlen := sharded_pipeline_ok_dists_length spp Hok).
+  unfold sharded_pipeline_ok in Hok.
+  repeat rewrite Bool.andb_true_iff in Hok.
+  destruct Hok as [[[_ _] _] Hstages].
+  rewrite forallb_forall in Hstages.
+  specialize (Hstages (LocalComputeStage stage) Hin).
+  cbn [sharded_stage_okb] in Hstages.
+  unfold local_compute_stage_okb in Hstages.
+  repeat rewrite Bool.andb_true_iff in Hstages.
+  destruct Hstages as [[Hreads Hwrites] Hargs].
+  rewrite forallb_forall in Hreads, Hwrites, Hargs.
+  rewrite <- Hlen.
+  repeat split.
+  - intros b Hb. apply local_buf_okb_sound, Hreads, Hb.
+  - intros b Hb. apply local_buf_okb_sound, Hwrites, Hb.
+  - intros b Hb. apply local_buf_okb_sound. exact (Hargs (StageBufferArg b) Hb).
+Qed.
+
 (** ** 4. Faithful Single-GPU Embedding *)
+
+Definition pipeline_stage_bufs_in_boundsb (num_bufs : nat) (stage : pipeline_stage_call) : bool :=
+  forallb (fun b => (b <? num_bufs)%nat) (psc_reads stage) &&
+  forallb (fun b => (b <? num_bufs)%nat) (psc_writes stage) &&
+  forallb (fun arg => match arg with
+                      | StageBufferArg b => (b <? num_bufs)%nat
+                      | StageIndexArg _ | StageFloatArg _ => true
+                      end) (psc_args stage).
+
+Definition pipeline_stages_in_boundsb (p : pipeline_program) : bool :=
+  forallb (pipeline_stage_bufs_in_boundsb (length (pp_buffers p))) (pp_stages p).
 
 Definition embed_single_gpu_pipeline (p : pipeline_program) : sharded_pipeline_program :=
   {| spp_world_size := 1%nat;
@@ -202,7 +287,16 @@ Definition embed_single_gpu_pipeline (p : pipeline_program) : sharded_pipeline_p
      spp_dists := repeat DistReplicated (length (pp_buffers p));
      spp_stages := map LocalComputeStage (pp_stages p) |}.
 
+Lemma nth_error_repeat_lt : forall (A : Type) (x : A) n i,
+  (i < n)%nat ->
+  nth_error (repeat x n) i = Some x.
+Proof.
+  intros A x n. induction n as [|n IH]; intros [|i] Hlt; cbn; try lia; try reflexivity.
+  apply IH. lia.
+Qed.
+
 Theorem single_gpu_pipeline_embeds : forall p,
+  pipeline_stages_in_boundsb p = true ->
   spp_world_size (embed_single_gpu_pipeline p) = 1%nat /\
   spp_base (embed_single_gpu_pipeline p) = p /\
   (forall i d,
@@ -210,7 +304,7 @@ Theorem single_gpu_pipeline_embeds : forall p,
      d = DistReplicated) /\
   sharded_pipeline_ok (embed_single_gpu_pipeline p) = true.
 Proof.
-  intro p. repeat split.
+  intros p Hbounds. repeat split.
   - intros i d Hnth. cbn [spp_dists embed_single_gpu_pipeline] in Hnth.
     apply nth_error_In, repeat_spec in Hnth. exact Hnth.
   - unfold sharded_pipeline_ok, embed_single_gpu_pipeline; cbn.
@@ -218,8 +312,26 @@ Proof.
     apply Bool.andb_true_iff; split.
     + apply forallb_forall. intros d Hin.
       apply repeat_spec in Hin. subst. reflexivity.
-    + apply forallb_forall. intros st Hin.
-      apply in_map_iff in Hin as [call [<- _]]. reflexivity.
+    + unfold pipeline_stages_in_boundsb in Hbounds.
+      rewrite forallb_forall in Hbounds.
+      apply forallb_forall. intros st Hin.
+      apply in_map_iff in Hin as [call [<- Hcall]].
+      specialize (Hbounds call Hcall).
+      unfold pipeline_stage_bufs_in_boundsb in Hbounds.
+      repeat rewrite Bool.andb_true_iff in Hbounds.
+      destruct Hbounds as [[Hr Hw] Ha].
+      rewrite forallb_forall in Hr, Hw, Ha.
+      cbn [sharded_stage_okb]. unfold local_compute_stage_okb.
+      repeat rewrite Bool.andb_true_iff. repeat split; apply forallb_forall.
+      * intros b Hb. specialize (Hr b Hb). apply Nat.ltb_lt in Hr.
+        unfold local_buf_okb. rewrite nth_error_repeat_lt by exact Hr. reflexivity.
+      * intros b Hb. specialize (Hw b Hb). apply Nat.ltb_lt in Hw.
+        unfold local_buf_okb. rewrite nth_error_repeat_lt by exact Hw. reflexivity.
+      * intros arg Harg. specialize (Ha arg Harg).
+        destruct arg as [b|idx|fp]; [| reflexivity | reflexivity].
+        apply Nat.ltb_lt in Ha.
+        cbn [stage_arg_okb]. unfold local_buf_okb.
+        rewrite nth_error_repeat_lt by exact Ha. reflexivity.
 Qed.
 
 (** ** 5. Concrete Verified Example: GEMM [DistPartialSum] -> AllReduce -> RMSNorm [DistReplicated] *)
@@ -247,8 +359,8 @@ Definition gemm_allreduce_rmsnorm_base : pipeline_program :=
        {| psc_id := "rmsnorm_out"%string;
           psc_symbol := "rmsnorm_f32"%string;
           psc_args := [StageBufferArg 3%nat; StageBufferArg 4%nat; StageBufferArg 5%nat];
-          psc_reads := [0%nat; 1%nat];
-          psc_writes := [2%nat] |}
+          psc_reads := [3%nat; 4%nat];
+          psc_writes := [5%nat] |}
      ] |}.
 
 Definition gemm_allreduce_rmsnorm_sharded_pipeline : sharded_pipeline_program :=
@@ -280,12 +392,52 @@ Definition gemm_allreduce_rmsnorm_sharded_pipeline : sharded_pipeline_program :=
          {| psc_id := "rmsnorm_out"%string;
             psc_symbol := "rmsnorm_f32"%string;
             psc_args := [StageBufferArg 3%nat; StageBufferArg 4%nat; StageBufferArg 5%nat];
-            psc_reads := [0%nat; 1%nat];
-            psc_writes := [2%nat] |}
+            psc_reads := [3%nat; 4%nat];
+            psc_writes := [5%nat] |}
      ] |}.
 
 Theorem gemm_allreduce_rmsnorm_sharded_pipeline_ok :
   sharded_pipeline_ok gemm_allreduce_rmsnorm_sharded_pipeline = true.
+Proof.
+  reflexivity.
+Qed.
+
+(** Negative controls: local compute stages touching a [DistSymmetricScratch] buffer
+    or an out-of-bounds buffer index are rejected by [sharded_pipeline_ok]. *)
+Definition bad_local_touches_scratch_pipeline : sharded_pipeline_program :=
+  {| spp_world_size := 8%nat;
+     spp_base := gemm_allreduce_rmsnorm_base;
+     spp_dists := spp_dists gemm_allreduce_rmsnorm_sharded_pipeline;
+     spp_stages := [
+       LocalComputeStage
+         {| psc_id := "bad_scratch_write"%string;
+            psc_symbol := "tp_gemm_f32"%string;
+            psc_args := [StageBufferArg 0%nat; StageBufferArg 1%nat; StageBufferArg 6%nat];
+            psc_reads := [0%nat; 1%nat];
+            psc_writes := [6%nat] |}
+     ] |}.
+
+Theorem neg_local_touches_scratch_rejected :
+  sharded_pipeline_ok bad_local_touches_scratch_pipeline = false.
+Proof.
+  reflexivity.
+Qed.
+
+Definition bad_local_oob_buffer_pipeline : sharded_pipeline_program :=
+  {| spp_world_size := 8%nat;
+     spp_base := gemm_allreduce_rmsnorm_base;
+     spp_dists := spp_dists gemm_allreduce_rmsnorm_sharded_pipeline;
+     spp_stages := [
+       LocalComputeStage
+         {| psc_id := "bad_oob_read"%string;
+            psc_symbol := "rmsnorm_f32"%string;
+            psc_args := [StageBufferArg 3%nat; StageBufferArg 4%nat; StageBufferArg 5%nat];
+            psc_reads := [99%nat; 4%nat];
+            psc_writes := [5%nat] |}
+     ] |}.
+
+Theorem neg_local_oob_buffer_rejected :
+  sharded_pipeline_ok bad_local_oob_buffer_pipeline = false.
 Proof.
   reflexivity.
 Qed.

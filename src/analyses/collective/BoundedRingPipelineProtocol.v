@@ -515,6 +515,29 @@ Proof.
         apply brrs_other_gpu_no_remote_write; lia.
       - intros t0 _ HleS Hown. rewrite <- Hown. apply Hacq1. exact HleS. }
     rewrite Hpush_ok.
+    assert (Hmix : forallb (fun q =>
+      if q =? g then true
+      else peer_no_remote_read_before_g_rel g (start mod W) (brrs_ring_slot S g start) (acq1 q) ep0
+             (mp_prog (bounded_ring_rs_protocol W T S compute_tile) q)) (seq 0 W) = true).
+    { apply forallb_forall. intros q Hq. apply in_seq in Hq.
+      destruct (Nat.eqb_spec q g); [reflexivity |].
+      rewrite brrs_mp_prog by lia. apply peer_no_remote_read_before_g_rel_no_reads.
+      unfold brrs_prog, brrs_exit_tail. apply Forall_app; split.
+      - apply Forall_forall. intros op Hin.
+        apply in_concat in Hin as [blk [Hblk Hop]].
+        apply in_map_iff in Hblk as [t0 [<- _]].
+        unfold brrs_tile_ops in Hop.
+        apply in_app_or in Hop as [Hbp | Hrest].
+        + destruct (S <=? t0); cbn [In] in Hbp; intuition (subst; reflexivity).
+        + apply in_app_or in Hrest as [Hprod | Hcons].
+          * cbn [In] in Hprod; intuition (subst; reflexivity).
+          * destruct (t0 mod W =? q); [| contradiction].
+            apply in_app_or in Hcons as [Hacq | Hc2];
+              [apply in_map_iff in Hacq as [p [<- _]]; reflexivity | cbn [In] in Hc2; intuition (subst; reflexivity)].
+      - repeat (apply Forall_app; split);
+          try (apply Forall_map, Forall_forall; intros; reflexivity);
+          repeat constructor. }
+    rewrite Hmix.
     assert (Hbr : existsb
       (fun '(ch, ep) => has_acquire_before_exit g ch ep
          (mp_prog (bounded_ring_rs_protocol W T S compute_tile) (start mod W)))
