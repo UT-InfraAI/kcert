@@ -325,7 +325,10 @@ class RegisteredPassesTests(unittest.TestCase):
         self.assertEqual(profiles["a100@v0"]["mma_budget_definition"], "a100-sequential-mma-output-budget/v1")
         self.assertIn("not declared for h100@v0", profiles["h100@v0"]["mma_budget_definition"])
         self.assertEqual(reg["admission"]["guarantee"], "total-contract-domain/v1")
-        self.assertEqual(len(reg["admission"]["rules"]), 12)
+        self.assertEqual(len(reg["admission"]["rules"]), 14)
+        rule_names = {r["name"] for r in reg["admission"]["rules"]}
+        self.assertIn("region.float-guarded-serial", rule_names)
+        self.assertIn("integer.constant-divrem", rule_names)
 
     def test_ordered_conv_assurance(self):
         """contraction.ordered_fp32_conv is never plain "proved" when nvvm.minctasm is printed (#1700)."""

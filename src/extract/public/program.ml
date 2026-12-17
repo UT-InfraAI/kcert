@@ -123,7 +123,12 @@ let attribute_of_json key obj =
     (cs key, K.FloatingAttribute (K.FloatingLiteral (zf "raw" obj, normalized_type (J.field_s "type" obj))))
   | "floating_predicate" when key = "predicate" ->
     let p = match J.field_int "value" obj with
-      | 2 -> K.FloatOrderedGreater | 5 -> K.FloatOrderedLessEqual | 14 -> K.FloatUnordered
+      | 0 -> K.FloatAlwaysFalse | 1 -> K.FloatOrderedEqual | 2 -> K.FloatOrderedGreater
+      | 3 -> K.FloatOrderedGreaterEqual | 4 -> K.FloatOrderedLess | 5 -> K.FloatOrderedLessEqual
+      | 6 -> K.FloatOrderedNotEqual | 7 -> K.FloatOrdered | 8 -> K.FloatUnorderedEqual
+      | 9 -> K.FloatUnorderedGreater | 10 -> K.FloatUnorderedGreaterEqual | 11 -> K.FloatUnorderedLess
+      | 12 -> K.FloatUnorderedLessEqual | 13 -> K.FloatUnorderedNotEqual | 14 -> K.FloatUnordered
+      | 15 -> K.FloatAlwaysTrue
       | _ -> failwith "unsupported floating predicate"
     in (cs key, K.FloatingAttribute (K.FloatingPredicate p))
   | "fastmath" when key = "fastmath" ->

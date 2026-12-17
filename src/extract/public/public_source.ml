@@ -152,8 +152,14 @@ let attribute key obj = match field_s "kind" obj with
   | "floating" when key="value" -> coq_string key,K.FloatingAttribute (K.FloatingLiteral (field_z "raw" obj,normalized_type (field_s "type" obj)))
   | "floating_predicate" when key="predicate" ->
       fields ["kind";"value"] obj;
-      let predicate=match int (get "value" obj) with 2->K.FloatOrderedGreater
-        | 5->K.FloatOrderedLessEqual | 14->K.FloatUnordered | _->failwith "unsupported floating predicate" in
+      let predicate=match int (get "value" obj) with
+        | 0->K.FloatAlwaysFalse | 1->K.FloatOrderedEqual | 2->K.FloatOrderedGreater
+        | 3->K.FloatOrderedGreaterEqual | 4->K.FloatOrderedLess | 5->K.FloatOrderedLessEqual
+        | 6->K.FloatOrderedNotEqual | 7->K.FloatOrdered | 8->K.FloatUnorderedEqual
+        | 9->K.FloatUnorderedGreater | 10->K.FloatUnorderedGreaterEqual | 11->K.FloatUnorderedLess
+        | 12->K.FloatUnorderedLessEqual | 13->K.FloatUnorderedNotEqual | 14->K.FloatUnordered
+        | 15->K.FloatAlwaysTrue
+        | _->failwith "unsupported floating predicate" in
       coq_string key,K.FloatingAttribute (K.FloatingPredicate predicate)
   | "fastmath" when key="fastmath" && array (get "flags" obj)=[] -> coq_string key,K.FloatingAttribute (K.FloatingFastMath [])
   | "integer" when key="kcert.phase_staging" || key="kcert.row_packed" || key="kcert.window_narrow" || key="kcert.window_prerounded" || key="kcert.wgmma_tma" || key="kcert.wgmma_split" || key="kcert.split_tf32_conv" -> fields ["kind";"value";"type"] obj;coq_string key,K.IntegerLiteral (field_z "value" obj,normalized_type (field_s "type" obj))

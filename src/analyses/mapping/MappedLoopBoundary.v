@@ -25,11 +25,11 @@ Theorem admitted_void_loop_bounds : forall iw cfg context shape base lower upper
   0<=actual_upper /\ 0<stride<scalar_half iw Index /\ actual_upper+stride<=scalar_half iw Index.
 Proof.
   intros iw cfg context shape base lower upper step induction body env actual_upper stride Hcontrol Hupper Hstride.
-  inversion Hcontrol as [|facts region local allow budget next E Henv|];subst.
-  cbn [iteration_loop_region check_mapped_program_sequence] in E.
+  inversion Hcontrol as [|facts ffacts region local allow budget next E Henv Hff|];subst.
+  cbn [iteration_loop_region check_mapped_program_sequence_ext] in E.
   destruct allow;[|discriminate].
   destruct (derive_loop_geometry facts lower upper step) as [geometry|] eqn:Egeometry;[|discriminate].
-  destruct (check_mapped_loop_geometry iw facts lower upper step geometry && check_loop_body iw facts induction body geometry) eqn:Echecks;[|discriminate].
+  destruct (check_mapped_loop_geometry iw facts lower upper step geometry && check_loop_body_with_floats iw facts ffacts induction body geometry) eqn:Echecks;[|discriminate].
   apply Bool.andb_true_iff in Echecks as [Hgeometry Hbody].
   destruct (checked_mapped_loop_geometry _ _ _ _ _ _ _ _ _ _ Hgeometry Henv)
     as [actual_lower [high [Elower [Eupper [Estep [Hlowerbits [Hupperbits [Hstepbits
@@ -45,10 +45,10 @@ Theorem admitted_void_loop_bound_value : forall iw cfg context shape base lower 
     0<=actual_upper /\ 0<stride<scalar_half iw Index /\ actual_upper+stride<=scalar_half iw Index.
 Proof.
   intros iw cfg context shape base lower upper step induction body env stride Hcontrol Hstride.
-  inversion Hcontrol as [|facts region local allow budget next E Henv|];subst.
-  cbn [iteration_loop_region check_mapped_program_sequence] in E;destruct allow;[|discriminate].
+  inversion Hcontrol as [|facts ffacts region local allow budget next E Henv Hff|];subst.
+  cbn [iteration_loop_region check_mapped_program_sequence_ext] in E;destruct allow;[|discriminate].
   destruct (derive_loop_geometry facts lower upper step) as [geometry|] eqn:Egeometry;[|discriminate].
-  destruct (check_mapped_loop_geometry iw facts lower upper step geometry && check_loop_body iw facts induction body geometry) eqn:Echecks;[|discriminate].
+  destruct (check_mapped_loop_geometry iw facts lower upper step geometry && check_loop_body_with_floats iw facts ffacts induction body geometry) eqn:Echecks;[|discriminate].
   apply Bool.andb_true_iff in Echecks as [Hgeometry Hbody].
   destruct (checked_mapped_loop_geometry _ _ _ _ _ _ _ _ _ _ Hgeometry Henv)
     as [actual_lower [high [Elower [Eupper [Estep [Hlowerbits [Hupperbits [Hstepbits

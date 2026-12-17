@@ -6,7 +6,7 @@ From Kcert.Spec.ir Require Import Scalar ExecutionOutcome StructuredIR SequenceA
 From Kcert.Spec.machine Require Import ByteMemory MemoryTotality LaunchContext ThreadStep Interleaving Barrier
   FixedViews Trace Progress CollectiveRank OperationalCommutation BlockCommutation PhaseAdmission SingleThread.
 From Kcert.Spec.target Require Import Launch.
-From Kcert.Analyses Require Import admission.MappedControlAdmission admission.MappedSourceAdmission admission.MappedProgramAdmission base.LaunchInitialization.
+From Kcert.Analyses Require Import admission.MappedControlAdmission admission.MappedSourceAdmission admission.MappedProgramAdmission admission.FloatToIntegerAdmission base.LaunchInitialization.
 Import ListNotations.
 
 Lemma bound_context_execution : forall limits shape context,
@@ -124,6 +124,6 @@ Proof.
   - split.
     + destruct (mapped_body_checked _ _ _ _ _ _ checked) as [next E].
       apply checked_binary_mapped_program_budget in E.
-      eapply MappedControlTop;[exact E|apply Henv;exact Hcontext].
+      eapply MappedControlTop;[exact E|apply Henv;exact Hcontext|apply float_env_models_nil].
     + split;[exact Hfixed|];split;[exact Hviews|exact I].
 Qed.
