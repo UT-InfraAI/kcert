@@ -24783,3 +24783,42 @@ Print Assumptions Kcert.Analyses.staged.TmaClusterMulticastTheory.tma_multicast_
 Print Assumptions Kcert.Analyses.staged.PingPongEpilogueExt.pp_epi_program_safe.
 Print Assumptions Kcert.Analyses.staged.PingPongEpilogueExt.pp_epi_program_phased.
 Print Assumptions Kcert.Analyses.staged.PingPongEpilogueExt.pingpong_stmatrix_tma_epilogue_sound.
+Require Kcert.Analyses.integer.WarpVoteTheory.
+Require Kcert.Analyses.staged.CpAsyncTileProtocol.
+Require Kcert.Analyses.ordered_gemm.MmaSparseAndInt4Theory.
+Print Assumptions Kcert.Analyses.integer.WarpVoteTheory.ballot_testbit_iff.
+Print Assumptions Kcert.Analyses.integer.WarpVoteTheory.popc_ballot_eq_count.
+Print Assumptions Kcert.Analyses.integer.WarpVoteTheory.vote_all_iff_ballot_full.
+Print Assumptions Kcert.Analyses.integer.WarpVoteTheory.vote_any_iff_ballot_nonzero.
+Print Assumptions Kcert.Analyses.integer.WarpVoteTheory.match_any_equiv_class.
+Print Assumptions Kcert.Analyses.integer.WarpVoteTheory.warp_stream_compaction_bijective.
+Print Assumptions Kcert.Analyses.integer.WarpVoteTheory.clz_b32_bounds.
+Print Assumptions Kcert.Analyses.integer.WarpVoteTheory.clz_b32_zero.
+Print Assumptions Kcert.Analyses.integer.WarpVoteTheory.clz_b32_spec.
+Print Assumptions Kcert.Analyses.integer.WarpVoteTheory.brev_b32_testbit.
+Print Assumptions Kcert.Analyses.integer.WarpVoteTheory.brev_b32_involutive.
+Print Assumptions Kcert.Analyses.integer.WarpVoteTheory.warp_vote_uniform.
+Print Assumptions Kcert.Analyses.integer.WarpVoteTheory.warp_stream_compaction_device.
+Print Assumptions Kcert.Analyses.integer.WarpVoteTheory.warp_vote_conformance_satisfiable.
+Print Assumptions Kcert.Analyses.staged.CpAsyncTileProtocol.cp_async_tile_descs_wf.
+Print Assumptions Kcert.Analyses.staged.CpAsyncTileProtocol.cp_async_tile_zero_fill_exact.
+Print Assumptions Kcert.Analyses.staged.CpAsyncTileProtocol.cp_async_ring_pipeline_race_free.
+Print Assumptions Kcert.Analyses.staged.CpAsyncTileProtocol.cp_async_ring_pipeline_exact.
+Print Assumptions Kcert.Analyses.staged.CpAsyncTileProtocol.neg_cp_async_missing_wait_rejected.
+Print Assumptions Kcert.Analyses.staged.CpAsyncTileProtocol.cp_async_ring_program_conforms.
+Print Assumptions Kcert.Analyses.staged.CpAsyncTileProtocol.cp_async_tile_conformance_satisfiable.
+Print Assumptions Kcert.Analyses.ordered_gemm.MmaSparseAndInt4Theory.decompress_2_4_exact.
+Print Assumptions Kcert.Analyses.ordered_gemm.MmaSparseAndInt4Theory.sparse_groups_dot_eq_dense.
+Print Assumptions Kcert.Analyses.ordered_gemm.MmaSparseAndInt4Theory.mma_sp_exact_dense_dot.
+Print Assumptions Kcert.Analyses.ordered_gemm.MmaSparseAndInt4Theory.wgmma_sp_exact_dense_dot.
+Print Assumptions Kcert.Analyses.ordered_gemm.MmaSparseAndInt4Theory.neg_wrong_metadata_mismatch.
+Print Assumptions Kcert.Analyses.ordered_gemm.MmaSparseAndInt4Theory.int4_max_prod_values.
+Print Assumptions Kcert.Analyses.ordered_gemm.MmaSparseAndInt4Theory.decode_int4_bounds.
+Print Assumptions Kcert.Analyses.ordered_gemm.MmaSparseAndInt4Theory.unpack_pack_u32_nibble.
+Print Assumptions Kcert.Analyses.ordered_gemm.MmaSparseAndInt4Theory.mma_int4_a_lane_bijective.
+Print Assumptions Kcert.Analyses.ordered_gemm.MmaSparseAndInt4Theory.mma_int4_b_lane_bijective.
+Print Assumptions Kcert.Analyses.ordered_gemm.MmaSparseAndInt4Theory.mma_int4_d_lane_bijective.
+Print Assumptions Kcert.Analyses.ordered_gemm.MmaSparseAndInt4Theory.mma_int4_chain_eq_wrap.
+Print Assumptions Kcert.Analyses.ordered_gemm.MmaSparseAndInt4Theory.int4_mma_chain_no_overflow.
+Print Assumptions Kcert.Analyses.ordered_gemm.MmaSparseAndInt4Theory.int4_safe_k_threshold_no_overflow.
+Print Assumptions Kcert.Analyses.ordered_gemm.MmaSparseAndInt4Theory.int4_threshold_tight_witnesses.

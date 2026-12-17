@@ -1,0 +1,27 @@
+{
+  "device": "NVIDIA GH200 120GB",
+  "compute_capability": "9.0",
+  "warp_vote_bitops_compaction": {
+    "warps_tested": 512,
+    "lanes_tested": 16384,
+    "vote_mismatches": 0,
+    "match_any_mismatches": 0,
+    "bitops_mismatches": 0,
+    "stream_compaction_mismatches": 0
+  },
+  "cp_async_ring_pipeline": {
+    "tiles_per_case": 64,
+    "tail_cases": 5,
+    "total_words_checked": 20480,
+    "s2_mismatches": 0,
+    "s3_mismatches": 0
+  },
+  "sparse_2_4_mma_ordered_metadata": {
+    "safe_cases": 16,
+    "safe_cells": 2048,
+    "safe_mismatches": 0,
+    "neg_wrong_meta_cells": 128,
+    "neg_wrong_meta_mismatches": 128
+  },
+  "all_passed": true
+}

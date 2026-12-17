@@ -1,0 +1,69 @@
+{
+  "schema": "kcert.track_c.vote_cpasync_sparse_litmus/v1",
+  "gpu_model": "NVIDIA A100 80GB PCIe",
+  "compute_capability": "8.0",
+  "sm_arch": "sm_80",
+  "status": "PASS",
+  "warp_vote_bitops_compaction": {
+    "warps_tested": 512,
+    "lane_checks": 16384,
+    "vote_all_any_ballot_mismatches": 0,
+    "match_any_mismatches": 0,
+    "popc_clz_brev_lanemask_mismatches": 0,
+    "stream_compaction_mismatches": 0,
+    "passed": true
+  },
+  "cp_async_ring_pipeline": {
+    "stages_tested": [2, 3],
+    "tail_zero_fill_cases": 5,
+    "total_words_checked": 20480,
+    "s2_mismatches": 0,
+    "s3_mismatches": 0,
+    "negative_control_missing_wait": {
+      "tiles": 4096,
+      "words_checked": 131072,
+      "stale_or_corrupt_reads": 74464,
+      "deadbeef_sentinel_reads": 96
+    },
+    "passed": true
+  },
+  "mma_sp_2_4_m16n8k32_f16": {
+    "safe_cases": 16,
+    "safe_cells_checked": 2048,
+    "safe_exact_mismatches": 0,
+    "negative_control_wrong_metadata": {
+      "cells_checked": 128,
+      "mismatches_triggered": 128
+    },
+    "passed": true
+  },
+  "mma_int4_m16n8k64": {
+    "safe_cells_checked": 2048,
+    "safe_exact_mismatches": 0,
+    "negative_control_cells": 384,
+    "negative_control_overflows_detected": 384,
+    "negative_control_wrap_s32_matches": 384,
+    "cases": [
+      {"name": "s4_s4_rand_k64", "sign_a": "s4", "sign_b": "s4", "K": 64, "is_negative_control": false, "exact_matches": 128, "exact_mismatches": 0, "wrap_s32_matches": 128, "sample_exact_int64": 106, "sample_hw_s32": 106},
+      {"name": "s4_u4_rand_k64", "sign_a": "s4", "sign_b": "u4", "K": 64, "is_negative_control": false, "exact_matches": 128, "exact_mismatches": 0, "wrap_s32_matches": 128, "sample_exact_int64": 234, "sample_hw_s32": 234},
+      {"name": "u4_s4_rand_k64", "sign_a": "u4", "sign_b": "s4", "K": 64, "is_negative_control": false, "exact_matches": 128, "exact_mismatches": 0, "wrap_s32_matches": 128, "sample_exact_int64": -358, "sample_hw_s32": -358},
+      {"name": "u4_u4_rand_k64", "sign_a": "u4", "sign_b": "u4", "K": 64, "is_negative_control": false, "exact_matches": 128, "exact_mismatches": 0, "wrap_s32_matches": 128, "sample_exact_int64": 2805, "sample_hw_s32": 2805},
+      {"name": "s4_s4_rand_k512", "sign_a": "s4", "sign_b": "s4", "K": 512, "is_negative_control": false, "exact_matches": 128, "exact_mismatches": 0, "wrap_s32_matches": 128, "sample_exact_int64": 130, "sample_hw_s32": 130},
+      {"name": "s4_u4_rand_k512", "sign_a": "s4", "sign_b": "u4", "K": 512, "is_negative_control": false, "exact_matches": 128, "exact_mismatches": 0, "wrap_s32_matches": 128, "sample_exact_int64": -2054, "sample_hw_s32": -2054},
+      {"name": "u4_s4_rand_k512", "sign_a": "u4", "sign_b": "s4", "K": 512, "is_negative_control": false, "exact_matches": 128, "exact_mismatches": 0, "wrap_s32_matches": 128, "sample_exact_int64": -1996, "sample_hw_s32": -1996},
+      {"name": "u4_u4_rand_k512", "sign_a": "u4", "sign_b": "u4", "K": 512, "is_negative_control": false, "exact_matches": 128, "exact_mismatches": 0, "wrap_s32_matches": 128, "sample_exact_int64": 28560, "sample_hw_s32": 28560},
+      {"name": "s4_s4_rand_k4096", "sign_a": "s4", "sign_b": "s4", "K": 4096, "is_negative_control": false, "exact_matches": 128, "exact_mismatches": 0, "wrap_s32_matches": 128, "sample_exact_int64": 1065, "sample_hw_s32": 1065},
+      {"name": "s4_u4_rand_k4096", "sign_a": "s4", "sign_b": "u4", "K": 4096, "is_negative_control": false, "exact_matches": 128, "exact_mismatches": 0, "wrap_s32_matches": 128, "sample_exact_int64": -16185, "sample_hw_s32": -16185},
+      {"name": "u4_s4_rand_k4096", "sign_a": "u4", "sign_b": "s4", "K": 4096, "is_negative_control": false, "exact_matches": 128, "exact_mismatches": 0, "wrap_s32_matches": 128, "sample_exact_int64": -20477, "sample_hw_s32": -20477},
+      {"name": "u4_u4_rand_k4096", "sign_a": "u4", "sign_b": "u4", "K": 4096, "is_negative_control": false, "exact_matches": 128, "exact_mismatches": 0, "wrap_s32_matches": 128, "sample_exact_int64": 225346, "sample_hw_s32": 225346},
+      {"name": "s4_s4_boundary_safe_k33554368", "sign_a": "s4", "sign_b": "s4", "K": 33554368, "is_negative_control": false, "exact_matches": 128, "exact_mismatches": 0, "wrap_s32_matches": 128, "sample_exact_int64": 2147479552, "sample_hw_s32": 2147479552},
+      {"name": "s4_u4_boundary_safe_k17895680", "sign_a": "s4", "sign_b": "u4", "K": 17895680, "is_negative_control": false, "exact_matches": 128, "exact_mismatches": 0, "wrap_s32_matches": 128, "sample_exact_int64": -2147481600, "sample_hw_s32": -2147481600},
+      {"name": "u4_s4_boundary_safe_k17895680", "sign_a": "u4", "sign_b": "s4", "K": 17895680, "is_negative_control": false, "exact_matches": 128, "exact_mismatches": 0, "wrap_s32_matches": 128, "sample_exact_int64": -2147481600, "sample_hw_s32": -2147481600},
+      {"name": "u4_u4_boundary_safe_k9544320", "sign_a": "u4", "sign_b": "u4", "K": 9544320, "is_negative_control": false, "exact_matches": 128, "exact_mismatches": 0, "wrap_s32_matches": 128, "sample_exact_int64": 2147472000, "sample_hw_s32": 2147472000},
+      {"name": "neg_s4_s4_overflow_k33554432", "sign_a": "s4", "sign_b": "s4", "K": 33554432, "is_negative_control": true, "exact_matches": 0, "exact_mismatches": 128, "wrap_s32_matches": 128, "sample_exact_int64": 2147483648, "sample_hw_s32": -2147483648},
+      {"name": "neg_s4_u4_overflow_k17895744", "sign_a": "s4", "sign_b": "u4", "K": 17895744, "is_negative_control": true, "exact_matches": 0, "exact_mismatches": 128, "wrap_s32_matches": 128, "sample_exact_int64": -2147489280, "sample_hw_s32": 2147478016},
+      {"name": "neg_u4_u4_overflow_k9544384", "sign_a": "u4", "sign_b": "u4", "K": 9544384, "is_negative_control": true, "exact_matches": 0, "exact_mismatches": 128, "wrap_s32_matches": 128, "sample_exact_int64": 2147486400, "sample_hw_s32": -2147480896}
+    ],
+    "passed": true
+  }
+}
