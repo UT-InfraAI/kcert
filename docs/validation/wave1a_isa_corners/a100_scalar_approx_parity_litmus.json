@@ -1,0 +1,71 @@
+{
+  "schema": "kcert.wave1a_a100_scalar_approx_parity/v1",
+  "device": {
+    "name": "NVIDIA A100 80GB PCIe",
+    "compute_capability": "8.0",
+    "arch": "sm_80"
+  },
+  "all_passed": true,
+  "div_approx_f32": {
+    "instruction": "div.approx.f32",
+    "pairs_tested": 4194304,
+    "max_step_bound": 2,
+    "max_observed_steps": 2,
+    "step_histogram": {"0": 3258889, "1": 932534, "2": 2881, "gt2": 0},
+    "worst_pair": {"a": "0x7deae321", "b": "0x71ecff41", "approx": "0x4b7db88f", "rn": "0x4b7db891"},
+    "violations": 0,
+    "negative_control_3step_detected": true,
+    "passed": true
+  },
+  "rsqrt_approx_f32": {
+    "instruction": "rsqrt.approx.f32",
+    "positive_normals_tested": 1048576,
+    "bound": 1.277653609577e-07,
+    "max_rel_err": 1.246685072953e-07,
+    "worst_input": "0x01020000",
+    "worst_output": "0x5eb39f18",
+    "violations": 0,
+    "negative_control_detected": true,
+    "passed": true
+  },
+  "tanh_approx_f32": {
+    "instruction": "tanh.approx.f32",
+    "normals_tested": 1050617,
+    "specials_tested": 2055,
+    "bound": 4.882812500000e-04,
+    "max_rel_err": 1.112610830648e-05,
+    "worst_input": "0x3f17040f",
+    "worst_output": "0x3f07a268",
+    "violations": 0,
+    "negative_control_detected": true,
+    "passed": true
+  },
+  "sin_approx_f32": {
+    "instruction": "sin.approx.f32",
+    "words_tested": 2097152,
+    "two_pi_tested": 1046523,
+    "wide_tested": 1569785,
+    "specials_tested": 4107,
+    "two_pi_bound": 9.536743164062e-07,
+    "wide_bound": 1.562500000000e-02,
+    "max_abs_err_two_pi": 6.504711294320e-07,
+    "max_abs_err_wide": 8.774525838946e-03,
+    "violations": 0,
+    "negative_control_detected": true,
+    "passed": true
+  },
+  "cos_approx_f32": {
+    "instruction": "cos.approx.f32",
+    "words_tested": 2097152,
+    "two_pi_tested": 1046523,
+    "wide_tested": 1569785,
+    "specials_tested": 4107,
+    "two_pi_bound": 9.536743164062e-07,
+    "wide_bound": 1.562500000000e-02,
+    "max_abs_err_two_pi": 6.833109475329e-07,
+    "max_abs_err_wide": 8.650424258809e-03,
+    "violations": 0,
+    "negative_control_detected": true,
+    "passed": true
+  }
+}

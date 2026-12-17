@@ -1,0 +1,46 @@
+{
+  "schema": "kcert.wave1a_gh200_isa_corners/v1",
+  "device": {
+    "name": "NVIDIA GH200 120GB",
+    "compute_capability": "9.0",
+    "arch": "sm_90a"
+  },
+  "all_passed": true,
+  "wgmma_sparse_m64n16k32_f16": {
+    "instruction": "wgmma.mma_async.sp.sync.aligned.m64n16k32.f32.f16.f16",
+    "ordered_pairs_covered": 6,
+    "elements_checked": 1024,
+    "positive_max_abs_err": 0.000000000000e+00,
+    "positive_mismatches": 0,
+    "wrong_metadata_neg_control_mismatches": 999,
+    "wrong_metadata_neg_control_max_err": 5.500000000000e+01,
+    "wrong_metadata_neg_control_detected": true,
+    "passed": true
+  },
+  "tma_tensormap_replace": {
+    "instructions": [
+      "tensormap.replace.tile.global_address.shared::cta.b1024.b64",
+      "tensormap.cp_fenceproxy.global.shared::cta.tensormap::generic.release.gpu.sync.aligned",
+      "fence.proxy.tensormap::generic.acquire.gpu"
+    ],
+    "tile_elements": 256,
+    "buffer_a_mismatches": 0,
+    "buffer_b_mismatches": 0,
+    "distinct_a_vs_b_elements": 256,
+    "passed": true
+  },
+  "hopper_sincos_approx": {
+    "words_tested": 2097152,
+    "two_pi_tested": 1046523,
+    "wide_tested": 1569785,
+    "specials_tested": 4107,
+    "sin_max_abs_err_two_pi": 6.238488146904e-07,
+    "sin_max_abs_err_wide": 8.698653933238e-03,
+    "sin_violations": 0,
+    "cos_max_abs_err_two_pi": 6.780220248997e-07,
+    "cos_max_abs_err_wide": 8.752150111370e-03,
+    "cos_violations": 0,
+    "negative_controls_detected": true,
+    "passed": true
+  }
+}
