@@ -390,7 +390,7 @@
   "ci/check_layers.py": "cf22cf6b266e148a77d62cb4bf37a9f92b62fbf10ecf08fd7648f9e7f7dde6ca",
   "ci/check_protected_paths.py": "703d033a2ca30c0811e81fa0d24380d4c913d78dc2a6afabe81c3ffbeb2aaef3",
   "ci/check_public_hygiene.py": "0024516e5153d26cd9a49746d91f8bdcd163f11385888049742988059b22b5f0",
-  "ci/core_snapshot.sha256": "5afe75ac32026482becee8b836ee31bf471d04366a35f6171ae606434eb27909",
+  "ci/core_snapshot.sha256": "271fffd668ca420d1eb54a6f0cee9f91bc4b83a4ffdae7be33122caef522285e",
   "ci/floating_foundation_policy.json": "e6be002981ce65fc804d07b9bf3cff3dabbfdc72ba090ee59432e1247396fc99",
   "ci/floating_foundations.py": "c85505be10b1cda8abcd3cb3bea1ff17245670c998adde6c143a4d1fe2aece1c",
   "ci/freeze_core.py": "1dae5f465745158bbe8b457d7a85e46333e814a88ec2fe11ae852a2262bae887",
@@ -490,5 +490,6 @@
   "runtime/launch/launch_wrapper.py": "4d5f79457d6046a4f8a9dd97f905ea39c691ad4baac7e44ffefabfc0a814df55",
   "runtime/launch/numerical_observation.py": "faafb1cc4fe024b8d238bd089653066bb2f7fb0820ddb40e09147e9c6f1999cb",
   "runtime/launch/tensor_map.py": "de05e0cd0154d8f7f94ff0468378b0cc264c33c680b9853f27317c9334a499d5",
-  "runtime/backend/mlir_nvvm.py": "8bce4c3706683c4a42e71d349f60f7538a02b374cb230c96938bc3cbfbcac796"
+  "runtime/backend/mlir_nvvm.py": "8bce4c3706683c4a42e71d349f60f7538a02b374cb230c96938bc3cbfbcac796",
+  "runtime/backend/neuron_nki.py": "fbfd936f4be4bc8fd130891e678246ee4beedb3e3d43f7f9b14711033547dded"
 }

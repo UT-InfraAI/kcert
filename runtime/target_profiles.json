@@ -90,6 +90,21 @@
         "workgroup_allocation_unit": 128,
         "workgroup_reserved_bytes_per_block": 1024
       }
+    },
+    "trn1@v0": {
+      "backend": "neuron-nki",
+      "device_family": "Trainium1",
+      "selection_profiles": ["trn1-core-int/v1", "trn1-core-scalar-fp/v1"],
+      "nc_arch": "nc_v2",
+      "target_instance": "trn1",
+      "lnc": 1,
+      "sbuf_partitions": 128,
+      "sbuf_partition_bytes": 196608,
+      "sbuf_bytes": 25165824,
+      "psum_banks": 8,
+      "psum_bank_fp32_elems": 512,
+      "psum_bytes": 2097152,
+      "cc_flags": ["--auto-cast=none", "--target=trn1", "--lnc=1"]
     }
   }
 }
