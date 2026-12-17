@@ -131,6 +131,15 @@ def _map_pass_params(pass_name: str, params: dict[str, Any]) -> tuple[list[int],
             ints.append(int(remaining.pop("k_unroll")))
         if "variant" in remaining:
             strs.append(str(remaining.pop("variant")))
+    elif pass_name == "memory.cache_hint":
+        hints = remaining.pop("hints", None)
+        if hints is None:
+            raise Rejected(
+                "memory.cache_hint requires hints= or strings= parameter",
+                code="invalid_params",
+                diagnostic={"code": "invalid_params", "detail": "Missing hints"},
+            )
+        strs = [str(x) for x in hints] if isinstance(hints, (list, tuple)) else [str(hints)]
     elif pass_name.startswith("contraction."):
         tile = remaining.pop("tile", None)
         if tile is not None:
@@ -2121,6 +2130,18 @@ class Session:
                 "params": recipe_params,
                 "policy": ans["policy"],
             },
+        )
+
+    def emit_proved(self, emitter: str, **params: Any):
+        """Emit a proved kernel on this session's target profile via the extracted core."""
+        from kcert.emitters import emit_proved as _emit_proved
+
+        return _emit_proved(
+            emitter,
+            target=self._target,
+            executable=self._executable,
+            timeout=self._request_timeout,
+            **params,
         )
 
     # ------------------------------------------------------------------
