@@ -1,0 +1,23 @@
+{
+  "schema": "kcert.track-b-gh200-litmus/v1",
+  "device": {
+    "name": "NVIDIA GH200 120GB",
+    "compute_capability": "9.0",
+    "target_arch": "sm_90a",
+    "cuda_toolkit": "12.5"
+  },
+  "tests": {
+    "wgmma_rs_m64n16k16_f32_f16_f16": {"max_err": 0.0, "mismatches": 0, "pass": true},
+    "wgmma_rs_m64n16k16_f32_bf16_bf16": {"max_err": 0.0, "mismatches": 0, "pass": true},
+    "wgmma_rs_m64n16k16_f16_f16_f16": {"max_err_over_budget": 0.016, "violations": 0, "pass": true},
+    "wgmma_rs_m64n16k32_f32_e4m3_e4m3": {"max_err": 0.0, "mismatches": 0, "pass": true},
+    "tma_2d_multicast_cluster_2x2x1": {"total_mismatches": 0, "pass": true},
+    "tma_2d_multicast_cluster_4x2x1": {"total_mismatches": 0, "pass": true},
+    "tma_2d_multicast_neg_bad_mask_2x2x1": {
+      "per_cta_mismatches": [0, 256, 0, 256],
+      "expected_mismatch_observed": true,
+      "pass": true
+    }
+  },
+  "all_passed": true
+}
