@@ -77,6 +77,7 @@ Example mma_policy_target_guard_requires_profile_and_architecture : forall targe
   selection_architecture (selected_identity target)="sm_80".
 Proof.
   intros target Capabilities Checked;unfold source_mma_policy_targetb in Checked.
+  apply Bool.andb_true_iff in Checked as [Checked _].
   rewrite (a100_target_mma_policy_profile _ Capabilities),
     (a100_target_capability_gate _ capability_f16_mma_m16n8k16 Capabilities ltac:(do 4 right;left;reflexivity)) in Checked.
   apply Bool.andb_true_iff in Checked as [Profile Architecture].
@@ -88,6 +89,7 @@ Example mma_policy_target_guard_declared : forall target,
   selection_architecture (selected_identity target)=capability_architecture (target_capabilities_of target).
 Proof.
   intros target Checked;unfold source_mma_policy_targetb in Checked.
+  apply Bool.andb_true_iff in Checked as [Checked _].
   apply Bool.andb_true_iff in Checked as [Profile Capable].
   apply mma_policy_profileb_spec in Profile;apply target_capableb_spec in Capable;tauto.
 Qed.
