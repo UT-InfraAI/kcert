@@ -12,12 +12,14 @@ from kcert import emitters
 from kcert.build import BuildReceipt
 from kcert.diagnostics import InternalError, Rejected
 from kcert.emitters import ProvedEmission, emit_proved
+from kcert.extended import ExtendedAdmissionResult, admit_extended_mlir
 from kcert.program import LaunchShape, StageInfo
 from kcert.session import Session
 from kcert.subgraphs import SUBGRAPH_REGISTRY, SubgraphMatch, SubgraphSpec, discover_subgraphs
 
 __all__ = [
     "BuildReceipt",
+    "ExtendedAdmissionResult",
     "InternalError",
     "LaunchShape",
     "ProvedEmission",
@@ -27,6 +29,7 @@ __all__ = [
     "StageInfo",
     "SubgraphMatch",
     "SubgraphSpec",
+    "admit_extended_mlir",
     "discover_subgraphs",
     "emit_proved",
     "emitters",

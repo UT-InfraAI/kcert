@@ -78,9 +78,12 @@ From Kcert.Core Require Import RowNormCompositeEmission FusedSdpaCompositeEmissi
   SerialRowCompositeEmission StableRowCompositeEmission
   ConvSplitKSmemCompositeEmission OrderedTileSmemCompositeEmission
   A100ScalarApproxEmission CacheHintEmission PackedFp16AluEmission
-  CpAsyncVoteEmission SpecializedTcEmission AtomicsClusterSyncEmission.
+  CpAsyncVoteEmission SpecializedTcEmission AtomicsClusterSyncEmission
+  ExtendedSourceEmission.
+From Kcert.Analyses.admission Require Import ExtendedSourceAdmission.
 From Kcert.Emit Require Import A100ScalarApproxPrinter CacheHintPrinter PackedFp16AluPrinter
-  CpAsyncVotePrinter SpecializedTcPrinter AtomicsClusterSyncPrinter.
+  CpAsyncVotePrinter SpecializedTcPrinter AtomicsClusterSyncPrinter
+  ExtendedSourcePrinter.
 From Kcert.Extract Require Import Extraction.
 
 Extraction "src/extract/kcert_core.ml" winograd_prepare winograd_pack_module source_api_tile_anchor_check check_native_optin_workgroup target_optin_workgroup_bytes make_source_pipeline_component with_pipeline_native_dimensions source_pipeline_bound_check
@@ -259,4 +262,8 @@ Extraction "src/extract/kcert_core.ml" winograd_prepare winograd_pack_module sou
  parse_atomic_op atomic_reduce_emit print_atomic_reduce_kernel
  tma_reduce_emit print_tma_reduce_kernel
  parse_cluster_dsmem_mode cluster_dsmem_emit print_cluster_dsmem_kernel
- parse_sync_scope parse_sync_style scoped_sync_emit print_scoped_sync_kernel.
+ parse_sync_scope parse_sync_style scoped_sync_emit print_scoped_sync_kernel
+ parse_ext_f64_op parse_ext_f64_kernel_kind parse_ext_atomic_rmw_op
+ check_ext_f64_kernelb check_ext_bounded_whileb check_ext_atomic_rmwb check_ext_varlen_indirectb
+ admit_extended_source_kernel emit_extended_source_kernel emit_extended_source_for_target
+ print_extended_source_kernel.

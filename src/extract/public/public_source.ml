@@ -2505,11 +2505,165 @@ let emit_hopper_wgmma_json profile r =
             "assurance_label",String "async-sync-proved";
             "theorem",String theorem;
             "mlir",String (native_string mlir)]
+let extended_source_json ~emit profile r =
+  let prof = select_profile profile in
+  let target = prof.floating_target (coq_string "cuda:0") in
+  let arch_default = native_string target.K.selected_contract.K.baseline_capabilities.K.capability_architecture in
+  let family = field_s "family" r in
+  let entry = match optional "entry" r with Some (String s) -> s | _ -> "ext_kernel" in
+  let params = match optional "params" r with Some p -> p | None -> Object [] in
+  let p_str k d = match optional k params with Some (String s) -> s | _ -> d in
+  let p_int k d = match optional k params with Some (Integer v) -> Int64.to_int v | _ -> d in
+  let p_int64 k d = match optional k params with Some (Integer v) -> v | _ -> d in
+  let p_bool k d = match optional k params with Some (Bool b) -> b | _ -> d in
+  let arch = p_str "arch" arch_default in
+  let refuse reason = Object ["ok",Bool false;"reason",String reason] in
+  let build_cfg () =
+    match family with
+    | "f64" ->
+        let kind_s = p_str "kind" "elementwise" in
+        let op_s = p_str "op" "addf" in
+        let n = p_int "n" 0 in
+        let blk = p_int "block" 64 in
+        (match K.parse_ext_f64_kernel_kind (coq_string kind_s), K.parse_ext_f64_op (coq_string op_s) with
+         | Some kind, Some op ->
+             let memrefs =
+               match optional "memrefs" params with
+               | Some (Array items) ->
+                   List.map (fun item ->
+                     { K.efm_extent = field_z "extent" item;
+                       efm_base_byte = field_z "base_byte" item }) items
+               | _ ->
+                   let n64 = Int64.of_int n in
+                   let out_ext = match kind with K.ExtF64Elementwise -> n64 | K.ExtF64Dot -> 1L in
+                   let stride = Int64.mul 8L (if n64 > 0L then n64 else 1L) in
+                   [ { K.efm_extent = z n64; efm_base_byte = z 0L };
+                     { K.efm_extent = z n64; efm_base_byte = z stride };
+                     { K.efm_extent = z out_ext; efm_base_byte = z (Int64.mul 2L stride) } ]
+             in
+             let cfg = K.ExtCfgF64 {
+               K.efk_arch = coq_string arch;
+               efk_kind = kind;
+               efk_op = op;
+               efk_n = nat n;
+               efk_block = nat blk;
+               efk_memrefs = memrefs;
+             } in
+             let gx = match kind with
+               | K.ExtF64Elementwise -> if blk > 0 then (n + blk - 1) / blk else 1
+               | K.ExtF64Dot -> 1 in
+             Ok (cfg, [gx;1;1], [blk;1;1], ["pointer";"pointer";"pointer"],
+                 "Kcert.Analyses.admission.ExtendedSourceAdmission.check_ext_f64_kernelb_sound",
+                 "Kcert.Core.ExtendedSourceEmission.emit_ext_f64_proved_sound")
+         | _ -> Error "unsupported-f64-op-or-kind")
+    | "bounded_while" ->
+        let n = p_int "n" 0 in
+        let blk = p_int "block" 64 in
+        let max_iters = p_int64 "max_iters" 0L in
+        let step_dec = p_int64 "step_dec" 1L in
+        let cfg = K.ExtCfgBoundedWhile {
+          K.ebw_arch = coq_string arch;
+          ebw_n = nat n;
+          ebw_block = nat blk;
+          ebw_max_iters = z max_iters;
+          ebw_step_dec = z step_dec;
+        } in
+        let gx = if blk > 0 then (n + blk - 1) / blk else 1 in
+        Ok (cfg, [gx;1;1], [blk;1;1], ["pointer";"pointer"],
+            "Kcert.Analyses.admission.ExtendedSourceAdmission.check_ext_bounded_whileb_sound",
+            "Kcert.Core.ExtendedSourceEmission.emit_ext_bounded_while_proved_sound")
+    | "atomic_rmw" ->
+        let op_s = p_str "op" "" in
+        let n_elems = p_int "n_elems" 0 in
+        let out_len = p_int "out_len" 0 in
+        let blk = p_int "block" 64 in
+        let phase_sep = p_bool "phase_separated" false in
+        (match K.parse_ext_atomic_rmw_op (coq_string op_s) with
+         | None -> Error "unsupported-atomic-rmw-op"
+         | Some op ->
+             let cfg = K.ExtCfgAtomicRmw {
+               K.ear_arch = coq_string arch;
+               ear_op = op;
+               ear_n_elems = nat n_elems;
+               ear_out_len = nat out_len;
+               ear_block = nat blk;
+               ear_phase_separated = phase_sep;
+             } in
+             let gx = if blk > 0 then (n_elems + blk - 1) / blk else 1 in
+             Ok (cfg, [gx;1;1], [blk;1;1], ["pointer";"pointer";"pointer"],
+                 "Kcert.Analyses.admission.ExtendedSourceAdmission.check_ext_atomic_rmwb_sound",
+                 "Kcert.Core.ExtendedSourceEmission.emit_ext_atomic_rmw_proved_sound"))
+    | "varlen_indirect" ->
+        let cu = match optional "cu_seqlens" params with
+          | Some (Array items) -> List.map (fun v -> z (integer v)) items
+          | _ -> [] in
+        let total_tokens = p_int64 "total_tokens" 0L in
+        let blk = p_int "block" 64 in
+        let batches = max 0 (List.length cu - 1) in
+        let batch_ok = match optional "batch_count" params with
+          | Some (Integer b) -> Int64.of_int (List.length cu) = Int64.add b 1L
+          | Some _ -> false
+          | None -> true in
+        if not batch_ok then Error "cu-seqlens-batch-count-mismatch" else
+        let cfg = K.ExtCfgVarlenIndirect {
+          K.evi_arch = coq_string arch;
+          evi_cu_seqlens = cu;
+          evi_total_tokens = z total_tokens;
+          evi_block = nat blk;
+        } in
+        let gx = if blk > 0 && batches > 0 then (batches + blk - 1) / blk else 1 in
+        Ok (cfg, [gx;1;1], [blk;1;1], ["pointer";"pointer";"pointer"],
+            "Kcert.Analyses.admission.ExtendedSourceAdmission.check_ext_varlen_indirectb_sound",
+            "Kcert.Core.ExtendedSourceEmission.emit_ext_varlen_indirect_proved_sound")
+    | _ -> Error "unknown-extended-family"
+  in
+  match build_cfg () with
+  | Error reason -> refuse reason
+  | Ok (cfg, grid, block, abi, admit_thm, emit_thm) ->
+      if not emit then begin
+        if K.admit_extended_source_kernel cfg && K.emit_extended_source_kernel (coq_string arch) (coq_string entry) cfg <> None then
+          Object [
+            "ok",Bool true;
+            "admitted",Bool true;
+            "family",String family;
+            "target_profile",String prof.profile_id;
+            "architecture",String arch;
+            "entry_point",String entry;
+            "grid_dim",Array (List.map (fun x -> Integer (Int64.of_int x)) grid);
+            "block_dim",Array (List.map (fun x -> Integer (Int64.of_int x)) block);
+            "argument_abi",Array (List.map (fun s -> String s) abi);
+            "theorem",String admit_thm;
+          ]
+        else
+          refuse "extended-admission-rejected"
+      end else begin
+        match K.emit_extended_source_kernel (coq_string arch) (coq_string entry) cfg with
+        | None -> refuse "extended-emission-rejected"
+        | Some mlir ->
+            Object [
+              "ok",Bool true;
+              "admitted",Bool true;
+              "family",String family;
+              "target_profile",String prof.profile_id;
+              "architecture",String arch;
+              "entry_point",String entry;
+              "grid_dim",Array (List.map (fun x -> Integer (Int64.of_int x)) grid);
+              "block_dim",Array (List.map (fun x -> Integer (Int64.of_int x)) block);
+              "argument_abi",Array (List.map (fun s -> String s) abi);
+              "emission",String (native_string mlir);
+              "emission_assurance",Object [
+                "kind",String "proved-extended-source";
+                "admission_theorem",String admit_thm;
+                "theorem",String emit_thm;
+              ];
+            ]
+      end
+
 let command_impl retained text =
   let error reason=json_text (Object ["ok",Bool false;"reason",String reason]) in try
   if String.length text>268435456 then error "request-too-large" else
   let r=parse text in
-  let ()=fields ["operation";"device";"normalized_source";"contract";"witness";"numerical_policy";"schedule";"proposal";"caller";"query";"resources";"argument_metadata";"min_blocks_per_sm";"profile";"emitter";"params";"variant";"m";"n";"k";"symbol"] r in
+  let ()=fields ["operation";"device";"normalized_source";"contract";"witness";"numerical_policy";"schedule";"proposal";"caller";"query";"resources";"argument_metadata";"min_blocks_per_sm";"profile";"emitter";"params";"variant";"m";"n";"k";"symbol";"family";"entry"] r in
   let profile=Option.map string (optional "profile" r) in
   match profile with Some id when not (known_profile id) -> error "unknown-profile" | _ ->
   if field_s "operation" r="profiles" then (fields ["operation"] r; json_text (profiles_json ())) else
@@ -2519,6 +2673,12 @@ let command_impl retained text =
   if field_s "operation" r="emit-proved" then (
     fields ["operation";"profile";"emitter";"params"] r;
     json_text (emit_proved_json profile r)) else
+  if field_s "operation" r="admit-extended" then (
+    fields ["operation";"profile";"family";"entry";"params"] r;
+    json_text (extended_source_json ~emit:false profile r)) else
+  if field_s "operation" r="emit-extended" then (
+    fields ["operation";"profile";"family";"entry";"params"] r;
+    json_text (extended_source_json ~emit:true profile r)) else
   if field_s "operation" r="emit-hopper-wgmma" then (
     fields ["operation";"profile";"device";"variant";"m";"n";"k";"symbol"] r;
     json_text (emit_hopper_wgmma_json profile r)) else
