@@ -26,6 +26,7 @@ Example h100_gates :
   source_tf32_mma_policy_targetb (h100_floating_default_target "d")=true /\
   source_tf32_mma_policy_targetb (h100_default_target "d")=false /\
   source_mma_policy_targetb (h100_floating_default_target "d")=false /\
+  target_capableb capability_f16_mma_m16n8k16 (h100_floating_default_target "d")=true /\
   packed_dot4_targetb (h100_default_target "d")=true /\ ternary_dot_targetb (h100_default_target "d")=true /\
   target_capableb capability_readonly_cache (h100_default_target "d")=true /\
   target_capableb capability_ordered_shared_tree (h100_default_target "d")=true /\

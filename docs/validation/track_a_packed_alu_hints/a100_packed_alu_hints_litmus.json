@@ -1,0 +1,233 @@
+{
+  "schema": "kcert.track-a-packed-alu-hints-litmus/v1",
+  "device": {
+    "name": "NVIDIA A100 80GB PCIe",
+    "compute_capability": "8.0",
+    "sm_count": 108,
+    "cuda_driver_version": 13000,
+    "cuda_runtime_version": 13000,
+    "target_arch": "sm_80"
+  },
+  "packed_alu_vs_scalar": {
+    "special_combinations_per_op": 8000,
+    "random_pairs_per_op": 65536,
+    "packed_trials_per_op": 73536,
+    "lane_evaluations_per_op": 147072,
+    "cross_lane_sweep_checks_per_op": 131072,
+    "results": [
+      {
+        "packed_op": "add.rn.f16x2",
+        "scalar_op": "add.rn.f16",
+        "packed_trials": 73536,
+        "mismatches": 0,
+        "cross_lane_sweep_mismatches": 0,
+        "pass": true
+      },
+      {
+        "packed_op": "sub.rn.f16x2",
+        "scalar_op": "sub.rn.f16",
+        "packed_trials": 73536,
+        "mismatches": 0,
+        "cross_lane_sweep_mismatches": 0,
+        "pass": true
+      },
+      {
+        "packed_op": "mul.rn.f16x2",
+        "scalar_op": "mul.rn.f16",
+        "packed_trials": 73536,
+        "mismatches": 0,
+        "cross_lane_sweep_mismatches": 0,
+        "pass": true
+      },
+      {
+        "packed_op": "fma.rn.f16x2",
+        "scalar_op": "fma.rn.f16",
+        "packed_trials": 73536,
+        "mismatches": 0,
+        "cross_lane_sweep_mismatches": 0,
+        "pass": true
+      },
+      {
+        "packed_op": "max.f16x2",
+        "scalar_op": "max.f16",
+        "packed_trials": 73536,
+        "mismatches": 0,
+        "cross_lane_sweep_mismatches": 0,
+        "pass": true
+      },
+      {
+        "packed_op": "min.f16x2",
+        "scalar_op": "min.f16",
+        "packed_trials": 73536,
+        "mismatches": 0,
+        "cross_lane_sweep_mismatches": 0,
+        "pass": true
+      },
+      {
+        "packed_op": "tanh.approx.f16x2",
+        "scalar_op": "tanh.approx.f16",
+        "packed_trials": 73536,
+        "mismatches": 0,
+        "cross_lane_sweep_mismatches": 0,
+        "pass": true
+      },
+      {
+        "packed_op": "fma.rn.bf16x2",
+        "scalar_op": "fma.rn.bf16",
+        "packed_trials": 73536,
+        "mismatches": 0,
+        "cross_lane_sweep_mismatches": 0,
+        "pass": true
+      },
+      {
+        "packed_op": "max.bf16x2",
+        "scalar_op": "max.bf16",
+        "packed_trials": 73536,
+        "mismatches": 0,
+        "cross_lane_sweep_mismatches": 0,
+        "pass": true
+      },
+      {
+        "packed_op": "min.bf16x2",
+        "scalar_op": "min.bf16",
+        "packed_trials": 73536,
+        "mismatches": 0,
+        "cross_lane_sweep_mismatches": 0,
+        "pass": true
+      }
+    ]
+  },
+  "cache_hints_erasure": {
+    "words_per_mode": 262144,
+    "bytes_per_mode": 1048576,
+    "results": [
+      {
+        "mode": "plain_ld_global_u32",
+        "words_checked": 262144,
+        "mismatches_vs_plain": 0,
+        "src_mutations": 0,
+        "pass": true
+      },
+      {
+        "mode": "ld.global.L2::64B.u32",
+        "words_checked": 262144,
+        "mismatches_vs_plain": 0,
+        "src_mutations": 0,
+        "pass": true
+      },
+      {
+        "mode": "ld.global.L2::128B.u32",
+        "words_checked": 262144,
+        "mismatches_vs_plain": 0,
+        "src_mutations": 0,
+        "pass": true
+      },
+      {
+        "mode": "ld.global.L2::256B.u32",
+        "words_checked": 262144,
+        "mismatches_vs_plain": 0,
+        "src_mutations": 0,
+        "pass": true
+      },
+      {
+        "mode": "prefetch.global.L1 + ld.global.u32",
+        "words_checked": 262144,
+        "mismatches_vs_plain": 0,
+        "src_mutations": 0,
+        "pass": true
+      },
+      {
+        "mode": "prefetch.global.L2 + ld.global.u32",
+        "words_checked": 262144,
+        "mismatches_vs_plain": 0,
+        "src_mutations": 0,
+        "pass": true
+      },
+      {
+        "mode": "createpolicy.L2::evict_first + ld.global.L2::cache_hint.u32",
+        "words_checked": 262144,
+        "mismatches_vs_plain": 0,
+        "src_mutations": 0,
+        "pass": true
+      },
+      {
+        "mode": "createpolicy.L2::evict_last + ld.global.L2::cache_hint.L2::128B.u32",
+        "words_checked": 262144,
+        "mismatches_vs_plain": 0,
+        "src_mutations": 0,
+        "pass": true
+      },
+      {
+        "mode": "createpolicy.L2::evict_normal + ld.global.L2::cache_hint.u32",
+        "words_checked": 262144,
+        "mismatches_vs_plain": 0,
+        "src_mutations": 0,
+        "pass": true
+      },
+      {
+        "mode": "createpolicy.L2::evict_unchanged + ld.global.L2::cache_hint.L2::256B.u32",
+        "words_checked": 262144,
+        "mismatches_vs_plain": 0,
+        "src_mutations": 0,
+        "pass": true
+      },
+      {
+        "mode": "cp.async.ca.shared.global.L2::128B (16B)",
+        "words_checked": 262144,
+        "mismatches_vs_plain": 0,
+        "src_mutations": 0,
+        "pass": true
+      },
+      {
+        "mode": "cp.async.cg.shared.global.L2::256B (16B)",
+        "words_checked": 262144,
+        "mismatches_vs_plain": 0,
+        "src_mutations": 0,
+        "pass": true
+      }
+    ]
+  },
+  "negative_controls": {
+    "lane_swap_corruption": {
+      "trials": 65536,
+      "mismatches_detected": 65536,
+      "expected_failure_observed": true
+    },
+    "ptxas_sm80_rejects_hopper_bf16x2": {
+      "all_rejected_on_sm80": true,
+      "all_accepted_on_sm90a": true,
+      "checks": [
+        {
+          "instruction": "add.rn.bf16x2",
+          "sm_80_accepted": false,
+          "sm_80_error": "error   : Feature 'add.bf16x2' requires .target sm_90 or higher",
+          "sm_90a_accepted": true
+        },
+        {
+          "instruction": "sub.rn.bf16x2",
+          "sm_80_accepted": false,
+          "sm_80_error": "error   : Feature 'sub.bf16x2' requires .target sm_90 or higher",
+          "sm_90a_accepted": true
+        },
+        {
+          "instruction": "mul.rn.bf16x2",
+          "sm_80_accepted": false,
+          "sm_80_error": "error   : Feature 'mul.bf16x2' requires .target sm_90 or higher",
+          "sm_90a_accepted": true
+        },
+        {
+          "instruction": "tanh.approx.bf16x2",
+          "sm_80_accepted": false,
+          "sm_80_error": "error   : Feature 'tanh.bf16x2' requires .target sm_90 or higher",
+          "sm_90a_accepted": true
+        }
+      ]
+    }
+  },
+  "toolchain": {
+    "nvcc_version": "Build cuda_13.0.r13.0/compiler.36424714_0",
+    "sm_80_compile_warnings": 0,
+    "sm_90a_compile_verified": true,
+    "sm_90a_compile_warnings": 0
+  }
+}

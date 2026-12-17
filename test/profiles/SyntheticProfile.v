@@ -43,6 +43,7 @@ Definition synthetic_capabilities : target_capabilities :=
   {|capability_architecture:=synthetic_architecture;capability_dp4a:=true;capability_readonly_cache:=true;
     capability_ordered_shared_tree:=false;capability_tf32_mma_m16n8k8:=true;capability_f16_mma_m16n8k16:=false;
     capability_bf16_mma_m16n8k16:=false;capability_bf16_wgmma:=false;capability_fp8_wgmma:=false;
+    capability_stmatrix:=false;capability_redux_sync:=false;capability_fp16_wgmma:=false;
     capability_mma_policy_profiles:=[synthetic_profile];capability_wgmma:=false;capability_tma_bulk_tensor:=false;
     capability_mbarrier:=false;capability_clusters:=false;capability_native_optin_workgroup_bytes:=0%Z|}.
 

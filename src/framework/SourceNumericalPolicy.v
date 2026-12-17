@@ -11,12 +11,14 @@ Open Scope string_scope.
 
 Inductive source_numerical_policy := SourceExactPolicy | SourceDotPolicy (profile:dot_accuracy_profile)
   | SourceMmaDotPolicy.
-(** The FP16 MMA policy binds on a target that declares the m16n8k16 FP16
-    instruction for its architecture and the selected profile among its MMA
-    policy profiles (#561). On the A100 contracts this is the former check
-    of the profile ["a100-core-scalar-fp/v1"] and the architecture ["sm_80"]. *)
+(** The A100 FP16 MMA policy ([a100-mma-fp16/v1]) binds on a target that
+    declares the m16n8k16 FP16 instruction for its architecture and selects
+    the A100 scalar floating-point profile among its MMA policy profiles
+    (#561). H100 declares [capability_f16_mma_m16n8k16] separately under the
+    19-allowance [h100-mma-fp16/v1] budget ([H100Fp16MmaPolicyTheory]). *)
 Definition source_mma_policy_targetb target :=
-  target_mma_policy_profileb target && target_capableb capability_f16_mma_m16n8k16 target.
+  target_mma_policy_profileb target && target_capableb capability_f16_mma_m16n8k16 target &&
+  String.eqb (selection_profile (selected_identity target)) "a100-core-scalar-fp/v1".
 Definition source_exact_policy_name target :=
   if String.eqb (selection_fragment (selected_identity target)) "gpu-core-scalar-fp/v1"
   then "exact-storage-bytes/v1" else "exact-integer-bytes/v1".
