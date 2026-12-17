@@ -5,7 +5,7 @@ From Stdlib Require Import Lists.List ZArith.ZArith Bool.Bool Lia.
 From Kcert.Spec.ir Require Import Scalar ScalarSemantics ExecutionOutcome RuntimeBinding RuntimeTypes RuntimeStructured
   StructuredIR SequenceAdmission LoopTotality.
 From Kcert.Spec.machine Require Import ByteMemory MemoryTotality LaunchContext.
-From Kcert.Analyses Require Import memory.RankOneAccess admission.IndexSequenceAdmission.
+From Kcert.Analyses Require Import memory.RankOneAccess admission.IndexSequenceAdmission admission.FloatToIntegerAdmission.
 Import ListNotations.
 Open Scope Z_scope.
 
@@ -160,4 +160,51 @@ Proof.
   change (bind_instruction_results env [] (run_typed_for fuel iw (runtime_arguments_check iw []) runner
     (geometry_lower geometry) actual_upper (geometry_step geometry) [] memory)=Returned (env,final)).
   rewrite Erun;reflexivity.
+Qed.
+
+Definition check_loop_body_with_floats iw facts ffacts induction body geometry :=
+  if geometry_upper_bound geometry <=? geometry_lower geometry then true else
+  match admission_bind facts induction (AdmissionIndex (geometry_lower geometry) (geometry_upper_bound geometry)) with
+  | Some local =>
+      match check_index_admission_sequence_with_floats iw YieldExit local ffacts body with
+      | Some _ => true
+      | None => false
+      end
+  | None => false
+  end.
+
+Theorem checked_loop_iteration_with_floats_total : forall iw cfg context base facts ffacts env memory induction body geometry index fuel,
+  check_execution_context iw context = Returned tt ->
+  check_loop_body_with_floats iw facts ffacts induction body geometry = true ->
+  admission_environment_models iw cfg (execution_access_context context) base facts env ->
+  float_env_models env ffacts ->
+  memory_initialized_extension base memory ->
+  geometry_lower geometry <= index < geometry_upper_bound geometry ->
+  0 <= index < scalar_half iw Index -> (admission_sequence_size body <= fuel)%nat ->
+  exists final,
+    bind_execution (bind_runtime_values env [induction] [ScalarBinding (make_bits iw Index index)])
+      (fun local => eval_region_in_context fuel iw cfg context YieldExit [] body local memory) = Returned ([], final) /\
+    memory_initialized_extension base final.
+Proof.
+  intros iw cfg context base facts ffacts env memory induction body geometry index fuel
+    Hcontext Hcheck Henv Hff Hmemory Hbounds Hindex Hfuel.
+  unfold check_loop_body_with_floats in Hcheck.
+  rewrite (proj2 (Z.leb_gt (geometry_upper_bound geometry) (geometry_lower geometry)) ltac:(lia)) in Hcheck.
+  destruct (admission_bind facts induction (AdmissionIndex (geometry_lower geometry) (geometry_upper_bound geometry)))
+    as [localfacts|] eqn:Ebindfacts; [|discriminate].
+  destruct (check_index_admission_sequence_with_floats iw YieldExit localfacts ffacts body)
+    as [outfacts|] eqn:Ebody; [|discriminate].
+  assert (Hindexvalid : value_well_formed iw (Bits Index index)).
+  { unfold value_well_formed; pose proof (index_half_modulus iw); lia. }
+  assert (Hvalue : admission_binding_models iw cfg (execution_access_context context) base
+    (AdmissionIndex (geometry_lower geometry) (geometry_upper_bound geometry))
+    (ScalarBinding (make_bits iw Index index))).
+  { exists index; unfold make_bits; rewrite (normalize_bits_small _ _ _ Hindexvalid); auto. }
+  destruct (admission_bind_sound _ _ _ _ _ _ _ _ _ _ Ebindfacts Henv Hvalue) as [local [Ebind Hlocal]].
+  assert (Hff' : float_env_models local ffacts).
+  { eapply float_env_models_extends; [eapply bind_fresh_extends; exact Ebind | exact Hff]. }
+  destruct (index_admission_sequence_with_floats_total body iw cfg context YieldExit localfacts ffacts outfacts
+    base local memory fuel Ebody Hcontext Hlocal Hff' Hmemory Hfuel) as [final [Efinal Hfinal]].
+  exists final; split; [|exact Hfinal].
+  cbn [bind_runtime_values]; rewrite Ebind; cbn [bind_execution]; exact Efinal.
 Qed.

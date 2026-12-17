@@ -61,14 +61,99 @@ def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def parse_memref_type(ty: str) -> tuple[int, str] | None:
-    m = re.fullmatch(
-        r"memref<([0-9]+)x(i(?:8|16|32|64)|f16|bf16|f8E4M3FN|f8E5M2|f32)(?:,\s*strided<\[1\](?:,\s*offset:\s*(?:[0-9]+|\?))?>)?>",
-        ty,
-    )
+@dataclass(frozen=True)
+class StridedMemrefLayout:
+    extents: tuple[int, ...]
+    strides: tuple[int, ...]
+    offset: int | None
+    elem: str
+    flat_extent: int
+
+    @property
+    def rank(self) -> int:
+        return len(self.extents)
+
+    @property
+    def needs_flatten(self) -> bool:
+        return self.rank > 1 or (self.rank == 1 and self.strides[0] != 1)
+
+    @property
+    def flat_type(self) -> str:
+        return f"memref<{self.flat_extent}x{self.elem}>"
+
+
+_MEMREF_ELEM_RE = r"(?:i(?:8|16|32|64)|f16|bf16|f8E4M3FN|f8E5M2|f32)"
+_MEMREF_TYPE_RE = re.compile(
+    rf"memref<((?:[0-9]+x)+)({_MEMREF_ELEM_RE})(?:,\s*strided<\[([^\]]+)\](?:,\s*offset:\s*([0-9]+|\?))?>)?>"
+)
+
+
+def parse_strided_memref_type(ty: str) -> StridedMemrefLayout | None:
+    """Parse and validate a static rank-N identity or strided memref type.
+
+    Enforces positive extents, positive descending non-overlapping strides
+    (matching ExtendedSourceIR.esm_nonoverlapping_strides), and static
+    non-negative offsets for flattened rank-N / non-unit-stride memrefs.
+    """
+    m = _MEMREF_TYPE_RE.fullmatch(ty)
     if not m:
         return None
-    return int(m.group(1)), m.group(2)
+    dims_part, elem, strides_part, offset_part = m.groups()
+    extents = tuple(int(d) for d in dims_part.rstrip("x").split("x"))
+    if not extents or any(e <= 0 for e in extents):
+        return None
+    if strides_part is None:
+        strides_list = [1] * len(extents)
+        running = 1
+        for k in range(len(extents) - 1, -1, -1):
+            strides_list[k] = running
+            running *= extents[k]
+        strides = tuple(strides_list)
+    else:
+        raw_strides = [s.strip() for s in strides_part.split(",")]
+        if len(raw_strides) != len(extents) or any(not re.fullmatch(r"[0-9]+", s) for s in raw_strides):
+            return None
+        strides = tuple(int(s) for s in raw_strides)
+        if any(s <= 0 for s in strides):
+            return None
+    if offset_part is None:
+        offset: int | None = 0
+    elif offset_part == "?":
+        if len(extents) != 1 or strides != (1,):
+            return None
+        offset = None
+    else:
+        offset = int(offset_part)
+        if offset < 0:
+            return None
+        if offset != 0 and (len(extents) != 1 or strides != (1,)):
+            return None
+    # Verify non-overlapping strides matching ExtendedSourceIR.esm_nonoverlapping_strides
+    span = 1
+    for e, s in zip(reversed(extents), reversed(strides)):
+        if span > s:
+            return None
+        span = (e - 1) * s + span
+    if len(extents) == 1 and strides == (1,):
+        # Preserve native rank-1 unit-stride subviews (offset may be 0, static, or '?')
+        flat_extent = extents[0]
+    else:
+        assert offset == 0
+        flat_extent = span
+    return StridedMemrefLayout(
+        extents=extents,
+        strides=strides,
+        offset=offset,
+        elem=elem,
+        flat_extent=flat_extent,
+    )
+
+
+def parse_memref_type(ty: str) -> tuple[int, str] | None:
+    layout = parse_strided_memref_type(ty)
+    if layout is None:
+        return None
+    return layout.flat_extent, layout.elem
 
 
 def canonical_memref_type(ty: str) -> str:
@@ -136,9 +221,9 @@ class ProgramParser:
         if val == "memref":
             self.take("<")
             shape = self.take()
-            if not re.fullmatch(r"[0-9]+x(?:i(?:8|16|32|64)|f16|bf16|f8E4M3FN|f8E5M2|f32)", shape):
+            if not re.fullmatch(rf"(?:[0-9]+x)+{_MEMREF_ELEM_RE}", shape):
                 raise Rejected(
-                    f"Only static rank-1 integer/f8/f16/bf16/f32 memrefs are supported, got {shape!r}",
+                    f"Only static integer/f8/f16/bf16/f32 memrefs are supported, got {shape!r}",
                     code="unsupported_type",
                 )
             layout = ""
@@ -149,25 +234,33 @@ class ProgramParser:
                     raise Rejected(f"Unsupported memref layout {tok!r}", code="unsupported_type")
                 self.take("<")
                 self.take("[")
-                stride = self.integer()
-                if stride != 1:
-                    raise Rejected(f"Only unit-stride strided<[1]> subviews are supported, got {stride}", code="unsupported_type")
+                stride_vals: list[int] = [self.integer()]
+                while self.peek() == ",":
+                    self.take(",")
+                    stride_vals.append(self.integer())
                 self.take("]")
+                stride_str = ", ".join(str(s) for s in stride_vals)
                 if self.peek() == ",":
                     self.take(",")
                     self.take("offset")
                     self.take(":")
                     if self.peek() == "?":
                         self.take("?")
-                        layout = ", strided<[1], offset: ?>"
+                        layout = f", strided<[{stride_str}], offset: ?>"
                     else:
                         off = self.integer()
-                        layout = f", strided<[1], offset: {off}>"
+                        layout = f", strided<[{stride_str}], offset: {off}>"
                 else:
-                    layout = ", strided<[1]>"
+                    layout = f", strided<[{stride_str}]>"
                 self.take(">")
             self.take(">")
-            return f"memref<{shape}{layout}>"
+            full_ty = f"memref<{shape}{layout}>"
+            if parse_strided_memref_type(full_ty) is None:
+                raise Rejected(
+                    f"Invalid or overlapping strided memref type {full_ty!r}",
+                    code="unsupported_type",
+                )
+            return full_ty
         raise Rejected(f"Unsupported MLIR type {val!r}", code="unsupported_type")
 
     def types(self) -> list[str]:
@@ -375,8 +468,14 @@ class ProgramParser:
         results = [self.define(rn, t) for rn, t in zip(result_names, output_types)]
         if name == "arith.cmpf" and "predicate" in attributes:
             pred = attributes["predicate"]
-            if pred not in ({"kind": "integer", "value": v, "type": "i64"} for v in (2, 5, 14)):
-                raise Rejected("Only OGT, OLE and UNO floating predicates are supported", code="parse_error")
+            if not (
+                isinstance(pred, dict)
+                and pred.get("kind") == "integer"
+                and pred.get("type") == "i64"
+                and isinstance(pred.get("value"), int)
+                and 0 <= pred["value"] <= 15
+            ):
+                raise Rejected("Unsupported floating comparison predicate", code="parse_error")
             attributes["predicate"] = {"kind": "floating_predicate", "value": pred["value"]}
         self.site += 1
         return {
@@ -432,33 +531,333 @@ def _run_mlir_opt(source: bytes, pins_path: Path = PINS) -> tuple[bytes, dict[st
     return res.stdout, receipt
 
 
-def _normalize_stage_region(region: dict[str, Any], *, is_top: bool = False) -> dict[str, Any]:
-    """Normalize a stage function body region: canonicalize memref types, convert func.return -> gpu.return,
-    renumber SSA IDs & sites sequentially starting from 0, and retain {kcert.id} attributes."""
+_SAFE_INDEX_LIMIT = 1 << 62
+
+
+def _normalize_stage_region(
+    region: dict[str, Any],
+    *,
+    is_top: bool = False,
+    stage_symbol: str = "",
+    allow_subview_offset: bool = False,
+    param_bounds: dict[int, tuple[int, int]] | None = None,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Normalize a stage function body region: canonicalize/flatten rank-N strided
+    memrefs into rank-1 flat memrefs with explicit affine index arithmetic and proved
+    per-dimension bounds (esm_in_bounds), convert func.return -> gpu.return, renumber
+    SSA IDs & sites sequentially starting from 0, and retain {kcert.id} attributes."""
     ssa_map: dict[int, int] = {}
+    memref_layouts: dict[int, StridedMemrefLayout] = {}
+    index_bounds: dict[int, tuple[int, int]] = {}
+    flattening_log: list[dict[str, Any]] = []
     next_id = [0]
     next_site = [0]
 
-    def map_def(binding: list[Any]) -> list[Any]:
-        old_id, ty = binding
+    def alloc_id() -> int:
         nid = next_id[0]
         next_id[0] += 1
+        return nid
+
+    def alloc_site() -> int:
+        next_site[0] += 1
+        return next_site[0]
+
+    def _within_safe_index(lo: int, hi: int) -> bool:
+        return -_SAFE_INDEX_LIMIT <= lo <= hi <= _SAFE_INDEX_LIMIT
+
+    def map_def(binding: list[Any], *, param_pos: int | None = None) -> list[Any]:
+        old_id, ty = binding
+        nid = alloc_id()
         ssa_map[old_id] = nid
+        layout = parse_strided_memref_type(ty)
+        if layout is not None:
+            if layout.offset != 0:
+                if not allow_subview_offset or param_pos is None:
+                    raise Rejected(
+                        f"Non-zero or dynamic memref offset is not supported for {ty!r} in @{stage_symbol}",
+                        code="unsupported_type",
+                        diagnostic={
+                            "code": "unsupported_type",
+                            "detail": f"Unsupported offset memref {ty!r} in @{stage_symbol}",
+                        },
+                    )
+            if layout.needs_flatten:
+                if param_pos is None:
+                    raise Rejected(
+                        f"Flattened memref type {ty!r} is only permitted on top-level stage parameters",
+                        code="unsupported_type",
+                        diagnostic={
+                            "code": "unsupported_type",
+                            "detail": f"Flattened memref {ty!r} cannot be defined inside region",
+                        },
+                    )
+                memref_layouts[old_id] = layout
+                flattening_log.append(
+                    {
+                        "symbol": stage_symbol,
+                        "param_index": param_pos,
+                        "original_type": ty,
+                        "flattened_type": layout.flat_type,
+                        "extents": list(layout.extents),
+                        "strides": list(layout.strides),
+                        "offset": layout.offset,
+                        "flat_extent": layout.flat_extent,
+                    }
+                )
+        elif param_pos is not None and ty == "index" and param_bounds is not None:
+            pb = param_bounds.get(param_pos)
+            if pb is not None and _within_safe_index(pb[0], pb[1]):
+                index_bounds[old_id] = pb
         return [nid, canonical_memref_type(ty)]
 
     def map_use(binding: list[Any]) -> list[Any]:
         old_id, ty = binding
         return [ssa_map[old_id], canonical_memref_type(ty)]
 
-    def convert_reg(reg: dict[str, Any], top: bool) -> dict[str, Any]:
-        saved = dict(ssa_map)
-        args = [map_def(b) for b in reg["arguments"]]
-        ops = []
+    def _reject_flattened_operands(op_name: str, bindings: list[list[Any]]) -> None:
+        for b in bindings:
+            if b[0] in memref_layouts:
+                raise Rejected(
+                    f"Flattened memref cannot be used in operation {op_name!r}; only memref.load and memref.store are supported",
+                    code="unsupported_memref_use",
+                    diagnostic={
+                        "code": "unsupported_memref_use",
+                        "detail": f"Disallowed use of flattened memref in {op_name!r}",
+                    },
+                )
+
+    def _check_dim_bounds(layout: StridedMemrefLayout, raw_indices: list[list[Any]]) -> None:
+        if len(raw_indices) != layout.rank:
+            raise Rejected(
+                f"Memref access rank mismatch: expected {layout.rank} indices, got {len(raw_indices)}",
+                code="parse_error",
+            )
+        for dim_k, (idx_binding, ext) in enumerate(zip(raw_indices, layout.extents)):
+            bounds = index_bounds.get(idx_binding[0])
+            if bounds is None or bounds[0] < 0 or bounds[1] >= ext:
+                raise Rejected(
+                    f"Flattened memref access in @{stage_symbol} cannot prove dimension {dim_k} index in [0, {ext}): bounds={bounds}",
+                    code="memref_dim_oob",
+                    diagnostic={
+                        "code": "memref_dim_oob",
+                        "detail": f"Dimension {dim_k} index bounds {bounds} are not proved within [0, {ext})",
+                    },
+                )
+
+    def _record_index_op_bounds(op: dict[str, Any]) -> None:
+        results = op["results"]
+        if len(results) != 1 or results[0][1] != "index":
+            return
+        res_old_id = results[0][0]
+        oname = op["name"]
+        opnds = op["operands"]
+        if oname == "arith.constant":
+            val_attr = op["attributes"].get("value", {})
+            if (
+                isinstance(val_attr, dict)
+                and val_attr.get("kind") == "integer"
+                and val_attr.get("type") == "index"
+                and isinstance(val_attr.get("value"), int)
+            ):
+                c = int(val_attr["value"])
+                if _within_safe_index(c, c):
+                    index_bounds[res_old_id] = (c, c)
+            return
+        if oname == "arith.addi" and len(opnds) == 2:
+            a = index_bounds.get(opnds[0][0])
+            b = index_bounds.get(opnds[1][0])
+            if a is not None and b is not None:
+                lo, hi = a[0] + b[0], a[1] + b[1]
+                if _within_safe_index(lo, hi):
+                    index_bounds[res_old_id] = (lo, hi)
+            return
+        if oname == "arith.subi" and len(opnds) == 2:
+            a = index_bounds.get(opnds[0][0])
+            b = index_bounds.get(opnds[1][0])
+            if a is not None and b is not None:
+                lo, hi = a[0] - b[1], a[1] - b[0]
+                if _within_safe_index(lo, hi):
+                    index_bounds[res_old_id] = (lo, hi)
+            return
+        if oname == "arith.muli" and len(opnds) == 2:
+            a = index_bounds.get(opnds[0][0])
+            b = index_bounds.get(opnds[1][0])
+            if a is not None and b is not None:
+                if b[0] == b[1] and b[0] >= 0:
+                    lo, hi = a[0] * b[0], a[1] * b[0]
+                elif a[0] == a[1] and a[0] >= 0:
+                    lo, hi = b[0] * a[0], b[1] * a[0]
+                else:
+                    return
+                if _within_safe_index(lo, hi):
+                    index_bounds[res_old_id] = (lo, hi)
+            return
+        if oname == "arith.divui" and len(opnds) == 2:
+            a = index_bounds.get(opnds[0][0])
+            b = index_bounds.get(opnds[1][0])
+            if a is not None and b is not None and a[0] >= 0 and b[0] == b[1] and b[0] > 0:
+                d = b[0]
+                lo, hi = a[0] // d, a[1] // d
+                if _within_safe_index(lo, hi):
+                    index_bounds[res_old_id] = (lo, hi)
+            return
+        if oname == "arith.remui" and len(opnds) == 2:
+            a = index_bounds.get(opnds[0][0])
+            b = index_bounds.get(opnds[1][0])
+            if a is not None and b is not None and a[0] >= 0 and b[0] == b[1] and b[0] > 0:
+                d = b[0]
+                if a[0] // d == a[1] // d:
+                    lo, hi = a[0] % d, a[1] % d
+                else:
+                    lo, hi = 0, min(a[1], d - 1)
+                if _within_safe_index(lo, hi):
+                    index_bounds[res_old_id] = (lo, hi)
+            return
+        if oname == "arith.select" and len(opnds) == 3:
+            t_b = index_bounds.get(opnds[1][0])
+            f_b = index_bounds.get(opnds[2][0])
+            if t_b is not None and f_b is not None:
+                lo, hi = min(t_b[0], f_b[0]), max(t_b[1], f_b[1])
+                if _within_safe_index(lo, hi):
+                    index_bounds[res_old_id] = (lo, hi)
+            return
+
+    def _scf_for_iv_bounds(op: dict[str, Any]) -> tuple[int, int] | None:
+        opnds = op["operands"]
+        if len(opnds) < 3:
+            return None
+        lb = index_bounds.get(opnds[0][0])
+        ub = index_bounds.get(opnds[1][0])
+        st = index_bounds.get(opnds[2][0])
+        if lb is None or ub is None or st is None:
+            return None
+        lb_lo, lb_hi = lb
+        ub_lo, ub_hi = ub
+        st_lo, st_hi = st
+        if st_lo <= 0 or lb_lo >= ub_hi:
+            return None
+        if lb_lo == lb_hi and st_lo == st_hi:
+            hi = lb_lo + ((ub_hi - lb_lo - 1) // st_lo) * st_lo
+        else:
+            hi = ub_hi - 1
+        if _within_safe_index(lb_lo, hi):
+            return (lb_lo, hi)
+        return None
+
+    def emit_flat_index(
+        ops: list[dict[str, Any]],
+        layout: StridedMemrefLayout,
+        mapped_indices: list[list[Any]],
+    ) -> list[Any]:
+        if len(mapped_indices) != layout.rank:
+            raise Rejected(
+                f"Memref access rank mismatch: expected {layout.rank} indices, got {len(mapped_indices)}",
+                code="parse_error",
+            )
+        assert layout.offset == 0
+        terms: list[list[Any]] = []
+        for idx_binding, stride in zip(mapped_indices, layout.strides):
+            if stride == 1:
+                terms.append(idx_binding)
+            else:
+                c_id = alloc_id()
+                c_binding = [c_id, "index"]
+                ops.append(
+                    {
+                        "name": "arith.constant",
+                        "operands": [],
+                        "results": [c_binding],
+                        "attributes": {"value": {"kind": "integer", "value": stride, "type": "index"}},
+                        "regions": [],
+                        "site": alloc_site(),
+                    }
+                )
+                p_id = alloc_id()
+                p_binding = [p_id, "index"]
+                ops.append(
+                    {
+                        "name": "arith.muli",
+                        "operands": [idx_binding, c_binding],
+                        "results": [p_binding],
+                        "attributes": {},
+                        "regions": [],
+                        "site": alloc_site(),
+                    }
+                )
+                terms.append(p_binding)
+        acc = terms[0]
+        for term in terms[1:]:
+            s_id = alloc_id()
+            s_binding = [s_id, "index"]
+            ops.append(
+                {
+                    "name": "arith.addi",
+                    "operands": [acc, term],
+                    "results": [s_binding],
+                    "attributes": {},
+                    "regions": [],
+                    "site": alloc_site(),
+                }
+            )
+            acc = s_binding
+        return acc
+
+    def convert_reg(
+        reg: dict[str, Any],
+        top: bool,
+        *,
+        iv_bounds: tuple[int, int] | None = None,
+    ) -> dict[str, Any]:
+        saved_ssa = dict(ssa_map)
+        saved_layouts = dict(memref_layouts)
+        saved_bounds = dict(index_bounds)
+        args = [map_def(b, param_pos=(i if top else None)) for i, b in enumerate(reg["arguments"])]
+        if iv_bounds is not None and reg["arguments"] and reg["arguments"][0][1] == "index":
+            index_bounds[reg["arguments"][0][0]] = iv_bounds
+        ops: list[dict[str, Any]] = []
         for op in reg["operations"]:
             name = "gpu.return" if (top and op["name"] == "func.return") else op["name"]
-            operands = [map_use(b) for b in op["operands"]]
-            regions = [convert_reg(r, False) for r in op["regions"]]
+            if name == "memref.load" and op["operands"]:
+                mem_old_id = op["operands"][0][0]
+                layout = memref_layouts.get(mem_old_id)
+                if layout is not None:
+                    _reject_flattened_operands(name, op["operands"][1:])
+                    raw_indices = op["operands"][1:]
+                    _check_dim_bounds(layout, raw_indices)
+                    mapped_mem = map_use(op["operands"][0])
+                    mapped_indices = [map_use(b) for b in raw_indices]
+                    flat_idx = emit_flat_index(ops, layout, mapped_indices)
+                    operands = [mapped_mem, flat_idx]
+                else:
+                    _reject_flattened_operands(name, op["operands"])
+                    operands = [map_use(b) for b in op["operands"]]
+            elif name == "memref.store" and len(op["operands"]) >= 2:
+                mem_old_id = op["operands"][1][0]
+                layout = memref_layouts.get(mem_old_id)
+                if layout is not None:
+                    _reject_flattened_operands(name, [op["operands"][0], *op["operands"][2:]])
+                    raw_indices = op["operands"][2:]
+                    _check_dim_bounds(layout, raw_indices)
+                    mapped_val = map_use(op["operands"][0])
+                    mapped_mem = map_use(op["operands"][1])
+                    mapped_indices = [map_use(b) for b in raw_indices]
+                    flat_idx = emit_flat_index(ops, layout, mapped_indices)
+                    operands = [mapped_val, mapped_mem, flat_idx]
+                else:
+                    _reject_flattened_operands(name, op["operands"])
+                    operands = [map_use(b) for b in op["operands"]]
+            else:
+                _reject_flattened_operands(name, op["operands"])
+                operands = [map_use(b) for b in op["operands"]]
+            if name == "scf.for" and op["regions"]:
+                loop_iv_bounds = _scf_for_iv_bounds(op)
+                regions = [convert_reg(op["regions"][0], False, iv_bounds=loop_iv_bounds)] + [
+                    convert_reg(r, False) for r in op["regions"][1:]
+                ]
+            else:
+                regions = [convert_reg(r, False) for r in op["regions"]]
             results = [map_def(b) for b in op["results"]]
+            _record_index_op_bounds(op)
             if (
                 name == "scf.if"
                 and not results
@@ -466,7 +865,6 @@ def _normalize_stage_region(region: dict[str, Any], *, is_top: bool = False) -> 
                 and not regions[1]["arguments"]
                 and not regions[1]["operations"]
             ):
-                next_site[0] += 1
                 regions[1]["operations"].append(
                     {
                         "name": "scf.yield",
@@ -474,10 +872,9 @@ def _normalize_stage_region(region: dict[str, Any], *, is_top: bool = False) -> 
                         "results": [],
                         "attributes": {},
                         "regions": [],
-                        "site": next_site[0],
+                        "site": alloc_site(),
                     }
                 )
-            next_site[0] += 1
             attrs = copy.deepcopy(op["attributes"])
             ops.append(
                 {
@@ -486,14 +883,18 @@ def _normalize_stage_region(region: dict[str, Any], *, is_top: bool = False) -> 
                     "results": results,
                     "attributes": attrs,
                     "regions": regions,
-                    "site": next_site[0],
+                    "site": alloc_site(),
                 }
             )
         ssa_map.clear()
-        ssa_map.update(saved)
+        ssa_map.update(saved_ssa)
+        memref_layouts.clear()
+        memref_layouts.update(saved_layouts)
+        index_bounds.clear()
+        index_bounds.update(saved_bounds)
         return {"arguments": args, "operations": ops}
 
-    return convert_reg(region, is_top)
+    return convert_reg(region, is_top), flattening_log
 
 
 def _extract_labels_from_region(region: dict[str, Any]) -> dict[str, list[int]]:
@@ -552,6 +953,9 @@ def normalize_stage_func(
     *,
     text_binding: dict[str, Any],
     gpu_symbol: str = "device",
+    flattening_out: list[dict[str, Any]] | None = None,
+    allow_subview_offset: bool = False,
+    param_bounds: dict[int, tuple[int, int]] | None = None,
 ) -> tuple[str, dict[str, Any], dict[str, list[int]], list[int], list[int]]:
     """Convert one parsed func.func or gpu.func operation into a kcert.normalized-source/v1 dict."""
     attrs = op["attributes"]
@@ -563,11 +967,24 @@ def normalize_stage_func(
     sig = attrs.get("function_type", {})
     if sig.get("outputs", []):
         raise Rejected(f"Stage function @{sym} must have no return values", code="parse_error")
-    norm_body = _normalize_stage_region(op["regions"][0], is_top=True)
+    norm_body, flat_log = _normalize_stage_region(
+        op["regions"][0],
+        is_top=True,
+        stage_symbol=sym,
+        allow_subview_offset=allow_subview_offset,
+        param_bounds=param_bounds,
+    )
+    if flattening_out is not None and flat_log:
+        flattening_out.extend(flat_log)
     decls: dict[str, Any] = {"gpu.kernel": {"kind": "unit"}}
     for k in ("known_block_size", "known_grid_size"):
         if k in attrs:
             decls[k] = copy.deepcopy(attrs[k])
+    pure_binding = {
+        k: text_binding[k]
+        for k in ("source_sha256", "canonical_sha256", "pins_sha256", "parser_sha256", "converter_sha256")
+        if k in text_binding
+    }
     norm = {
         "schema": "kcert.normalized-source/v1",
         "gpu_symbol": gpu_symbol,
@@ -575,7 +992,7 @@ def normalize_stage_func(
         "parameters": norm_body["arguments"],
         "body": norm_body,
         "declarations": decls,
-        "text_binding": copy.deepcopy(text_binding),
+        "text_binding": copy.deepcopy(pure_binding),
     }
     labels = _extract_labels_from_region(norm_body)
     reads, writes = _analyze_stage_reads_writes(norm)
@@ -590,12 +1007,12 @@ def parse_single_stage_mlir(source: bytes | str, *, pins_path: Path = PINS) -> t
     mod = parser.operation()
     items = mod["regions"][0]["operations"]
     if len(items) == 1 and items[0]["name"] == "func.func":
-        return normalize_stage_func(items[0], text_binding=receipt)
+        return normalize_stage_func(items[0], text_binding=receipt, allow_subview_offset=True)
     if len(items) == 1 and items[0]["name"] == "gpu.module":
         gname = items[0]["attributes"]["sym_name"]["value"]
         fns = items[0]["regions"][0]["operations"]
         if len(fns) == 1 and fns[0]["name"] == "gpu.func":
-            return normalize_stage_func(fns[0], text_binding=receipt, gpu_symbol=gname)
+            return normalize_stage_func(fns[0], text_binding=receipt, gpu_symbol=gname, allow_subview_offset=True)
     raise Rejected("Expected a single func.func or gpu.func candidate", code="parse_error")
 
 
@@ -660,6 +1077,7 @@ def parse_program_mlir(
     mlir: bytes | str | Path,
     *,
     pins_path: Path = PINS,
+    scalar_bounds: dict[int, tuple[int, int]] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Parse a kcert.program/v1 module (or single-func / legacy gpu.func shorthand)
     into the structured program IR dictionary."""
@@ -677,6 +1095,8 @@ def parse_program_mlir(
         raise Rejected("Expected a single top-level builtin.module", code="parse_error")
     top_ops = module["regions"][0]["operations"]
 
+    flattening_log: list[dict[str, Any]] = []
+
     # Case 1: Legacy single gpu.module { gpu.func @k ... } shorthand
     if len(top_ops) == 1 and top_ops[0]["name"] == "gpu.module":
         gpu_mod = top_ops[0]
@@ -684,7 +1104,16 @@ def parse_program_mlir(
         fns = gpu_mod["regions"][0]["operations"]
         if len(fns) != 1 or fns[0]["name"] != "gpu.func":
             raise Rejected("Legacy gpu.module shorthand expects one gpu.func", code="parse_error")
-        sym, norm, labels, reads, writes = normalize_stage_func(fns[0], text_binding=receipt, gpu_symbol=gname)
+        sym, norm, labels, reads, writes = normalize_stage_func(
+            fns[0],
+            text_binding=receipt,
+            gpu_symbol=gname,
+            flattening_out=flattening_log,
+            allow_subview_offset=False,
+            param_bounds=scalar_bounds,
+        )
+        if flattening_log:
+            receipt["memref_flattening"] = flattening_log
         return _wrap_single_stage_program(sym, norm, labels, reads, writes, receipt), receipt
 
     # Collect func.func items
@@ -705,22 +1134,19 @@ def parse_program_mlir(
                 code="parse_error",
             )
         only_op = next(iter(funcs.values()))
-        sym, norm, labels, reads, writes = normalize_stage_func(only_op, text_binding=receipt)
+        sym, norm, labels, reads, writes = normalize_stage_func(
+            only_op,
+            text_binding=receipt,
+            flattening_out=flattening_log,
+            allow_subview_offset=False,
+            param_bounds=scalar_bounds,
+        )
+        if flattening_log:
+            receipt["memref_flattening"] = flattening_log
         return _wrap_single_stage_program(sym, norm, labels, reads, writes, receipt), receipt
 
     # Case 3: Multi-stage func.func @pipeline + stage func.func bodies
     pipeline_fn = funcs["pipeline"]
-    stage_symbols: dict[str, dict[str, Any]] = {}
-    stage_labels_by_sym: dict[str, dict[str, list[int]]] = {}
-    stage_rw_by_sym: dict[str, tuple[list[int], list[int]]] = {}
-    for sym, op in funcs.items():
-        if sym == "pipeline":
-            continue
-        _, norm, labels, reads, writes = normalize_stage_func(op, text_binding=receipt)
-        stage_symbols[sym] = norm
-        stage_labels_by_sym[sym] = labels
-        stage_rw_by_sym[sym] = (reads, writes)
-
     pipe_reg = pipeline_fn["regions"][0]
     pipe_args = pipe_reg["arguments"]
     pipe_arg_names = _extract_pipeline_param_names(source.decode("ascii", errors="ignore"), len(pipe_args))
@@ -729,14 +1155,20 @@ def parse_program_mlir(
 
     public_params: list[dict[str, Any]] = []
     buffers: list[dict[str, Any]] = []
+    buf_flattened: dict[int, bool] = {}
     ssa_to_buf: dict[int, int] = {}
     ssa_to_idx: dict[int, dict[str, Any]] = {}
     ssa_const_val: dict[int, int] = {}
 
     for pos, ((ssa_id, ty_str), raw_name) in enumerate(zip(pipe_args, pipe_arg_names)):
-        mem = parse_memref_type(ty_str)
-        if mem is not None:
-            ext, elem = mem
+        layout = parse_strided_memref_type(ty_str)
+        if layout is not None:
+            if layout.offset != 0:
+                raise Rejected(
+                    f"Non-zero or dynamic memref offset is not supported on @pipeline parameter {pos}: {ty_str!r}",
+                    code="unsupported_type",
+                )
+            ext, elem = layout.flat_extent, layout.elem
             b_idx = len(buffers)
             b_name = raw_name.lstrip("%")
             buffers.append(
@@ -748,6 +1180,7 @@ def parse_program_mlir(
                     "extent": ext,
                 }
             )
+            buf_flattened[b_idx] = layout.needs_flatten
             ssa_to_buf[ssa_id] = b_idx
             public_params.append({"param": pos, "kind": "memref", "name": b_name, "elem": elem, "extent": ext})
         elif ty_str == "index":
@@ -768,6 +1201,7 @@ def parse_program_mlir(
     next_subview_id = 0
     stages: list[dict[str, Any]] = []
     used_stage_ids: set[str] = set()
+    stage_call_bounds: dict[str, list[dict[int, tuple[int, int]]]] = {}
     ops = pipe_reg["operations"]
     if not ops or ops[-1]["name"] != "func.return":
         raise Rejected("@pipeline must terminate with func.return", code="parse_error")
@@ -817,10 +1251,10 @@ def parse_program_mlir(
             }
         elif oname == "memref.alloc":
             res_id, res_ty = op["results"][0]
-            mem = parse_memref_type(res_ty)
-            if mem is None:
+            alloc_layout = parse_strided_memref_type(res_ty)
+            if alloc_layout is None or alloc_layout.offset != 0:
                 raise Rejected(f"Unsupported memref.alloc type {res_ty!r}", code="unsupported_type")
-            ext, elem = mem
+            ext, elem = alloc_layout.flat_extent, alloc_layout.elem
             b_idx = len(buffers)
             rname = (
                 alloc_names[next_internal_id]
@@ -836,6 +1270,7 @@ def parse_program_mlir(
                     "extent": ext,
                 }
             )
+            buf_flattened[b_idx] = alloc_layout.needs_flatten
             next_internal_id += 1
             ssa_to_buf[res_id] = b_idx
         elif oname == "memref.subview":
@@ -851,6 +1286,12 @@ def parse_program_mlir(
             base_ssa = op["operands"][0][0]
             if base_ssa not in ssa_to_buf:
                 raise Rejected("memref.subview base must be a @pipeline buffer", code="invalid_pipeline_op")
+            base_buf_id = ssa_to_buf[base_ssa]
+            if buf_flattened.get(base_buf_id, False):
+                raise Rejected(
+                    "memref.subview is not supported on flattened strided/rank-N buffers",
+                    code="invalid_pipeline_op",
+                )
             k_dynamic = -(1 << 63)
             if len(op["operands"]) == 1:
                 if int(offsets[0]) == k_dynamic or int(sizes[0]) == k_dynamic:
@@ -879,7 +1320,6 @@ def parse_program_mlir(
                 else f"slice{b_idx}"
             )
             next_subview_id += 1
-            base_buf_id = ssa_to_buf[base_ssa]
             buffers.append(
                 {
                     "kind": "subview",
@@ -889,15 +1329,23 @@ def parse_program_mlir(
                     "len": int(sizes[0]),
                 }
             )
+            buf_flattened[b_idx] = False
             ssa_to_buf[res_id] = b_idx
         elif oname == "memref.cast":
             if len(op["operands"]) != 1 or len(op["results"]) != 1:
                 raise Rejected("memref.cast expects 1 operand and 1 result", code="invalid_pipeline_op")
             src_ssa, src_ty = op["operands"][0]
             res_ssa, res_ty = op["results"][0]
-            src_mem = parse_memref_type(src_ty)
-            res_mem = parse_memref_type(res_ty)
-            if src_ssa not in ssa_to_buf or src_mem is None or src_mem != res_mem:
+            src_layout = parse_strided_memref_type(src_ty)
+            res_layout = parse_strided_memref_type(res_ty)
+            if (
+                src_ssa not in ssa_to_buf
+                or src_layout is None
+                or res_layout is None
+                or src_layout.needs_flatten
+                or res_layout.needs_flatten
+                or (src_layout.flat_extent, src_layout.elem) != (res_layout.flat_extent, res_layout.elem)
+            ):
                 raise Rejected(
                     "memref.cast in @pipeline must preserve static rank-1 shape and element type",
                     code="invalid_pipeline_op",
@@ -905,7 +1353,7 @@ def parse_program_mlir(
             ssa_to_buf[res_ssa] = ssa_to_buf[src_ssa]
         elif oname == "func.call":
             callee = op["attributes"].get("callee", {}).get("value")
-            if not callee or callee not in stage_symbols:
+            if not callee or callee == "pipeline" or callee not in funcs:
                 raise Rejected(f"func.call references unknown stage symbol @{callee}", code="parse_error")
             stage_attr = op["attributes"].get("kcert.stage")
             if stage_attr is not None:
@@ -922,24 +1370,40 @@ def parse_program_mlir(
                 )
             used_stage_ids.add(sid)
             call_args: list[dict[str, Any]] = []
-            for opnd_id, _ in op["operands"]:
+            call_idx_bounds: dict[int, tuple[int, int]] = {}
+            for arg_pos, (opnd_id, _) in enumerate(op["operands"]):
                 if opnd_id in ssa_to_buf:
                     call_args.append({"kind": "buffer", "buf": ssa_to_buf[opnd_id]})
                 elif opnd_id in ssa_to_idx:
-                    call_args.append(copy.deepcopy(ssa_to_idx[opnd_id]))
+                    idx_info = copy.deepcopy(ssa_to_idx[opnd_id])
+                    call_args.append(idx_info)
+                    if idx_info.get("kind") == "index":
+                        ik = idx_info.get("index_kind")
+                        if ik == "const":
+                            cv = int(idx_info["value"])
+                            call_idx_bounds[arg_pos] = (cv, cv)
+                        elif ik == "arg" and scalar_bounds is not None:
+                            pb = scalar_bounds.get(int(idx_info["param"]))
+                            if pb is not None:
+                                call_idx_bounds[arg_pos] = pb
+                        elif ik == "scaled" and scalar_bounds is not None:
+                            pb = scalar_bounds.get(int(idx_info["param"]))
+                            st_v = int(idx_info["stride"])
+                            if pb is not None and st_v >= 0:
+                                call_idx_bounds[arg_pos] = (pb[0] * st_v, pb[1] * st_v)
                 else:
                     raise Rejected(f"Unsupported argument passed to @{callee} in stage {sid!r}", code="invalid_pipeline_op")
-            reads, writes = stage_rw_by_sym[callee]
+            stage_call_bounds.setdefault(callee, []).append(call_idx_bounds)
             stages.append(
                 {
                     "id": sid,
                     "symbol": callee,
                     "args": call_args,
-                    "reads": list(reads),
-                    "writes": list(writes),
+                    "reads": [],
+                    "writes": [],
                     "policy": "exact",
                     "schedule": [],
-                    "labels": copy.deepcopy(stage_labels_by_sym[callee]),
+                    "labels": {},
                 }
             )
         else:
@@ -948,6 +1412,42 @@ def parse_program_mlir(
                 code="invalid_pipeline_op",
                 diagnostic={"code": "invalid_pipeline_op", "detail": f"Disallowed op {oname!r} in @pipeline"},
             )
+
+    stage_symbols: dict[str, dict[str, Any]] = {}
+    stage_labels_by_sym: dict[str, dict[str, list[int]]] = {}
+    stage_rw_by_sym: dict[str, tuple[list[int], list[int]]] = {}
+    for sym, op in funcs.items():
+        if sym == "pipeline":
+            continue
+        calls = stage_call_bounds.get(sym, [])
+        merged_bounds: dict[int, tuple[int, int]] | None = None
+        if calls:
+            common_keys = set(calls[0].keys())
+            for c_b in calls[1:]:
+                common_keys &= set(c_b.keys())
+            merged_bounds = {
+                k: (min(c_b[k][0] for c_b in calls), max(c_b[k][1] for c_b in calls))
+                for k in common_keys
+            }
+        _, norm, labels, reads, writes = normalize_stage_func(
+            op,
+            text_binding=receipt,
+            flattening_out=flattening_log,
+            allow_subview_offset=True,
+            param_bounds=merged_bounds,
+        )
+        stage_symbols[sym] = norm
+        stage_labels_by_sym[sym] = labels
+        stage_rw_by_sym[sym] = (reads, writes)
+    if flattening_log:
+        receipt["memref_flattening"] = flattening_log
+
+    for st in stages:
+        callee = st["symbol"]
+        reads, writes = stage_rw_by_sym[callee]
+        st["reads"] = list(reads)
+        st["writes"] = list(writes)
+        st["labels"] = copy.deepcopy(stage_labels_by_sym[callee])
 
     program_ir = {
         "schema": "kcert.program/v1",
@@ -1032,7 +1532,24 @@ def resolve_buffer_info(buffers: list[dict[str, Any]], buf_idx: int) -> dict[str
 # ---------------------------------------------------------------------------
 # Clean MLIR pretty-printer for s.mlir() and s.mlir(stage=...)
 # ---------------------------------------------------------------------------
-_CMPF_PREDS = {2: "ogt", 5: "ole", 14: "uno"}
+_CMPF_PREDS = {
+    0: "false",
+    1: "oeq",
+    2: "ogt",
+    3: "oge",
+    4: "olt",
+    5: "ole",
+    6: "one",
+    7: "ord",
+    8: "ueq",
+    9: "ugt",
+    10: "uge",
+    11: "ult",
+    12: "ule",
+    13: "une",
+    14: "uno",
+    15: "true",
+}
 _CMPI_PREDS = {
     0: "eq",
     1: "ne",
