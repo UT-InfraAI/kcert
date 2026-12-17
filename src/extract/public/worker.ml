@@ -31,6 +31,11 @@ let emit_stage (cache : Program.admitted_stage Cache.t) (req : J.t) : J.t =
       @ (match J.optional "bindings" st_json with Some b -> [("bindings", b)] | None -> [])
       @ (match J.optional "tensor_maps" st_json with Some tm -> [("tensor_maps", tm)] | None -> [])
       @ (match J.optional "tensor_map_passing" st_json with Some tmp -> [("tensor_map_passing", tmp)] | None -> [])
+      @ (match J.optional "backend" st_json with Some b -> [("backend", b)] | None -> [])
+      @ (match J.optional "artifact_ext" st_json with Some e -> [("artifact_ext", e)] | None -> [])
+      @ (match J.optional "nki_source" st_json with Some s -> [("nki_source", s)] | None -> [])
+      @ (match J.optional "assurance_label" st_json with Some l -> [("assurance_label", l)] | None -> [])
+      @ (match J.optional "theorem" st_json with Some t -> [("theorem", t)] | None -> [])
     in
     J.Object ([
       ("ok", J.Bool true);
@@ -375,9 +380,10 @@ let registry_command (cache : Program.admitted_stage Cache.t) : J.t =
     ("graph_rewrites", J.of_string_list ["reorder"; "prune_dead"; "fuse"; "expand"]);
     ("fusion_families", J.of_string_list ["same_index"; "horizontal"]);
     ("expand_families", J.of_string_list ["split_k"; "nhwc_layout"; "bn_split_stats"; "winograd_f2x2"; "space_to_depth"; "collapse_conv_transpose_mean"; "pack_phase_weights"]);
-    ("subgraph_lowerings", J.of_string_list ["cta.stable_row"; "cta.norm"; "contraction.strided_leaf"; "attention.online_softmax"; "attention.fused_online_sdpa"; "reduction.cta_row_reduce"; "contraction.tf32_mma_bmm"]);
+    ("subgraph_lowerings", J.of_string_list ["cta.stable_row"; "cta.norm"; "contraction.strided_leaf"; "attention.online_softmax"; "attention.fused_online_sdpa"; "reduction.cta_row_reduce"; "contraction.tf32_mma_bmm"; "trn.bf16_gemm"; "trn.rmsnorm"; "trn.online_softmax"; "trn.fused_online_sdpa"]);
     ("passes", J.Array passes);
     ("profiles", match J.optional "profiles" profs with Some p -> p | None -> J.Array []);
+    ("neuron_profiles", match J.optional "neuron_profiles" profs with Some p -> p | None -> J.Array []);
     ("admission", match J.optional "admission" caps with Some a -> a | None -> J.Object []);
   ]
 

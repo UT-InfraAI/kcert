@@ -372,11 +372,11 @@ let register_caller_checker (key : string) (bt : Rewrites.binding_table)
    WgmmaConvCompositeEmission.cvb_emit_phase_labelled). Keyed by the text, so the label of an emit-stage answer never comes
    from the request; a text not found here (another process, a cleared table) keeps the legacy label. The text itself is
    compared (the key is an MD5); the table holds at most 256 texts. *)
-let proved_launches : (string, string * string) Hashtbl.t = Hashtbl.create 1024
+let proved_launches : (string, string * string * string) Hashtbl.t = Hashtbl.create 1024
 let proved_launches_order : string Queue.t = Queue.create ()
 let proved_launches_cap = 16384
 
-let register_proved_launch (emission : string) (theorem : string) =
+let register_proved_launch ?(label = "async-sync-proved") (emission : string) (theorem : string) =
   let key = Coq_conv.content_hash emission in
   if not (Hashtbl.mem proved_launches key) then begin
     while Hashtbl.length proved_launches >= proved_launches_cap && not (Queue.is_empty proved_launches_order) do
@@ -385,7 +385,7 @@ let register_proved_launch (emission : string) (theorem : string) =
     done;
     Queue.push key proved_launches_order
   end;
-  Hashtbl.replace proved_launches key (emission, theorem)
+  Hashtbl.replace proved_launches key (emission, label, theorem)
 
 let refuse_legacy ?stages detail =
   Program.fail_diag ~stages ~code:"template_refused"
@@ -401,8 +401,8 @@ let launch_assurance (emission : J.t) : J.t =
   match emission with
   | J.String text ->
     (match Hashtbl.find_opt proved_launches (Coq_conv.content_hash text) with
-     | Some (proved, theorem) when String.equal proved text ->
-       J.Object [("label", J.String "async-sync-proved"); ("theorem", J.String theorem)]
+     | Some (proved, label, theorem) when String.equal proved text ->
+       J.Object [("label", J.String label); ("theorem", J.String theorem)]
      | _ -> Program.unverified_assurance)
   | _ -> Program.unverified_assurance
 
@@ -441,6 +441,11 @@ let make_native_launch_stage
     ~(bt : Rewrites.binding_table) ~(coq_args : K.source_pipeline_argument list)
     ~(written_bufs : int list) ~(abi : string list) ~(tensor_maps : J.t option)
     ?(tensor_map_passing : string option = None)
+    ?(backend : string option = None)
+    ?(artifact_ext : string option = None)
+    ?(nki_source : string option = None)
+    ?(assurance_label : string option = None)
+    ?(theorem : string option = None)
     ~(emission : string) ~(discarded : int list) ~(plan_key : string)
     ~(source_identities : string list) ~(params : J.t) () : J.t * K.pipeline_stage_call =
   let stage_args_json = List.map (stage_arg_of_coq_binding bt) coq_args in
@@ -501,6 +506,11 @@ let make_native_launch_stage
     base_fields
     @ (match tensor_maps with Some tm -> [("tensor_maps", tm)] | None -> [])
     @ (match tensor_map_passing with Some tmp -> [("tensor_map_passing", J.String tmp)] | None -> [])
+    @ (match backend with Some b -> [("backend", J.String b)] | None -> [])
+    @ (match artifact_ext with Some ext -> [("artifact_ext", J.String ext)] | None -> [])
+    @ (match nki_source with Some src -> [("nki_source", J.String src)] | None -> [])
+    @ (match assurance_label with Some lbl -> [("assurance_label", J.String lbl)] | None -> [])
+    @ (match theorem with Some thm -> [("theorem", J.String thm)] | None -> [])
   in
   let coq_call = {
     K.psc_id = Coq_conv.coq_string id;
@@ -1961,6 +1971,183 @@ let check_subgraph_lower (cache : Program.admitted_stage Cache.t) (req : J.t) : 
             ~grid:(K.rr_grid plan) ~block:(K.rr_block plan) ~smem:(K.rr_nwp_shared_bytes plan)
             ~bt ~coq_args ~written_bufs:(K.rr_written plan) ~abi ~tensor_maps:None
             ~emission ~discarded ~plan_key ~source_identities ~params ()])
+
+    | ("trn.bf16_gemm" | "trn.rmsnorm" | "trn.online_softmax" | "trn.fused_online_sdpa") as trn_family ->
+      if profile <> "trn1@v0" then
+        Program.fail_diag ~stages:(Some slice_ids) ~code:"template_refused"
+          ~detail:("Subgraph family '" ^ trn_family ^ "' requires trn1@v0 (nc_v2) profile (got " ^ profile ^ ")")
+          ~extra:[("family", J.String trn_family); ("reason", J.String "requires_trn1")]
+          "subgraph lowering requires trn1@v0";
+      if k_len <> 1 then
+        Program.fail_diag ~stages:(Some slice_ids) ~code:"invalid_params"
+          ~detail:(trn_family ^ " expects exactly 1 stage")
+          "invalid trainium subgraph arity";
+      let kind = match K.parse_trn_kernel_kind (Coq_conv.coq_string trn_family) with
+        | Some k -> k
+        | None ->
+          Program.fail_diag ~stages:(Some slice_ids) ~code:"unknown_subgraph_family"
+            ~detail:("Unknown Trainium kernel kind: " ^ trn_family) "unknown trainium kernel kind"
+      in
+      let trn_policy = match kind with
+        | K.TrnKindBf16Gemm -> "trn1-bf16-matmul/v1"
+        | K.TrnKindRmsnorm -> "trn1-rmsnorm-lut/v1"
+        | K.TrnKindOnlineSoftmax -> "trn1-online-softmax-lut/v1"
+        | K.TrnKindFusedOnlineSdpa -> "trn1-fused-sdpa/v1"
+      in
+      let pol = check_policy trn_policy in
+      let m_dim = pint "m" 0 in
+      let n_dim = pint "n" 0 in
+      let k_dim = pint "k" 0 in
+      let eps_num = pint "eps_num" 1 in
+      let eps_den = pint "eps_den" 1000000 in
+      let scale_num = pint "scale_num" 1 in
+      let scale_den = pint "scale_den" 8 in
+      if m_dim < 0 || n_dim < 0 || k_dim < 0 then
+        Program.fail_diag ~stages:(Some slice_ids) ~code:"invalid_params"
+          ~detail:"Trainium kernel dimensions m, n, k must be non-negative integers"
+          "invalid trainium dimensions";
+      let raw_args = J.array (J.get "args" first_st_json) in
+      let raw_writes = List.map J.int (J.array (J.get "writes" first_st_json)) in
+      let abi = List.map (fun arg ->
+        if J.field_s "kind" arg = "buffer" then "pointer" else "index64"
+      ) raw_args in
+      let all_bufs = J.array (J.get "buffers" prog_json) in
+      let actual_extents = List.filter_map (fun arg ->
+        if J.field_s "kind" arg = "buffer" then
+          let b = List.nth all_bufs (J.field_int "buf" arg) in
+          let ext = if J.field_s "kind" b = "subview" then J.field_i64 "len" b else J.field_i64 "extent" b in
+          Some ext
+        else None
+      ) raw_args in
+      let stage_sym = J.field_s "symbol" first_st_json in
+      let norm_src = J.get stage_sym (J.get "symbols" prog_json) in
+      let rec collect_region_ops reg =
+        List.concat_map (fun op ->
+          let name = J.field_s "name" op in
+          let sub = match J.optional "regions" op with
+            | Some (J.Array rs) -> List.concat_map collect_region_ops rs
+            | _ -> []
+          in
+          name :: sub
+        ) (J.array (J.get "operations" reg))
+      in
+      let ops = collect_region_ops (J.get "body" norm_src) in
+      let has_op name = List.mem name ops in
+      let m64 = Int64.of_int m_dim and n64 = Int64.of_int n_dim and k64 = Int64.of_int k_dim in
+      let expected_abi, expected_extents, expected_writes, ops_ok, ops_desc = match kind with
+        | K.TrnKindBf16Gemm ->
+          ["pointer"; "pointer"; "pointer"],
+          [Int64.mul m64 k64; Int64.mul k64 n64; Int64.mul m64 n64],
+          [2],
+          (has_op "scf.for" && ((has_op "arith.mulf" && has_op "arith.addf") || has_op "math.fma")),
+          "scf.for + arith.mulf + arith.addf (or math.fma)"
+        | K.TrnKindRmsnorm ->
+          ["pointer"; "pointer"; "pointer"],
+          [Int64.mul m64 n64; n64; Int64.mul m64 n64],
+          [2],
+          (has_op "arith.mulf" && has_op "arith.addf" && (has_op "math.sqrt" || has_op "math.rsqrt")),
+          "arith.mulf + arith.addf + (math.sqrt or math.rsqrt)"
+        | K.TrnKindOnlineSoftmax ->
+          ["pointer"; "pointer"],
+          [Int64.mul m64 n64; Int64.mul m64 n64],
+          [1],
+          (has_op "math.exp" && has_op "arith.divf"),
+          "math.exp + arith.divf"
+        | K.TrnKindFusedOnlineSdpa ->
+          ["pointer"; "pointer"; "pointer"; "pointer"],
+          [Int64.mul m64 k64; Int64.mul n64 k64; Int64.mul n64 k64; Int64.mul m64 k64],
+          [3],
+          (has_op "arith.mulf" && has_op "arith.addf" && has_op "math.exp"),
+          "arith.mulf + arith.addf + math.exp"
+      in
+      if abi <> expected_abi then
+        Program.fail_diag ~stages:(Some slice_ids) ~code:"template_refused"
+          ~detail:(trn_family ^ " ABI mismatch: expected [" ^ String.concat ", " expected_abi ^ "], got [" ^ String.concat ", " abi ^ "]")
+          ~extra:[("family", J.String trn_family); ("reason", J.String "abi_mismatch")]
+          "trainium stage abi mismatch";
+      if actual_extents <> expected_extents then
+        Program.fail_diag ~stages:(Some slice_ids) ~code:"template_refused"
+          ~detail:(trn_family ^ " buffer extent mismatch: expected ["
+                   ^ String.concat ", " (List.map Int64.to_string expected_extents)
+                   ^ "], got [" ^ String.concat ", " (List.map Int64.to_string actual_extents) ^ "]")
+          ~extra:[("family", J.String trn_family); ("reason", J.String "extent_mismatch")]
+          "trainium buffer extent mismatch";
+      if List.sort Int.compare raw_writes <> expected_writes then
+        Program.fail_diag ~stages:(Some slice_ids) ~code:"template_refused"
+          ~detail:(trn_family ^ " written buffer mismatch: expected output arg ["
+                   ^ String.concat ", " (List.map string_of_int expected_writes) ^ "]")
+          ~extra:[("family", J.String trn_family); ("reason", J.String "written_buf_mismatch")]
+          "trainium written buffer mismatch";
+      if not ops_ok then
+        Program.fail_diag ~stages:(Some slice_ids) ~code:"template_refused"
+          ~detail:(trn_family ^ " MLIR body does not match required operations: " ^ ops_desc)
+          ~extra:[("family", J.String trn_family); ("reason", J.String "semantic_ops_mismatch")]
+          "trainium stage semantics mismatch";
+      let sym = pstr "symbol" (name_at 0 (List.nth slice_ids 0)) in
+      let cfg : K.trn_kernel_config = {
+        K.tkc_kind = kind;
+        tkc_symbol = Coq_conv.coq_string sym;
+        tkc_m = m_dim;
+        tkc_n = n_dim;
+        tkc_k = k_dim;
+        tkc_eps_num = Coq_conv.z_of_int64 (Int64.of_int eps_num);
+        tkc_eps_den = Coq_conv.z_of_int64 (Int64.of_int eps_den);
+        tkc_scale_num = Coq_conv.z_of_int64 (Int64.of_int scale_num);
+        tkc_scale_den = Coq_conv.z_of_int64 (Int64.of_int scale_den);
+      } in
+      let theorem, dev_premises = match kind with
+        | K.TrnKindBf16Gemm ->
+          "Kcert.Numerics.output.TrnNativeRefinement.trn1_bf16_gemm_emit_refined",
+          ["trn_nc_matmul_bf16_conformance"]
+        | K.TrnKindRmsnorm ->
+          "Kcert.Numerics.output.TrnNativeRefinement.trn1_rmsnorm_emit_refined",
+          ["trn_activation_conformance"]
+        | K.TrnKindOnlineSoftmax ->
+          "Kcert.Numerics.output.TrnNativeRefinement.trn1_online_softmax_emit_refined",
+          ["trn_activation_conformance"]
+        | K.TrnKindFusedOnlineSdpa ->
+          "Kcert.Numerics.output.TrnNativeRefinement.trn1_fused_online_sdpa_emit_refined",
+          ["trn_nc_matmul_bf16_conformance"; "trn_activation_conformance"]
+      in
+      let nki_code = match K.print_trn_nki_kernel target cfg with
+        | Some text ->
+          let s = Coq_conv.native_string text in
+          register_proved_launch ~label:"proved" s theorem;
+          s
+        | None ->
+          Program.fail_diag ~stages:(Some slice_ids) ~code:"template_refused"
+            ~detail:("Coq print_trn_nki_kernel refused " ^ trn_family ^ ": requires nc_v2 target, valid Python identifier symbol, and positive dimensions (and k <= 128 for sdpa)")
+            ~extra:[("family", J.String trn_family); ("reason", J.String "print_trn_nki_kernel_refused")]
+            "trainium nki emission refused"
+      in
+      let coq_args = List.map (fun arg ->
+        if J.field_s "kind" arg = "buffer" then
+          K.PipelineArgument (J.field_int "buf" arg)
+        else if J.field_s "index_kind" arg = "arg" then
+          K.PipelineArgument (bt.Rewrites.bt_num_bufs + J.field_int "param" arg)
+        else
+          let v = match J.optional "value" arg with Some x -> J.integer x | None -> 0L in
+          K.PipelineIndex (Coq_conv.z_of_int64 v)
+      ) raw_args in
+      let written_bufs = List.filter_map (fun pos ->
+        if pos >= 0 && pos < List.length raw_args then
+          let arg = List.nth raw_args pos in
+          if J.field_s "kind" arg = "buffer" then Some (J.field_int "buf" arg) else None
+        else None
+      ) raw_writes in
+      [make_native_launch_stage
+         ~id:(name_at 0 (List.nth slice_ids 0))
+         ~entry:sym ~policy:pol ~relation:"numerical-budget"
+         ~family:trn_family ~variant:(if variant <> "" then variant else "nki_beta2")
+         ~device_premises:dev_premises
+         ~grid:1 ~block:1 ~smem:0
+         ~bt ~coq_args ~written_bufs ~abi ~tensor_maps:None
+         ~backend:(Some "neuron-nki")
+         ~artifact_ext:(Some ".nki.py")
+         ~nki_source:(Some nki_code)
+         ~assurance_label:(Some "proved")
+         ~theorem:(Some theorem)
+         ~emission:nki_code ~discarded:[] ~plan_key ~source_identities ~params ()]
 
     | other ->
       Program.fail_diag ~stages:(Some slice_ids) ~code:"unknown_subgraph_family"

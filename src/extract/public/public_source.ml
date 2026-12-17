@@ -471,7 +471,13 @@ let h100_v0_profile = {profile_id="h100@v0";
       "refinement_theorem",String "Kcert.Numerics.output.Tf32PipelineStage.source_api_tf32_wgmma_conv_refinement_views_at";
       "guard",String "per consumer warpgroup: every staged word of its 64-slot half and of the weight tile a TF32 fixed point, magnitude below tc_limit, zero or normal; otherwise the half is recomputed by tg_source_chain";
       "status",String "printed"]]}
-let target_profiles = [a100_v0_profile;h100_v0_profile]
+let trn1_v0_profile = {profile_id="trn1@v0";
+  integer_target=K.trn1_default_target;floating_target=K.trn1_floating_default_target;
+  f16_mma_envelope="trn1-bf16-systolic-envelope/v0";tf32_mma_envelope="unsupported-on-trn1@v0";
+  tf32_device_premise="trn_nc_matmul_bf16_conformance";tf32_progress_premise="none";
+  mma_budget_definition="trn1-bf16-systolic-output-budget/v0";fp32_approx_premise=None;tf32_allowances=0;
+  tf32_theorem=(fun name -> "not-stated-for-trn1@v0 (" ^ name ^ ")");tf32_wgmma=[]}
+let target_profiles = [a100_v0_profile;h100_v0_profile;trn1_v0_profile]
 let default_profile = a100_v0_profile
 let known_profile id = List.exists (fun p -> p.profile_id=id) target_profiles
 let select_profile = function
@@ -2213,13 +2219,17 @@ let profiles_json () =
         "registers_per_block",Integer (native_z r.K.resource_register_block_limit);
         "local_bytes_per_thread",Integer (native_z r.K.resource_local_thread_limit);
         "stack_bytes_per_thread",Integer (native_z r.K.resource_stack_thread_policy)]] in
+  let profile_entry p = Object ["profile",String p.profile_id;
+    "targets",Array [target_limits (p.integer_target K.EmptyString);target_limits (p.floating_target K.EmptyString)];
+    "f16_mma_envelope",String p.f16_mma_envelope;"tf32_mma_envelope",String p.tf32_mma_envelope;
+    "tf32_device_premise",String p.tf32_device_premise;"tf32_progress_premise",String p.tf32_progress_premise;
+    "mma_budget_definition",String p.mma_budget_definition] in
+  let cuda_profiles = List.filter (fun p -> p.profile_id <> "trn1@v0") target_profiles in
+  let neuron_profiles = List.filter (fun p -> p.profile_id = "trn1@v0") target_profiles in
   Object ["ok",Bool true;"schema",String "kcert.compiler-target-profiles/v1";"default",String default_profile.profile_id;
     "build_identity",String build;
-    "profiles",Array (List.map (fun p -> Object ["profile",String p.profile_id;
-      "targets",Array [target_limits (p.integer_target K.EmptyString);target_limits (p.floating_target K.EmptyString)];
-      "f16_mma_envelope",String p.f16_mma_envelope;"tf32_mma_envelope",String p.tf32_mma_envelope;
-      "tf32_device_premise",String p.tf32_device_premise;"tf32_progress_premise",String p.tf32_progress_premise;
-      "mma_budget_definition",String p.mma_budget_definition]) target_profiles)]
+    "profiles",Array (List.map profile_entry cuda_profiles);
+    "neuron_profiles",Array (List.map profile_entry neuron_profiles)]
 (* Direct dispatch for Wave 1D proved emitters, gated by the selected profile's Coq baseline_target. *)
 let emit_proved_json profile_opt r =
   let prof = select_profile profile_opt in

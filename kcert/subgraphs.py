@@ -591,6 +591,18 @@ def _infer_cta_row_reduce(
     return variant, resolved, "fp32-reassociated-stats/v1"
 
 
+def _make_trn_nki_infer(default_policy: str):
+    def _infer(
+        prog_ir: dict[str, Any],
+        slice_stages: list[dict[str, Any]],
+        params: dict[str, Any],
+    ) -> tuple[str, dict[str, Any], str]:
+        variant = str(params.get("variant", "nki_beta2"))
+        resolved = {k: v for k, v in params.items() if k != "variant"}
+        return variant, resolved, default_policy
+    return _infer
+
+
 SUBGRAPH_REGISTRY: dict[str, SubgraphSpec] = {
     "attention.fused_online_sdpa": SubgraphSpec(
         family="attention.fused_online_sdpa", variants=("strict", "tf32_qk", "tf32_mma", "strict_warp", "tf32_mma_pruned"), stage_arity=(1, 4, 6),
@@ -665,6 +677,38 @@ SUBGRAPH_REGISTRY: dict[str, SubgraphSpec] = {
         default_policy="fp32-reassociated-stats/v1",
         allowed_params=frozenset({"variant", "warps", "vector_width", "rows_per_block", "version"}),
         infer_defaults=_infer_cta_row_reduce,
+    ),
+    "trn.bf16_gemm": SubgraphSpec(
+        family="trn.bf16_gemm",
+        variants=("nki_beta2",),
+        stage_arity=(1,),
+        default_policy="trn1-bf16-matmul/v1",
+        allowed_params=frozenset({"variant", "m", "n", "k", "symbol", "version"}),
+        infer_defaults=_make_trn_nki_infer("trn1-bf16-matmul/v1"),
+    ),
+    "trn.rmsnorm": SubgraphSpec(
+        family="trn.rmsnorm",
+        variants=("nki_beta2",),
+        stage_arity=(1,),
+        default_policy="trn1-rmsnorm-lut/v1",
+        allowed_params=frozenset({"variant", "m", "n", "eps_num", "eps_den", "symbol", "version"}),
+        infer_defaults=_make_trn_nki_infer("trn1-rmsnorm-lut/v1"),
+    ),
+    "trn.online_softmax": SubgraphSpec(
+        family="trn.online_softmax",
+        variants=("nki_beta2",),
+        stage_arity=(1,),
+        default_policy="trn1-online-softmax-lut/v1",
+        allowed_params=frozenset({"variant", "m", "n", "symbol", "version"}),
+        infer_defaults=_make_trn_nki_infer("trn1-online-softmax-lut/v1"),
+    ),
+    "trn.fused_online_sdpa": SubgraphSpec(
+        family="trn.fused_online_sdpa",
+        variants=("nki_beta2",),
+        stage_arity=(1,),
+        default_policy="trn1-fused-sdpa/v1",
+        allowed_params=frozenset({"variant", "m", "n", "k", "scale_num", "scale_den", "symbol", "version"}),
+        infer_defaults=_make_trn_nki_infer("trn1-fused-sdpa/v1"),
     ),
 }
 
