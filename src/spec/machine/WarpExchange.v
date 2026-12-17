@@ -12,7 +12,7 @@
 From Stdlib Require Import Strings.String Lists.List ZArith.ZArith NArith.NArith Bool.Bool Arith.PeanoNat.
 From Kcert.Spec.ir Require Import Scalar ScalarSemantics FloatingValue ExecutionOutcome StructuredIR
   RuntimeBinding RuntimeStructured WarpProgram NestedWarpProgram.
-From Kcert.Spec.target Require Import Launch PtxShflSync.
+From Kcert.Spec.target Require Import Launch PtxShflSync PtxReduxSync.
 From Kcert.Spec.machine Require Import ByteMemory LaunchContext ThreadStep Interleaving Barrier Trace.
 Import ListNotations.
 Open Scope string_scope.
@@ -366,3 +366,112 @@ Proof.
       destruct (device (shfl_full_call (wpx_delta ex) (wx_words exchanges members)) (wx_lane t)); reflexivity. }
     rewrite (Hrecv (collective_threads s) Hall); reflexivity.
 Qed.
+
+(** ** Top-level [redux.sync] warp reduction machine *)
+Section ReduxExchange.
+Variable device : redux_device.
+Variable reduxes : list wp_redux.
+
+Definition wxr_at (t : barrier_thread) : option (wp_redux * runtime_environment * structured_region) :=
+  match collective_wait t, thread_state (collective_thread t) with
+  | None, ThreadRunning ReturnExit [] (RegionDo (ScalarInstruction result _ _) next) env FinishThread =>
+      option_map (fun r => (r, env, next)) (find (fun r => Nat.eqb (wpr_result r) result) reduxes)
+  | _, _ => None
+  end.
+
+Definition wxr_word (t : barrier_thread) : option Z :=
+  match wxr_at t with
+  | Some (r, env, _) =>
+      match env (wpr_word r) with
+      | Some (ScalarBinding (Bits (Integer W32) word)) => Some word
+      | _ => None
+      end
+  | None => None
+  end.
+
+Definition wxr_ready (r : wp_redux) (t : barrier_thread) : bool :=
+  match wxr_at t with
+  | Some (other, _, _) => Nat.eqb (wpr_result other) (wpr_result r)
+  | None => false
+  end.
+
+Definition wxr_words (members : list barrier_thread) (lane : nat) : Z :=
+  match find (fun t => Nat.eqb (wx_lane t) lane) members with
+  | Some t => match wxr_word t with Some word => word | None => 0%Z end
+  | None => 0%Z
+  end.
+
+Definition wxr_receive (r : wp_redux) (words : nat -> Z) (t : barrier_thread)
+    : execution_outcome barrier_thread :=
+  match wxr_at t with
+  | Some (_, env, next) =>
+      match device (redux_full_call (wpr_op r) words) (wx_lane t) with
+      | Some word =>
+          bind_execution (bind_fresh env (wpr_result r) (ScalarBinding (Bits (Integer W32) word)))
+            (fun local =>
+              Returned {| collective_thread :=
+                            {| thread_context := thread_context (collective_thread t);
+                               thread_state := ThreadRunning ReturnExit [] next local FinishThread |};
+                          collective_generation := collective_generation t;
+                          collective_wait := None |})
+      | None => Undefined "redux result"
+      end
+  | None => Unsupported "thread not at a redux"
+  end.
+
+Fixpoint wxr_receive_warp (r : wp_redux) (words : nat -> Z) (leader : barrier_thread)
+    (threads : list barrier_thread) : execution_outcome (list barrier_thread) :=
+  match threads with
+  | [] => Returned []
+  | t :: rest =>
+      bind_execution (if wx_same_warpb leader t then wxr_receive r words t else Returned t)
+        (fun next =>
+          bind_execution (wxr_receive_warp r words leader rest)
+            (fun others => Returned (next :: others)))
+  end.
+
+Definition wxr_exchange_warp (index : nat) (s : barrier_state) : execution_outcome barrier_state :=
+  match nth_error (collective_threads s) index with
+  | None => Unsupported "redux participant out of range"
+  | Some leader =>
+      match wxr_at leader with
+      | None => Unsupported "redux participant not at a redux"
+      | Some (r, _, _) =>
+          let members := filter (wx_same_warpb leader) (collective_threads s) in
+          if negb (forallb wx_linearb members) then Unsupported "redux in a multidimensional block" else
+          if forallb (fun lane => existsb (fun t => Nat.eqb (wx_lane t) lane) members) (seq 0 32) &&
+             Nat.eqb (List.length members) 32 then
+            if forallb (wxr_ready r) members then
+              if forallb (fun t => match wxr_word t with Some _ => true | None => false end) members then
+                bind_execution (wxr_receive_warp r (wxr_words members) leader (collective_threads s))
+                  (fun threads =>
+                    Returned (with_collective s threads (collective_memory s) (collective_publications s)))
+              else Undefined "redux word is poison or not i32"
+            else Blocked "warp not at the redux"
+          else Unsupported "incomplete warp"
+      end
+  end.
+
+Definition wxr_action (action : warp_action) (s : barrier_state)
+    : execution_outcome (barrier_state * list machine_event) :=
+  match action with
+  | GeneralAction (AdvanceThread index) =>
+      match option_map wxr_at (nth_error (collective_threads s) index) with
+      | Some (Some _) => Blocked "thread waiting at a redux"
+      | _ => traced_action (AdvanceThread index) s
+      end
+  | GeneralAction release => traced_action release s
+  | WarpExchangeAction index =>
+      bind_execution (wxr_exchange_warp index s) (fun next => Returned (next, []))
+  end.
+
+Fixpoint wxr_run (schedule : list warp_action) (s : barrier_state)
+    : execution_outcome (barrier_state * list machine_event) :=
+  match schedule with
+  | [] => Returned (s, [])
+  | action :: rest =>
+      bind_execution (wxr_action action s) (fun '(next, events) =>
+        bind_execution (wxr_run rest next) (fun '(final, later) =>
+          Returned (final, (events ++ later)%list)))
+  end.
+End ReduxExchange.

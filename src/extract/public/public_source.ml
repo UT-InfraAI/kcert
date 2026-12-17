@@ -521,6 +521,8 @@ type handle = {owner:unit ref;core:active_core;identity:string;emitted:string;gr
      [contraction.tf32_mma_gemm_epilogue [grid, W]] (#1343). That request keeps the serial two-nest source; where
      native emission selects the partials kernel (selected_partials: a TF32 session), its launch is this grid of
      [K.tmp_block_threads] blocks, and elsewhere the serial source's own launch. *)
+  (* Whether this handle is the result of [loop.reduce_i32_subgroup] with [strings=["redux"]]. *)
+  subgroup_redux:bool;
   partials:(int64*int64) option}
 type proposal = {candidate:string;name:string;version:int;stage:string;generation:int;sites:int list;integers:int64 list;strings:string list}
 type description = {identity:string;generation:int;source_identity:string;entry_point:string;argument_abi:string list;
@@ -634,12 +636,12 @@ let launch_participants s h = match h.grid with
 let selected_partials (s:session) h = match h.partials with
   | Some partials when s.tf32 && h.gemm_schedule=None && h.phase_dimensions=None && h.grid=None -> Some partials
   | _ -> None
-let make_handle ?(bfloat_dot=None) ?(fp8_block=false) ?(phase_dimensions=None) ?(gemm_schedule=None) ?(tiles=None) ?(conv=false) ?(epilogue=false) ?(conv_tail=false) ?(gemm_epilogue=false) ?(balanced=false) ?(phase_epilogue=false) ?(mma_epilogue=false) ?(row_epilogue=false) ?(interleave_grid=0L) ?(partials=None) (s:session) core = match active_emission s core with None -> None
+let make_handle ?(bfloat_dot=None) ?(fp8_block=false) ?(phase_dimensions=None) ?(gemm_schedule=None) ?(tiles=None) ?(conv=false) ?(epilogue=false) ?(conv_tail=false) ?(gemm_epilogue=false) ?(balanced=false) ?(phase_epilogue=false) ?(mma_epilogue=false) ?(row_epilogue=false) ?(interleave_grid=0L) ?(subgroup_redux=false) ?(partials=None) (s:session) core = match active_emission s core with None -> None
   | Some text -> let emitted=native_string text in
       let payload=(s.source_identity,native_nat (active_generation s core),active_source s core,active_plan s core,
         active_receipt s core,emitted) in
       (* Handles without a requested tile keep their existing identities. *)
-      Some {owner=s.owner;core;emitted;grid=None;native_emissions=[];native_assurance=[];proved_emissions=[];bfloat_dot;fp8_block;tiles;conv_tiles=conv;conv_epilogue=epilogue;conv_tail;gemm_epilogue;balanced;phase_epilogue;mma_epilogue;gemm_schedule;row_epilogue;interleave_grid;phase_dimensions;partials;
+      Some {owner=s.owner;core;emitted;grid=None;native_emissions=[];native_assurance=[];proved_emissions=[];bfloat_dot;fp8_block;tiles;conv_tiles=conv;conv_epilogue=epilogue;conv_tail;gemm_epilogue;balanced;phase_epilogue;mma_epilogue;gemm_schedule;row_epilogue;interleave_grid;phase_dimensions;subgroup_redux;partials;
         identity=(match tiles with None -> if phase_dimensions<>None then token (payload,"wgmma-phase-store",phase_dimensions)
             else if gemm_schedule<>None then token (payload,"tf32-gemm-schedule",mma_epilogue,gemm_schedule)
             else if bfloat_dot<>None then token (payload,bfloat_dot)
@@ -649,6 +651,7 @@ let make_handle ?(bfloat_dot=None) ?(fp8_block=false) ?(phase_dimensions=None) ?
             else if mma_epilogue then token (payload,"contraction.tf32_mma_gemm_epilogue")
             else if row_epilogue then token (payload,"contraction.tf32_row_conv_epilogue")
             else if interleave_grid<>0L then token (payload,"contraction.tf32_row_conv_interleave",interleave_grid)
+            else if subgroup_redux then token (payload,"loop.reduce_i32_subgroup","redux")
             else token payload
           | Some integers ->
               if gemm_epilogue then token (payload,"contraction.ordered_fp32_tiles_epilogue",integers)
@@ -704,6 +707,7 @@ let retired_ring p =
       core/OrderedTileSyncEmission.v (assurance ots-proved where its gate admits the tile)"
       p.name (String.concat " " (List.map (Printf.sprintf "%S") p.strings)))
   else None
+let requested_subgroup_redux p = p.name="loop.reduce_i32_subgroup" && p.strings=["redux"]
 let requested_tiles p =
   if p.name=Lazy.force ordered_tile_pass || requested_conv p || requested_conv_epilogue p || requested_conv_tail p || requested_gemm_epilogue p || requested_balanced p
   then Some (p.integers @ requested_stages p) else None
@@ -962,10 +966,16 @@ let warp_emission s h kind =
     text in
   match h.core with
   | Exact_core core -> (match K.source_api_emit_native_warp s.target s.checked core with
-    | None -> record "WarpSubgroupEmission" "subgroup_emit_proved_sound" (K.source_api_emit_native_subgroup s.target s.checked core)
+    | None -> if h.subgroup_redux then
+        record "WarpSubgroupEmission" "subgroup_redux_emit_proved_sound" (K.source_api_emit_native_subgroup_redux s.target s.checked core)
+      else
+        record "WarpSubgroupEmission" "subgroup_emit_proved_sound" (K.source_api_emit_native_subgroup s.target s.checked core)
     | text -> record "WarpSymbolicEmission" "warp_emit_proved_sound" text)
   | Numerical_core core -> (match numerical_call s K.tracked_emit_native_warp core with
-    | None -> record "WarpSubgroupEmission" "tracked_subgroup_emit_proved_sound" (numerical_call s K.tracked_emit_native_subgroup core)
+    | None -> if h.subgroup_redux then
+        record "WarpSubgroupEmission" "tracked_subgroup_redux_emit_proved_sound" (numerical_call s K.tracked_emit_native_subgroup_redux core)
+      else
+        record "WarpSubgroupEmission" "tracked_subgroup_emit_proved_sound" (numerical_call s K.tracked_emit_native_subgroup core)
     | text -> record "WarpSymbolicEmission" "tracked_warp_emit_proved_sound" text)
 (* The labels of the scheduled GEMM emission and of the guard-free GEMM epilogue emission with the composite (#1697,
    core/Tf32MmaScheduleCompositeEmission.v, core/Tf32MmaEpilogueCompositeEmission.v): "async-sync-proved" where
@@ -1445,7 +1455,7 @@ let apply (s:session) (h:handle) p =
           else None in
         (match make_handle ~bfloat_dot:(requested_bfloat_dot p) ~fp8_block:(requested_fp8_block p) ~phase_dimensions ~gemm_schedule:(requested_gemm_schedule p) ~tiles:(requested_tiles p) ~conv:(requested_conv p) ~epilogue:(requested_conv_epilogue p) ~conv_tail:(requested_conv_tail p)
                 ~gemm_epilogue:(requested_gemm_epilogue p) ~balanced:(requested_balanced p) ~phase_epilogue:(requested_phase_epilogue p)
-                ~mma_epilogue:(requested_mma_epilogue p) ~row_epilogue:(requested_row_epilogue p) ~interleave_grid:(requested_interleave_grid p) ~partials:(requested_partials p) s next with
+                ~mma_epilogue:(requested_mma_epilogue p) ~row_epilogue:(requested_row_epilogue p) ~interleave_grid:(requested_interleave_grid p) ~subgroup_redux:(h.subgroup_redux || requested_subgroup_redux p) ~partials:(requested_partials p) s next with
          | Some h when native_dot h && emit_native_kind s h "emit-native-facts"=None -> Error Rewrite_rejected
          | Some h when h.gemm_schedule<>None && emit_native_kind s h "emit-native-facts"=None -> Error Rewrite_rejected
          (* the partials request ([grid, W], #1343) has no other native kernel: without its plan it is refused *)
@@ -1458,7 +1468,7 @@ let replay (s:session) proposals =
     | [] -> (match s.catalog.catalog_replay (List.rev acc) with
        | K.ExtensionRejected reason -> Error (failure reason)
        | K.ExtensionAccepted core ->
-           (match make_handle ~bfloat_dot:h.bfloat_dot ~fp8_block:h.fp8_block ~phase_dimensions:h.phase_dimensions ~gemm_schedule:h.gemm_schedule ~tiles:h.tiles ~conv:h.conv_tiles ~epilogue:h.conv_epilogue ~conv_tail:h.conv_tail ~gemm_epilogue:h.gemm_epilogue ~balanced:h.balanced ~phase_epilogue:h.phase_epilogue ~mma_epilogue:h.mma_epilogue ~row_epilogue:h.row_epilogue ~interleave_grid:h.interleave_grid ~partials:h.partials s core with
+           (match make_handle ~bfloat_dot:h.bfloat_dot ~fp8_block:h.fp8_block ~phase_dimensions:h.phase_dimensions ~gemm_schedule:h.gemm_schedule ~tiles:h.tiles ~conv:h.conv_tiles ~epilogue:h.conv_epilogue ~conv_tail:h.conv_tail ~gemm_epilogue:h.gemm_epilogue ~balanced:h.balanced ~phase_epilogue:h.phase_epilogue ~mma_epilogue:h.mma_epilogue ~row_epilogue:h.row_epilogue ~interleave_grid:h.interleave_grid ~subgroup_redux:h.subgroup_redux ~partials:h.partials s core with
             | Some replayed when replayed.identity=h.identity -> Ok replayed | _ -> Error Rewrite_rejected))
     | p::rest -> match apply s h p with Error reason -> Error reason | Ok next -> go next (request p::acc) rest in
   match make_handle s (initial_active s) with None -> Error Rewrite_rejected | Some initial -> go initial [] proposals
