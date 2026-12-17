@@ -16,6 +16,7 @@ From Kcert.Spec.problem Require Import MmaNumericalProfiles.
 From Kcert.Spec.profiles.a100_v0 Require Import Baseline.
 From Kcert.Spec.profiles.h100_v0 Require Import Baseline.
 From Kcert.Spec.profiles.trn1_v0 Require Import Baseline.
+From Kcert.Spec.profiles.trn2_v0 Require Import Baseline.
 From Kcert.Framework Require Import SourceApi.
 From Kcert.Analyses.plans Require Import BFloatDotPlan.
 From Kcert.Emit Require Import OccupancyHint.
@@ -262,4 +263,5 @@ Extraction "src/extract/kcert_core.ml" winograd_prepare winograd_pack_module sou
  parse_cluster_dsmem_mode cluster_dsmem_emit print_cluster_dsmem_kernel
  parse_sync_scope parse_sync_style scoped_sync_emit print_scoped_sync_kernel
  trn1_default_target trn1_floating_default_target
+ trn2_default_target trn2_floating_default_target
  trn_kernel_kind trn_kernel_config print_trn_nki_kernel parse_trn_kernel_kind.

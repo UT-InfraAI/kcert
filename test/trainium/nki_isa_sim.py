@@ -33,12 +33,19 @@ __all__ = [
     "fp32_to_bf16_u16",
     "bf16_u16_to_fp32",
     "round_to_bf16_fp32",
+    "fp32_to_fp8_e4m3fn_u8",
+    "fp8_e4m3fn_u8_to_fp32",
+    "round_to_fp8_e4m3fn_fp32",
     "as_hbm_tensor",
     "to_numpy_fp32",
 ]
 
 SBUF_PARTITIONS = 128
 SBUF_PARTITION_BYTES = 196608
+SBUF_PARTITION_BYTES_BY_ARCH: dict[str, int] = {
+    "nc_v2": 196608,
+    "nc_v3": 229376,
+}
 PSUM_BANKS = 8
 PSUM_BANK_FP32_ELEMS = 512
 PSUM_BANK_BYTES = PSUM_BANK_FP32_ELEMS * 4  # 2048 bytes
@@ -62,10 +69,67 @@ class SimDType:
 FLOAT32 = SimDType("float32", 4, np.float32)
 BFLOAT16 = SimDType("bfloat16", 2, np.uint16)
 FLOAT16 = SimDType("float16", 2, np.float16)
+FLOAT8_E4M3FN = SimDType("float8_e4m3fn", 1, np.uint8)
 INT32 = SimDType("int32", 4, np.int32)
 UINT32 = SimDType("uint32", 4, np.uint32)
 INT8 = SimDType("int8", 1, np.int8)
 UINT8 = SimDType("uint8", 1, np.uint8)
+
+
+def _build_fp8_e4m3fn_lut() -> np.ndarray:
+    """Exact 256-entry OCP float8_e4m3fn -> FP32 lookup table (1s, 4e bias=7, 3m, no Inf)."""
+    lut = np.empty(256, dtype=np.float32)
+    for b in range(256):
+        sign = -1.0 if (b & 0x80) else 1.0
+        exp = (b >> 3) & 0x0F
+        mant = b & 0x07
+        if exp == 0x0F and mant == 0x07:
+            lut[b] = np.float32(np.nan)
+        elif exp == 0:
+            lut[b] = np.float32(sign * (mant / 8.0) * (2.0 ** -6))
+        else:
+            lut[b] = np.float32(sign * (1.0 + mant / 8.0) * (2.0 ** (exp - 7)))
+    return lut
+
+
+_FP8_E4M3FN_LUT = _build_fp8_e4m3fn_lut()
+_FP8_E4M3FN_FINITE_POS_VALS = _FP8_E4M3FN_LUT[:127].astype(np.float64)
+
+
+def fp8_e4m3fn_u8_to_fp32(u8: np.ndarray) -> np.ndarray:
+    """Exact widening from OCP float8_e4m3fn uint8 bit pattern to FP32."""
+    return _FP8_E4M3FN_LUT[np.asarray(u8, dtype=np.uint8)]
+
+
+def fp32_to_fp8_e4m3fn_u8(arr: np.ndarray) -> np.ndarray:
+    """Exact RNE conversion from FP32 to OCP float8_e4m3fn stored as uint8."""
+    f32 = np.asarray(arr, dtype=np.float32)
+    flat = f32.ravel()
+    out = np.empty(flat.size, dtype=np.uint8)
+    sign_bits = (flat.view(np.uint32) >> np.uint32(24)) & np.uint32(0x80)
+    abs_vals = np.abs(flat.astype(np.float64))
+    is_nan = np.isnan(flat)
+    # Clamp finite magnitudes > 448.0 to max finite (0x7E = 448.0); Inf -> NaN (0x7F)
+    is_inf = np.isinf(flat)
+    idx = np.searchsorted(_FP8_E4M3FN_FINITE_POS_VALS, abs_vals, side="left")
+    idx_hi = np.minimum(idx, 126)
+    idx_lo = np.maximum(idx_hi - 1, 0)
+    v_lo = _FP8_E4M3FN_FINITE_POS_VALS[idx_lo]
+    v_hi = _FP8_E4M3FN_FINITE_POS_VALS[idx_hi]
+    d_lo = np.abs(abs_vals - v_lo)
+    d_hi = np.abs(v_hi - abs_vals)
+    # Round-to-nearest-even on ties
+    choose_hi = (d_hi < d_lo) | ((d_hi == d_lo) & ((idx_hi & 1) == 0))
+    mag_code = np.where(choose_hi, idx_hi, idx_lo).astype(np.uint8)
+    mag_code = np.where(abs_vals >= 448.0, np.uint8(0x7E), mag_code)
+    out = (sign_bits.astype(np.uint8) | mag_code)
+    out = np.where(is_nan | is_inf, (sign_bits.astype(np.uint8) | np.uint8(0x7F)), out)
+    return out.reshape(f32.shape)
+
+
+def round_to_fp8_e4m3fn_fp32(arr: np.ndarray) -> np.ndarray:
+    """Round FP32 values to OCP float8_e4m3fn RNE and widen back to FP32."""
+    return fp8_e4m3fn_u8_to_fp32(fp32_to_fp8_e4m3fn_u8(arr))
 
 
 def fp32_to_bf16_u16(arr: np.ndarray) -> np.ndarray:
@@ -100,6 +164,8 @@ def _normalize_dtype(dtype: Any) -> SimDType:
         return BFLOAT16
     if dtype in (np.float16, "float16", "fp16"):
         return FLOAT16
+    if dtype in ("float8_e4m3fn", "float8_e4m3", "fp8_e4m3fn"):
+        return FLOAT8_E4M3FN
     if dtype in (np.int32, int, "int32"):
         return INT32
     if dtype in (np.uint32, "uint32"):
@@ -160,6 +226,8 @@ class SimTensor:
             assert self._hbm_data is not None
             if self.dtype is BFLOAT16:
                 return bf16_u16_to_fp32(self._hbm_data)
+            if self.dtype is FLOAT8_E4M3FN:
+                return fp8_e4m3fn_u8_to_fp32(self._hbm_data)
             return np.asarray(self._hbm_data, dtype=np.float32).copy()
 
         assert self._sim is not None and self.address is not None
@@ -172,6 +240,9 @@ class SimTensor:
             if self.dtype is BFLOAT16:
                 u16 = raw_c.view(np.uint16).reshape(self.shape)
                 return bf16_u16_to_fp32(u16)
+            if self.dtype is FLOAT8_E4M3FN:
+                u8 = raw_c.view(np.uint8).reshape(self.shape)
+                return fp8_e4m3fn_u8_to_fp32(u8)
             arr = raw_c.view(self.dtype.np_storage_dtype).reshape(self.shape)
             return arr.astype(np.float32, copy=True)
 
@@ -198,6 +269,8 @@ class SimTensor:
             assert self._hbm_data is not None
             if self.dtype is BFLOAT16:
                 self._hbm_data[...] = fp32_to_bf16_u16(arr)
+            elif self.dtype is FLOAT8_E4M3FN:
+                self._hbm_data[...] = fp32_to_fp8_e4m3fn_u8(arr)
             else:
                 self._hbm_data[...] = arr.astype(self.dtype.np_storage_dtype)
             return
@@ -209,6 +282,8 @@ class SimTensor:
             f_byte_len = f_elems * self.dtype.itemsize
             if self.dtype is BFLOAT16:
                 encoded = fp32_to_bf16_u16(arr)
+            elif self.dtype is FLOAT8_E4M3FN:
+                encoded = fp32_to_fp8_e4m3fn_u8(arr)
             else:
                 encoded = arr.astype(self.dtype.np_storage_dtype)
             raw_bytes = np.ascontiguousarray(encoded).view(np.uint8).reshape(p_len, f_byte_len)
@@ -232,6 +307,21 @@ class SimTensor:
         assert self._sim is not None and self.address is not None
         if not isinstance(key, tuple):
             key = (key,)
+        if len(key) == 3 and len(self.shape) == 3 and isinstance(key[1], int):
+            p_slice, mid_idx, f_slice = key
+            if not (0 <= mid_idx < self.shape[1]):
+                raise TrnHardwareViolation(f"3D SBUF slice index {mid_idx} out of bounds for dim {self.shape[1]}")
+            p_start, p_stop, p_step = p_slice.indices(self.shape[0]) if isinstance(p_slice, slice) else (int(p_slice), int(p_slice) + 1, 1)
+            f_start, f_stop, f_step = f_slice.indices(self.shape[2]) if isinstance(f_slice, slice) else (int(f_slice), int(f_slice) + 1, 1)
+            if p_step != 1 or f_step != 1:
+                raise TrnHardwareViolation("non-unit slice stride not supported on SBUF/PSUM views")
+            p_len = max(0, p_stop - p_start)
+            f_len = max(0, f_stop - f_start)
+            new_addr = (
+                self.address[0] + p_start,
+                self.address[1] + (mid_idx * self.shape[2] + f_start) * self.dtype.itemsize,
+            )
+            return SimTensor((p_len, f_len), self.dtype, self.buffer, address=new_addr, sim=self._sim)
         if len(key) != 2 or len(self.shape) != 2:
             raise TrnHardwareViolation("SBUF/PSUM slicing in simulator requires 2D (p_slice, f_slice)")
         p_slice, f_slice = key
@@ -261,24 +351,33 @@ class NeuronCoreSim:
         self,
         *,
         nc_arch: str = "nc_v2",
+        lnc: int = 1,
         enforce_lut_domains: bool = False,
         lut_domains: dict[str, tuple[float, float]] | None = None,
     ) -> None:
+        if nc_arch not in SBUF_PARTITION_BYTES_BY_ARCH:
+            raise TrnHardwareViolation(f"unsupported nc_arch: {nc_arch!r}")
+        if lnc not in (1, 2) or (lnc == 2 and nc_arch != "nc_v3"):
+            raise TrnHardwareViolation(f"invalid lnc={lnc} for nc_arch={nc_arch!r}")
         self.nc_arch = nc_arch
+        self.lnc = lnc
+        self.program_id_0: int = 0
+        self.core_barrier_count: int = 0
+        self.sbuf_partition_bytes = SBUF_PARTITION_BYTES_BY_ARCH[nc_arch]
         self.enforce_lut_domains = enforce_lut_domains
         self.lut_domains = dict(self.DEFAULT_LUT_DOMAINS)
         if lut_domains:
             self.lut_domains.update(lut_domains)
-        self.sbuf = np.empty((SBUF_PARTITIONS, SBUF_PARTITION_BYTES), dtype=np.uint8)
+        self.sbuf = np.empty((SBUF_PARTITIONS, self.sbuf_partition_bytes), dtype=np.uint8)
         self.psum = np.empty((PSUM_BANKS, SBUF_PARTITIONS, PSUM_BANK_FP32_ELEMS), dtype=np.float32)
         self.psum_state: list[str] = ["EMPTY"] * PSUM_BANKS
         self.op_counts: dict[str, int] = {}
         self.reset()
 
-    def reset(self) -> None:
+    def _reset_memories(self) -> None:
         """Reset SBUF and PSUM to uninitialized NaN (0x7FC00000) and reset bank automaton."""
         nan_words = np.full(
-            (SBUF_PARTITIONS, SBUF_PARTITION_BYTES // 4),
+            (SBUF_PARTITIONS, self.sbuf_partition_bytes // 4),
             QNAN_U32,
             dtype=np.uint32,
         )
@@ -289,7 +388,25 @@ class NeuronCoreSim:
             dtype=np.uint32,
         ).view(np.float32)
         self.psum_state = ["EMPTY"] * PSUM_BANKS
+
+    def reset(self) -> None:
+        """Reset SBUF/PSUM memories, bank automaton, and op/barrier counters."""
+        self._reset_memories()
         self.op_counts.clear()
+        self.core_barrier_count = 0
+
+    def program_id(self, axis: int = 0) -> int:
+        if axis != 0:
+            raise TrnHardwareViolation(f"nl.program_id only supports axis=0 in simulator (got {axis})")
+        return self.program_id_0
+
+    def core_barrier(self, data: Any = None, cores: tuple[int, ...] | list[int] = (0, 1)) -> None:
+        self._bump("core_barrier")
+        if self.nc_arch != "nc_v3" or self.lnc != 2:
+            raise TrnHardwareViolation("nisa.core_barrier requires nc_v3 with LNC=2")
+        if tuple(cores) != (0, 1):
+            raise TrnHardwareViolation(f"nisa.core_barrier cores must be (0, 1), got {cores!r}")
+        self.core_barrier_count += 1
 
     def _bump(self, op: str) -> None:
         self.op_counts[op] = self.op_counts.get(op, 0) + 1
@@ -339,10 +456,10 @@ class NeuronCoreSim:
             raise TrnHardwareViolation(f"{buffer} free-dim byte offset {f_byte_off} < 0")
 
         if buffer == "sbuf":
-            if f_byte_off + f_byte_len > SBUF_PARTITION_BYTES:
+            if f_byte_off + f_byte_len > self.sbuf_partition_bytes:
                 raise TrnHardwareViolation(
                     f"SBUF free-dim byte range [{f_byte_off}, {f_byte_off + f_byte_len}) "
-                    f"exceeds {SBUF_PARTITION_BYTES}"
+                    f"exceeds {self.sbuf_partition_bytes} on {self.nc_arch}"
                 )
             return SimTensor(shape_t, dt, "sbuf", address=(p_off, f_byte_off), sim=self)
 
@@ -386,12 +503,62 @@ class NeuronCoreSim:
         moving: SimTensor,
         *,
         accumulate: bool = False,
+        perf_mode: str = "none",
     ) -> None:
         self._bump("nc_matmul")
         if dst.buffer != "psum":
             raise TrnHardwareViolation("nc_matmul dst must be in PSUM")
         if stationary.buffer != "sbuf" or moving.buffer != "sbuf":
             raise TrnHardwareViolation("nc_matmul stationary and moving operands must be in SBUF")
+
+        if perf_mode == "double_row":
+            if self.nc_arch != "nc_v3":
+                raise TrnHardwareViolation("nc_matmul perf_mode=double_row requires nc_v3 (trn2)")
+            if len(dst.shape) != 2:
+                raise TrnHardwareViolation("nc_matmul double_row dst must be 2D")
+            if len(stationary.shape) == 3 and len(moving.shape) == 3:
+                k_half, two_s, m_f = stationary.shape
+                k_half2, two_m, n_f = moving.shape
+                m_p, n_f2 = dst.shape
+                if two_s != 2 or two_m != 2 or k_half != k_half2 or m_f != m_p or n_f != n_f2:
+                    raise TrnHardwareViolation(
+                        f"nc_matmul double_row shape mismatch: stationary={stationary.shape}, "
+                        f"moving={moving.shape}, dst={dst.shape}"
+                    )
+                if k_half > 128 or m_f > 128 or n_f > 512:
+                    raise TrnHardwareViolation(
+                        f"nc_matmul double_row tile exceeds limits (K<=256, M<=128, N<=512): "
+                        f"K={2 * k_half}, M={m_f}, N={n_f}"
+                    )
+                bank = dst.bank_id
+                assert bank is not None
+                if accumulate:
+                    if self.psum_state[bank] not in ("OVERWRITTEN", "ACCUM"):
+                        raise TrnHardwareViolation(
+                            f"nc_matmul(accumulate=True) on PSUM bank {bank} in state {self.psum_state[bank]!r}"
+                        )
+                    self.psum_state[bank] = "ACCUM"
+                else:
+                    self.psum_state[bank] = "OVERWRITTEN"
+                s_fp32 = stationary.read_fp32()
+                m_fp32 = moving.read_fp32()
+                prod = (
+                    np.matmul(s_fp32[:, 0, :].T, m_fp32[:, 0, :])
+                    + np.matmul(s_fp32[:, 1, :].T, m_fp32[:, 1, :])
+                ).astype(np.float32)
+                if accumulate:
+                    prev = dst.read_fp32()
+                    dst.write_fp32((prev + prod).astype(np.float32))
+                else:
+                    dst.write_fp32(prod)
+                return
+            raise TrnHardwareViolation(
+                f"nc_matmul double_row requires 3D (K_half, 2, M_f) and (K_half, 2, N_f) operands, "
+                f"got {stationary.shape} and {moving.shape}"
+            )
+        elif perf_mode != "none":
+            raise TrnHardwareViolation(f"unsupported nc_matmul perf_mode: {perf_mode!r}")
+
         if len(stationary.shape) != 2 or len(moving.shape) != 2 or len(dst.shape) != 2:
             raise TrnHardwareViolation("nc_matmul requires 2D tensors")
 
@@ -640,16 +807,48 @@ class NeuronCoreSim:
 # Public NKI Beta 2 Shim Modules (nki, nl, nisa)
 # ---------------------------------------------------------------------------
 
+class _JitKernel:
+    def __init__(self, fn: Callable[..., Any]) -> None:
+        self._fn = fn
+        self.__name__ = fn.__name__
+        self.__doc__ = fn.__doc__
+        self._is_nki_jit = True
+
+    def _run_spmd(self, grid: int, args: tuple[Any, ...], kwargs: dict[str, Any]) -> Any:
+        sim = _get_sim()
+        sim.reset()
+        if grid == 1:
+            sim.program_id_0 = 0
+            return self._fn(*args, **kwargs)
+        if grid == 2:
+            if sim.nc_arch != "nc_v3":
+                raise TrnHardwareViolation(f"LNC=2 SPMD launch requires nc_v3, got {sim.nc_arch!r}")
+            prev_lnc = sim.lnc
+            sim.lnc = 2
+            res = None
+            try:
+                for cid in (0, 1):
+                    sim._reset_memories()
+                    sim.program_id_0 = cid
+                    res = self._fn(*args, **kwargs)
+            finally:
+                sim.program_id_0 = 0
+                sim.lnc = prev_lnc
+            return res
+        raise TrnHardwareViolation(f"unsupported SPMD grid size {grid} (must be 1 or 2)")
+
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        sim = _get_sim()
+        return self._run_spmd(sim.lnc, args, kwargs)
+
+    def __getitem__(self, grid: int) -> Callable[..., Any]:
+        g = int(grid)
+        return lambda *args, **kwargs: self._run_spmd(g, args, kwargs)
+
+
 def _jit(fn: Callable[..., Any] | None = None, **_kwargs: Any) -> Any:
-    def _decorate(f: Callable[..., Any]) -> Callable[..., Any]:
-        def _wrapped(*args: Any, **kwargs: Any) -> Any:
-            sim = _get_sim()
-            sim.reset()
-            return f(*args, **kwargs)
-        _wrapped.__name__ = f.__name__
-        _wrapped.__doc__ = f.__doc__
-        _wrapped._is_nki_jit = True  # type: ignore[attr-defined]
-        return _wrapped
+    def _decorate(f: Callable[..., Any]) -> _JitKernel:
+        return _JitKernel(f)
     if fn is not None:
         return _decorate(fn)
     return _decorate
@@ -681,6 +880,7 @@ nl = SimpleNamespace(
     float32=FLOAT32,
     bfloat16=BFLOAT16,
     float16=FLOAT16,
+    float8_e4m3fn=FLOAT8_E4M3FN,
     int32=INT32,
     uint32=UINT32,
     int8=INT8,
@@ -699,10 +899,11 @@ nl = SimpleNamespace(
     rsqrt="rsqrt",
     reciprocal="reciprocal",
     sqrt="sqrt",
-    # Constructors / loops
+    # Constructors / loops / SPMD
     ndarray=_ndarray,
     affine_range=_affine_range,
     sequential_range=_affine_range,
+    program_id=lambda axis=0: _get_sim().program_id(axis),
 )
 
 nisa = SimpleNamespace(
@@ -718,9 +919,14 @@ nisa = SimpleNamespace(
         error="error",
         skip="skip",
     ),
-    nc_matmul=lambda dst, stationary, moving, *, accumulate=False: _get_sim().nc_matmul(
-        dst, stationary, moving, accumulate=accumulate
+    matmul_perf_mode=SimpleNamespace(
+        none="none",
+        double_row="double_row",
     ),
+    nc_matmul=lambda dst, stationary, moving, *, accumulate=False, perf_mode="none": _get_sim().nc_matmul(
+        dst, stationary, moving, accumulate=accumulate, perf_mode=perf_mode
+    ),
+    core_barrier=lambda data=None, cores=(0, 1): _get_sim().core_barrier(data=data, cores=cores),
     dma_copy=lambda dst, src, *, oob_mode="error": _get_sim().dma_copy(dst, src, oob_mode=oob_mode),
     memset=lambda dst, value=0.0, *, engine="vector": _get_sim().memset(dst, value=value, engine=engine),
     nc_transpose=lambda dst, data, *, engine="vector": _get_sim().nc_transpose(dst, data, engine=engine),
@@ -747,6 +953,8 @@ def as_hbm_tensor(arr: np.ndarray, dtype: SimDType = FLOAT32) -> SimTensor:
     a = np.asarray(arr)
     if dt is BFLOAT16:
         data = fp32_to_bf16_u16(a.astype(np.float32))
+    elif dt is FLOAT8_E4M3FN:
+        data = fp32_to_fp8_e4m3fn_u8(a.astype(np.float32))
     else:
         data = np.ascontiguousarray(a.astype(dt.np_storage_dtype))
     return SimTensor(data.shape, dt, "hbm", hbm_data=data, sim=_get_sim())

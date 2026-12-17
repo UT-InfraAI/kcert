@@ -1972,12 +1972,19 @@ let check_subgraph_lower (cache : Program.admitted_stage Cache.t) (req : J.t) : 
             ~bt ~coq_args ~written_bufs:(K.rr_written plan) ~abi ~tensor_maps:None
             ~emission ~discarded ~plan_key ~source_identities ~params ()])
 
-    | ("trn.bf16_gemm" | "trn.rmsnorm" | "trn.online_softmax" | "trn.fused_online_sdpa") as trn_family ->
-      if profile <> "trn1@v0" then
+    | ("trn.bf16_gemm" | "trn.rmsnorm" | "trn.online_softmax" | "trn.fused_online_sdpa"
+      | "trn.lnc2_bf16_gemm" | "trn.fp8_double_row_gemm") as trn_family ->
+      let trn2_only = trn_family = "trn.lnc2_bf16_gemm" || trn_family = "trn.fp8_double_row_gemm" in
+      if trn2_only && profile <> "trn2@v0" then
         Program.fail_diag ~stages:(Some slice_ids) ~code:"template_refused"
-          ~detail:("Subgraph family '" ^ trn_family ^ "' requires trn1@v0 (nc_v2) profile (got " ^ profile ^ ")")
-          ~extra:[("family", J.String trn_family); ("reason", J.String "requires_trn1")]
-          "subgraph lowering requires trn1@v0";
+          ~detail:("Subgraph family '" ^ trn_family ^ "' requires trn2@v0 (nc_v3) profile (got " ^ profile ^ ")")
+          ~extra:[("family", J.String trn_family); ("reason", J.String "requires_trn2")]
+          "subgraph lowering requires trn2@v0";
+      if (not trn2_only) && profile <> "trn1@v0" && profile <> "trn2@v0" then
+        Program.fail_diag ~stages:(Some slice_ids) ~code:"template_refused"
+          ~detail:("Subgraph family '" ^ trn_family ^ "' requires trn1@v0 (nc_v2) or trn2@v0 (nc_v3) profile (got " ^ profile ^ ")")
+          ~extra:[("family", J.String trn_family); ("reason", J.String "requires_trn")]
+          "subgraph lowering requires trn1@v0 or trn2@v0";
       if k_len <> 1 then
         Program.fail_diag ~stages:(Some slice_ids) ~code:"invalid_params"
           ~detail:(trn_family ^ " expects exactly 1 stage")
@@ -1993,6 +2000,8 @@ let check_subgraph_lower (cache : Program.admitted_stage Cache.t) (req : J.t) : 
         | K.TrnKindRmsnorm -> "trn1-rmsnorm-lut/v1"
         | K.TrnKindOnlineSoftmax -> "trn1-online-softmax-lut/v1"
         | K.TrnKindFusedOnlineSdpa -> "trn1-fused-sdpa/v1"
+        | K.TrnKindLnc2Bf16Gemm -> "trn2-lnc2-bf16-matmul/v1"
+        | K.TrnKindFp8DoubleRowGemm -> "trn2-fp8-double-row/v1"
       in
       let pol = check_policy trn_policy in
       let m_dim = pint "m" 0 in
@@ -2035,7 +2044,7 @@ let check_subgraph_lower (cache : Program.admitted_stage Cache.t) (req : J.t) : 
       let has_op name = List.mem name ops in
       let m64 = Int64.of_int m_dim and n64 = Int64.of_int n_dim and k64 = Int64.of_int k_dim in
       let expected_abi, expected_extents, expected_writes, ops_ok, ops_desc = match kind with
-        | K.TrnKindBf16Gemm ->
+        | K.TrnKindBf16Gemm | K.TrnKindLnc2Bf16Gemm | K.TrnKindFp8DoubleRowGemm ->
           ["pointer"; "pointer"; "pointer"],
           [Int64.mul m64 k64; Int64.mul k64 n64; Int64.mul m64 n64],
           [2],
@@ -2097,7 +2106,10 @@ let check_subgraph_lower (cache : Program.admitted_stage Cache.t) (req : J.t) : 
       } in
       let theorem, dev_premises = match kind with
         | K.TrnKindBf16Gemm ->
-          "Kcert.Numerics.output.TrnNativeRefinement.trn1_bf16_gemm_emit_refined",
+          (if profile = "trn2@v0" then
+             "Kcert.Numerics.output.TrnNativeRefinement.trn2_bf16_gemm_emit_refined"
+           else
+             "Kcert.Numerics.output.TrnNativeRefinement.trn1_bf16_gemm_emit_refined"),
           ["trn_nc_matmul_bf16_conformance"]
         | K.TrnKindRmsnorm ->
           "Kcert.Numerics.output.TrnNativeRefinement.trn1_rmsnorm_emit_refined",
@@ -2108,6 +2120,12 @@ let check_subgraph_lower (cache : Program.admitted_stage Cache.t) (req : J.t) : 
         | K.TrnKindFusedOnlineSdpa ->
           "Kcert.Numerics.output.TrnNativeRefinement.trn1_fused_online_sdpa_emit_refined",
           ["trn_nc_matmul_bf16_conformance"; "trn_activation_conformance"]
+        | K.TrnKindLnc2Bf16Gemm ->
+          "Kcert.Numerics.output.TrnNativeRefinement.trn2_lnc2_bf16_gemm_emit_refined",
+          ["trn_nc_matmul_bf16_conformance"]
+        | K.TrnKindFp8DoubleRowGemm ->
+          "Kcert.Numerics.output.TrnNativeRefinement.trn2_fp8_double_row_gemm_emit_refined",
+          ["trn2_nc_matmul_fp8_conformance"]
       in
       let nki_code = match K.print_trn_nki_kernel target cfg with
         | Some text ->
@@ -2116,10 +2134,11 @@ let check_subgraph_lower (cache : Program.admitted_stage Cache.t) (req : J.t) : 
           s
         | None ->
           Program.fail_diag ~stages:(Some slice_ids) ~code:"template_refused"
-            ~detail:("Coq print_trn_nki_kernel refused " ^ trn_family ^ ": requires nc_v2 target, valid Python identifier symbol, and positive dimensions (and k <= 128 for sdpa)")
+            ~detail:("Coq print_trn_nki_kernel refused " ^ trn_family ^ ": requires matching Trainium target (nc_v2/nc_v3), valid Python identifier symbol, and valid dimensions (k <= 128 for sdpa, k <= 256 for fp8 double_row)")
             ~extra:[("family", J.String trn_family); ("reason", J.String "print_trn_nki_kernel_refused")]
             "trainium nki emission refused"
       in
+      let grid_cores = if kind = K.TrnKindLnc2Bf16Gemm then 2 else 1 in
       let coq_args = List.map (fun arg ->
         if J.field_s "kind" arg = "buffer" then
           K.PipelineArgument (J.field_int "buf" arg)
@@ -2140,7 +2159,7 @@ let check_subgraph_lower (cache : Program.admitted_stage Cache.t) (req : J.t) : 
          ~entry:sym ~policy:pol ~relation:"numerical-budget"
          ~family:trn_family ~variant:(if variant <> "" then variant else "nki_beta2")
          ~device_premises:dev_premises
-         ~grid:1 ~block:1 ~smem:0
+         ~grid:grid_cores ~block:1 ~smem:0
          ~bt ~coq_args ~written_bufs ~abi ~tensor_maps:None
          ~backend:(Some "neuron-nki")
          ~artifact_ext:(Some ".nki.py")

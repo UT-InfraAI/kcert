@@ -710,6 +710,22 @@ SUBGRAPH_REGISTRY: dict[str, SubgraphSpec] = {
         allowed_params=frozenset({"variant", "m", "n", "k", "scale_num", "scale_den", "symbol", "version"}),
         infer_defaults=_make_trn_nki_infer("trn1-fused-sdpa/v1"),
     ),
+    "trn.lnc2_bf16_gemm": SubgraphSpec(
+        family="trn.lnc2_bf16_gemm",
+        variants=("nki_beta2",),
+        stage_arity=(1,),
+        default_policy="trn2-lnc2-bf16-matmul/v1",
+        allowed_params=frozenset({"variant", "m", "n", "k", "symbol", "version"}),
+        infer_defaults=_make_trn_nki_infer("trn2-lnc2-bf16-matmul/v1"),
+    ),
+    "trn.fp8_double_row_gemm": SubgraphSpec(
+        family="trn.fp8_double_row_gemm",
+        variants=("nki_beta2",),
+        stage_arity=(1,),
+        default_policy="trn2-fp8-double-row/v1",
+        allowed_params=frozenset({"variant", "m", "n", "k", "symbol", "version"}),
+        infer_defaults=_make_trn_nki_infer("trn2-fp8-double-row/v1"),
+    ),
 }
 
 

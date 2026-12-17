@@ -80,6 +80,7 @@ _DTYPE_BYTES: dict[str, int] = {
     "int8": 1,
     "uint8": 1,
     "float8_e4m3": 1,
+    "float8_e4m3fn": 1,
     "float8_e5m2": 1,
     "bool_": 1,
 }
@@ -428,6 +429,19 @@ def validate_nki_source(
             nisa_ops.append(op_name)
             kw = {k.arg: k.value for k in call.keywords if k.arg is not None}
             engine_chain = _normalize_chain(_attr_chain(kw["engine"])) if "engine" in kw else None
+
+            if nc_arch == "nc_v2" and op_name == "core_barrier":
+                raise NkiValidationError(
+                    f"line {call.lineno}: nisa.core_barrier requires nc_v3 (trn2, LNC=2) and is unsupported on nc_v2 (trn1)"
+                )
+
+            if nc_arch == "nc_v2" and op_name == "nc_matmul" and "perf_mode" in kw:
+                pm_chain = _normalize_chain(_attr_chain(kw["perf_mode"]))
+                if pm_chain == "nisa.matmul_perf_mode.double_row":
+                    raise NkiValidationError(
+                        f"line {call.lineno}: nisa.nc_matmul(..., perf_mode=nisa.matmul_perf_mode.double_row) "
+                        "requires nc_v3 (trn2) and is unsupported on nc_v2 (trn1)"
+                    )
 
             if nc_arch == "nc_v2" and op_name in ("tensor_copy", "nc_transpose"):
                 if len(call.args) > 2:

@@ -9369,6 +9369,12 @@
     "Kcert.Numerics.output.TrnNativeRefinement.trn1_fused_online_sdpa_emit_refined": [],
     "Kcert.Numerics.output.TrnNativeRefinement.trn1_online_softmax_emit_refined": [],
     "Kcert.Numerics.output.TrnNativeRefinement.trn1_rmsnorm_emit_refined": [],
+    "Kcert.Numerics.output.TrnNativeRefinement.trn2_bf16_gemm_emit_refined": [],
+    "Kcert.Numerics.output.TrnNativeRefinement.trn2_fp8_double_row_gemm_emit_refined": [],
+    "Kcert.Numerics.output.TrnNativeRefinement.trn2_fp8_double_row_gemm_emit_refined_at": [],
+    "Kcert.Numerics.output.TrnNativeRefinement.trn2_lnc2_bf16_gemm_emit_refined": [],
+    "Kcert.Numerics.output.TrnNativeRefinement.trn2_lnc2_bf16_gemm_emit_refined_at": [],
+    "Kcert.Numerics.output.TrnNativeRefinement.trn2_only_kinds_rejected_on_trn1": [],
     "Kcert.Numerics.output.TrnNativeRefinement.trn_accum_chain_to_mma_chain": [],
     "Kcert.Numerics.output.TrnNativeRefinement.trn_bf16_gemm_emit_refined_at": [],
     "Kcert.Numerics.output.TrnNativeRefinement.trn_fp32_pos_zero_units": [],
@@ -9378,7 +9384,7 @@
     "Kcert.Numerics.output.TrnNativeRefinement.trn_nc_matmul_chain_error_at": [],
     "Kcert.Numerics.output.TrnNativeRefinement.trn_nki_emit_lifecycle_sound": [],
     "Kcert.Numerics.output.TrnNativeRefinement.trn_nki_emit_rejects_cuda": [],
-    "Kcert.Numerics.output.TrnNativeRefinement.trn_nki_emit_rejects_non_ncv2": [],
+    "Kcert.Numerics.output.TrnNativeRefinement.trn_nki_emit_rejects_non_trn": [],
     "Kcert.Numerics.output.TrnNativeRefinement.trn_online_softmax_emit_refined_at": [],
     "Kcert.Numerics.output.TrnNativeRefinement.trn_peel_ok": [],
     "Kcert.Numerics.output.TrnNativeRefinement.trn_peel_ok_proven": [],
@@ -24287,5 +24293,5 @@
     "src/numerics/row_reduce"
   ],
   "schema": "kcert.floating-foundations/v1",
-  "strict_audit_sha256": "765b4337ad7bc173dc68fbb75f3f2d4dd035f66a90377874b2cdbb5c20e5bbf2"
+  "strict_audit_sha256": "5277aee2668347e62bbe651ca2ddc752a8895a79d85735708f7c4d37572e3630"
 }

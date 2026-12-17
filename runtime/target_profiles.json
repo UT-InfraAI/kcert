@@ -105,6 +105,21 @@
       "psum_bank_fp32_elems": 512,
       "psum_bytes": 2097152,
       "cc_flags": ["--auto-cast=none", "--target=trn1", "--lnc=1"]
+    },
+    "trn2@v0": {
+      "backend": "neuron-nki",
+      "device_family": "Trainium2",
+      "selection_profiles": ["trn2-core-int/v1", "trn2-core-scalar-fp/v1"],
+      "nc_arch": "nc_v3",
+      "target_instance": "trn2",
+      "lnc": 2,
+      "sbuf_partitions": 128,
+      "sbuf_partition_bytes": 229376,
+      "sbuf_bytes": 29360128,
+      "psum_banks": 8,
+      "psum_bank_fp32_elems": 512,
+      "psum_bytes": 2097152,
+      "cc_flags": ["--auto-cast=none", "--target=trn2", "--lnc=2"]
     }
   }
 }

@@ -1,7 +1,7 @@
-(** * Deterministic NKI Beta 2 Emitter for AWS Trainium1 (NeuronCore-v2 / trn1@v0).
+(** * Deterministic NKI Beta 2 Emitter for AWS Trainium1 (nc_v2) & Trainium2 (nc_v3).
 
-    Emits real, executable NKI Beta 2 Python kernels for the 4 Trainium anchor
-    workloads:
+    Emits real, executable NKI Beta 2 Python kernels for the 4 Trainium1/Trainium2
+    anchor workloads plus 2 Trainium2-only (NeuronCore-v3) workloads:
     1. [TrnKindBf16Gemm]: 8-bank PSUM rotation + 2-stage SBUF double buffering +
        Vector Engine bit-exact stationary transpose + static tail-tile peeling.
     2. [TrnKindRmsnorm]: 128-partition Vector [tensor_tensor] / [tensor_reduce] +
@@ -10,18 +10,24 @@
        [nisa.activation(op=nl.exp)] + Vector Engine [nisa.reciprocal].
     4. [TrnKindFusedOnlineSdpa]: tiled [QK^T] systolic [nc_matmul] + online
        softmax rescaling in SBUF + [PV] systolic [nc_matmul] in PSUM.
+    5. [TrnKindLnc2Bf16Gemm] (trn2@v0 / nc_v3 only): LNC=2 dual-core SPMD GEMM
+       partitioning [M] across [nl.program_id(0)] in {0, 1} + [nisa.core_barrier].
+    6. [TrnKindFp8DoubleRowGemm] (trn2@v0 / nc_v3 only): OCP [nl.float8_e4m3fn]
+       [double_row] [nc_matmul] with [K_p <= 256] per systolic instruction.
 
     Every emitted kernel is gated by [trn_kernel_config_validb]:
-    - Strictly requires [selection_architecture (selected_identity target) = "nc_v2"]
+    - Strictly requires [selection_architecture] in {"nc_v2", "nc_v3"}
       (refuses [a100@v0] / [h100@v0] targets).
+    - Rejects [TrnKindLnc2Bf16Gemm] and [TrnKindFp8DoubleRowGemm] on [nc_v2].
     - Requires positive dimensions and valid Python identifier [tkc_symbol].
     - Certifies the exact emitted SBUF/PSUM allocation and drain schedule via
-      [trn_lifecycle_checkb TrnNCv2 trn1_sbuf_partition_bytes trn_lifecycle_init]. *)
+      [trn_lifecycle_checkb gen (trn_target_sbuf_bytes gen) trn_lifecycle_init]. *)
 
 From Stdlib Require Import Strings.String Strings.Ascii Lists.List ZArith.ZArith Bool.Bool Arith.PeanoNat Lia.
-From Kcert.Spec.target Require Import Baseline TrnScratchpad TrnTileLifecycle.
+From Kcert.Spec.target Require Import Baseline TrnScratchpad TrnTileLifecycle Trn2Extensions.
 From Kcert.Spec.profiles.trn1_v0 Require Import Limits Baseline.
-From Kcert.Analyses.trainium Require Import TrnLifecycleTheory TrnLayoutAndPaddingTheory.
+From Kcert.Spec.profiles.trn2_v0 Require Import Limits Baseline.
+From Kcert.Analyses.trainium Require Import TrnLifecycleTheory TrnLayoutAndPaddingTheory Trn2ExtensionsTheory.
 From Kcert.Emit Require Import NormalizedPrinter.
 Import ListNotations.
 Open Scope string_scope.
@@ -32,7 +38,9 @@ Inductive trn_kernel_kind : Type :=
 | TrnKindBf16Gemm
 | TrnKindRmsnorm
 | TrnKindOnlineSoftmax
-| TrnKindFusedOnlineSdpa.
+| TrnKindFusedOnlineSdpa
+| TrnKindLnc2Bf16Gemm
+| TrnKindFp8DoubleRowGemm.
 
 Record trn_kernel_config : Type := mk_trn_kernel_config {
   tkc_kind : trn_kernel_kind;
@@ -51,6 +59,8 @@ Definition parse_trn_kernel_kind (s : string) : option trn_kernel_kind :=
   else if String.eqb s "trn.rmsnorm" then Some TrnKindRmsnorm
   else if String.eqb s "trn.online_softmax" then Some TrnKindOnlineSoftmax
   else if String.eqb s "trn.fused_online_sdpa" then Some TrnKindFusedOnlineSdpa
+  else if String.eqb s "trn.lnc2_bf16_gemm" then Some TrnKindLnc2Bf16Gemm
+  else if String.eqb s "trn.fp8_double_row_gemm" then Some TrnKindFp8DoubleRowGemm
   else None.
 
 Definition trn_kernel_kind_name (k : trn_kernel_kind) : string :=
@@ -59,6 +69,8 @@ Definition trn_kernel_kind_name (k : trn_kernel_kind) : string :=
   | TrnKindRmsnorm => "trn.rmsnorm"
   | TrnKindOnlineSoftmax => "trn.online_softmax"
   | TrnKindFusedOnlineSdpa => "trn.fused_online_sdpa"
+  | TrnKindLnc2Bf16Gemm => "trn.lnc2_bf16_gemm"
+  | TrnKindFp8DoubleRowGemm => "trn.fp8_double_row_gemm"
   end.
 
 Theorem parse_trn_kernel_kind_roundtrip : forall k,
@@ -178,26 +190,77 @@ Definition trn_fused_online_sdpa_lifecycle_ops : list trn_lifecycle_op :=
     OpSbufFree 5%nat; OpSbufFree 4%nat; OpSbufFree 3%nat; OpSbufFree 2%nat;
     OpSbufFree 1%nat; OpSbufFree 0%nat ].
 
+Definition trn_fp8_double_row_tile_ops (bank : Z) : list trn_lifecycle_op :=
+  [ OpPsumOverwrite bank;
+    OpPsumAccum bank;
+    OpPsumDrain bank TrnScalar TrnOpTensorCopy ].
+
+Definition trn_fp8_double_row_gemm_lifecycle_ops : list trn_lifecycle_op :=
+  [ OpSbufAlloc 0%nat (mk_rect 0 128 0 128) true;       (* a_raw_lo: (128,128) fp8 *)
+    OpSbufAlloc 1%nat (mk_rect 0 128 256 128) true;     (* a_raw_hi: (128,128) fp8 *)
+    OpSbufAlloc 2%nat (mk_rect 0 128 512 256) true;     (* a_t:      (128,2,128) fp8 *)
+    OpSbufAlloc 3%nat (mk_rect 0 128 1024 1024) true;   (* b_tile:   (128,2,512) fp8 *)
+    OpSbufAlloc 4%nat (mk_rect 0 128 4096 2048) false   (* c_sbuf:   (128,512) fp32 *)
+  ] ++
+  trn_fp8_double_row_tile_ops 0 ++
+  trn_fp8_double_row_tile_ops 1 ++
+  trn_fp8_double_row_tile_ops 2 ++
+  trn_fp8_double_row_tile_ops 3 ++
+  trn_fp8_double_row_tile_ops 4 ++
+  trn_fp8_double_row_tile_ops 5 ++
+  trn_fp8_double_row_tile_ops 6 ++
+  trn_fp8_double_row_tile_ops 7 ++
+  [ OpSbufFree 4%nat; OpSbufFree 3%nat; OpSbufFree 2%nat;
+    OpSbufFree 1%nat; OpSbufFree 0%nat ].
+
 Definition trn_kernel_lifecycle_ops (cfg : trn_kernel_config) : list trn_lifecycle_op :=
   match tkc_kind cfg with
   | TrnKindBf16Gemm => trn_bf16_gemm_lifecycle_ops
   | TrnKindRmsnorm => trn_rmsnorm_lifecycle_ops
   | TrnKindOnlineSoftmax => trn_online_softmax_lifecycle_ops
   | TrnKindFusedOnlineSdpa => trn_fused_online_sdpa_lifecycle_ops
+  | TrnKindLnc2Bf16Gemm => trn_bf16_gemm_lifecycle_ops
+  | TrnKindFp8DoubleRowGemm => trn_fp8_double_row_gemm_lifecycle_ops
   end.
 
-Theorem trn_all_kernel_lifecycles_ok : forall cfg,
-  trn_lifecycle_checkb TrnNCv2 trn1_sbuf_partition_bytes trn_lifecycle_init
+Definition trn_target_gen (target : baseline_target) : option trn_nc_gen :=
+  let arch := selection_architecture (selected_identity target) in
+  if String.eqb arch "nc_v2"%string then Some TrnNCv2
+  else if String.eqb arch "nc_v3"%string then Some TrnNCv3
+  else None.
+
+Definition trn_target_sbuf_bytes (gen : trn_nc_gen) : Z :=
+  match gen with
+  | TrnNCv2 => trn1_sbuf_partition_bytes
+  | TrnNCv3 => trn2_sbuf_partition_bytes
+  end.
+
+Definition trn_kind_supported_on_genb (gen : trn_nc_gen) (k : trn_kernel_kind) : bool :=
+  match k with
+  | TrnKindBf16Gemm | TrnKindRmsnorm | TrnKindOnlineSoftmax | TrnKindFusedOnlineSdpa => true
+  | TrnKindLnc2Bf16Gemm | TrnKindFp8DoubleRowGemm =>
+      match gen with
+      | TrnNCv3 => true
+      | TrnNCv2 => false
+      end
+  end.
+
+Theorem trn_all_kernel_lifecycles_ok : forall gen cfg,
+  trn_kind_supported_on_genb gen (tkc_kind cfg) = true ->
+  trn_lifecycle_checkb gen (trn_target_sbuf_bytes gen) trn_lifecycle_init
     (trn_kernel_lifecycle_ops cfg) = true.
 Proof.
-  intros [kind sym m n k en ed sn sd].
-  destruct kind; vm_compute; reflexivity.
+  intros gen [kind sym m n k en ed sn sd] Hsup.
+  destruct gen, kind; cbn in Hsup; try discriminate; vm_compute; reflexivity.
 Qed.
 
 (** ** 4. Target & Configuration Validation Gate *)
 
 Definition trn_target_is_ncv2b (target : baseline_target) : bool :=
   String.eqb (selection_architecture (selected_identity target)) "nc_v2"%string.
+
+Definition trn_target_is_ncv3b (target : baseline_target) : bool :=
+  String.eqb (selection_architecture (selected_identity target)) "nc_v3"%string.
 
 Definition trn_kernel_dims_validb (cfg : trn_kernel_config) : bool :=
   match tkc_kind cfg with
@@ -212,14 +275,23 @@ Definition trn_kernel_dims_validb (cfg : trn_kernel_config) : bool :=
       Nat.ltb 0 (tkc_m cfg) && Nat.ltb 0 (tkc_n cfg) &&
       Nat.ltb 0 (tkc_k cfg) && Nat.leb (tkc_k cfg) 128 &&
       (0 <? tkc_scale_num cfg) && (0 <? tkc_scale_den cfg)
+  | TrnKindLnc2Bf16Gemm =>
+      Nat.ltb 0 (tkc_m cfg) && Nat.ltb 0 (tkc_n cfg) && Nat.ltb 0 (tkc_k cfg)
+  | TrnKindFp8DoubleRowGemm =>
+      Nat.ltb 0 (tkc_m cfg) && Nat.ltb 0 (tkc_n cfg) &&
+      Nat.ltb 0 (tkc_k cfg) && Nat.leb (tkc_k cfg) 256
   end.
 
 Definition trn_kernel_config_validb (target : baseline_target) (cfg : trn_kernel_config) : bool :=
-  trn_target_is_ncv2b target &&
-  trn_valid_identifierb (tkc_symbol cfg) &&
-  trn_kernel_dims_validb cfg &&
-  trn_lifecycle_checkb TrnNCv2 trn1_sbuf_partition_bytes trn_lifecycle_init
-    (trn_kernel_lifecycle_ops cfg).
+  match trn_target_gen target with
+  | None => false
+  | Some gen =>
+      trn_kind_supported_on_genb gen (tkc_kind cfg) &&
+      trn_valid_identifierb (tkc_symbol cfg) &&
+      trn_kernel_dims_validb cfg &&
+      trn_lifecycle_checkb gen (trn_target_sbuf_bytes gen) trn_lifecycle_init
+        (trn_kernel_lifecycle_ops cfg)
+  end.
 
 (** ** 5. NKI Beta 2 Python Source Emitters *)
 
@@ -503,6 +575,147 @@ Definition emit_fused_online_sdpa_source (cfg : trn_kernel_config) : string :=
     "        nisa.dma_copy(out_hbm[m0:m0 + m_len, 0:d_head], o_acc[0:m_len, 0:d_head])"
   ]).
 
+Definition trn2_header (kind_tag : string) : list string :=
+  [ "# KCert proved NKI Beta 2 kernel (" ++ kind_tag ++ ") targeting trn2@v0 (nc_v3)";
+    "import nki";
+    "import nki.language as nl";
+    "import nki.isa as nisa";
+    "" ].
+
+Definition emit_lnc2_bf16_gemm_source (cfg : trn_kernel_config) : string :=
+  let sym := tkc_symbol cfg in
+  let ms := trn_nat_s (tkc_m cfg) in
+  let ns := trn_nat_s (tkc_n cfg) in
+  let ks := trn_nat_s (tkc_k cfg) in
+  trn_lines (trn2_header "trn.lnc2_bf16_gemm" ++ [
+    "@nki.jit";
+    "def " ++ sym ++ "(a_hbm, b_hbm, c_hbm):";
+    "    m_total = " ++ ms;
+    "    n_total = " ++ ns;
+    "    k_total = " ++ ks;
+    "    core_id = nl.program_id(0)";
+    "    m_half = m_total // 2";
+    "    m_start = 0 if core_id == 0 else m_half";
+    "    m_slice = m_half if core_id == 0 else (m_total - m_half)";
+    "    tile_m = 128";
+    "    tile_k = 128";
+    "    tile_n = 512";
+    "    a_raw_0 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 0))";
+    "    a_t_0 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 512))";
+    "    b_0 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 1024))";
+    "    a_raw_1 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 2048))";
+    "    a_t_1 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 2560))";
+    "    b_1 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 3072))";
+    "    c_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf, address=(0, 8192))";
+    "    a_raw_stages = [a_raw_0, a_raw_1]";
+    "    a_t_stages = [a_t_0, a_t_1]";
+    "    b_stages = [b_0, b_1]";
+    "    psum_0 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 0))";
+    "    psum_1 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 2048))";
+    "    psum_2 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 4096))";
+    "    psum_3 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 6144))";
+    "    psum_4 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 8192))";
+    "    psum_5 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 10240))";
+    "    psum_6 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 12288))";
+    "    psum_7 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 14336))";
+    "    psum_banks = [psum_0, psum_1, psum_2, psum_3, psum_4, psum_5, psum_6, psum_7]";
+    "    m_tiles = (m_slice + tile_m - 1) // tile_m";
+    "    n_tiles = (n_total + tile_n - 1) // tile_n";
+    "    k_tiles = (k_total + tile_k - 1) // tile_k";
+    "    tile_idx = 0";
+    "    for mi in nl.affine_range(m_tiles):";
+    "        m0 = m_start + mi * tile_m";
+    "        m_cur = min(tile_m, m_start + m_slice - m0)";
+    "        for ni in nl.affine_range(n_tiles):";
+    "            n0 = ni * tile_n";
+    "            n_cur = min(tile_n, n_total - n0)";
+    "            c_psum = psum_banks[tile_idx % 8]";
+    "            tile_idx = tile_idx + 1";
+    "            for ki in nl.affine_range(k_tiles):";
+    "                k0 = ki * tile_k";
+    "                k_cur = min(tile_k, k_total - k0)";
+    "                stage = ki % 2";
+    "                a_raw = a_raw_stages[stage]";
+    "                a_t = a_t_stages[stage]";
+    "                b_tile = b_stages[stage]";
+    "                if m_cur < tile_m or k_cur < tile_k:";
+    "                    nisa.memset(a_raw, value=0.0)";
+    "                    nisa.dma_copy(a_raw, a_hbm[m0:m0 + m_cur, k0:k0 + k_cur], oob_mode=nisa.oob_mode.skip)";
+    "                else:";
+    "                    nisa.dma_copy(a_raw, a_hbm[m0:m0 + tile_m, k0:k0 + tile_k])";
+    "                if k_cur < tile_k or n_cur < tile_n:";
+    "                    nisa.memset(b_tile, value=0.0)";
+    "                    nisa.dma_copy(b_tile, b_hbm[k0:k0 + k_cur, n0:n0 + n_cur], oob_mode=nisa.oob_mode.skip)";
+    "                else:";
+    "                    nisa.dma_copy(b_tile, b_hbm[k0:k0 + tile_k, n0:n0 + tile_n])";
+    "                nisa.nc_transpose(a_t, a_raw, engine=nisa.engine.vector)";
+    "                if ki == 0:";
+    "                    nisa.nc_matmul(c_psum, a_t, b_tile, accumulate=False)";
+    "                else:";
+    "                    nisa.nc_matmul(c_psum, a_t, b_tile, accumulate=True)";
+    "            nisa.tensor_copy(c_sbuf, c_psum, engine=nisa.engine.vector)";
+    "            nisa.dma_copy(c_hbm[m0:m0 + m_cur, n0:n0 + n_cur], c_sbuf[0:m_cur, 0:n_cur])";
+    "    nisa.core_barrier(data=c_sbuf, cores=(0, 1))"
+  ]).
+
+Definition emit_fp8_double_row_gemm_source (cfg : trn_kernel_config) : string :=
+  let sym := tkc_symbol cfg in
+  let ms := trn_nat_s (tkc_m cfg) in
+  let ns := trn_nat_s (tkc_n cfg) in
+  let ks := trn_nat_s (tkc_k cfg) in
+  trn_lines (trn2_header "trn.fp8_double_row_gemm" ++ [
+    "@nki.jit";
+    "def " ++ sym ++ "(a_hbm, b_hbm, c_hbm):";
+    "    m_total = " ++ ms;
+    "    n_total = " ++ ns;
+    "    k_total = " ++ ks;
+    "    tile_m = 128";
+    "    tile_k = 256";
+    "    tile_n = 512";
+    "    a_raw_lo = nl.ndarray((128, 128), dtype=nl.float8_e4m3fn, buffer=nl.sbuf, address=(0, 0))";
+    "    a_raw_hi = nl.ndarray((128, 128), dtype=nl.float8_e4m3fn, buffer=nl.sbuf, address=(0, 256))";
+    "    a_t = nl.ndarray((128, 2, 128), dtype=nl.float8_e4m3fn, buffer=nl.sbuf, address=(0, 512))";
+    "    b_tile = nl.ndarray((128, 2, 512), dtype=nl.float8_e4m3fn, buffer=nl.sbuf, address=(0, 1024))";
+    "    c_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf, address=(0, 4096))";
+    "    psum_0 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 0))";
+    "    psum_1 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 2048))";
+    "    psum_2 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 4096))";
+    "    psum_3 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 6144))";
+    "    psum_4 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 8192))";
+    "    psum_5 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 10240))";
+    "    psum_6 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 12288))";
+    "    psum_7 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 14336))";
+    "    psum_banks = [psum_0, psum_1, psum_2, psum_3, psum_4, psum_5, psum_6, psum_7]";
+    "    m_tiles = (m_total + tile_m - 1) // tile_m";
+    "    n_tiles = (n_total + tile_n - 1) // tile_n";
+    "    k_lo = min(128, k_total)";
+    "    k_hi = max(0, k_total - 128)";
+    "    tile_idx = 0";
+    "    for mi in nl.affine_range(m_tiles):";
+    "        m0 = mi * tile_m";
+    "        m_cur = min(tile_m, m_total - m0)";
+    "        for ni in nl.affine_range(n_tiles):";
+    "            n0 = ni * tile_n";
+    "            n_cur = min(tile_n, n_total - n0)";
+    "            c_psum = psum_banks[tile_idx % 8]";
+    "            tile_idx = tile_idx + 1";
+    "            nisa.memset(a_raw_lo, value=0.0)";
+    "            nisa.memset(a_raw_hi, value=0.0)";
+    "            nisa.memset(b_tile, value=0.0)";
+    "            nisa.dma_copy(a_raw_lo, a_hbm[m0:m0 + m_cur, 0:k_lo], oob_mode=nisa.oob_mode.skip)";
+    "            nisa.nc_transpose(a_t[0:128, 0, 0:128], a_raw_lo, engine=nisa.engine.tensor)";
+    "            nisa.dma_copy(b_tile[0:128, 0, 0:512], b_hbm[0:k_lo, n0:n0 + n_cur], oob_mode=nisa.oob_mode.skip)";
+    "            if k_hi > 0:";
+    "                nisa.dma_copy(a_raw_hi, a_hbm[m0:m0 + m_cur, 128:128 + k_hi], oob_mode=nisa.oob_mode.skip)";
+    "                nisa.nc_transpose(a_t[0:128, 1, 0:128], a_raw_hi, engine=nisa.engine.tensor)";
+    "                nisa.dma_copy(b_tile[0:128, 1, 0:512], b_hbm[128:128 + k_hi, n0:n0 + n_cur], oob_mode=nisa.oob_mode.skip)";
+    "            else:";
+    "                nisa.memset(a_t[0:128, 1, 0:128], value=0.0)";
+    "            nisa.nc_matmul(c_psum, a_t, b_tile, accumulate=False, perf_mode=nisa.matmul_perf_mode.double_row)";
+    "            nisa.tensor_copy(c_sbuf, c_psum, engine=nisa.engine.scalar)";
+    "            nisa.dma_copy(c_hbm[m0:m0 + m_cur, n0:n0 + n_cur], c_sbuf[0:m_cur, 0:n_cur])"
+  ]).
+
 Definition print_trn_nki_kernel (target : baseline_target) (cfg : trn_kernel_config) : option string :=
   if trn_kernel_config_validb target cfg then
     Some (match tkc_kind cfg with
@@ -510,6 +723,8 @@ Definition print_trn_nki_kernel (target : baseline_target) (cfg : trn_kernel_con
           | TrnKindRmsnorm => emit_rmsnorm_source cfg
           | TrnKindOnlineSoftmax => emit_online_softmax_source cfg
           | TrnKindFusedOnlineSdpa => emit_fused_online_sdpa_source cfg
+          | TrnKindLnc2Bf16Gemm => emit_lnc2_bf16_gemm_source cfg
+          | TrnKindFp8DoubleRowGemm => emit_fp8_double_row_gemm_source cfg
           end)
   else None.
 
@@ -526,18 +741,35 @@ Qed.
 
 Lemma trn_kernel_config_validb_parts : forall target cfg,
   trn_kernel_config_validb target cfg = true ->
-  selection_architecture (selected_identity target) = "nc_v2"%string /\
-  trn_valid_identifierb (tkc_symbol cfg) = true /\
-  trn_kernel_dims_validb cfg = true /\
-  trn_lifecycle_checkb TrnNCv2 trn1_sbuf_partition_bytes trn_lifecycle_init
-    (trn_kernel_lifecycle_ops cfg) = true.
+  exists gen,
+    trn_target_gen target = Some gen /\
+    trn_kind_supported_on_genb gen (tkc_kind cfg) = true /\
+    trn_valid_identifierb (tkc_symbol cfg) = true /\
+    trn_kernel_dims_validb cfg = true /\
+    trn_lifecycle_checkb gen (trn_target_sbuf_bytes gen) trn_lifecycle_init
+      (trn_kernel_lifecycle_ops cfg) = true.
 Proof.
   intros target cfg Hv.
-  unfold trn_kernel_config_validb, trn_target_is_ncv2b in Hv.
+  unfold trn_kernel_config_validb in Hv.
+  destruct (trn_target_gen target) as [gen|] eqn:Hgen; [|discriminate].
   repeat rewrite Bool.andb_true_iff in Hv.
-  destruct Hv as [[[Harch Hsym] Hdims] Hlife].
-  apply String.eqb_eq in Harch.
-  repeat split; assumption.
+  destruct Hv as [[[Hsup Hsym] Hdims] Hlife].
+  exists gen. repeat split; assumption.
+Qed.
+
+Lemma trn_target_gen_arch : forall target gen,
+  trn_target_gen target = Some gen ->
+  match gen with
+  | TrnNCv2 => selection_architecture (selected_identity target) = "nc_v2"%string
+  | TrnNCv3 => selection_architecture (selected_identity target) = "nc_v3"%string
+  end.
+Proof.
+  intros target gen Hgen.
+  unfold trn_target_gen in Hgen.
+  destruct (String.eqb (selection_architecture (selected_identity target)) "nc_v2"%string) eqn:E2.
+  - injection Hgen as <-. apply String.eqb_eq. exact E2.
+  - destruct (String.eqb (selection_architecture (selected_identity target)) "nc_v3"%string) eqn:E3; [|discriminate].
+    injection Hgen as <-. apply String.eqb_eq. exact E3.
 Qed.
 
 Lemma print_trn_nki_kernel_deterministic : forall target cfg code1 code2,
