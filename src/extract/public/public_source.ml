@@ -416,7 +416,7 @@ let h100_v0_profile = {profile_id="h100@v0";
   integer_target=K.h100_default_target;floating_target=K.h100_floating_default_target;
   f16_mma_envelope="h100-mma-f16-m16n8k16-envelope/v1";tf32_mma_envelope="h100-mma-f32-tf32-m16n8k8-envelope/v1";
   tf32_device_premise="h100_mma_tf32_numerical_conformance";tf32_progress_premise="h100_mma_tf32_native_responds";
-  mma_budget_definition="none (the FP16 MMA policy is not declared for h100@v0)";
+  mma_budget_definition="h100-sequential-mma-output-budget/v1";
   fp32_approx_premise=Some "h100-fp32-approx-instructions/v1";tf32_allowances=11;tf32_theorem=h100_tf32_theorem;
   tf32_wgmma=Json.["kind",String "tf32-wgmma-gemm-native/v0";
     "request",String "contraction.tf32_wgmma";
@@ -867,7 +867,8 @@ let intake_profiled profile ~device ~normalized_source ~contract ~witness ~numer
           else native_string (K.source_numerical_policy_name target policy) in
         let policy_scope=match policy with
           | K.SourceExactPolicy -> None
-          | K.SourceDotPolicy _ | K.SourceMmaDotPolicy -> K.source_policy_output_plan target source selector schema checked.K.session_admission in
+          | K.SourceDotPolicy _ | K.SourceMmaDotPolicy | K.SourceH100MmaDotPolicy ->
+              K.source_policy_output_plan target source selector schema checked.K.session_admission in
         let numerical=if bfloat_native then None else match policy with K.SourceDotPolicy _ ->
           let bound=K.normalized_rewrite_fresh_base signature in
           let init_premises=if policy_name="fp16-reassociated-fma/v1" then half_premises else declared_premises in
@@ -1923,6 +1924,13 @@ let numerical_contract_json (s:session) =
         "terms_per_tile",Integer 16L;"rounding_steps_per_tile",Integer 18L;
         "relative_denominator",String "1024";"absolute_noise_product_units",String "17179869184";
         "candidate_output_rounding",String "included-in-instruction-envelope"]]
+    | K.SourceH100MmaDotPolicy -> ["mma_schedule",Object [
+        "kind",String "sequential-k16-tiles/v1";
+        "target_envelope",String "h100-mma-f16-m16n8k16-envelope/v1";
+        "product_unit_exponent",Integer (-48L);"output_unit_exponent",Integer (-24L);
+        "terms_per_tile",Integer 16L;"rounding_steps_per_tile",Integer 19L;
+        "relative_denominator",String "1024";"absolute_noise_product_units",String "17179869184";
+        "candidate_output_rounding",String "included-in-instruction-envelope"]]
     | _ -> [] in
   let tf32=if not s.tf32 then [] else ["tf32_mma",Object ([
       "kind",String "tf32-mma-native/v1";
@@ -1985,7 +1993,8 @@ let numerical_contract_json (s:session) =
       | K.SourceDotPolicy K.DotFP32Reassociated -> String "reassociated-fma-output-budget/v1"
       | K.SourceDotPolicy K.DotFP16Reassociated -> String "reassociated-fma-fp16-output-budget/v1"
       | K.SourceDotPolicy _ -> String "finite-dot-result-budget/v1"
-      | K.SourceMmaDotPolicy -> String s.profile.mma_budget_definition);
+      | K.SourceMmaDotPolicy -> String s.profile.mma_budget_definition
+      | K.SourceH100MmaDotPolicy -> String "h100-sequential-mma-output-budget/v1");
     "exceptional_values",String (if s.policy_name=bfloat_native_policy || s.policy_name=fp8_native_policy then "finite proof-domain operands required"
       else "source-nan-class; signed-infinity-exact; finite-class-preserved");
     "source_binding",String s.source_identity;
@@ -2440,11 +2449,67 @@ let emit_proved_json profile_opt r =
                 ok_resp ~cluster ~entry ~theorem:thm ~grid ~block ~abi:["pointer";"pointer";"pointer";"pointer"] text)
        | _ -> refuse "invalid-emitter-parameters")
   | _ -> refuse "unknown-emitter"
+
+let emit_hopper_wgmma_json profile r =
+  let selected=select_profile profile in
+  let device=match optional "device" r with Some d -> string d | None -> "cuda:0" in
+  let variant_s=field_s "variant" r in
+  let m=int (get "m" r) and n=int (get "n" r) and k=int (get "k" r) in
+  let symbol=match optional "symbol" r with Some s -> string s | None -> "hopper_gemm" in
+  if m<=0 || n<=0 || k<=0 then Object ["ok",Bool false;"reason",String "hopper-wgmma-rejected"] else
+  match K.parse_hopper_wgmma_variant [coq_string variant_s] with
+  | None -> Object ["ok",Bool false;"reason",String "hopper-wgmma-rejected"]
+  | Some v ->
+      let target=selected.floating_target (coq_string device) in
+      let cfg={K.hgc_variant=v;hgc_m=nat m;hgc_n=nat n;hgc_k=nat k;hgc_symbol=coq_string symbol} in
+      match K.hopper_wgmma_emit_config target cfg with
+      | K.HopperWgmmaLegacy,_ | _,None -> Object ["ok",Bool false;"reason",String "hopper-wgmma-rejected"]
+      | label,Some mlir ->
+          let theorem=match label with
+            | K.HopperPingPongStMatrixProved -> "Kcert.Core.HopperWgmmaPassesEmission.hopper_pingpong_stmatrix_emit_proved"
+            | K.HopperFp16WgmmaProved -> "Kcert.Core.HopperWgmmaPassesEmission.hopper_fp16_wgmma_emit_proved"
+            | K.HopperMulticastWgmmaProved -> "Kcert.Core.HopperWgmmaPassesEmission.hopper_multicast_wgmma_emit_proved"
+            | K.HopperWgmmaLegacy -> "" in
+          let ((gx,gy),gz)=K.hopper_gemm_config_grid_dims cfg in
+          let ((cx,cy),cz)=K.hopper_wgmma_variant_cluster_dims v in
+          let threads=native_nat (K.hopper_wgmma_variant_threads v) in
+          let smem_bytes=native_z (K.hopper_wgmma_variant_smem_bytes v) in
+          let out_elem=if K.hopper_wgmma_variant_output_is_f16 v then "f16" else "f32" in
+          let tmaps=K.hopper_wgmma_config_tma_descriptors target cfg in
+          let abi=["pointer";"pointer";"pointer"] @ List.map (fun _ -> "tensormap") tmaps in
+          let int_j x=Integer (Int64.of_int x) in
+          let tmaps_json=List.mapi (fun j d -> Object [
+            "operand",String (native_string d.K.htd_operand);
+            "argument",int_j (3+j);
+            "view",int_j (native_nat d.K.htd_view);
+            "element",String (native_string d.K.htd_element);
+            "rank",int_j 2;
+            "extents",Array [int_j (native_nat d.K.htd_inner);int_j (native_nat d.K.htd_outer)];
+            "stride_bytes",int_j (2 * native_nat d.K.htd_stride_elems);
+            "box",Array [int_j (native_nat d.K.htd_box_inner);int_j (native_nat d.K.htd_box_outer)];
+            "swizzle",String (native_string d.K.htd_swizzle)]) tmaps in
+          Object [
+            "ok",Bool true;
+            "schema",String "kcert.hopper-wgmma-emission/v1";
+            "target_profile",String selected.profile_id;
+            "variant",String (native_string (K.hopper_wgmma_variant_name v));
+            "entry_point",String symbol;
+            "shape",Object ["m",int_j m;"n",int_j n;"k",int_j k];
+            "grid_dim",Array [int_j (native_nat gx);int_j (native_nat gy);int_j (native_nat gz)];
+            "block_dim",Array [int_j threads;int_j 1;int_j 1];
+            "cluster_dim",Array [int_j (native_nat cx);int_j (native_nat cy);int_j (native_nat cz)];
+            "dynamic_smem_bytes",Integer smem_bytes;
+            "output_element",String out_elem;
+            "argument_abi",Array (List.map (fun a -> String a) abi);
+            "tensor_maps",Array tmaps_json;
+            "assurance_label",String "async-sync-proved";
+            "theorem",String theorem;
+            "mlir",String (native_string mlir)]
 let command_impl retained text =
   let error reason=json_text (Object ["ok",Bool false;"reason",String reason]) in try
   if String.length text>268435456 then error "request-too-large" else
   let r=parse text in
-  let ()=fields ["operation";"device";"normalized_source";"contract";"witness";"numerical_policy";"schedule";"proposal";"caller";"query";"resources";"argument_metadata";"min_blocks_per_sm";"profile";"emitter";"params"] r in
+  let ()=fields ["operation";"device";"normalized_source";"contract";"witness";"numerical_policy";"schedule";"proposal";"caller";"query";"resources";"argument_metadata";"min_blocks_per_sm";"profile";"emitter";"params";"variant";"m";"n";"k";"symbol"] r in
   let profile=Option.map string (optional "profile" r) in
   match profile with Some id when not (known_profile id) -> error "unknown-profile" | _ ->
   if field_s "operation" r="profiles" then (fields ["operation"] r; json_text (profiles_json ())) else
@@ -2454,6 +2519,9 @@ let command_impl retained text =
   if field_s "operation" r="emit-proved" then (
     fields ["operation";"profile";"emitter";"params"] r;
     json_text (emit_proved_json profile r)) else
+  if field_s "operation" r="emit-hopper-wgmma" then (
+    fields ["operation";"profile";"device";"variant";"m";"n";"k";"symbol"] r;
+    json_text (emit_hopper_wgmma_json profile r)) else
   let numerical_policy=match optional "numerical_policy" r with None -> "exact" | Some name -> string name in
   let device=field_s "device" r in
   let normalized_source=json_text (get "normalized_source" r) in
