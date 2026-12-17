@@ -61,7 +61,25 @@ let parse_nonneg (name : string) (s : string) : int =
   end;
   v
 
-let emit_compile_json
+let parse_int (name : string) (s : string) : int =
+  try int_of_string s
+  with Failure _ ->
+    Printf.eprintf "Error: invalid integer for %s: %s\n" name s;
+    exit 2
+
+let rec pos_of_int (n : int) : K.positive =
+  if n <= 1 then K.XH
+  else if n mod 2 = 0 then K.XO (pos_of_int (n / 2))
+  else K.XI (pos_of_int (n / 2))
+
+let z_of_int (n : int) : K.z =
+  if n = 0 then K.Z0
+  else if n > 0 then K.Zpos (pos_of_int n)
+  else K.Zneg (pos_of_int (-n))
+
+let emit_compile_json_for_target
+    ~(target_arch : string)
+    ~(target_profile : string)
     ~(entry_point : string)
     ~(argument_abi : string list)
     ~(grid_dim : int list)
@@ -80,7 +98,7 @@ let emit_compile_json
   let status = if certified then "certified" else "rejected" in
   let mlir = if certified then native_string mlir_coq else "" in
   Printf.printf
-    "{\n  \"status\": %s,\n  \"protocol_verified\": %b,\n  \"check_and_emit_ms\": %.6f,\n  \"entry_point\": %s,\n  \"binding\": {\n    \"entry_point\": %s,\n    \"argument_abi\": %s,\n    \"grid_dim\": %s,\n    \"block_dim\": %s,\n    \"cooperative\": %b,\n    \"requires_coresidency\": %b,\n    \"dynamic_smem_bytes\": %d,\n    \"target\": {\"architecture\": \"sm_80\", \"profile\": \"a100@v0\"}\n  },\n  \"mlir\": %s\n}\n"
+    "{\n  \"status\": %s,\n  \"protocol_verified\": %b,\n  \"check_and_emit_ms\": %.6f,\n  \"entry_point\": %s,\n  \"binding\": {\n    \"entry_point\": %s,\n    \"argument_abi\": %s,\n    \"grid_dim\": %s,\n    \"block_dim\": %s,\n    \"cooperative\": %b,\n    \"requires_coresidency\": %b,\n    \"dynamic_smem_bytes\": %d,\n    \"target\": {\"architecture\": %s, \"profile\": %s}\n  },\n  \"mlir\": %s\n}\n"
     (json_escape status)
     certified
     elapsed_ms
@@ -92,7 +110,12 @@ let emit_compile_json
     cooperative
     requires_coresidency
     dynamic_smem_bytes
+    (json_escape target_arch)
+    (json_escape target_profile)
     (json_escape mlir)
+
+let emit_compile_json =
+  emit_compile_json_for_target ~target_arch:"sm_80" ~target_profile:"a100@v0"
 
 let run_compile (args : string list) =
   match args with
@@ -254,9 +277,130 @@ let run_compile (args : string list) =
       ~elapsed_ms:((t1 -. t0) *. 1000.0)
       ~label
       ~mlir_coq
+  | [ "hopper_tma_twoshot_allreduce_f32"; w_s; n_s; blocks_s; threads_s ] ->
+    let w = parse_nonneg "W" w_s in
+    let n = parse_nonneg "N" n_s in
+    let blocks = parse_nonneg "blocks" blocks_s in
+    let threads = parse_nonneg "threads" threads_s in
+    let t0 = Unix.gettimeofday () in
+    let label, mlir_coq = K.hopper_tma_twoshot_allreduce_f32_labelled_text w n blocks threads in
+    let t1 = Unix.gettimeofday () in
+    emit_compile_json_for_target
+      ~target_arch:"sm_90a"
+      ~target_profile:"h100@v0"
+      ~entry_point:"kcert_hopper_tma_twoshot_allreduce_f32"
+      ~argument_abi:[ "pointer"; "pointer"; "pointer"; "pointer"; "i32"; "i32" ]
+      ~grid_dim:[ blocks; 1; 1 ]
+      ~block_dim:[ threads; 1; 1 ]
+      ~cooperative:(blocks > 1)
+      ~requires_coresidency:true
+      ~dynamic_smem_bytes:0
+      ~elapsed_ms:((t1 -. t0) *. 1000.0)
+      ~label
+      ~mlir_coq
+  | [ "hopper_wgmma_gemm_reducescatter_bf16"; w_s; m_s; n_s; k_s; blocks_s ] ->
+    let w = parse_nonneg "W" w_s in
+    let m = parse_nonneg "M" m_s in
+    let n = parse_nonneg "N" n_s in
+    let k = parse_nonneg "K" k_s in
+    let blocks = parse_nonneg "blocks" blocks_s in
+    let t0 = Unix.gettimeofday () in
+    let label, mlir_coq = K.hopper_wgmma_gemm_reducescatter_bf16_labelled_text w m n k blocks in
+    let t1 = Unix.gettimeofday () in
+    emit_compile_json_for_target
+      ~target_arch:"sm_90a"
+      ~target_profile:"h100@v0"
+      ~entry_point:"kcert_hopper_wgmma_gemm_reducescatter_bf16"
+      ~argument_abi:[ "pointer"; "pointer"; "pointer"; "pointer"; "pointer"; "i32"; "i32" ]
+      ~grid_dim:[ blocks; 1; 1 ]
+      ~block_dim:[ 128; 1; 1 ]
+      ~cooperative:false
+      ~requires_coresidency:true
+      ~dynamic_smem_bytes:8192
+      ~elapsed_ms:((t1 -. t0) *. 1000.0)
+      ~label
+      ~mlir_coq
+  | [ "twoshot_allreduce_bf16"; w_s; n_s; blocks_s; threads_s ] ->
+    let w = parse_nonneg "W" w_s in
+    let n = parse_nonneg "N" n_s in
+    let blocks = parse_nonneg "blocks" blocks_s in
+    let threads = parse_nonneg "threads" threads_s in
+    let t0 = Unix.gettimeofday () in
+    let label, mlir_coq = K.twoshot_allreduce_bf16_labelled_text w n blocks threads in
+    let t1 = Unix.gettimeofday () in
+    emit_compile_json
+      ~entry_point:"kcert_twoshot_allreduce_bf16"
+      ~argument_abi:[ "pointer"; "pointer"; "pointer"; "pointer"; "i32"; "i32" ]
+      ~grid_dim:[ blocks; 1; 1 ]
+      ~block_dim:[ threads; 1; 1 ]
+      ~cooperative:(blocks > 1)
+      ~requires_coresidency:true
+      ~dynamic_smem_bytes:0
+      ~elapsed_ms:((t1 -. t0) *. 1000.0)
+      ~label
+      ~mlir_coq
+  | [ "twoshot_allreduce_f16"; w_s; n_s; blocks_s; threads_s; max_abs_s ] ->
+    let w = parse_nonneg "W" w_s in
+    let n = parse_nonneg "N" n_s in
+    let blocks = parse_nonneg "blocks" blocks_s in
+    let threads = parse_nonneg "threads" threads_s in
+    let max_abs = parse_int "max_abs_sum" max_abs_s in
+    let t0 = Unix.gettimeofday () in
+    let label, mlir_coq = K.twoshot_allreduce_f16_labelled_text w n blocks threads (z_of_int max_abs) in
+    let t1 = Unix.gettimeofday () in
+    emit_compile_json
+      ~entry_point:"kcert_twoshot_allreduce_f16"
+      ~argument_abi:[ "pointer"; "pointer"; "pointer"; "pointer"; "i32"; "i32" ]
+      ~grid_dim:[ blocks; 1; 1 ]
+      ~block_dim:[ threads; 1; 1 ]
+      ~cooperative:(blocks > 1)
+      ~requires_coresidency:true
+      ~dynamic_smem_bytes:0
+      ~elapsed_ms:((t1 -. t0) *. 1000.0)
+      ~label
+      ~mlir_coq
+  | [ "tree_allreduce_f32"; w_s; n_s; blocks_s; threads_s ] ->
+    let w = parse_nonneg "W" w_s in
+    let n = parse_nonneg "N" n_s in
+    let blocks = parse_nonneg "blocks" blocks_s in
+    let threads = parse_nonneg "threads" threads_s in
+    let t0 = Unix.gettimeofday () in
+    let label, mlir_coq = K.tree_allreduce_f32_labelled_text w n blocks threads in
+    let t1 = Unix.gettimeofday () in
+    emit_compile_json
+      ~entry_point:"kcert_tree_allreduce_f32"
+      ~argument_abi:[ "pointer"; "pointer"; "pointer"; "pointer"; "i32"; "i32" ]
+      ~grid_dim:[ blocks; 1; 1 ]
+      ~block_dim:[ threads; 1; 1 ]
+      ~cooperative:(blocks > 1)
+      ~requires_coresidency:true
+      ~dynamic_smem_bytes:0
+      ~elapsed_ms:((t1 -. t0) *. 1000.0)
+      ~label
+      ~mlir_coq
+  | [ "moe_alltoall_f32"; w_s; max_tok_s; hidden_s; blocks_s; threads_s ] ->
+    let w = parse_nonneg "W" w_s in
+    let max_tok = parse_nonneg "max_tokens" max_tok_s in
+    let hidden = parse_nonneg "hidden_dim" hidden_s in
+    let blocks = parse_nonneg "blocks" blocks_s in
+    let threads = parse_nonneg "threads" threads_s in
+    let t0 = Unix.gettimeofday () in
+    let label, mlir_coq = K.moe_alltoall_f32_labelled_text w max_tok hidden blocks threads in
+    let t1 = Unix.gettimeofday () in
+    emit_compile_json
+      ~entry_point:"kcert_moe_alltoall_f32"
+      ~argument_abi:[ "pointer"; "pointer"; "pointer"; "pointer"; "pointer"; "pointer"; "i32"; "i32" ]
+      ~grid_dim:[ blocks; 1; 1 ]
+      ~block_dim:[ threads; 1; 1 ]
+      ~cooperative:(blocks > 1)
+      ~requires_coresidency:true
+      ~dynamic_smem_bytes:0
+      ~elapsed_ms:((t1 -. t0) *. 1000.0)
+      ~label
+      ~mlir_coq
   | _ ->
     Printf.eprintf
-      "Usage:\n  multigpu_core compile twoshot_allreduce <W> <N> <blocks> <threads>\n  multigpu_core compile tp_gemm_reducescatter <W> <M> <N> <K> <BM> <BN> <BK> <blocks>\n  multigpu_core compile tp_gemm_reducescatter_tf32 <W> <M> <N> <K> <BM> <BN> <BK> <blocks>\n  multigpu_core compile tp_gemm_rs_tf32_bk32 <W> <M> <N> <K> <BM> <BN> <blocks>\n  multigpu_core compile tp_allgather_gemm_tf32 <W> <M> <N> <K> <BM> <BN> <BK> <blocks>\n  multigpu_core compile tp_gemm_allreduce_rmsnorm_tf32 <W> <M> <N> <K> <blocks>\n  multigpu_core compile ring_allgather <W> <N> <blocks> <threads>\n  multigpu_core check-negatives\n";
+      "Usage:\n  multigpu_core compile twoshot_allreduce <W> <N> <blocks> <threads>\n  multigpu_core compile tp_gemm_reducescatter <W> <M> <N> <K> <BM> <BN> <BK> <blocks>\n  multigpu_core compile tp_gemm_reducescatter_tf32 <W> <M> <N> <K> <BM> <BN> <BK> <blocks>\n  multigpu_core compile tp_gemm_rs_tf32_bk32 <W> <M> <N> <K> <BM> <BN> <blocks>\n  multigpu_core compile tp_allgather_gemm_tf32 <W> <M> <N> <K> <BM> <BN> <BK> <blocks>\n  multigpu_core compile tp_gemm_allreduce_rmsnorm_tf32 <W> <M> <N> <K> <blocks>\n  multigpu_core compile ring_allgather <W> <N> <blocks> <threads>\n  multigpu_core compile hopper_tma_twoshot_allreduce_f32 <W> <N> <blocks> <threads>\n  multigpu_core compile hopper_wgmma_gemm_reducescatter_bf16 <W> <M> <N> <K> <blocks>\n  multigpu_core compile twoshot_allreduce_bf16 <W> <N> <blocks> <threads>\n  multigpu_core compile twoshot_allreduce_f16 <W> <N> <blocks> <threads> <max_abs_sum>\n  multigpu_core compile tree_allreduce_f32 <W> <N> <blocks> <threads>\n  multigpu_core compile moe_alltoall_f32 <W> <max_tokens> <hidden_dim> <blocks> <threads>\n  multigpu_core check-negatives\n  multigpu_core verify-pipelines\n";
     exit 2
 
 let run_check_negatives () =
@@ -272,7 +416,8 @@ let run_check_negatives () =
       ("bad_sync_after_async_proto", K.bad_sync_after_async_proto);
       ("bad_wrong_channel_settle_proto", K.bad_wrong_channel_settle_proto);
       ("bad_push_peer_touch_race_proto", K.bad_push_peer_touch_race_proto);
-      ("bad_push_waw_race_proto", K.bad_push_waw_race_proto) ]
+      ("bad_push_waw_race_proto", K.bad_push_waw_race_proto);
+      ("bad_w3_mixed_push_pull_proto", K.bad_w3_mixed_push_pull_proto) ]
   in
   let items =
     List.map
@@ -288,12 +433,21 @@ let run_check_negatives () =
   in
   Printf.printf "[\n%s\n]\n" (String.concat ",\n" items)
 
+let run_verify_pipelines () =
+  let t0 = Unix.gettimeofday () in
+  let ok = K.sharded_pipeline_ok K.gemm_allreduce_rmsnorm_sharded_pipeline in
+  let t1 = Unix.gettimeofday () in
+  Printf.printf
+    "[\n  {\"name\": \"gemm_allreduce_rmsnorm_sharded_pipeline\", \"verified\": %b, \"elapsed_ms\": %.6f}\n]\n"
+    ok ((t1 -. t0) *. 1000.0)
+
 let () =
   let argv = Array.to_list Sys.argv in
   match argv with
   | _ :: "compile" :: rest -> run_compile rest
   | [ _; "check-negatives" ] -> run_check_negatives ()
+  | [ _; "verify-pipelines" ] -> run_verify_pipelines ()
   | _ ->
     Printf.eprintf
-      "Usage:\n  multigpu_core compile twoshot_allreduce <W> <N> <blocks> <threads>\n  multigpu_core compile tp_gemm_reducescatter <W> <M> <N> <K> <BM> <BN> <BK> <blocks>\n  multigpu_core compile tp_gemm_reducescatter_tf32 <W> <M> <N> <K> <BM> <BN> <BK> <blocks>\n  multigpu_core compile tp_gemm_rs_tf32_bk32 <W> <M> <N> <K> <BM> <BN> <blocks>\n  multigpu_core compile tp_allgather_gemm_tf32 <W> <M> <N> <K> <BM> <BN> <BK> <blocks>\n  multigpu_core compile tp_gemm_allreduce_rmsnorm_tf32 <W> <M> <N> <K> <blocks>\n  multigpu_core compile ring_allgather <W> <N> <blocks> <threads>\n  multigpu_core check-negatives\n";
+      "Usage:\n  multigpu_core compile twoshot_allreduce <W> <N> <blocks> <threads>\n  multigpu_core compile tp_gemm_reducescatter <W> <M> <N> <K> <BM> <BN> <BK> <blocks>\n  multigpu_core compile tp_gemm_reducescatter_tf32 <W> <M> <N> <K> <BM> <BN> <BK> <blocks>\n  multigpu_core compile tp_gemm_rs_tf32_bk32 <W> <M> <N> <K> <BM> <BN> <blocks>\n  multigpu_core compile tp_allgather_gemm_tf32 <W> <M> <N> <K> <BM> <BN> <BK> <blocks>\n  multigpu_core compile tp_gemm_allreduce_rmsnorm_tf32 <W> <M> <N> <K> <blocks>\n  multigpu_core compile ring_allgather <W> <N> <blocks> <threads>\n  multigpu_core compile hopper_tma_twoshot_allreduce_f32 <W> <N> <blocks> <threads>\n  multigpu_core compile hopper_wgmma_gemm_reducescatter_bf16 <W> <M> <N> <K> <blocks>\n  multigpu_core compile twoshot_allreduce_bf16 <W> <N> <blocks> <threads>\n  multigpu_core compile twoshot_allreduce_f16 <W> <N> <blocks> <threads> <max_abs_sum>\n  multigpu_core compile tree_allreduce_f32 <W> <N> <blocks> <threads>\n  multigpu_core compile moe_alltoall_f32 <W> <max_tokens> <hidden_dim> <blocks> <threads>\n  multigpu_core check-negatives\n  multigpu_core verify-pipelines\n";
     exit 2
