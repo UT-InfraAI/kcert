@@ -1,0 +1,48 @@
+{
+  "schema": "kcert.track-d-a100-litmus/v1",
+  "device": {
+    "name": "NVIDIA A100 80GB PCIe",
+    "compute_capability": "8.0",
+    "sm_count": 108
+  },
+  "dmma_m8n8k4_f64": [
+    {"name": "dmma_f64_exact_int_k4", "k": 4, "total_cells": 64, "exact_bit_matches": 64, "mismatches": 0, "max_abs_err": 0},
+    {"name": "dmma_f64_exact_int_k16", "k": 16, "total_cells": 64, "exact_bit_matches": 64, "mismatches": 0, "max_abs_err": 0},
+    {"name": "dmma_f64_exact_int_k64", "k": 64, "total_cells": 64, "exact_bit_matches": 64, "mismatches": 0, "max_abs_err": 0},
+    {"name": "dmma_f64_fractional_k4", "k": 4, "total_cells": 64, "exact_bit_matches": 64, "mismatches": 0, "max_abs_err": 0},
+    {"name": "dmma_f64_fractional_k16", "k": 16, "total_cells": 64, "exact_bit_matches": 64, "mismatches": 0, "max_abs_err": 0}
+  ],
+  "dmma_negative_control": {
+    "name": "neg_ctrl_dmma_swapped_a_lanes_k4",
+    "k": 4,
+    "total_cells": 64,
+    "exact_bit_matches": 0,
+    "mismatches": 64,
+    "expected_failure_observed": true
+  },
+  "indirect_gather": {
+    "tokens": 65536,
+    "extent": 64,
+    "mismatches": 0,
+    "passed": true
+  },
+  "indirect_scatter_add_atomic": {
+    "tokens": 65536,
+    "extent": 64,
+    "mismatches": 0,
+    "passed": true
+  },
+  "indirect_scatter_nonatomic_negative_control": {
+    "tokens": 65536,
+    "extent": 64,
+    "corrupted_buckets": 64,
+    "expected_failure_observed": true
+  },
+  "varlen_cu_seqlens": {
+    "num_sequences": 32,
+    "total_tokens": 8686,
+    "mismatches": 0,
+    "passed": true
+  },
+  "passed": true
+}

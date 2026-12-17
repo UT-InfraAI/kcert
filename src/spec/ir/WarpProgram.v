@@ -13,6 +13,7 @@ From Stdlib Require Import Lists.List Strings.String ZArith.ZArith NArith.NArith
 From Kcert.Spec.ir Require Import Scalar NormalizedTypes NormalizedPrimitive NormalizedStructured NormalizedDeclarations
   NormalizedVector NormalizedPacket NormalizedMacro.
 From Kcert.Spec.ir Require PipelineProgram.
+From Kcert.Spec.target Require Import PtxReduxSync.
 Import ListNotations.
 Open Scope string_scope.
 
@@ -72,5 +73,34 @@ Definition wp_exchangeb exchange := existsb (Nat.eqb (wpx_delta exchange)) [16;8
 Definition wp_checkb program := forallb wp_exchangeb (wp_exchanges program) &&
   PipelineProgram.nodup_natb (map wpx_result (wp_exchanges program)) &&
   match module_items (wp_shell program) with
+  | [GpuModuleItem gpu]=>match gpu_module_functions gpu with [function]=>wp_whole_warpsb function | _=>false end
+  | _=>false end.
+
+(** ** Kernels with warp-wide [redux.sync] reductions between normalized segments *)
+Record wp_redux := { wpr_result:nat; wpr_word:nat; wpr_op:redux_op }.
+Record warp_redux_program := {
+  wrp_shell:normalized_module;
+  wrp_segments:list (list wp_item*wp_redux);
+  wrp_tail:list wp_item
+}.
+Definition wrp_reduxes program := map snd (wrp_segments program).
+Definition wrp_placeholder r := WpInstruction (NormalizedPrimitiveInstruction
+  (wp_primitive "arith.ori" [(wpr_word r,wp_i32);(wpr_word r,wp_i32)] [(wpr_result r,wp_i32)] [] 0)).
+Definition wrp_typing_body program : normalized_body :=
+  fold_right wp_item_do (NormalizedEnd (wp_primitive "gpu.return" [] [] [] 0))
+    (flat_map (fun '(segment,r)=>segment++[wrp_placeholder r])%list (wrp_segments program)++wrp_tail program).
+Definition wrp_typing_module program : option normalized_module :=
+  let shell:=wrp_shell program in match module_items shell with
+  | [GpuModuleItem gpu]=>match gpu_module_functions gpu with
+    | [function]=>Some {|module_header:=module_header shell;module_symbol:=module_symbol shell;
+        module_attributes:=module_attributes shell;module_items:=[GpuModuleItem
+          {|gpu_module_header:=gpu_module_header gpu;gpu_module_symbol:=gpu_module_symbol gpu;
+            gpu_module_attributes:=gpu_module_attributes gpu;
+            gpu_module_functions:=[wp_with_body function (wrp_typing_body program)]|}]|}
+    | _=>None end
+  | _=>None end.
+Definition wrp_checkb program :=
+  PipelineProgram.nodup_natb (map wpr_result (wrp_reduxes program)) &&
+  match module_items (wrp_shell program) with
   | [GpuModuleItem gpu]=>match gpu_module_functions gpu with [function]=>wp_whole_warpsb function | _=>false end
   | _=>false end.

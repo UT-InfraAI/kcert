@@ -66,6 +66,8 @@ Definition wsb_tail := [ScalarInstruction wsb_writer wsb_index_equal [wsb_lane;s
   ScalarInstruction wsb_go flag_both [wsb_inbounds;wsb_writer];IfInstruction wsb_go [] [] wsb_store (RegionEnd YieldExit [])].
 Definition wsb_rounds := flat_map (fun k=>[wsb_exchange k;wsb_add k]) (seq 0 5).
 Definition wsb_body := fold_right RegionDo (RegionEnd ReturnExit []) (wsb_head++[wsb_fold]++wsb_rounds++wsb_tail).
+Definition wsb_redux := ScalarInstruction (wsb_sum 5) (wsb_word Or) [wsb_partial;wsb_partial].
+Definition wsb_redux_body := fold_right RegionDo (RegionEnd ReturnExit []) (wsb_head++[wsb_fold;wsb_redux]++wsb_tail).
 
 (** ** Straight-line code *)
 Fixpoint wsb_flat region := match region with
@@ -113,4 +115,17 @@ Definition wsb_checkb function plan typed := match subgroup_check_native_recipe 
   | Some recipe,Some module=>let base:=normalized_rewrite_fresh_base function in
     wsb_syntaxb base recipe && forallb (fun item=>match item with
       | DecodedGpuItem gpu=>forallb (wsb_kernelb base plan recipe) (decoded_gpu_functions gpu) | _=>true end) (decoded_module_items module)
+  | _,_=>false end.
+
+Definition wsb_redux_kernelb base plan recipe kernel := structured_region_equalb (decoded_body (decoded_function_region kernel)) (wsb_redux_body base (subgroup_recipe_source recipe)) &&
+  list_equalb subgroup_origin_parameter_eqb (decoded_function_parameters kernel) (wsb_parameters recipe) &&
+  match decoded_function_attributions kernel with []=>true | _=>false end &&
+  match property_known_block (decoded_function_properties kernel),property_known_grid (decoded_function_properties kernel) with
+  | Some block,Some grid=>Z.eqb (dim_x block) 128 && Z.eqb (dim_y block) 1 && Z.eqb (dim_z block) 1 &&
+    Z.eqb (dim_x grid) (subgroup_output_count plan/4) && Z.eqb (dim_y grid) 1 && Z.eqb (dim_z grid) 1
+  | _,_=>false end.
+Definition wsb_redux_checkb function plan typed := match subgroup_check_native_recipe function plan,decode_normalized_module Index64 typed with
+  | Some recipe,Some module=>let base:=normalized_rewrite_fresh_base function in
+    wsb_syntaxb base recipe && forallb (fun item=>match item with
+      | DecodedGpuItem gpu=>forallb (wsb_redux_kernelb base plan recipe) (decoded_gpu_functions gpu) | _=>true end) (decoded_module_items module)
   | _,_=>false end.

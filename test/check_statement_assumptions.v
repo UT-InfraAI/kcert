@@ -24822,3 +24822,35 @@ Print Assumptions Kcert.Analyses.ordered_gemm.MmaSparseAndInt4Theory.mma_int4_ch
 Print Assumptions Kcert.Analyses.ordered_gemm.MmaSparseAndInt4Theory.int4_mma_chain_no_overflow.
 Print Assumptions Kcert.Analyses.ordered_gemm.MmaSparseAndInt4Theory.int4_safe_k_threshold_no_overflow.
 Print Assumptions Kcert.Analyses.ordered_gemm.MmaSparseAndInt4Theory.int4_threshold_tight_witnesses.
+Require Kcert.Analyses.staged.IndirectAccessTheory.
+Require Kcert.Analyses.staged.Fp64AndAtsTheory.
+Require Kcert.Analyses.warpexchange.WarpReduxRuns.
+Require Kcert.Forms.warp_exchange.SubgroupReduxRefinement.
+Print Assumptions Kcert.Analyses.staged.IndirectAccessTheory.indirect_gather_race_free.
+Print Assumptions Kcert.Analyses.staged.IndirectAccessTheory.indirect_gather_perm_deterministic.
+Print Assumptions Kcert.Analyses.staged.IndirectAccessTheory.indirect_injective_scatter_race_free.
+Print Assumptions Kcert.Analyses.staged.IndirectAccessTheory.indirect_injective_scatter_perm_deterministic.
+Print Assumptions Kcert.Analyses.staged.IndirectAccessTheory.indirect_scatter_add_deterministic.
+Print Assumptions Kcert.Analyses.staged.IndirectAccessTheory.indirect_scatter_add_s32_exact_no_overflow.
+Print Assumptions Kcert.Analyses.staged.IndirectAccessTheory.varlen_segments_wf.
+Print Assumptions Kcert.Analyses.staged.IndirectAccessTheory.varlen_segments_disjoint.
+Print Assumptions Kcert.Analyses.staged.IndirectAccessTheory.varlen_segments_partition.
+Print Assumptions Kcert.Analyses.staged.Fp64AndAtsTheory.dmma_f64_a_lane_bijective.
+Print Assumptions Kcert.Analyses.staged.Fp64AndAtsTheory.dmma_f64_b_lane_bijective.
+Print Assumptions Kcert.Analyses.staged.Fp64AndAtsTheory.dmma_f64_d_lane_bijective.
+Print Assumptions Kcert.Analyses.staged.Fp64AndAtsTheory.dmma_f64_step_matrix_exact.
+Print Assumptions Kcert.Analyses.staged.Fp64AndAtsTheory.a100_dmma_f64_matrix_sound.
+Print Assumptions Kcert.Analyses.staged.Fp64AndAtsTheory.h100_dmma_f64_matrix_sound.
+Print Assumptions Kcert.Analyses.staged.Fp64AndAtsTheory.gh200_cpu_gpu_ats_mp_sound.
+Print Assumptions Kcert.Analyses.staged.Fp64AndAtsTheory.gh200_cpu_gpu_ats_fence_mp_sound.
+Print Assumptions Kcert.Analyses.staged.Fp64AndAtsTheory.gh200_cpu_gpu_scope_gpu_fails.
+Print Assumptions Kcert.Analyses.staged.Fp64AndAtsTheory.gh200_cpu_gpu_scope_gpu_vs_sys_witness.
+Print Assumptions Kcert.Analyses.warpexchange.WarpReduxRuns.warp_redux_runs.
+Print Assumptions Kcert.Forms.warp_exchange.SubgroupReduxRefinement.redux_warp_add_eq_subgroup_fold.
+Print Assumptions Kcert.Forms.warp_exchange.SubgroupReduxRefinement.wsrg_runs.
+Print Assumptions Kcert.Forms.warp_exchange.SubgroupReduxRefinement.wsg_redux_refines.
+Print Assumptions Kcert.Core.WarpSubgroupEmission.subgroup_redux_emit_proved_sound.
+Print Assumptions Kcert.Core.WarpSubgroupEmission.subgroup_redux_emit_proved_sound_a100.
+Print Assumptions Kcert.Core.WarpSubgroupEmission.subgroup_redux_emit_proved_sound_h100.
+Print Assumptions Kcert.Core.WarpSubgroupEmission.tracked_subgroup_redux_emit_proved_sound.
+Print Assumptions Kcert.Analyses.staged.IndirectAccessTheory.indirect_scatter_add_in_bounds.
