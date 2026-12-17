@@ -24268,5 +24268,5 @@
     "src/numerics/row_reduce"
   ],
   "schema": "kcert.floating-foundations/v1",
-  "strict_audit_sha256": "c687b6ca0faaf14342f4409692e6bd2e425ea6b31504706896fc5d6d00a1d08e"
+  "strict_audit_sha256": "0dfa9ca810e599e55b8435828a20f133d1f0a779ccc173961a926b7cd2717d1f"
 }
