@@ -1,0 +1,292 @@
+{
+  "schema": "kcert.phase5a.multigpu_nvlink_litmus/v1",
+  "date": "2026-12-17",
+  "toolchain": {
+    "nvcc_release": "13.0",
+    "nvcc_version": "V13.0.88",
+    "arch": "sm_80",
+    "compile_command": "/usr/local/cuda-13.0/bin/nvcc -O3 -arch=sm_80 -o /tmp/a100_nvlink_collective_litmus docs/validation/phase5_multigpu/a100_nvlink_collective_litmus.cu",
+    "wall_clock_seconds": 0.79
+  },
+  "topology": {
+    "interconnect": "NV12 (12 bonded NVLinks, confirmed via nvidia-smi topo -m)",
+    "device_count": 2,
+    "cuda_driver_version": 13000,
+    "cuda_runtime_version": 13000,
+    "gpus": [
+      {
+        "device_id": 0,
+        "name": "NVIDIA A100 80GB PCIe",
+        "compute_capability": "8.0",
+        "sm_count": 108,
+        "cooperative_launch": true,
+        "total_global_mem_gib": 79.25
+      },
+      {
+        "device_id": 1,
+        "name": "NVIDIA A100 80GB PCIe",
+        "compute_capability": "8.0",
+        "sm_count": 108,
+        "cooperative_launch": true,
+        "total_global_mem_gib": 79.25
+      }
+    ],
+    "p2p_0_to_1": {
+      "can_access_peer": true,
+      "access_supported": true,
+      "native_atomic_supported": true,
+      "performance_rank": 0
+    },
+    "p2p_1_to_0": {
+      "can_access_peer": true,
+      "access_supported": true,
+      "native_atomic_supported": true,
+      "performance_rank": 0
+    }
+  },
+  "live_a100_nv12_tests": {
+    "p2p_topology_probe": {
+      "validates": "P_M2 (CU_DEVICE_P2P_ATTRIBUTE_ACCESS_SUPPORTED & CU_DEVICE_P2P_ATTRIBUTE_NATIVE_ATOMIC_SUPPORTED)",
+      "bidirectional_p2p_access": true,
+      "bidirectional_native_atomics": true,
+      "status": "PASS"
+    },
+    "mp_sys_cross_gpu_u32": {
+      "validates": "P_M1 ClauseGenericSys (cross-GPU ScopeSys release/acquire over NV12)",
+      "ptx": [
+        "st.release.sys.global.u32",
+        "ld.acquire.sys.global.u32",
+        "st.global.u32",
+        "ld.global.ca.u32"
+      ],
+      "sass_observed": [
+        "MEMBAR.ALL.SYS",
+        "STG.E.STRONG.SYS",
+        "LDG.E.STRONG.SYS",
+        "CCTL.IVALL"
+      ],
+      "pairs": 32,
+      "rounds_per_mode_per_pair": 4096,
+      "payload_words_per_trial": 8,
+      "payload_word_stride_bytes": 4096,
+      "subtests": {
+        "pull": {
+          "placement": "payload=GPU0, ready=GPU0, ack=GPU0",
+          "trials": 131072,
+          "words_checked": 1048576,
+          "stale_reads": 0,
+          "timeouts": 0
+        },
+        "push": {
+          "placement": "payload=GPU1, ready=GPU1, ack=GPU1",
+          "trials": 131072,
+          "words_checked": 1048576,
+          "stale_reads": 0,
+          "timeouts": 0
+        },
+        "split_push": {
+          "placement": "payload=GPU1, ready=GPU0, ack=GPU1",
+          "trials": 131072,
+          "words_checked": 1048576,
+          "stale_reads": 0,
+          "timeouts": 0
+        }
+      },
+      "total_trials": 393216,
+      "total_words_checked": 3145728,
+      "stale_reads": 0,
+      "timeouts": 0,
+      "status": "PASS"
+    },
+    "neg_gpu_scope_cross_gpu": {
+      "validates": "Negative control: ScopeGpu is unsound across GPUs (ScopeSys required by P_M1)",
+      "ptx": [
+        "st.release.gpu.global.u32",
+        "ld.acquire.gpu.global.u32",
+        "st.global.u32",
+        "ld.global.ca.u32"
+      ],
+      "sass_observed": [
+        "MEMBAR.ALL.GPU",
+        "STG.E.STRONG.GPU",
+        "LDG.E.STRONG.GPU",
+        "CCTL.IVALL"
+      ],
+      "pairs": 32,
+      "rounds_per_mode_per_pair": 4096,
+      "payload_words_per_trial": 16,
+      "payload_word_stride_bytes": 4096,
+      "subtests": {
+        "pull": {
+          "placement": "payload=GPU0, ready=GPU0, ack=GPU0",
+          "trials": 131072,
+          "words_checked": 2097152,
+          "stale_reads": 0,
+          "producer_timeouts": 0,
+          "consumer_timeouts": 0,
+          "note": "On A100 NV12 pull placement, GPU0 MEMBAR.ALL.GPU orders local L2 visibility and GPU1 LDG.E.STRONG.GPU + CCTL.IVALL invalidates GPU1 L1; PTX MCM still forbids relying on .gpu cross-GPU."
+        },
+        "push": {
+          "placement": "payload=GPU1, ready=GPU1, ack=GPU1",
+          "trials": 131072,
+          "words_checked": 2097152,
+          "stale_reads": 1029,
+          "producer_timeouts": 0,
+          "consumer_timeouts": 0
+        },
+        "split_push": {
+          "placement": "payload=GPU1, ready=GPU0, ack=GPU1",
+          "trials": 131072,
+          "words_checked": 2097152,
+          "stale_reads": 878,
+          "producer_timeouts": 0,
+          "consumer_timeouts": 0
+        }
+      },
+      "total_stale_reads": 1907,
+      "total_timeouts": 0,
+      "expected_failure_observed": true
+    },
+    "neg_unsettled_cta_release": {
+      "validates": "Negative control for Trap 1: missing CGpuSettle before st.release.sys (live silicon counterpart of Rocq unsettled_release_stale_counterexample)",
+      "ptx": [
+        "st.release.sys.global.u32",
+        "ld.acquire.sys.global.u32"
+      ],
+      "sass_observed": [
+        "MEMBAR.ALL.SYS",
+        "STG.E.STRONG.SYS",
+        "LDG.E.STRONG.SYS",
+        "CCTL.IVALL"
+      ],
+      "groups": 32,
+      "rounds_per_group": 1024,
+      "total_trials": 32768,
+      "words_per_slice": 262144,
+      "cta0_settled_mismatches": 0,
+      "cta1_unsettled_stale_reads": 158973,
+      "timeouts": 0,
+      "expected_failure_observed": true
+    },
+    "twoshot_allreduce_2gpu": {
+      "validates": "End-to-end TwoShotAllReduceProtocol + P_M2 cross-launch monotonic launch_gen (16 back-to-back cooperative launches, zero host reset/sync between launches)",
+      "ptx": [
+        "bar.sync 0",
+        "fence.acq_rel.gpu",
+        "atom.release.gpu.global.add.u32",
+        "st.release.gpu.global.u32",
+        "ld.acquire.gpu.global.u32",
+        "st.release.sys.global.u32",
+        "ld.acquire.sys.global.u32"
+      ],
+      "sass_observed": [
+        "BAR.SYNC.DEFER_BLOCKING 0x0",
+        "MEMBAR.ALL.GPU",
+        "ATOMG.E.ADD.STRONG.GPU",
+        "LDG.E.STRONG.GPU",
+        "STG.E.STRONG.GPU",
+        "MEMBAR.ALL.SYS",
+        "STG.E.STRONG.SYS",
+        "LDG.E.STRONG.SYS",
+        "CCTL.IVALL"
+      ],
+      "cooperative_launch": true,
+      "ctas_per_gpu": 32,
+      "threads_per_cta": 256,
+      "back_to_back_launches": 16,
+      "signal_reset_between_launches": false,
+      "host_sync_between_launches": false,
+      "elements_per_launch": 65536,
+      "total_rank_elements_checked": 2097152,
+      "final_signal_epochs": [
+        48,
+        48
+      ],
+      "expected_final_signal_epoch": 48,
+      "u32_mismatches": 0,
+      "f32_exact_mismatches": 0,
+      "f32_higham_violations": 0,
+      "f32_rank_disagreements": 0,
+      "max_higham_ratio": 0.9944065,
+      "timeouts": 0,
+      "status": "PASS"
+    },
+    "pipelined_gemm_rs_2gpu": {
+      "validates": "End-to-end TilePipelinedOverlapProtocol (GEMM + ReduceScatter, SettleCta + per-tile .sys channels + per-tile exit bracket, zero whole-GPU barrier between tiles)",
+      "ptx": [
+        "bar.sync 0",
+        "st.release.sys.global.u32",
+        "ld.acquire.sys.global.u32"
+      ],
+      "sass_observed": [
+        "BAR.SYNC.DEFER_BLOCKING 0x0",
+        "MEMBAR.ALL.SYS",
+        "STG.E.STRONG.SYS",
+        "LDG.E.STRONG.SYS",
+        "CCTL.IVALL (zero MEMBAR.ALL.GPU / zero grid barrier)"
+      ],
+      "tiles": 64,
+      "tile_gemm_shape": "16x16x64",
+      "ctas_per_gpu": 16,
+      "threads_per_cta": 256,
+      "grid_barriers_between_tiles": 0,
+      "total_elements_checked": 16384,
+      "u32_mismatches": 0,
+      "f32_mismatches": 0,
+      "timeouts": 0,
+      "status": "PASS"
+    },
+    "neg_missing_exit_bracket": {
+      "validates": "Negative control for Trap 4: missing collective exit bracket before symmetric buffer reuse (live silicon counterpart of Rocq missing_exit_bracket_fault_counterexample)",
+      "ptx": [
+        "st.release.sys.global.u32",
+        "ld.acquire.sys.global.u32",
+        "fence.acq_rel.sys"
+      ],
+      "sass_observed": [
+        "MEMBAR.ALL.SYS",
+        "STG.E.STRONG.SYS",
+        "LDG.E.STRONG.SYS",
+        "CCTL.IVALL"
+      ],
+      "pairs": 32,
+      "rounds_per_pair": 1024,
+      "total_trials": 32768,
+      "words_checked": 524288,
+      "poison_word_hex": "0xDEADBEEF",
+      "poisoned_deadbeef_reads": 524288,
+      "other_corrupted_reads": 0,
+      "timeouts": 0,
+      "expected_failure_observed": true
+    },
+    "atom_add_sys_cross_gpu_f32": {
+      "validates": "Cross-GPU atom.sys.global.add.f32 over NV12 vs Higham order-independent gamma(K-1) * sum_abs envelope (AtomicFloatReduction.atomic_f32_envelope)",
+      "ptx": [
+        "atom.sys.global.add.f32"
+      ],
+      "sass_observed": [
+        "ATOMG.E.ADD.F32.FTZ.RN.STRONG.SYS"
+      ],
+      "elements": 4096,
+      "ctas_per_gpu": 32,
+      "threads_per_cta": 256,
+      "concurrent_updates_per_element_K": 64,
+      "trials": 8,
+      "total_checks": 32768,
+      "nonfinite_count": 0,
+      "envelope_violations": 0,
+      "max_observed_abs_error": 4.038959741592e-04,
+      "min_proved_envelope": 3.552096681861e-03,
+      "max_proved_envelope": 4.868911818403e-03,
+      "max_error_to_envelope_ratio": 8.917937509655e-02,
+      "elements_with_arrival_order_bit_variance": 4091,
+      "sass_ftz_note": "sm_80 hardware lowers atom.sys.global.add.f32 to ATOMG.E.ADD.F32.FTZ.RN.STRONG.SYS; inputs tested are normal floats (|x_k| >= 6.25e-3) well outside subnormal FTZ range.",
+      "status": "PASS"
+    }
+  },
+  "summary": {
+    "all_positive_passed": true,
+    "all_negative_controls_triggered": true,
+    "total_timeouts": 0
+  }
+}
