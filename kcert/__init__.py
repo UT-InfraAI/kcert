@@ -8,8 +8,10 @@ from __future__ import annotations
 __version__ = "0.1.0"
 SESSION_API = "kcert.session/v1"
 
+from kcert import emitters
 from kcert.build import BuildReceipt
 from kcert.diagnostics import InternalError, Rejected
+from kcert.emitters import ProvedEmission, emit_proved
 from kcert.program import LaunchShape, StageInfo
 from kcert.session import Session
 from kcert.subgraphs import SUBGRAPH_REGISTRY, SubgraphMatch, SubgraphSpec, discover_subgraphs
@@ -18,6 +20,7 @@ __all__ = [
     "BuildReceipt",
     "InternalError",
     "LaunchShape",
+    "ProvedEmission",
     "Rejected",
     "SUBGRAPH_REGISTRY",
     "Session",
@@ -25,4 +28,6 @@ __all__ = [
     "SubgraphMatch",
     "SubgraphSpec",
     "discover_subgraphs",
+    "emit_proved",
+    "emitters",
 ]

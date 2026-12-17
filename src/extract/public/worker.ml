@@ -419,6 +419,7 @@ let worker_command () =
           | "execute-program" -> execute_program cache req
           | "registry" -> registry_command cache
           | "cache-stats" -> cache_stats_json cache
+          | "emit-proved" -> Program.call_public_source req
           | op ->
             Program.fail_diag ~code:"unknown_operation" ~detail:("Unknown worker operation: " ^ op) "unknown-operation"
         in

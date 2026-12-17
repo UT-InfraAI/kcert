@@ -257,6 +257,7 @@ let scan_emitted_loop_paths (emitted_mlir : string) : int list list =
 let is_whole_stage_pass pass_name =
   String.length pass_name >= 12 && String.sub pass_name 0 12 = "contraction."
   || pass_name = "winograd.conv"
+  || pass_name = "memory.cache_hint"
 
 let is_loop_pass pass_name =
   (String.length pass_name >= 5 && String.sub pass_name 0 5 = "loop.")

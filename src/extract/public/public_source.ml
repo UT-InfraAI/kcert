@@ -529,6 +529,8 @@ type handle = {owner:unit ref;core:active_core;identity:string;emitted:string;gr
      [K.tmp_block_threads] blocks, and elsewhere the serial source's own launch. *)
   (* Whether this handle is the result of [loop.reduce_i32_subgroup] with [strings=["redux"]]. *)
   subgroup_redux:bool;
+  (* Validated L2 cache/eviction hint config from [memory.cache_hint] (Wave 1D). *)
+  cache_hint:K.cache_hint_config option;
   partials:(int64*int64) option}
 type proposal = {candidate:string;name:string;version:int;stage:string;generation:int;sites:int list;integers:int64 list;strings:string list}
 type description = {identity:string;generation:int;source_identity:string;entry_point:string;argument_abi:string list;
@@ -642,30 +644,33 @@ let launch_participants s h = match h.grid with
 let selected_partials (s:session) h = match h.partials with
   | Some partials when s.tf32 && h.gemm_schedule=None && h.phase_dimensions=None && h.grid=None -> Some partials
   | _ -> None
-let make_handle ?(bfloat_dot=None) ?(fp8_block=false) ?(phase_dimensions=None) ?(gemm_schedule=None) ?(tiles=None) ?(conv=false) ?(epilogue=false) ?(conv_tail=false) ?(gemm_epilogue=false) ?(balanced=false) ?(phase_epilogue=false) ?(mma_epilogue=false) ?(row_epilogue=false) ?(interleave_grid=0L) ?(subgroup_redux=false) ?(partials=None) (s:session) core = match active_emission s core with None -> None
+let make_handle ?(bfloat_dot=None) ?(fp8_block=false) ?(phase_dimensions=None) ?(gemm_schedule=None) ?(tiles=None) ?(conv=false) ?(epilogue=false) ?(conv_tail=false) ?(gemm_epilogue=false) ?(balanced=false) ?(phase_epilogue=false) ?(mma_epilogue=false) ?(row_epilogue=false) ?(interleave_grid=0L) ?(subgroup_redux=false) ?(cache_hint=None) ?(partials=None) (s:session) core = match active_emission s core with None -> None
   | Some text -> let emitted=native_string text in
       let payload=(s.source_identity,native_nat (active_generation s core),active_source s core,active_plan s core,
         active_receipt s core,emitted) in
+      let base_identity = match tiles with None -> if phase_dimensions<>None then token (payload,"wgmma-phase-store",phase_dimensions)
+          else if gemm_schedule<>None then token (payload,"tf32-gemm-schedule",mma_epilogue,gemm_schedule)
+          else if bfloat_dot<>None then token (payload,bfloat_dot)
+          else if fp8_block then token (payload,native_string K.fp8_block_pass_name)
+          else if phase_epilogue then token (payload,"contraction.tf32_phase_epilogue")
+          else if partials<>None then token (payload,"contraction.tf32_mma_gemm_epilogue",partials)
+          else if mma_epilogue then token (payload,"contraction.tf32_mma_gemm_epilogue")
+          else if row_epilogue then token (payload,"contraction.tf32_row_conv_epilogue")
+          else if interleave_grid<>0L then token (payload,"contraction.tf32_row_conv_interleave",interleave_grid)
+          else if subgroup_redux then token (payload,"loop.reduce_i32_subgroup","redux")
+          else token payload
+        | Some integers ->
+            if gemm_epilogue then token (payload,"contraction.ordered_fp32_tiles_epilogue",integers)
+            else if balanced then token (payload,"contraction.ordered_fp32_tiles_balanced",integers)
+            else if conv_tail then token (payload,"contraction.ordered_fp32_conv_tail",integers)
+            else if epilogue then token (payload,"contraction.ordered_fp32_conv_epilogue",integers)
+            else if conv then token (payload,"contraction.ordered_fp32_conv",integers)
+            else token (payload,integers) in
+      let identity = match cache_hint with
+        | None -> base_identity
+        | Some cfg -> token (base_identity,"memory.cache_hint",cfg) in
       (* Handles without a requested tile keep their existing identities. *)
-      Some {owner=s.owner;core;emitted;grid=None;native_emissions=[];native_assurance=[];proved_emissions=[];bfloat_dot;fp8_block;tiles;conv_tiles=conv;conv_epilogue=epilogue;conv_tail;gemm_epilogue;balanced;phase_epilogue;mma_epilogue;gemm_schedule;row_epilogue;interleave_grid;phase_dimensions;subgroup_redux;partials;
-        identity=(match tiles with None -> if phase_dimensions<>None then token (payload,"wgmma-phase-store",phase_dimensions)
-            else if gemm_schedule<>None then token (payload,"tf32-gemm-schedule",mma_epilogue,gemm_schedule)
-            else if bfloat_dot<>None then token (payload,bfloat_dot)
-            else if fp8_block then token (payload,native_string K.fp8_block_pass_name)
-            else if phase_epilogue then token (payload,"contraction.tf32_phase_epilogue")
-            else if partials<>None then token (payload,"contraction.tf32_mma_gemm_epilogue",partials)
-            else if mma_epilogue then token (payload,"contraction.tf32_mma_gemm_epilogue")
-            else if row_epilogue then token (payload,"contraction.tf32_row_conv_epilogue")
-            else if interleave_grid<>0L then token (payload,"contraction.tf32_row_conv_interleave",interleave_grid)
-            else if subgroup_redux then token (payload,"loop.reduce_i32_subgroup","redux")
-            else token payload
-          | Some integers ->
-              if gemm_epilogue then token (payload,"contraction.ordered_fp32_tiles_epilogue",integers)
-              else if balanced then token (payload,"contraction.ordered_fp32_tiles_balanced",integers)
-              else if conv_tail then token (payload,"contraction.ordered_fp32_conv_tail",integers)
-              else if epilogue then token (payload,"contraction.ordered_fp32_conv_epilogue",integers)
-              else if conv then token (payload,"contraction.ordered_fp32_conv",integers)
-              else token (payload,integers))}
+      Some {owner=s.owner;core;emitted;grid=None;native_emissions=[];native_assurance=[];proved_emissions=[];bfloat_dot;fp8_block;tiles;conv_tiles=conv;conv_epilogue=epilogue;conv_tail;gemm_epilogue;balanced;phase_epilogue;mma_epilogue;gemm_schedule;row_epilogue;interleave_grid;phase_dimensions;subgroup_redux;cache_hint;partials;identity}
 let ordered_tile_pass = lazy (native_string K.source_ordered_tile_pass_name)
 let ordered_conv_pass = lazy (native_string K.source_ordered_conv_pass_name)
 let ordered_conv_epilogue_pass = lazy (native_string K.source_ordered_conv_epilogue_pass_name)
@@ -714,6 +719,8 @@ let retired_ring p =
       p.name (String.concat " " (List.map (Printf.sprintf "%S") p.strings)))
   else None
 let requested_subgroup_redux p = p.name="loop.reduce_i32_subgroup" && p.strings=["redux"]
+let requested_cache_hint p =
+  if p.name="memory.cache_hint" then K.parse_cache_hint_strings (List.map coq_string p.strings) else None
 let requested_tiles p =
   if p.name=Lazy.force ordered_tile_pass || requested_conv p || requested_conv_epilogue p || requested_conv_tail p || requested_gemm_epilogue p || requested_balanced p
   then Some (p.integers @ requested_stages p) else None
@@ -1201,10 +1208,28 @@ let emit_native_kind s h kind =
               | None -> match wgmma_composite_emission s h kind with
                 | Some text -> text
                 | None -> active_bound_emission s (kind="emit-native-facts") h.core) in
+      let result = match h.cache_hint, result with
+        | Some cfg, Some text ->
+            let arch = s.target.K.selected_contract.K.baseline_capabilities.K.capability_architecture in
+            (match K.cache_hint_annotate_mlir arch cfg (coq_string text) with
+             | Some hinted ->
+                 h.proved_emissions <- (kind, "Kcert.Core.CacheHintEmission.cache_hint_emit_proved_sound")::h.proved_emissions;
+                 Some (native_string hinted)
+             | None -> None)
+        | _ -> result in
       h.native_emissions <- (kind,result)::h.native_emissions; result
 let emit (s:session) (h:handle) =
   if not (owned s h) then None else
-  if native_dot h then emit_native_kind s h "emit" else Some h.emitted
+  if native_dot h then emit_native_kind s h "emit" else
+  match h.cache_hint with
+  | None -> Some h.emitted
+  | Some cfg ->
+      let arch = s.target.K.selected_contract.K.baseline_capabilities.K.capability_architecture in
+      (match K.cache_hint_annotate_mlir arch cfg (coq_string h.emitted) with
+       | Some hinted ->
+           h.proved_emissions <- ("emit", "Kcert.Core.CacheHintEmission.cache_hint_emit_proved_sound")::h.proved_emissions;
+           Some (native_string hinted)
+       | None -> None)
 (* The assurance of an emission (#1704), one label for every answer that carries kernel text:
    - "proved": the proved candidate of the named theorem, as reported by the extracted emitter that printed it;
      for [loop.persistent_rnn], the text of emit/GridBarrierPrinter.v (grid_print_function), whose barrier is the
@@ -1241,6 +1266,10 @@ let grid_barrier_assurance =
     "supporting",String "Kcert.Analyses.grid.GridBarrierProtocol.grid_barrier_term_premise, Kcert.Spec.target.GridBarrierTerm.bar_sync_releases_block"]
 let emission_assurance s h kind text =
   if h.grid<>None then (if text=h.emitted then grid_barrier_assurance else unverified_assurance) else
+  if h.cache_hint<>None then
+    (match List.assoc_opt kind h.proved_emissions with
+     | Some theorem -> assurance_json "proved" ~theorem
+     | None -> unverified_assurance) else
   let by_core exact tracked=match h.core with Exact_core _ -> exact | Numerical_core _ -> tracked in
   let conv_theorem="Kcert.Core.OrderedTileConvSyncEmission." ^ by_core "ocs_emit_proved_sound" "tracked_ocs_emit_sound" in
   let conv_epilogue_theorem="Kcert.Core.OrderedTileConvEpilogueSyncEmission." ^ by_core "ces_emit_proved_sound" "tracked_ces_emit_sound" in
@@ -1459,13 +1488,32 @@ let apply (s:session) (h:handle) p =
         let phase_dimensions=if s.tf32 && p.name="contraction.tf32_wgmma" then
           K.wci_source_dimensions s.target s.checked (active_source s next) proposal.K.source_proposal_request.K.requested_parameters
           else None in
-        (match make_handle ~bfloat_dot:(requested_bfloat_dot p) ~fp8_block:(requested_fp8_block p) ~phase_dimensions ~gemm_schedule:(requested_gemm_schedule p) ~tiles:(requested_tiles p) ~conv:(requested_conv p) ~epilogue:(requested_conv_epilogue p) ~conv_tail:(requested_conv_tail p)
-                ~gemm_epilogue:(requested_gemm_epilogue p) ~balanced:(requested_balanced p) ~phase_epilogue:(requested_phase_epilogue p)
-                ~mma_epilogue:(requested_mma_epilogue p) ~row_epilogue:(requested_row_epilogue p) ~interleave_grid:(requested_interleave_grid p) ~subgroup_redux:(h.subgroup_redux || requested_subgroup_redux p) ~partials:(requested_partials p) s next with
+        let next_cache_hint = match requested_cache_hint p with Some cfg -> Some cfg | None -> h.cache_hint in
+        let is_cache_hint = p.name="memory.cache_hint" in
+        let bfloat_dot = if is_cache_hint then h.bfloat_dot else requested_bfloat_dot p in
+        let fp8_block = if is_cache_hint then h.fp8_block else requested_fp8_block p in
+        let phase_dimensions = if is_cache_hint then h.phase_dimensions else phase_dimensions in
+        let gemm_schedule = if is_cache_hint then h.gemm_schedule else requested_gemm_schedule p in
+        let tiles = if is_cache_hint then h.tiles else requested_tiles p in
+        let conv = if is_cache_hint then h.conv_tiles else requested_conv p in
+        let epilogue = if is_cache_hint then h.conv_epilogue else requested_conv_epilogue p in
+        let conv_tail = if is_cache_hint then h.conv_tail else requested_conv_tail p in
+        let gemm_epilogue = if is_cache_hint then h.gemm_epilogue else requested_gemm_epilogue p in
+        let balanced = if is_cache_hint then h.balanced else requested_balanced p in
+        let phase_epilogue = if is_cache_hint then h.phase_epilogue else requested_phase_epilogue p in
+        let mma_epilogue = if is_cache_hint then h.mma_epilogue else requested_mma_epilogue p in
+        let row_epilogue = if is_cache_hint then h.row_epilogue else requested_row_epilogue p in
+        let interleave_grid = if is_cache_hint then h.interleave_grid else requested_interleave_grid p in
+        let partials = if is_cache_hint then h.partials else requested_partials p in
+        (match make_handle ~bfloat_dot ~fp8_block ~phase_dimensions ~gemm_schedule ~tiles ~conv ~epilogue ~conv_tail
+                ~gemm_epilogue ~balanced ~phase_epilogue
+                ~mma_epilogue ~row_epilogue ~interleave_grid ~subgroup_redux:(h.subgroup_redux || requested_subgroup_redux p) ~cache_hint:next_cache_hint ~partials s next with
          | Some h when native_dot h && emit_native_kind s h "emit-native-facts"=None -> Error Rewrite_rejected
          | Some h when h.gemm_schedule<>None && emit_native_kind s h "emit-native-facts"=None -> Error Rewrite_rejected
          (* the partials request ([grid, W], #1343) has no other native kernel: without its plan it is refused *)
          | Some h when selected_partials s h<>None && emit_native_kind s h "emit-native-facts"=None -> Error Rewrite_rejected
+         (* memory.cache_hint must rewrite at least one 1D static global load in both emit and emit-native-facts *)
+         | Some h when is_cache_hint && (emit_native_kind s h "emit-native-facts"=None || emit s h=None) -> Error Rewrite_rejected
          | Some h -> Ok h | None -> Error Rewrite_rejected)
   with error -> refusal_or_internal (Error Rewrite_rejected) error
 let replay (s:session) proposals =
@@ -1474,7 +1522,7 @@ let replay (s:session) proposals =
     | [] -> (match s.catalog.catalog_replay (List.rev acc) with
        | K.ExtensionRejected reason -> Error (failure reason)
        | K.ExtensionAccepted core ->
-           (match make_handle ~bfloat_dot:h.bfloat_dot ~fp8_block:h.fp8_block ~phase_dimensions:h.phase_dimensions ~gemm_schedule:h.gemm_schedule ~tiles:h.tiles ~conv:h.conv_tiles ~epilogue:h.conv_epilogue ~conv_tail:h.conv_tail ~gemm_epilogue:h.gemm_epilogue ~balanced:h.balanced ~phase_epilogue:h.phase_epilogue ~mma_epilogue:h.mma_epilogue ~row_epilogue:h.row_epilogue ~interleave_grid:h.interleave_grid ~subgroup_redux:h.subgroup_redux ~partials:h.partials s core with
+           (match make_handle ~bfloat_dot:h.bfloat_dot ~fp8_block:h.fp8_block ~phase_dimensions:h.phase_dimensions ~gemm_schedule:h.gemm_schedule ~tiles:h.tiles ~conv:h.conv_tiles ~epilogue:h.conv_epilogue ~conv_tail:h.conv_tail ~gemm_epilogue:h.gemm_epilogue ~balanced:h.balanced ~phase_epilogue:h.phase_epilogue ~mma_epilogue:h.mma_epilogue ~row_epilogue:h.row_epilogue ~interleave_grid:h.interleave_grid ~subgroup_redux:h.subgroup_redux ~cache_hint:h.cache_hint ~partials:h.partials s core with
             | Some replayed when replayed.identity=h.identity -> Ok replayed | _ -> Error Rewrite_rejected))
     | p::rest -> match apply s h p with Error reason -> Error reason | Ok next -> go next (request p::acc) rest in
   match make_handle s (initial_active s) with None -> Error Rewrite_rejected | Some initial -> go initial [] proposals
@@ -2163,17 +2211,249 @@ let profiles_json () =
       "f16_mma_envelope",String p.f16_mma_envelope;"tf32_mma_envelope",String p.tf32_mma_envelope;
       "tf32_device_premise",String p.tf32_device_premise;"tf32_progress_premise",String p.tf32_progress_premise;
       "mma_budget_definition",String p.mma_budget_definition]) target_profiles)]
+(* Direct dispatch for Wave 1D proved emitters, gated by the selected profile's Coq baseline_target. *)
+let emit_proved_json profile_opt r =
+  let prof = select_profile profile_opt in
+  let target = prof.integer_target K.EmptyString in
+  let caps = target.K.selected_contract.K.baseline_capabilities in
+  let arch_coq = caps.K.capability_architecture in
+  let arch = native_string arch_coq in
+  let emitter = field_s "emitter" r in
+  let params = match optional "params" r with Some p -> p | None -> Object [] in
+  let p_str key default = match optional key params with Some v -> string v | None -> default in
+  let p_int key default = match optional key params with Some v -> int v | None -> default in
+  let p_int64 key default = match optional key params with Some v -> integer v | None -> default in
+  let p_bool key default = match optional key params with Some v -> bool v | None -> default in
+  let p_strs key = match optional key params with Some v -> List.map string (array v) | None -> [] in
+  let ok_resp ?(cluster=None) ~entry ~theorem ~grid ~block ~abi text =
+    Object [
+      "ok", Bool true;
+      "emitter", String emitter;
+      "target_profile", String prof.profile_id;
+      "architecture", String arch;
+      "entry_point", String entry;
+      "grid_dim", Array (List.map (fun x -> Integer (Int64.of_int x)) grid);
+      "block_dim", Array (List.map (fun x -> Integer (Int64.of_int x)) block);
+      "cluster_dim", (match cluster with None -> Null | Some c -> Array (List.map (fun x -> Integer (Int64.of_int x)) c));
+      "argument_abi", Array (List.map (fun x -> String x) abi);
+      "emission", String (native_string text);
+      "emission_assurance", assurance_json "proved" ~theorem;
+    ] in
+  let refuse reason = Object ["ok", Bool false; "reason", String reason; "emitter", String emitter; "target_profile", String prof.profile_id] in
+  match emitter with
+  | "a100_scalar_approx" ->
+      let entry = p_str "entry" "a100_approx_kernel" in
+      let op_s = p_str "op" "rsqrt" in
+      let n = p_int "n" 128 in
+      let blk = p_int "block" 64 in
+      (match K.parse_a100_approx_op (coq_string op_s) with
+       | None -> refuse "invalid-emitter-parameters"
+       | Some op ->
+           match K.a100_scalar_approx_emit target (coq_string entry) op (nat n) (nat blk) with
+           | None -> refuse "target-capability-refused"
+           | Some text ->
+               let grid_x = (n + blk - 1) / blk in
+               let abi = if op = K.A100ApproxDiv then ["pointer";"pointer";"pointer"] else ["pointer";"pointer"] in
+               ok_resp ~entry ~theorem:"Kcert.Core.A100ScalarApproxEmission.a100_scalar_approx_target_emit_proved_sound"
+                 ~grid:[grid_x;1;1] ~block:[blk;1;1] ~abi text)
+  | "cache_hint_load" ->
+      let entry = p_str "entry" "cache_hint_load_kernel" in
+      let hints = p_strs "hints" in
+      let n = p_int "n" 128 in
+      let blk = p_int "block" 64 in
+      (match K.parse_cache_hint_strings (List.map coq_string hints) with
+       | None -> refuse "invalid-emitter-parameters"
+       | Some cfg ->
+           match K.print_cache_hint_kernel arch_coq (coq_string entry) cfg (nat n) (nat blk) with
+           | None -> refuse "target-capability-refused"
+           | Some text ->
+               let grid_x = (n + blk - 1) / blk in
+               ok_resp ~entry ~theorem:"Kcert.Core.CacheHintEmission.cache_hint_load_emit_proved_sound"
+                 ~grid:[grid_x;1;1] ~block:[blk;1;1] ~abi:["pointer";"pointer"] text)
+  | "cache_hint_cp_async" ->
+      let entry = p_str "entry" "cache_hint_cp_async_kernel" in
+      let hints = p_strs "hints" in
+      let n_words = p_int "n_words" 64 in
+      (match K.parse_cache_hint_strings (List.map coq_string hints) with
+       | None -> refuse "invalid-emitter-parameters"
+       | Some cfg ->
+           match K.print_cache_hint_cp_async_kernel arch_coq (coq_string entry) cfg (nat n_words) with
+           | None -> refuse "target-capability-refused"
+           | Some text ->
+               ok_resp ~entry ~theorem:"Kcert.Core.CacheHintEmission.cache_hint_cp_async_emit_proved_sound"
+                 ~grid:[1;1;1] ~block:[n_words;1;1] ~abi:["pointer";"pointer"] text)
+  | "packed_fp16_alu" ->
+      let entry = p_str "entry" "packed_fp16_alu_kernel" in
+      let fmt_s = p_str "fmt" "f16x2" in
+      let op_s = p_str "op" "add" in
+      let n_pairs = p_int "n_pairs" 64 in
+      let blk = p_int "block" 64 in
+      (match K.parse_packed_fp16_fmt (coq_string fmt_s), K.parse_packed_fp16_op (coq_string op_s) with
+       | Some fmt, Some op ->
+           (match K.packed_fp16_alu_emit target (coq_string entry) fmt op (nat n_pairs) (nat blk) with
+            | None -> refuse "target-capability-refused"
+            | Some text ->
+                let grid_x = (n_pairs + blk - 1) / blk in
+                let abi = match op with
+                  | K.PackedTanhApprox -> ["pointer";"pointer"]
+                  | K.PackedFma -> ["pointer";"pointer";"pointer";"pointer"]
+                  | _ -> ["pointer";"pointer";"pointer"] in
+                ok_resp ~entry ~theorem:"Kcert.Core.PackedFp16AluEmission.packed_fp16_alu_emit_proved_sound"
+                  ~grid:[grid_x;1;1] ~block:[blk;1;1] ~abi text)
+       | _ -> refuse "invalid-emitter-parameters")
+  | "cp_async_ring" ->
+      let entry = p_str "entry" "cp_async_ring_kernel" in
+      let cop_s = p_str "cop" "ca" in
+      let stages = p_int "stages" 2 in
+      let n_tiles = p_int "n_tiles" 4 in
+      let chunks = p_int "chunks_per_tile" 8 in
+      let g_len = p_int "g_len_bytes" (n_tiles * chunks * 16) in
+      (match K.parse_cp_async_cop (coq_string cop_s) with
+       | None -> refuse "invalid-emitter-parameters"
+       | Some cop ->
+           match K.cp_async_ring_emit target (coq_string entry) cop (nat stages) (nat n_tiles) (nat chunks) (nat g_len) with
+           | None -> refuse "target-capability-refused"
+           | Some text ->
+               ok_resp ~entry ~theorem:"Kcert.Core.CpAsyncVoteEmission.cp_async_ring_emit_proved_sound"
+                 ~grid:[1;1;1] ~block:[chunks * 4;1;1] ~abi:["pointer";"pointer"] text)
+  | "warp_compact" ->
+      let entry = p_str "entry" "warp_compact_kernel" in
+      let n_warps = p_int "n_warps" 4 in
+      (match K.warp_compact_emit target (coq_string entry) (nat n_warps) with
+       | None -> refuse "target-capability-refused"
+       | Some text ->
+           ok_resp ~entry ~theorem:"Kcert.Core.CpAsyncVoteEmission.warp_compact_emit_proved_sound"
+             ~grid:[n_warps;1;1] ~block:[32;1;1] ~abi:["pointer";"pointer";"pointer";"pointer"] text)
+  | "int8_mma" ->
+      let entry = p_str "entry" "int8_mma_kernel" in
+      let sa_s = p_str "sa" "s8" and sb_s = p_str "sb" "s8" in
+      let m = p_int64 "m" 16L and n = p_int64 "n" 8L and k = p_int64 "k" 32L and acc0 = p_int64 "acc0_bound" 1000L in
+      (match K.parse_int8_sign (coq_string sa_s), K.parse_int8_sign (coq_string sb_s) with
+       | Some sa, Some sb ->
+           (match K.int8_mma_emit target (coq_string entry) sa sb (z m) (z n) (z k) (z acc0) with
+            | None -> refuse "target-capability-refused"
+            | Some text ->
+                let gx = Int64.to_int (Int64.mul (Int64.div m 16L) (Int64.div n 8L)) in
+                ok_resp ~entry ~theorem:"Kcert.Core.SpecializedTcEmission.int8_mma_emit_proved_sound"
+                  ~grid:[gx;1;1] ~block:[32;1;1] ~abi:["pointer";"pointer";"pointer";"pointer"] text)
+       | _ -> refuse "invalid-emitter-parameters")
+  | "int8_wgmma" ->
+      let entry = p_str "entry" "int8_wgmma_kernel" in
+      let sa_s = p_str "sa" "s8" and sb_s = p_str "sb" "s8" in
+      let m = p_int64 "m" 64L and n = p_int64 "n" 16L and k = p_int64 "k" 32L and acc0 = p_int64 "acc0_bound" 1000L in
+      (match K.parse_int8_sign (coq_string sa_s), K.parse_int8_sign (coq_string sb_s) with
+       | Some sa, Some sb ->
+           (match K.int8_wgmma_emit target (coq_string entry) sa sb (z m) (z n) (z k) (z acc0) with
+            | None -> refuse "target-capability-refused"
+            | Some text ->
+                let gx = Int64.to_int (Int64.mul (Int64.div m 64L) (Int64.div n 16L)) in
+                ok_resp ~entry ~theorem:"Kcert.Core.SpecializedTcEmission.int8_wgmma_emit_proved_sound"
+                  ~grid:[gx;1;1] ~block:[128;1;1] ~abi:["pointer";"pointer";"pointer";"pointer"] text)
+       | _ -> refuse "invalid-emitter-parameters")
+  | "int4_mma" ->
+      let entry = p_str "entry" "int4_mma_kernel" in
+      let sa_s = p_str "sa" "s4" and sb_s = p_str "sb" "s4" in
+      let k_tiles = p_int "k_tiles" 1 and acc0 = p_int64 "acc0_bound" 1000L in
+      (match K.parse_int4_sign (coq_string sa_s), K.parse_int4_sign (coq_string sb_s) with
+       | Some sa, Some sb ->
+           (match K.int4_mma_emit target (coq_string entry) sa sb (nat k_tiles) (z acc0) with
+            | None -> refuse "target-capability-refused"
+            | Some text ->
+                ok_resp ~entry ~theorem:"Kcert.Core.SpecializedTcEmission.int4_mma_emit_proved_sound"
+                  ~grid:[1;1;1] ~block:[32;1;1] ~abi:["pointer";"pointer";"pointer";"pointer"] text)
+       | _ -> refuse "invalid-emitter-parameters")
+  | "sparse_mma" ->
+      let entry = p_str "entry" "sparse_mma_kernel" in
+      let ordered = p_bool "ordered_meta" false in
+      (match K.sparse_mma_emit target (coq_string entry) ordered with
+       | None -> refuse "target-capability-refused"
+       | Some text ->
+           ok_resp ~entry ~theorem:"Kcert.Core.SpecializedTcEmission.sparse_mma_emit_proved_sound"
+             ~grid:[1;1;1] ~block:[32;1;1] ~abi:["pointer";"pointer";"pointer";"pointer";"pointer"] text)
+  | "fp64_dmma" ->
+      let entry = p_str "entry" "fp64_dmma_kernel" in
+      let k_tiles = p_int "k_tiles" 1 in
+      (match K.fp64_dmma_emit target (coq_string entry) (nat k_tiles) with
+       | None -> refuse "target-capability-refused"
+       | Some text ->
+           ok_resp ~entry ~theorem:"Kcert.Core.SpecializedTcEmission.fp64_dmma_emit_proved_sound"
+             ~grid:[1;1;1] ~block:[32;1;1] ~abi:["pointer";"pointer";"pointer";"pointer"] text)
+  | "atomic_reduce" ->
+      let entry = p_str "entry" "atomic_reduce_kernel" in
+      let op_s = p_str "op" "add.f32" in
+      let n_elems = p_int "n_elems" 128 and out_len = p_int "out_len" 16 and blk = p_int "block" 64 in
+      (match K.parse_atomic_op (coq_string op_s) with
+       | None -> refuse "invalid-emitter-parameters"
+       | Some op ->
+           match K.atomic_reduce_emit target (coq_string entry) op (nat n_elems) (nat out_len) (nat blk) with
+           | None -> refuse "target-capability-refused"
+           | Some text ->
+               let gx = (n_elems + blk - 1) / blk in
+               ok_resp ~entry ~theorem:"Kcert.Core.AtomicsClusterSyncEmission.atomic_reduce_emit_proved_sound"
+                 ~grid:[gx;1;1] ~block:[blk;1;1] ~abi:["pointer";"pointer";"pointer"] text)
+  | "tma_reduce" ->
+      let entry = p_str "entry" "tma_reduce_kernel" in
+      let op_s = p_str "op" "add.f32" in
+      let box_d0 = p_int "box_d0" 32 in
+      (match K.parse_atomic_op (coq_string op_s) with
+       | None -> refuse "invalid-emitter-parameters"
+       | Some op ->
+           match K.tma_reduce_emit target (coq_string entry) op (nat box_d0) with
+           | None -> refuse "target-capability-refused"
+           | Some text ->
+               ok_resp ~entry ~theorem:"Kcert.Core.AtomicsClusterSyncEmission.tma_reduce_emit_proved_sound"
+                 ~grid:[1;1;1] ~block:[box_d0;1;1] ~abi:["pointer";"pointer"] text)
+  | "cluster_dsmem" ->
+      let entry = p_str "entry" "cluster_dsmem_kernel" in
+      let mode_s = p_str "mode" "ring" in
+      let n_ctas = p_int "n_ctas" 4 in
+      (match K.parse_cluster_dsmem_mode (coq_string mode_s) with
+       | None -> refuse "invalid-emitter-parameters"
+       | Some mode ->
+           match K.cluster_dsmem_emit target (coq_string entry) mode (nat n_ctas) with
+           | None -> refuse "target-capability-refused"
+           | Some text ->
+               let thm = match mode with
+                 | K.ClusterModeRing -> "Kcert.Core.AtomicsClusterSyncEmission.cluster_dsmem_ring_emit_proved_sound"
+                 | K.ClusterModeTreeReduce -> "Kcert.Core.AtomicsClusterSyncEmission.cluster_dsmem_tree_emit_proved_sound" in
+               ok_resp ~cluster:(Some [n_ctas;1;1]) ~entry ~theorem:thm ~grid:[n_ctas;1;1] ~block:[32;1;1] ~abi:["pointer";"pointer"] text)
+  | "scoped_sync" ->
+      let entry = p_str "entry" "scoped_sync_kernel" in
+      let sc_s = p_str "scope" "gpu" in
+      let style_s = p_str "style" "direct" in
+      let n_words = p_int "n_words" 8 in
+      (match K.parse_sync_scope (coq_string sc_s), K.parse_sync_style (coq_string style_s) with
+       | Some sc, Some style ->
+           (match K.scoped_sync_emit target (coq_string entry) sc style (nat n_words) with
+            | None -> refuse "target-capability-refused"
+            | Some text ->
+                let grid, block =
+                  if sc_s = "cta" || sc_s = ".cta" then [1;1;1], [64;1;1]
+                  else [2;1;1], [32;1;1] in
+                let cluster =
+                  if sc_s = "cluster" || sc_s = ".cluster" then Some [2;1;1] else None in
+                let thm =
+                  if prof.profile_id = "h100@v0" && (sc_s = "sys" || sc_s = ".sys") then
+                    "Kcert.Core.AtomicsClusterSyncEmission.scoped_sync_sys_gh200_ats_proved_sound"
+                  else
+                    "Kcert.Core.AtomicsClusterSyncEmission.scoped_sync_emit_proved_sound" in
+                ok_resp ~cluster ~entry ~theorem:thm ~grid ~block ~abi:["pointer";"pointer";"pointer";"pointer"] text)
+       | _ -> refuse "invalid-emitter-parameters")
+  | _ -> refuse "unknown-emitter"
 let command_impl retained text =
   let error reason=json_text (Object ["ok",Bool false;"reason",String reason]) in try
   if String.length text>268435456 then error "request-too-large" else
   let r=parse text in
-  let ()=fields ["operation";"device";"normalized_source";"contract";"witness";"numerical_policy";"schedule";"proposal";"caller";"query";"resources";"argument_metadata";"min_blocks_per_sm";"profile"] r in
+  let ()=fields ["operation";"device";"normalized_source";"contract";"witness";"numerical_policy";"schedule";"proposal";"caller";"query";"resources";"argument_metadata";"min_blocks_per_sm";"profile";"emitter";"params"] r in
   let profile=Option.map string (optional "profile" r) in
   match profile with Some id when not (known_profile id) -> error "unknown-profile" | _ ->
   if field_s "operation" r="profiles" then (fields ["operation"] r; json_text (profiles_json ())) else
   if field_s "operation" r="capabilities" then (
     fields ["operation"] r;
     json_text (Object ["ok",Bool true;"admission",admission_json ()])) else
+  if field_s "operation" r="emit-proved" then (
+    fields ["operation";"profile";"emitter";"params"] r;
+    json_text (emit_proved_json profile r)) else
   let numerical_policy=match optional "numerical_policy" r with None -> "exact" | Some name -> string name in
   let device=field_s "device" r in
   let normalized_source=json_text (get "normalized_source" r) in

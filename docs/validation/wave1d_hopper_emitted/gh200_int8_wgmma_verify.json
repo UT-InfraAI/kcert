@@ -1,0 +1,26 @@
+{
+  "schema": "kcert.wave1d_gh200_int8_wgmma/v1",
+  "device": {
+    "name": "NVIDIA GH200 120GB",
+    "compute_capability": "9.0",
+    "arch": "sm_90a"
+  },
+  "emitter": "kcert.emitters.emit_proved_int8_wgmma",
+  "all_passed": true,
+  "cases": [
+    {
+      "shape": [64, 16, 64],
+      "elements_checked": 1024,
+      "mismatches": 0,
+      "bit_exact": true,
+      "passed": true
+    },
+    {
+      "shape": [128, 32, 96],
+      "elements_checked": 4096,
+      "mismatches": 0,
+      "bit_exact": true,
+      "passed": true
+    }
+  ]
+}
