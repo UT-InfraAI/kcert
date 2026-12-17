@@ -2505,11 +2505,57 @@ let emit_hopper_wgmma_json profile r =
             "assurance_label",String "async-sync-proved";
             "theorem",String theorem;
             "mlir",String (native_string mlir)]
+let emit_training_bwd_json profile r =
+  let selected=select_profile profile in
+  let device=match optional "device" r with Some d -> string d | None -> "cuda:0" in
+  let kind_s=field_s "kind" r in
+  let symbol=match optional "symbol" r with Some s -> string s | None -> kind_s in
+  let m=int (get "m" r) in
+  let n=match optional "n" r with Some v -> int v | None -> 1 in
+  let d=match optional "d" r with Some v -> int v | None -> 1 in
+  let block_threads=match optional "block_threads" r with Some v -> int v | None -> 128 in
+  let arch_opt=Option.map string (optional "arch" r) in
+  if m<0 || n<0 || d<0 || block_threads<0 then Object ["ok",Bool false;"reason",String "training-bwd-rejected"] else
+  match K.parse_training_kernel_kind (coq_string kind_s) with
+  | None -> Object ["ok",Bool false;"reason",String "training-bwd-rejected"]
+  | Some k ->
+      let cfg={K.tk_kind=k;tk_symbol=coq_string symbol;tk_m=nat m;tk_n=nat n;tk_d=nat d;tk_block_threads=nat block_threads} in
+      let arch_s,emitted=match arch_opt with
+        | Some a -> a,K.emit_training_backward_kernel (coq_string a) cfg
+        | None ->
+            let target=selected.floating_target (coq_string device) in
+            let a=if selected.profile_id="h100@v0" then "sm_90a" else "sm_80" in
+            a,K.training_backward_emit_target target cfg in
+      match emitted with
+      | None -> Object ["ok",Bool false;"reason",String "training-bwd-rejected"]
+      | Some mlir ->
+          let theorem=match k with
+            | K.TrainRmsnormBwd -> "Kcert.Core.TrainingBackwardEmission.rmsnorm_bwd_emit_sound"
+            | K.TrainLayernormBwd -> "Kcert.Core.TrainingBackwardEmission.layernorm_bwd_emit_sound"
+            | K.TrainCrossEntropyBwd -> "Kcert.Core.TrainingBackwardEmission.cross_entropy_bwd_emit_sound"
+            | K.TrainFlashAttnBwd -> "Kcert.Core.TrainingBackwardEmission.flash_attn_bwd_emit_sound"
+            | K.TrainFusedAdamW -> "Kcert.Core.TrainingBackwardEmission.fused_adamw_emit_sound" in
+          let ((gx,gy),gz)=K.training_kernel_grid_dims cfg in
+          let ((bx,by),bz)=K.training_kernel_block_dims cfg in
+          let abi=List.map native_string (K.training_kernel_argument_abi k) in
+          let int_j x=Integer (Int64.of_int x) in
+          Object [
+            "ok",Bool true;
+            "schema",String "kcert.training-bwd-emission/v1";
+            "target_profile",String selected.profile_id;
+            "architecture",String arch_s;
+            "kind",String (native_string (K.training_kernel_kind_name k));
+            "entry_point",String symbol;
+            "grid_dim",Array [int_j (native_nat gx);int_j (native_nat gy);int_j (native_nat gz)];
+            "block_dim",Array [int_j (native_nat bx);int_j (native_nat by);int_j (native_nat bz)];
+            "argument_abi",Array (List.map (fun a -> String a) abi);
+            "theorem",String theorem;
+            "mlir",String (native_string mlir)]
 let command_impl retained text =
   let error reason=json_text (Object ["ok",Bool false;"reason",String reason]) in try
   if String.length text>268435456 then error "request-too-large" else
   let r=parse text in
-  let ()=fields ["operation";"device";"normalized_source";"contract";"witness";"numerical_policy";"schedule";"proposal";"caller";"query";"resources";"argument_metadata";"min_blocks_per_sm";"profile";"emitter";"params";"variant";"m";"n";"k";"symbol"] r in
+  let ()=fields ["operation";"device";"normalized_source";"contract";"witness";"numerical_policy";"schedule";"proposal";"caller";"query";"resources";"argument_metadata";"min_blocks_per_sm";"profile";"emitter";"params";"variant";"m";"n";"k";"symbol";"kind";"d";"block_threads";"arch"] r in
   let profile=Option.map string (optional "profile" r) in
   match profile with Some id when not (known_profile id) -> error "unknown-profile" | _ ->
   if field_s "operation" r="profiles" then (fields ["operation"] r; json_text (profiles_json ())) else
@@ -2522,6 +2568,9 @@ let command_impl retained text =
   if field_s "operation" r="emit-hopper-wgmma" then (
     fields ["operation";"profile";"device";"variant";"m";"n";"k";"symbol"] r;
     json_text (emit_hopper_wgmma_json profile r)) else
+  if field_s "operation" r="emit-training-bwd" then (
+    fields ["operation";"profile";"device";"kind";"symbol";"m";"n";"d";"block_threads";"arch"] r;
+    json_text (emit_training_bwd_json profile r)) else
   let numerical_policy=match optional "numerical_policy" r with None -> "exact" | Some name -> string name in
   let device=field_s "device" r in
   let normalized_source=json_text (get "normalized_source" r) in

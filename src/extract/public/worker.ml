@@ -421,6 +421,7 @@ let worker_command () =
           | "cache-stats" -> cache_stats_json cache
           | "emit-proved" -> Program.call_public_source req
           | "emit-hopper-wgmma" -> J.parse (Public_source.command line)
+          | "emit-training-bwd" -> J.parse (Public_source.command line)
           | op ->
             Program.fail_diag ~code:"unknown_operation" ~detail:("Unknown worker operation: " ^ op) "unknown-operation"
         in
