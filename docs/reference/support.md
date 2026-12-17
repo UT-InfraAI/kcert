@@ -40,17 +40,17 @@ KCert never accepts a program that it cannot prove.
 | Integer and index scalar parameters | ✅ | Checked against the contract |
 | Floating-point scalar parameters (`f32`, `f16`, `bf16`) | ✅ | Admitted as typed floating scalar arguments, lowered, and marshaled in launch ABI |
 | Memrefs of `i8`, `i16`, `i32`, `i64`, `f16`, `bf16`, `f32` | ✅ | Static, rank-one, identity layout |
-| Multi-dimensional memrefs | 🟡 | Write the kernel over flat rank-one views with explicit index arithmetic |
-| Strided or non-identity layouts | ⏳ | |
+| Multi-dimensional & strided memrefs | ✅ | Static non-overlapping rank-N and strided memrefs (`offset == 0`) are automatically flattened with checked per-dimension bounds and recorded in `Session.replay` receipts |
+| Dynamic/non-zero offset strided layouts | ⏳ | Refused at front-end intake |
 | Memref loop carries | ⏳ | |
 | BF16 | ✅ | Scalar add, multiply and FMA, exact widening to FP32, and round-to-nearest-even narrowing from FP32 on A100 and GH200 |
 | Index width | ✅ | 64-bit target index semantics; `index.narrow_readonly` narrows proved-small arithmetic to 32 bits |
 | Aliasing between arguments | ✅ | Allowed when the contract permits it; separation is stated in the contract |
 | Uninitialized output buffers | ✅ | Readable views must be fully initialized; writable views may start uninitialized |
 | Dense caller allocations | 🟡 | Up to 1 MiB in modeled execution. Larger capacities use compact byte sources |
-| Atomics and scoped sync | 🟡 | Phase-separated integer/float atomics, Hopper TMA reduce, DRF-RA scoped acquire/release (`cta`/`cluster`/`gpu`/`sys`), and GH200 NVLink-C2C ATS formally specified and hardware-validated; general source intake pending |
-| Inter-block & cluster synchronization | 🟡 | Cooperative grid barriers wired for persistent kernels; general 2–16 CTA Hopper clusters, cross-CTA DSMEM, and 2D/3D TMA multicast formally specified and GH200-validated |
-| Indirect gather/scatter & varlen `cu_seqlens` | 🟡 | Race-free gather, injective scatter, colliding atomic scatter-add, and monotone `cu_seqlens` partitions formally proved and A100-validated; pass wiring pending |
+| Atomics and scoped sync | ✅ | Phase-separated integer/float atomics, Hopper TMA reduce (`cp.reduce.async.bulk`), DRF-RA scoped acquire/release (`cta`/`cluster`/`gpu`/`sys`), and GH200 NVLink-C2C ATS wired via `kcert.emitters` / `Session.emit_proved` and hardware-validated |
+| Inter-block & cluster synchronization | ✅ | Cooperative grid barriers wired for persistent kernels; 2–16 CTA Hopper clusters, cross-CTA DSMEM collectives, and 2D/3D TMA multicast wired via `kcert.emitters` / `kcert.hopper` and GH200-validated |
+| Extended IR (`f64`, `scf.while`, `memref.atomic_rmw`, indirect/varlen) | 🟡 | Formal IR spec and derived soundness theorems proved (`ExtendedSourceIR.v`, `ExtendedSourceIntakeTheory.v`); general MLIR intake in progress |
 
 ## Integer operations
 
@@ -62,8 +62,8 @@ KCert never accepts a program that it cannot prove.
 | `extsi`, `extui`, `trunci`, `index_cast`, `index_castui` | ✅ | Checked width conversions |
 | `select` | ✅ | |
 | `shli`, `shrsi`, `shrui` | 🟡 | Constant shift amount below the bit width, or a proved bounded amount |
-| `divui`, `remui` | 🟡 | Positive constant divisor on a nonnegative bounded index |
-| Other division and remainder forms | ⏳ | |
+| `divui`, `remui`, `divsi`, `remsi` | ✅ | Checked constant-divisor integer division and remainder (`integer.constant-divrem`, refusing `0` and signed `-1`) |
+| Dynamic-divisor division and remainder | ⏳ | |
 
 ## Floating-point operations
 
@@ -86,7 +86,7 @@ See [math functions](../guides/math-functions.md) and [low precision](../guides/
 | `cmpf` (OLE, OGT, UNO), `select` | ✅ | ✅ | |
 | Integer to float (`sitofp`, `uitofp`) | ✅ | ✅ | |
 | FP16 ↔ FP32 conversion | ✅ | ✅ | |
-| Float to integer (`fptosi`, `fptoui`) | 🟡 | 🟡 | Checked semantics proved in the IR spec (`FloatingConversions.v`); source intake pending |
+| Float to integer (`fptosi`, `fptoui`) | ✅ | ✅ | End-to-end proved guarded conversion (`region.float-guarded-serial`) with NaN-eliminating `cmpf` + `select` clamps for `f16`/`f32` → `i8`/`i16`/`i32`/`i64` |
 | Unannotated `math.exp`, `math.log`, `math.erf` | ❌ | ❌ | Refused; add a declared profile |
 | Vector dialect operations in source | ⏳ | ⏳ | Arbitrary vector MLIR intake is future work. Passes generate vector transport |
 
@@ -101,8 +101,8 @@ See [math functions](../guides/math-functions.md) and [low precision](../guides/
 | Workgroup coarsening, coalescing and fusion | ✅ | `gpu.*`, `loop.fuse_*` |
 | FP32 GEMM and convolution on CUDA cores | ✅ | `contraction.ordered_fp32_*`, exact |
 | TF32 tensor cores | 🟡 | `contraction.tf32_*`; under a numerical policy and measured device premises |
-| FP16 / BF16 / FP8 / INT8 / INT4 / 2:4-sparse / FP64 Tensor Cores | 🟡 | `a100-mma-fp16/v1` (A100, 18 allowances), `h100-mma-fp16/v1` (H100, 19 allowances), Hopper `wgmma` (SS/RS modes, `f16`/`f32`-acc, 4-pair FP8 block GEMM), INT8/INT4/2:4-sparse/FP64-DMMA formally proved and A100/GH200-validated |
-| Packed 16-bit SIMD ALU, warp vote/compaction & L2 cache hints | 🟡 | Packed `f16x2`/`bf16x2` ALU, `vote.sync`/`match.any`/stream compaction, general multi-stage `cp.async`, and L2 cache/eviction hints formally proved and A100/GH200-validated |
+| FP16 / BF16 / FP8 / INT8 / INT4 / 2:4-sparse / FP64 Tensor Cores | ✅ | `a100-mma-fp16/v1` (A100, 18 allowances), `h100-mma-fp16/v1` (H100, 19 allowances), Hopper `wgmma` (`kcert.hopper.emit_hopper_wgmma`: `fp16-ss`/`rs`/`rs-f16acc`, 3-WG `pingpong-stmatrix`, `multicast-2x2`/`4x2`/`4x4`; 4-pair FP8 block GEMM), INT8 `mma`/`wgmma`, INT4 `mma`, 2:4 sparse `mma.sp` & `wgmma.sp`, and FP64 DMMA wired via `kcert.emitters` / `kcert.hopper` and validated on A100 & GH200 |
+| L2 cache hints, packed 16-bit SIMD ALU, `cp.async`, warp vote & scalar approx | ✅ | `memory.cache_hint` pass + `kcert.emitters` (`emit_proved_cache_hint_{load,cp_async}`, packed `f16x2`/`bf16x2` ALU, general `S >= 2` `cp.async` ring, `vote.sync`/compaction, A100 scalar `div`/`rsqrt`/`tanh`/`sin`/`cos` approx), plus Hopper `tensormap.replace` and `sin`/`cos` SFU envelopes validated on A100 & GH200 |
 | Multi-kernel pipelines | ✅ | `SourcePipeline`, 1 to 16 sessions. See [pass pipelines](../guides/pipelines.md) |
 
 The [pass catalogue](passes.md) lists every pass and its input requirements.
