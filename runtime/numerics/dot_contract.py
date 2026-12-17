@@ -10,6 +10,7 @@ class Accuracy(str, Enum):
     FP16 = "fp16-rounded-dot/v1"
     FP32 = "fp32-rounded-dot/v1"
     MMA_FP16 = "a100-mma-fp16/v1"
+    H100_MMA_FP16 = "h100-mma-fp16/v1"
     FP32_REASSOCIATED = "fp32-reassociated-fma/v1"
     FP16_REASSOCIATED = "fp16-reassociated-fma/v1"
 

@@ -323,7 +323,7 @@ class RegisteredPassesTests(unittest.TestCase):
         profiles = {p["profile"]: p for p in reg["profiles"]}
         self.assertEqual(set(profiles), {"a100@v0", "h100@v0"})
         self.assertEqual(profiles["a100@v0"]["mma_budget_definition"], "a100-sequential-mma-output-budget/v1")
-        self.assertIn("not declared for h100@v0", profiles["h100@v0"]["mma_budget_definition"])
+        self.assertEqual(profiles["h100@v0"]["mma_budget_definition"], "h100-sequential-mma-output-budget/v1")
         self.assertEqual(reg["admission"]["guarantee"], "total-contract-domain/v1")
         self.assertEqual(len(reg["admission"]["rules"]), 14)
         rule_names = {r["name"] for r in reg["admission"]["rules"]}

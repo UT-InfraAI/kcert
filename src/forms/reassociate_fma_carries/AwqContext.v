@@ -203,7 +203,7 @@ Definition awq_policy_profileb (policy:source_numerical_policy) :=
 
 Theorem awq_policy_profileb_sound : forall policy,
   awq_policy_profileb policy = true -> policy = SourceDotPolicy DotFP16Reassociated.
-Proof. intros [|[| | |]|];cbn;intros H;try discriminate;reflexivity. Qed.
+Proof. intros [|[| | |]| |];cbn;intros H;try discriminate;reflexivity. Qed.
 
 Definition certify_awq_context_initialization target (session:source_session target) bound (premises:list value_premise) (name:string)
   : option {policy:bound_source_numerical_policy target (session_original _ session) (session_selector _ session)
