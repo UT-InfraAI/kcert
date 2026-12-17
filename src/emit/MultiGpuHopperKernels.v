@@ -296,22 +296,60 @@ Definition hopper_wgmma_d_struct : string :=
   "!llvm.struct<(" ++ normalized_join ", " (repeat "f32" 32) ++ ")>".
 
 (** Store 32 FP32 WGMMA [m64n64k16] accumulators narrowed via [cvt.rn.bf16x2.f32]
-    into a [64 x 64] BF16 tile buffer (2048 [i32] packed pairs, 16 pairs/thread). *)
+    into a row-major [64 x 64] BF16 tile buffer (2048 [i32] packed pairs, 16
+    pairs/thread) using the exact PTX ISA [m64n64k16] accumulator fragment
+    coordinate map:
+    - [warp = tid / 32], [lane = tid mod 32], [row0 = warp * 16 + lane / 4],
+      [col0 = (lane mod 4) * 2];
+    - for [g in 0..7]: [d[4*g+0..1]] -> [(row0, g*8 + col0..col0+1)] at pair
+      offset [%acc_r0_base + 4*g], and [d[4*g+2..3]] -> [(row0+8, g*8 +
+      col0..col0+1)] at pair offset [%acc_r1_base + 4*g]. *)
 Definition hopper_wgmma_store_bf16_tile (indent dst_ptr_ssa acc_ssa tag : string) : string :=
   kmgpu_concat
-    (map (fun p =>
-       let ps := kmgpu_nat p in
-       let lo := kmgpu_nat (2 * p) in
-       let hi := kmgpu_nat (2 * p + 1) in
-       let nm := "%" ++ tag ++ "_p" ++ ps in
-       kmgpu_line indent (nm ++ "_lo = llvm.extractvalue " ++ acc_ssa ++ "[" ++ lo ++ "] : " ++ hopper_wgmma_d_struct) ++
-       kmgpu_line indent (nm ++ "_hi = llvm.extractvalue " ++ acc_ssa ++ "[" ++ hi ++ "] : " ++ hopper_wgmma_d_struct) ++
-       kmgpu_line indent (nm ++ "_pk = llvm.inline_asm ""cvt.rn.bf16x2.f32 $0, $1, $2;"", ""=r,f,f"" " ++ nm ++ "_hi, " ++ nm ++ "_lo : (f32, f32) -> i32") ++
-       kmgpu_line indent (nm ++ "_oc = arith.constant " ++ kmgpu_nat (p * 128) ++ " : i64") ++
-       kmgpu_line indent (nm ++ "_off = arith.addi %tid_i64, " ++ nm ++ "_oc : i64") ++
-       kmgpu_line indent (nm ++ "_ptr = llvm.getelementptr inbounds " ++ dst_ptr_ssa ++ "[" ++ nm ++ "_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i32") ++
-       kmgpu_line indent ("llvm.store " ++ nm ++ "_pk, " ++ nm ++ "_ptr {alignment = 4 : i64} : i32, !llvm.ptr<1>"))
-     (seq 0 16)).
+    (map (fun g =>
+       let gs := kmgpu_nat g in
+       let c_off := kmgpu_nat (4 * g) in
+       let d0 := kmgpu_nat (4 * g) in
+       let d1 := kmgpu_nat (4 * g + 1) in
+       let d2 := kmgpu_nat (4 * g + 2) in
+       let d3 := kmgpu_nat (4 * g + 3) in
+       let nm := "%" ++ tag ++ "_g" ++ gs in
+       kmgpu_line indent (nm ++ "_c = arith.constant " ++ c_off ++ " : i64") ++
+       kmgpu_line indent (nm ++ "_lo0 = llvm.extractvalue " ++ acc_ssa ++ "[" ++ d0 ++ "] : " ++ hopper_wgmma_d_struct) ++
+       kmgpu_line indent (nm ++ "_hi0 = llvm.extractvalue " ++ acc_ssa ++ "[" ++ d1 ++ "] : " ++ hopper_wgmma_d_struct) ++
+       kmgpu_line indent (nm ++ "_pk0 = llvm.inline_asm ""cvt.rn.bf16x2.f32 $0, $1, $2;"", ""=r,f,f"" " ++ nm ++ "_hi0, " ++ nm ++ "_lo0 : (f32, f32) -> i32") ++
+       kmgpu_line indent (nm ++ "_off0 = arith.addi %acc_r0_base, " ++ nm ++ "_c : i64") ++
+       kmgpu_line indent (nm ++ "_ptr0 = llvm.getelementptr inbounds " ++ dst_ptr_ssa ++ "[" ++ nm ++ "_off0] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i32") ++
+       kmgpu_line indent ("llvm.store " ++ nm ++ "_pk0, " ++ nm ++ "_ptr0 {alignment = 4 : i64} : i32, !llvm.ptr<1>") ++
+       kmgpu_line indent (nm ++ "_lo1 = llvm.extractvalue " ++ acc_ssa ++ "[" ++ d2 ++ "] : " ++ hopper_wgmma_d_struct) ++
+       kmgpu_line indent (nm ++ "_hi1 = llvm.extractvalue " ++ acc_ssa ++ "[" ++ d3 ++ "] : " ++ hopper_wgmma_d_struct) ++
+       kmgpu_line indent (nm ++ "_pk1 = llvm.inline_asm ""cvt.rn.bf16x2.f32 $0, $1, $2;"", ""=r,f,f"" " ++ nm ++ "_hi1, " ++ nm ++ "_lo1 : (f32, f32) -> i32") ++
+       kmgpu_line indent (nm ++ "_off1 = arith.addi %acc_r1_base, " ++ nm ++ "_c : i64") ++
+       kmgpu_line indent (nm ++ "_ptr1 = llvm.getelementptr inbounds " ++ dst_ptr_ssa ++ "[" ++ nm ++ "_off1] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i32") ++
+       kmgpu_line indent ("llvm.store " ++ nm ++ "_pk1, " ++ nm ++ "_ptr1 {alignment = 4 : i64} : i32, !llvm.ptr<1>"))
+     (seq 0 8)).
+
+(** Transpose-store 8 BF16 elements (one [vector<4xi32>] from row [kk = b_row_t],
+    cols [nn = 8 * b_col_t + 0..7] of GMEM [B[K, N]]) into K-major [Bs[N=64, K=16]]
+    canonical no-swizzle 8x8 BF16 core-matrix SMEM layout:
+    [byte_offset(nn, kk) = (nn / 8) * 256 + (kk / 8) * 128 + (nn mod 8) * 16 + (kk mod 8) * 2]. *)
+Definition hopper_wgmma_store_bs_kmajor (indent : string) : string :=
+  kmgpu_concat
+    (map (fun w =>
+       let ws := kmgpu_nat w in
+       let lo_off := kmgpu_nat (16 * w) in
+       let hi_off := kmgpu_nat (16 * w + 8) in
+       kmgpu_line indent ("%bw_" ++ ws ++ " = llvm.extractelement %b_vec[%c" ++ ws ++ "_i32 : i32] : vector<4xi32>") ++
+       kmgpu_line indent ("%b_lo_" ++ ws ++ " = llvm.trunc %bw_" ++ ws ++ " : i32 to i16") ++
+       kmgpu_line indent ("%b_hi32_" ++ ws ++ " = arith.shrui %bw_" ++ ws ++ ", %c16_i32 : i32") ++
+       kmgpu_line indent ("%b_hi_" ++ ws ++ " = llvm.trunc %b_hi32_" ++ ws ++ " : i32 to i16") ++
+       kmgpu_line indent ("%b_off_lo_" ++ ws ++ " = arith.constant " ++ lo_off ++ " : i64") ++
+       kmgpu_line indent ("%b_p_lo_" ++ ws ++ " = llvm.getelementptr inbounds %Bs_tbase_p[%b_off_lo_" ++ ws ++ "] : (!llvm.ptr<3>, i64) -> !llvm.ptr<3>, i16") ++
+       kmgpu_line indent ("llvm.store %b_lo_" ++ ws ++ ", %b_p_lo_" ++ ws ++ " {alignment = 2 : i64} : i16, !llvm.ptr<3>") ++
+       kmgpu_line indent ("%b_off_hi_" ++ ws ++ " = arith.constant " ++ hi_off ++ " : i64") ++
+       kmgpu_line indent ("%b_p_hi_" ++ ws ++ " = llvm.getelementptr inbounds %Bs_tbase_p[%b_off_hi_" ++ ws ++ "] : (!llvm.ptr<3>, i64) -> !llvm.ptr<3>, i16") ++
+       kmgpu_line indent ("llvm.store %b_hi_" ++ ws ++ ", %b_p_hi_" ++ ws ++ " {alignment = 2 : i64} : i16, !llvm.ptr<3>"))
+     (seq 0 4)).
 
 Definition hopper_wgmma_gemm_reducescatter_bf16_print_module (W M N K : nat) : string :=
   let m_s := kmgpu_nat M in
@@ -337,8 +375,9 @@ Definition hopper_wgmma_gemm_reducescatter_bf16_print_module (W M N K : nat) : s
     "%sig_bufs: memref<" ++ w_s ++ "xi64>, " ++
     "%rank: i32, " ++
     "%epoch_base: i32) kernel" in
-  (* WGMMA SMEM matrix descriptor high bits: no-swizzle canonical LBO=16B (1<<16), SBO=256B (16<<32) *)
-  let desc_hi_const := "68719542272" in (* (1 << 16) | (16 << 32) *)
+  (* WGMMA SMEM matrix descriptor high bits: no-swizzle canonical 8x8 BF16 core-matrix
+     layout with LBO=128B (8<<16), SBO=256B (16<<32), swizzle=0 -> (8<<16)|(16<<32) *)
+  let desc_hi_const := "68720001024" in (* (8 << 16) | (16 << 32) *)
   let peer_push_dispatch :=
     kmgpu_concat
       (map (fun p =>
@@ -387,16 +426,47 @@ Definition hopper_wgmma_gemm_reducescatter_bf16_print_module (W M N K : nat) : s
        (seq 0 W)) ++
     kmgpu_l10 "}" ++
     kmgpu_emit_cta_settle "          " ++
-    kmgpu_l10 "%out_tile_v4_off = arith.muli %local_tile_idx_i64, %cTileV4_i64 : i64" ++
     kmgpu_l10 "%self_tile_v4_off = arith.muli %t_i64, %cTileStrideV4_i64 : i64" ++
     kmgpu_l10 "scf.for %rv = %tid to %cTileV4 step %c128_idx {" ++
     kmgpu_l12 "%rv_i64 = arith.index_cast %rv : index to i64" ++
     reduce_steps ++
-    kmgpu_l12 "%out_v4_idx = arith.addi %out_tile_v4_off, %rv_i64 : i64" ++
+    kmgpu_l12 "%rv_row = arith.divui %rv_i64, %c8_i64 : i64" ++
+    kmgpu_l12 "%rv_col_v8 = arith.remui %rv_i64, %c8_i64 : i64" ++
+    kmgpu_l12 "%out_row = arith.addi %out_row0, %rv_row : i64" ++
+    kmgpu_l12 "%out_row_v8 = arith.muli %out_row, %cN_v8_i64 : i64" ++
+    kmgpu_l12 "%out_col_v8 = arith.addi %col0_v8, %rv_col_v8 : i64" ++
+    kmgpu_l12 "%out_v4_idx = arith.addi %out_row_v8, %out_col_v8 : i64" ++
     kmgpu_l12 "%out_v4_ptr = llvm.getelementptr inbounds %C_ptr[%out_v4_idx] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xi32>" ++
     kmgpu_l12 ("llvm.store " ++ last_r ++ ", %out_v4_ptr {alignment = 16 : i64} : vector<4xi32>, !llvm.ptr<1>") ++
     kmgpu_l10 "}" ++
+    kmgpu_l10 "// Per-tile exit bracket release (grs_exit_tail / %ep2, SettleCta, MEMBAR.ALL.GPU = 0)" ++
+    kmgpu_emit_cta_settle "          " ++
+    kmgpu_l10 "scf.if %is_tid0 {" ++
+    kmgpu_l12 "%exit_t_off = arith.muli %t_i64, %c32_i64 : i64" ++
+    kmgpu_l12 "%exit_sig_off = arith.addi %cExitSigBase_i64, %exit_t_off : i64" ++
+    kmgpu_l12 "%self_exit_sig = llvm.getelementptr inbounds %self_sig_ptr[%exit_sig_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i32" ++
+    kmgpu_emit_sys_release "            " "%self_exit_sig" "%ep2" ++
+    kmgpu_l10 "}" ++
     kmgpu_l8 "}" in
+  let exit_epilogue :=
+    kmgpu_l6 "// Cross-launch exit bracket epilogue (grs_exit_tail / %ep2, SettleCta, MEMBAR.ALL.GPU = 0)" ++
+    kmgpu_l6 "scf.for %et = %bid to %cTotalTiles step %gdim {" ++
+    kmgpu_l8 "%etm = arith.divui %et, %cTilesN : index" ++
+    kmgpu_l8 "%eowner_idx = arith.divui %etm, %cTilesMPerRank : index" ++
+    kmgpu_l8 "%eowner_i32 = arith.index_cast %eowner_idx : index to i32" ++
+    kmgpu_l8 "%enot_owner = arith.cmpi ne, %eowner_i32, %rank : i32" ++
+    kmgpu_l8 "%edo_wait = arith.andi %enot_owner, %is_tid0 : i1" ++
+    kmgpu_l8 "scf.if %edo_wait {" ++
+    kmgpu_l10 "%et_i64 = arith.index_cast %et : index to i64" ++
+    kmgpu_l10 "%et_off = arith.muli %et_i64, %c32_i64 : i64" ++
+    kmgpu_l10 "%e_sig_off = arith.addi %cExitSigBase_i64, %et_off : i64" ++
+    kmgpu_l10 ("%eowner_sig_raw = memref.load %sig_bufs[%eowner_idx] : memref<" ++ w_s ++ "xi64>") ++
+    kmgpu_l10 "%eowner_sig_ptr = llvm.inttoptr %eowner_sig_raw : i64 to !llvm.ptr<1>" ++
+    kmgpu_l10 "%e_sig_ptr = llvm.getelementptr inbounds %eowner_sig_ptr[%e_sig_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i32" ++
+    kmgpu_emit_sys_acquire "          " "%e_sig_ptr" "%ep2" ++
+    kmgpu_l8 "}" ++
+    kmgpu_emit_cta_settle "        " ++
+    kmgpu_l6 "}" in
   let body :=
     kmgpu_l6 "// kcert.target_arch = sm_90a" ++
     kmgpu_l6 "// kcert.sync_clause = ClauseTmaAsyncSys" ++
@@ -432,7 +502,9 @@ Definition hopper_wgmma_gemm_reducescatter_bf16_print_module (W M N K : nat) : s
     kmgpu_l6 "%c1_i32 = arith.constant 1 : i32" ++
     kmgpu_l6 "%c2_i32 = arith.constant 2 : i32" ++
     kmgpu_l6 "%c3_i32 = arith.constant 3 : i32" ++
+    kmgpu_l6 "%c16_i32 = arith.constant 16 : i32" ++
     kmgpu_l6 "%ep1 = arith.addi %epoch_base, %c1_i32 : i32" ++
+    kmgpu_l6 "%ep2 = arith.addi %epoch_base, %c2_i32 : i32" ++
     kmgpu_l6 "%is_tid0 = arith.cmpi eq, %tid, %c0_idx : index" ++
     kmgpu_l6 "%rank_idx = arith.index_cast %rank : i32 to index" ++
     kmgpu_l6 "%rank_i64 = arith.extui %rank : i32 to i64" ++
@@ -447,12 +519,14 @@ Definition hopper_wgmma_gemm_reducescatter_bf16_print_module (W M N K : nat) : s
     kmgpu_l6 "%c2_i64 = arith.constant 2 : i64" ++
     kmgpu_l6 "%c8_i64 = arith.constant 8 : i64" ++
     kmgpu_l6 "%c32_i64 = arith.constant 32 : i64" ++
+    kmgpu_l6 "%c128_i64 = arith.constant 128 : i64" ++
+    kmgpu_l6 "%c256_i64 = arith.constant 256 : i64" ++
     kmgpu_l6 ("%cTilePairs_i64 = arith.constant " ++ kmgpu_nat tile_bf16_pairs ++ " : i64") ++
     kmgpu_l6 ("%cTileStridePairs_i64 = arith.constant " ++ kmgpu_nat (W * tile_bf16_pairs) ++ " : i64") ++
     kmgpu_l6 ("%cTileV4 = arith.constant " ++ kmgpu_nat tile_v4 ++ " : index") ++
-    kmgpu_l6 ("%cTileV4_i64 = arith.constant " ++ kmgpu_nat tile_v4 ++ " : i64") ++
     kmgpu_l6 ("%cTileStrideV4_i64 = arith.constant " ++ kmgpu_nat (W * tile_v4) ++ " : i64") ++
     kmgpu_l6 ("%cSigTileStride_i64 = arith.constant " ++ kmgpu_nat (W * 32) ++ " : i64") ++
+    kmgpu_l6 ("%cExitSigBase_i64 = arith.constant " ++ kmgpu_nat (total_tiles * W * 32) ++ " : i64") ++
     (* Global pointers *)
     kmgpu_l6 ("%A_i = memref.extract_aligned_pointer_as_index %A : memref<" ++ kmgpu_nat a_elems ++ "xbf16> -> index") ++
     kmgpu_l6 "%A_q = arith.index_cast %A_i : index to i64" ++
@@ -469,13 +543,38 @@ Definition hopper_wgmma_gemm_reducescatter_bf16_print_module (W M N K : nat) : s
     kmgpu_l6 "%self_sig_ptr = llvm.inttoptr %self_sig_raw : i64 to !llvm.ptr<1>" ++
     kmgpu_preload_ptrs W "%peer_stg_bufs" "peer_stg" ++
     kmgpu_preload_ptrs W "%sig_bufs" "sig_ptr" ++
-    (* Thread-to-SMEM load coordinates: 128 threads load 64x16 bf16 (128 v8) and 16x64 bf16 (128 v8) *)
+    (* WGMMA m64n64k16 accumulator fragment base pair offsets in row-major 64x64 BF16 tile *)
+    kmgpu_l6 "%acc_warp = arith.divui %tid_i64, %c32_i64 : i64" ++
+    kmgpu_l6 "%acc_lane = arith.remui %tid_i64, %c32_i64 : i64" ++
+    kmgpu_l6 "%acc_w16 = arith.muli %acc_warp, %c16_i64 : i64" ++
+    kmgpu_l6 "%acc_l4 = arith.divui %acc_lane, %c4_i64 : i64" ++
+    kmgpu_l6 "%acc_row0 = arith.addi %acc_w16, %acc_l4 : i64" ++
+    kmgpu_l6 "%acc_col0_p = arith.remui %acc_lane, %c4_i64 : i64" ++
+    kmgpu_l6 "%acc_r0_mul = arith.muli %acc_row0, %c32_i64 : i64" ++
+    kmgpu_l6 "%acc_r0_base = arith.addi %acc_r0_mul, %acc_col0_p : i64" ++
+    kmgpu_l6 "%acc_r1_base = arith.addi %acc_r0_base, %c256_i64 : i64" ++
+    (* Thread-to-SMEM canonical no-swizzle 8x8 BF16 core-matrix coordinates (LBO=128B, SBO=256B):
+       As[64, 16] K-major: byte_offset(r, c) = (r/8)*256 + (c/8)*128 + (r%8)*16 + (c%8)*2
+       Bs[N=64, K=16] K-major (transposed from GMEM B[K, N]):
+         byte_offset(nn, kk) = (nn/8)*256 + (kk/8)*128 + (nn%8)*16 + (kk%8)*2 *)
     kmgpu_l6 "%a_row_t = arith.divui %tid_i64, %c2_i64 : i64" ++
     kmgpu_l6 "%a_col_t = arith.remui %tid_i64, %c2_i64 : i64" ++
+    kmgpu_l6 "%a_rblk = arith.divui %a_row_t, %c8_i64 : i64" ++
+    kmgpu_l6 "%a_rsub = arith.remui %a_row_t, %c8_i64 : i64" ++
+    kmgpu_l6 "%a_s_t0 = arith.muli %a_rblk, %c16_i64 : i64" ++
+    kmgpu_l6 "%a_s_t1 = arith.muli %a_col_t, %c8_i64 : i64" ++
+    kmgpu_l6 "%a_s_t2 = arith.addi %a_s_t0, %a_s_t1 : i64" ++
+    kmgpu_l6 "%a_smem_v8 = arith.addi %a_s_t2, %a_rsub : i64" ++
+    kmgpu_l6 "%As_ld_p = llvm.getelementptr inbounds %As_ptr[%a_smem_v8] : (!llvm.ptr<3>, i64) -> !llvm.ptr<3>, vector<4xi32>" ++
     kmgpu_l6 "%b_row_t = arith.divui %tid_i64, %c8_i64 : i64" ++
     kmgpu_l6 "%b_col_t = arith.remui %tid_i64, %c8_i64 : i64" ++
-    kmgpu_l6 "%As_ld_p = llvm.getelementptr inbounds %As_ptr[%tid_i64] : (!llvm.ptr<3>, i64) -> !llvm.ptr<3>, vector<4xi32>" ++
-    kmgpu_l6 "%Bs_ld_p = llvm.getelementptr inbounds %Bs_ptr[%tid_i64] : (!llvm.ptr<3>, i64) -> !llvm.ptr<3>, vector<4xi32>" ++
+    kmgpu_l6 "%b_kblk = arith.divui %b_row_t, %c8_i64 : i64" ++
+    kmgpu_l6 "%b_ksub = arith.remui %b_row_t, %c8_i64 : i64" ++
+    kmgpu_l6 "%b_s_t0 = arith.muli %b_col_t, %c128_i64 : i64" ++
+    kmgpu_l6 "%b_s_t1 = arith.muli %b_kblk, %c64_i64 : i64" ++
+    kmgpu_l6 "%b_s_t2 = arith.addi %b_s_t0, %b_s_t1 : i64" ++
+    kmgpu_l6 "%b_smem_base = arith.addi %b_s_t2, %b_ksub : i64" ++
+    kmgpu_l6 "%Bs_tbase_p = llvm.getelementptr inbounds %Bs_ptr[%b_smem_base] : (!llvm.ptr<3>, i64) -> !llvm.ptr<3>, i16" ++
     kmgpu_l6 ("%zero_acc = llvm.mlir.zero : " ++ hopper_wgmma_d_struct) ++
     (* Persistent tile-pipelined loop: ZERO whole-GPU grid barrier! *)
     kmgpu_l6 "scf.for %t = %bid to %cTotalTiles step %gdim {" ++
@@ -483,9 +582,8 @@ Definition hopper_wgmma_gemm_reducescatter_bf16_print_module (W M N K : nat) : s
     kmgpu_l8 "%tn = arith.remui %t, %cTilesN : index" ++
     kmgpu_l8 "%owner_idx = arith.divui %tm, %cTilesMPerRank : index" ++
     kmgpu_l8 "%local_tm = arith.remui %tm, %cTilesMPerRank : index" ++
-    kmgpu_l8 "%local_t0 = arith.muli %local_tm, %cTilesN : index" ++
-    kmgpu_l8 "%local_tile_idx = arith.addi %local_t0, %tn : index" ++
-    kmgpu_l8 "%local_tile_idx_i64 = arith.index_cast %local_tile_idx : index to i64" ++
+    kmgpu_l8 "%local_tm_i64 = arith.index_cast %local_tm : index to i64" ++
+    kmgpu_l8 "%out_row0 = arith.muli %local_tm_i64, %c64_i64 : i64" ++
     kmgpu_l8 "%owner_i32 = arith.index_cast %owner_idx : index to i32" ++
     kmgpu_l8 "%t_i64 = arith.index_cast %t : index to i64" ++
     kmgpu_l8 "%tm_i64 = arith.index_cast %tm : index to i64" ++
@@ -509,7 +607,7 @@ Definition hopper_wgmma_gemm_reducescatter_bf16_print_module (W M N K : nat) : s
     kmgpu_l10 "%b_gi = arith.addi %b_gr_v8, %b_gc_v8 : i64" ++
     kmgpu_l10 "%b_gp = llvm.getelementptr inbounds %B_ptr[%b_gi] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xi32>" ++
     kmgpu_l10 "%b_vec = llvm.load %b_gp {alignment = 16 : i64} : !llvm.ptr<1> -> vector<4xi32>" ++
-    kmgpu_l10 "llvm.store %b_vec, %Bs_ld_p {alignment = 16 : i64} : vector<4xi32>, !llvm.ptr<3>" ++
+    hopper_wgmma_store_bs_kmajor "          " ++
     kmgpu_emit_hopper_smem_proxy_fence "          " ++
     kmgpu_l10 "gpu.barrier" ++
     kmgpu_l10 "nvvm.wgmma.fence.aligned" ++
@@ -527,7 +625,8 @@ Definition hopper_wgmma_gemm_reducescatter_bf16_print_module (W M N K : nat) : s
     kmgpu_l8 "%sig_tile_off = arith.addi %sig_tile_base, %sig_rank_off : i64" ++
     peer_push_dispatch ++
     peer_reduce_body ++
-    kmgpu_l6 "}" in
+    kmgpu_l6 "}" ++
+    exit_epilogue in
   kmgpu_wrap_module header body.
 
 Definition hopper_wgmma_gemm_reducescatter_bf16_labelled_text (W M N K blocks : nat)
@@ -547,13 +646,16 @@ Definition twoshot_allreduce_bf16_gateb (W N blocks threads : nat) : bool :=
   let kind := if Nat.eqb blocks 1 then SettleCta else SettleGrid in
   mgpu_protocol_ok ts_rank (twoshot_push_protocol_with_settle kind W (fun _ _ => 0)).
 
-(** FP16 Two-Shot AllReduce gate explicitly enforces the strict [65504] no-overflow
-    bound from [CollectiveMultiPrecBounds.fp16_native_allreduce_envelope] /
-    [fmax_f16_eq_65504]. *)
+(** FP16 Two-Shot AllReduce gate explicitly enforces the exact integer inequality
+    implying [CollectiveMultiPrecBounds.fp16_native_allreduce_envelope]'s strict
+    [65504] no-overflow hypothesis (including [gamma_f16 (W - 1)] rounding growth
+    and [eta_f16] subnormal floor):
+    [(2048 * max_abs_sum < (2048 - (W - 1)) * 65504 - 1)%Z]. *)
 Definition twoshot_allreduce_f16_gateb (W N blocks threads : nat) (max_abs_sum : Z) : bool :=
   ((2 <=? W) && (W <=? 8) && (0 <? N) && (N mod (W * 8) =? 0) &&
    (1 <=? blocks) && (32 <=? threads) && (threads <=? 1024))%nat &&
-  ((0 <=? max_abs_sum) && (max_abs_sum <? fp16_max_finite_Z))%Z &&
+  ((0 <=? max_abs_sum) &&
+   (2048 * max_abs_sum <? (2048 - Z.of_nat (W - 1)) * fp16_max_finite_Z - 1))%Z &&
   let kind := if Nat.eqb blocks 1 then SettleCta else SettleGrid in
   mgpu_protocol_ok ts_rank (twoshot_push_protocol_with_settle kind W (fun _ _ => 0)).
 
@@ -1163,7 +1265,9 @@ Theorem twoshot_allreduce_f16_certified_implies_protocol_ok :
     twoshot_allreduce_f16_labelled_text W N blocks threads max_abs_sum = (MgpuProtocolCertified, text) ->
     (2 <= W /\ W <= 8 /\ 0 < N /\ N mod (W * 8) = 0 /\
      1 <= blocks /\ 32 <= threads /\ threads <= 1024)%nat /\
-    (0 <= max_abs_sum /\ max_abs_sum < fp16_max_finite_Z)%Z /\
+    (0 <= max_abs_sum /\
+     2048 * max_abs_sum < (2048 - Z.of_nat (W - 1)) * fp16_max_finite_Z - 1 /\
+     max_abs_sum < fp16_max_finite_Z)%Z /\
     (forall val,
        let kind := if Nat.eqb blocks 1 then SettleCta else SettleGrid in
        mgpu_protocol_ok ts_rank (twoshot_push_protocol_with_settle kind W val) = true).
@@ -1179,15 +1283,18 @@ Proof.
   apply Nat.eqb_eq in Hmod.
   apply Z.leb_le in Hnn.
   apply Z.ltb_lt in Hov.
+  assert (Hlt_fmax : (max_abs_sum < fp16_max_finite_Z)%Z) by (unfold fp16_max_finite_Z in *; lia).
   split; [repeat split; assumption |].
-  split; [split; assumption |].
+  split; [repeat split; assumption |].
   intro val. apply twoshot_push_protocol_with_settle_ok. lia.
 Qed.
 
 Theorem twoshot_allreduce_f16_certified_implies_semantic_ok :
   forall W N blocks threads (max_abs_sum : Z) text,
     twoshot_allreduce_f16_labelled_text W N blocks threads max_abs_sum = (MgpuProtocolCertified, text) ->
-    (0 <= max_abs_sum /\ max_abs_sum < 65504)%Z /\
+    (0 <= max_abs_sum /\
+     2048 * max_abs_sum < (2048 - Z.of_nat (W - 1)) * 65504 - 1 /\
+     max_abs_sum < 65504)%Z /\
     (forall val,
        let kind := if Nat.eqb blocks 1 then SettleCta else SettleGrid in
        protocol_semantic_ok (twoshot_push_protocol_with_settle kind W val) /\
@@ -1208,6 +1315,55 @@ Lemma fp16_max_finite_Z_matches_fmax_f16 :
   (IZR fp16_max_finite_Z = fmax_f16)%R.
 Proof.
   rewrite fmax_f16_eq_65504. reflexivity.
+Qed.
+
+(** Exact numerical soundness theorem linking the decidable [bool] gate
+    [twoshot_allreduce_f16_gateb] directly to the real-valued no-overflow
+    hypothesis of [CollectiveMultiPrecBounds.fp16_native_allreduce_envelope]
+    (with [d_cap = W - 1], [u_f16 = 2^-11], [eta_f16 = 2^-25], [fmax_f16 = 65504]). *)
+Theorem twoshot_allreduce_f16_gate_implies_fp16_no_overflow :
+  forall W N blocks threads (max_abs_sum : Z) (S : R),
+    twoshot_allreduce_f16_gateb W N blocks threads max_abs_sum = true ->
+    (0 <= S <= IZR max_abs_sum)%R ->
+    (INR (W - 1) * u_f16 < 1)%R /\
+    ((1 + gamma_f16 (W - 1)) * S +
+      (INR (W - 1) / (1 - INR (W - 1) * u_f16)) * eta_f16 < fmax_f16)%R.
+Proof.
+  intros W N blocks threads max_abs_sum S Hg [_ HS].
+  unfold twoshot_allreduce_f16_gateb in Hg.
+  repeat rewrite Bool.andb_true_iff in Hg.
+  destruct Hg as [[[[[[[[HW1 HW2] _] _] _] _] _] [Hnn Hov]] _].
+  apply Nat.leb_le in HW1, HW2.
+  apply Z.leb_le in Hnn.
+  apply Z.ltb_lt in Hov.
+  unfold fp16_max_finite_Z in Hov.
+  assert (Hwm1_bounds : (1 <= Z.of_nat (W - 1) <= 7)%Z) by lia.
+  assert (Hwm1_R : (1 <= INR (W - 1) <= 7)%R).
+  { rewrite INR_IZR_INZ. split; apply IZR_le; lia. }
+  assert (Hu_val : (u_f16 = / 2048)%R).
+  { rewrite u_f16_eq. cbn. lra. }
+  assert (Heta_val : (eta_f16 = / 33554432)%R).
+  { rewrite eta_f16_eq. cbn. lra. }
+  assert (Hden_pos : (0 < 1 - INR (W - 1) * u_f16)%R).
+  { rewrite Hu_val. lra. }
+  split; [rewrite Hu_val; lra |].
+  rewrite fmax_f16_eq_65504.
+  unfold gamma_f16, gamma_fmt.
+  change (u_fmt f16_fmt) with u_f16.
+  assert (Hhov_R : (IZR (2048 * max_abs_sum) < IZR ((2048 - Z.of_nat (W - 1)) * 65504 - 1))%R).
+  { apply IZR_lt. exact Hov. }
+  repeat (rewrite mult_IZR in Hhov_R || rewrite minus_IZR in Hhov_R).
+  rewrite <- INR_IZR_INZ in Hhov_R.
+  assert (Hlhs_eq :
+    ((1 + INR (W - 1) * u_f16 / (1 - INR (W - 1) * u_f16)) * S +
+      INR (W - 1) / (1 - INR (W - 1) * u_f16) * eta_f16
+     = (2048 * S + 2048 * INR (W - 1) * eta_f16) / (2048 - INR (W - 1)))%R).
+  { rewrite Hu_val. field. lra. }
+  rewrite Hlhs_eq, Heta_val.
+  apply (Rmult_lt_reg_r (2048 - INR (W - 1))); [lra |].
+  unfold Rdiv.
+  rewrite Rmult_assoc, Rinv_l, Rmult_1_r by lra.
+  lra.
 Qed.
 
 (** *** 6e. W = 2^k Hypercube Tree AllReduce *)
@@ -1329,6 +1485,10 @@ Proof. reflexivity. Qed.
 
 Theorem twoshot_allreduce_f16_rejects_overflow :
   twoshot_allreduce_f16_labelled_text 2 1024 1 128 65504%Z = (MgpuRejected, "").
+Proof. reflexivity. Qed.
+
+Theorem twoshot_allreduce_f16_rejects_rounding_overflow_w4 :
+  twoshot_allreduce_f16_labelled_text 4 1024 1 128 65489%Z = (MgpuRejected, "").
 Proof. reflexivity. Qed.
 
 Theorem twoshot_allreduce_f16_rejects_negative_bound :

@@ -128,7 +128,9 @@ __global__ void kernel_tree_allreduce(
     work0[i] = src_in[i];
   }
   __syncthreads();
-  if (tid == 0) __threadfence();
+  // Explicit system-scope fence so producer writes are flushed to the external
+  // ConnectX-7 NIC (system scope) before nvshmemx_putmem_nbi_block.
+  if (tid == 0) __threadfence_system();
   __syncthreads();
 
   for (int s = 0; s < k_rounds; ++s) {
@@ -157,7 +159,9 @@ __global__ void kernel_tree_allreduce(
       out_ptr[i] = cur[i] + recv_slot[i];
     }
     __syncthreads();
-    if (tid == 0 && (s + 1 < k_rounds)) __threadfence();
+    // Explicit system-scope fence so reduced writes are flushed to the external
+    // ConnectX-7 NIC (system scope) before the next round's nvshmemx_putmem_nbi_block.
+    if (tid == 0 && (s + 1 < k_rounds)) __threadfence_system();
     __syncthreads();
   }
 }
@@ -195,7 +199,9 @@ __global__ void kernel_ring_allgather(
     my_slot[i] = src_shard[i];
   }
   __syncthreads();
-  if (tid == 0) __threadfence();
+  // Explicit system-scope fence so producer writes are flushed to the external
+  // ConnectX-7 NIC (system scope) before nvshmemx_putmem_nbi_block.
+  if (tid == 0) __threadfence_system();
   __syncthreads();
 
   for (int step = 0; step < npes - 1; ++step) {
@@ -515,6 +521,17 @@ int main(int argc, char **argv) {
     for (int si = 0; si < 3; ++si) {
       const size_t total_bytes = ag_sizes[si];
       const size_t total_elems = total_bytes / sizeof(float);
+      if (total_elems % static_cast<size_t>(npes) != 0) {
+        if (g_rank == 0) {
+          fprintf(stderr,
+                  "Error: push_ring_allgather size %s (%zu float elements) is "
+                  "not evenly divisible by npes=%d\n",
+                  ag_labels[si], total_elems, npes);
+          fflush(stderr);
+        }
+        MPI_CHECK(MPI_Barrier(MPI_COMM_WORLD));
+        MPI_Abort(MPI_COMM_WORLD, 1);
+      }
       const size_t shard_elems = total_elems / static_cast<size_t>(npes);
       const size_t shard_bytes = shard_elems * sizeof(float);
       const int ctas = choose_ctas(shard_bytes);

@@ -133,6 +133,9 @@ __device__ static inline bool spin_wait_gpu_ge(const uint32_t *sig,
 
 enum LitmusMode : int {
   MODE_PASS_QUIET = 0,
+  // Intentionally retained as the reproducer for NVSHMEM 2.11.0's missing
+  // ld.acquire.sys L1-coherency bug; all production KCert paths use
+  // spin_wait_sys_ge with an explicit watchdog timeout.
   MODE_PASS_NVSHMEM_WAIT = 1,
   MODE_NEG_NO_QUIET_SAME_CTA = 2,
   MODE_NEG_GENERIC_FENCE_ONLY = 3,
@@ -184,7 +187,10 @@ __global__ void kernel_p_m4_litmus(uint32_t *__restrict__ sym_send,
       }
       __syncthreads();
       if (tid == 0) {
-        __threadfence(); // local SMEM/L2 visibility before NIC reads sym_send
+        // Explicit system-scope fence so producer writes are flushed to the
+        // external ConnectX-7 NIC (system scope) before nvshmemx_putmem_nbi_block,
+        // rather than relying implicitly on NVSHMEM's internal put fence.
+        __threadfence_system();
       }
       __syncthreads();
 
@@ -250,6 +256,10 @@ __global__ void kernel_p_m4_litmus(uint32_t *__restrict__ sym_send,
       if (tid == 0) {
         bool ok = true;
         if constexpr (MODE == MODE_PASS_NVSHMEM_WAIT) {
+          // Intentionally retained as the reproducer for NVSHMEM 2.11.0's
+          // missing ld.acquire.sys L1-coherency bug (no watchdog timeout).
+          // All production KCert paths use spin_wait_sys_ge (ld.acquire.sys +
+          // explicit watchdog timeout) below.
           nvshmem_signal_wait_until(sym_sig, NVSHMEM_CMP_GE,
                                     static_cast<uint64_t>(r));
         } else {

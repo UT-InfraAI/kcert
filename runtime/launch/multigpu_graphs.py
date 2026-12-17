@@ -586,6 +586,7 @@ def _build_per_device_explicit_graphs(
                         )
 
             graph_exec = _instantiate_graph(cuda, graph, f"rank={rank}, dev={dev}")
+            graph_execs.append(graph_exec)
             if upload_streams is not None and hasattr(cuda, "cuGraphUpload"):
                 _check_cuda(
                     cuda.cuGraphUpload(graph_exec, upload_streams[rank]),
@@ -593,7 +594,6 @@ def _build_per_device_explicit_graphs(
                 )
 
             kernel_nodes.append(knode)
-            graph_execs.append(graph_exec)
             node_params_list.append(kparams)
     except Exception:
         for idx, ge in enumerate(graph_execs):
@@ -649,6 +649,7 @@ def _resolve_replay_epoch(
     auto_reset_on_overflow: bool,
     enforce_monotonic_epoch: bool,
     last_replayed_epoch: int | None,
+    max_ep_per_launch: int = 1,
 ) -> tuple[int | None, bool]:
     """Resolve and validate the anti-ABA ``epoch_base`` for a graph replay.
 
@@ -672,16 +673,33 @@ def _resolve_replay_epoch(
             _, resolved = workspace.prepare_epoch()
         return int(resolved), True
 
-    ev = int(epoch_base)
-    if ev < 0 or ev > U32_MAX:
+    if workspace is not None:
         raise MultiGpuPlanRejected(
-            f"multigpu_graphs: explicit epoch_base={ev} outside u32 range [0, {U32_MAX}]"
+            "multigpu_graphs: explicit epoch_base is forbidden when a MultiGpuWorkspace is "
+            "attached (would desynchronize workspace.epoch_manager)"
         )
-    if enforce_monotonic_epoch and last_replayed_epoch is not None and ev <= last_replayed_epoch:
+
+    max_ep = int(max_ep_per_launch)
+    if max_ep < 1:
         raise MultiGpuPlanRejected(
-            f"multigpu_graphs: anti-ABA violation: replay epoch_base={ev} is not strictly "
-            f"greater than previous replayed epoch_base={last_replayed_epoch}; call "
-            "reset_epoch_tracking() only after an all-rank signal-buffer reset"
+            f"multigpu_graphs: max_ep_per_launch must be >= 1, got {max_ep}"
+        )
+
+    ev = int(epoch_base)
+    if ev < 0 or ev + max_ep > U32_MAX:
+        raise MultiGpuPlanRejected(
+            f"multigpu_graphs: explicit epoch_base={ev} with max_ep_per_launch={max_ep} "
+            f"exceeds u32 epoch range (ev + max_ep={ev + max_ep} > {U32_MAX})"
+        )
+    if (
+        enforce_monotonic_epoch
+        and last_replayed_epoch is not None
+        and ev < last_replayed_epoch + max_ep
+    ):
+        raise MultiGpuPlanRejected(
+            f"multigpu_graphs: anti-ABA violation: replay epoch_base={ev} does not maintain "
+            f"separation >= {max_ep} above previous replayed epoch_base={last_replayed_epoch}; "
+            "call reset_epoch_tracking() only after an all-rank signal-buffer reset"
         )
     return ev, False
 
@@ -722,9 +740,15 @@ class MultiGpuGraphHandle:
         use_v2: bool,
         workspace: MultiGpuWorkspace | None = None,
         epoch_arg_index: int | None = None,
+        max_ep_per_launch: int = 1,
         auto_reset_on_overflow: bool = False,
         enforce_monotonic_epoch: bool = True,
     ) -> None:
+        max_ep = int(max_ep_per_launch)
+        if max_ep < 1:
+            raise MultiGpuPlanRejected(
+                f"multigpu_graphs: max_ep_per_launch must be >= 1, got {max_ep}"
+            )
         self._context = context
         self._loaded = loaded
         self._cuda = context.cuda
@@ -742,6 +766,7 @@ class MultiGpuGraphHandle:
         self._use_v2 = bool(use_v2)
         self._workspace = workspace
         self._epoch_arg_index = epoch_arg_index
+        self._max_ep_per_launch = max_ep
         self._epoch_scalars = (
             [scalars[epoch_arg_index] for scalars in packed_scalars]
             if epoch_arg_index is not None
@@ -757,6 +782,10 @@ class MultiGpuGraphHandle:
         self._replay_count: int = 0
         self._params_dirty: bool = False
         self._closed: bool = False
+
+    @property
+    def max_ep_per_launch(self) -> int:
+        return self._max_ep_per_launch
 
     @property
     def closed(self) -> bool:
@@ -835,6 +864,7 @@ class MultiGpuGraphHandle:
             auto_reset_on_overflow=self._auto_reset_on_overflow,
             enforce_monotonic_epoch=self._enforce_monotonic_epoch,
             last_replayed_epoch=self._last_replayed_epoch,
+            max_ep_per_launch=self._max_ep_per_launch,
         )
 
         if resolved_epoch is not None and self._epoch_scalars is not None:
@@ -987,11 +1017,17 @@ class MultiGpuGraphRing:
         use_v2: bool,
         shared_workspace: MultiGpuWorkspace | None = None,
         epoch_arg_index: int | None = None,
+        max_ep_per_launch: int = 1,
         auto_reset_on_overflow: bool = False,
         enforce_monotonic_epoch: bool = True,
     ) -> None:
         if not slots:
             raise ValueError("MultiGpuGraphRing requires at least 1 slot")
+        max_ep = int(max_ep_per_launch)
+        if max_ep < 1:
+            raise MultiGpuPlanRejected(
+                f"multigpu_graphs: max_ep_per_launch must be >= 1, got {max_ep}"
+            )
         self._context = context
         self._loaded = loaded
         self._cuda = context.cuda
@@ -1003,6 +1039,7 @@ class MultiGpuGraphRing:
         self._use_v2 = bool(use_v2)
         self._shared_workspace = shared_workspace
         self._epoch_arg_index = epoch_arg_index
+        self._max_ep_per_launch = max_ep
         self._auto_reset_on_overflow = bool(auto_reset_on_overflow)
         self._enforce_monotonic_epoch = bool(enforce_monotonic_epoch)
         self._last_replayed_epoch: int | None = None
@@ -1011,6 +1048,10 @@ class MultiGpuGraphRing:
         self._param_update_count: int = 0
         self._zero_update_replay_count: int = 0
         self._closed: bool = False
+
+    @property
+    def max_ep_per_launch(self) -> int:
+        return self._max_ep_per_launch
 
     @property
     def closed(self) -> bool:
@@ -1079,6 +1120,7 @@ class MultiGpuGraphRing:
             auto_reset_on_overflow=self._auto_reset_on_overflow,
             enforce_monotonic_epoch=self._enforce_monotonic_epoch,
             last_replayed_epoch=self._last_replayed_epoch,
+            max_ep_per_launch=self._max_ep_per_launch,
         )
 
         needs_param_patch = (
@@ -1219,11 +1261,18 @@ class MultiGpuCapturedGraph:
         captured_node_counts: list[int],
         *,
         use_v2: bool,
+        streams: Sequence[Any] | None = None,
         workspace: MultiGpuWorkspace | None = None,
         epoch_arg_index: int | None = None,
+        max_ep_per_launch: int = 1,
         auto_reset_on_overflow: bool = False,
         enforce_monotonic_epoch: bool = True,
     ) -> None:
+        max_ep = int(max_ep_per_launch)
+        if max_ep < 1:
+            raise MultiGpuPlanRejected(
+                f"multigpu_graphs: max_ep_per_launch must be >= 1, got {max_ep}"
+            )
         self._context = context
         self._loaded = loaded
         self._cuda = context.cuda
@@ -1232,6 +1281,7 @@ class MultiGpuCapturedGraph:
         self._ctxs = [context.primary_contexts[d] for d in self._device_ids]
         self._packed_scalars = packed_scalars
         self._packed_arrays = packed_arrays
+        self._streams = list(streams) if streams is not None else []
         self._stream_ptrs = list(stream_ptrs)
         self._graphs = list(graphs)
         self._kcert_nodes = list(kcert_nodes)
@@ -1241,6 +1291,7 @@ class MultiGpuCapturedGraph:
         self._use_v2 = bool(use_v2)
         self._workspace = workspace
         self._epoch_arg_index = epoch_arg_index
+        self._max_ep_per_launch = max_ep
         self._epoch_scalars = (
             [scalars[epoch_arg_index] for scalars in packed_scalars]
             if epoch_arg_index is not None
@@ -1254,6 +1305,15 @@ class MultiGpuCapturedGraph:
         self._closed: bool = False
 
     @property
+    def max_ep_per_launch(self) -> int:
+        return self._max_ep_per_launch
+
+    @property
+    def streams(self) -> tuple[Any, ...]:
+        """Read-only tuple of owned/bound CUDA stream objects."""
+        return tuple(self._streams)
+
+    @property
     def closed(self) -> bool:
         return self._closed
 
@@ -1264,6 +1324,41 @@ class MultiGpuCapturedGraph:
     @property
     def replay_count(self) -> int:
         return self._replay_count
+
+    def reset_epoch_tracking(self) -> None:
+        """Clear explicit monotonic epoch watermark (call only after all-rank signal reset)."""
+        self._last_replayed_epoch = None
+
+    def synchronize(
+        self,
+        *,
+        watchdog_seconds: float = DEFAULT_WATCHDOG_SECONDS,
+        watchdog_label: str = "multigpu-captured-graph-sync",
+    ) -> None:
+        """Synchronize all streams owned/bound by this captured graph."""
+        if self._closed:
+            raise RuntimeError("Cannot synchronize a closed MultiGpuCapturedGraph")
+        cuda = self._cuda
+        ctxs = self._ctxs
+        stream_ptrs = self._stream_ptrs
+
+        def _sync_all() -> None:
+            has_saved, saved_ctx = _save_current_context(cuda)
+            try:
+                for rank in range(len(ctxs)):
+                    _check_cuda(
+                        cuda.cuCtxSetCurrent(ctxs[rank]),
+                        f"cuCtxSetCurrent sync(rank={rank})",
+                    )
+                    _check_cuda(
+                        cuda.cuStreamSynchronize(stream_ptrs[rank]),
+                        f"cuStreamSynchronize(captured rank={rank})",
+                    )
+            finally:
+                _restore_current_context(cuda, has_saved, saved_ctx)
+
+        with LaunchWatchdog(watchdog_label, seconds=watchdog_seconds):
+            _sync_all()
 
     def replay(
         self,
@@ -1297,6 +1392,7 @@ class MultiGpuCapturedGraph:
             auto_reset_on_overflow=self._auto_reset_on_overflow,
             enforce_monotonic_epoch=self._enforce_monotonic_epoch,
             last_replayed_epoch=self._last_replayed_epoch,
+            max_ep_per_launch=self._max_ep_per_launch,
         )
 
         if resolved_epoch is not None and self._epoch_scalars is not None:
@@ -1472,6 +1568,7 @@ class MultiGpuGraphExecutor:
         streams: Sequence[Any] | None = None,
         workspace: MultiGpuWorkspace | None = None,
         epoch_arg_index: int | None = None,
+        max_ep_per_launch: int = 1,
         auto_reset_on_overflow: bool = False,
         enforce_monotonic_epoch: bool = True,
         upload: bool = False,
@@ -1530,6 +1627,7 @@ class MultiGpuGraphExecutor:
             use_v2=use_v2,
             workspace=workspace,
             epoch_arg_index=epoch_arg_index,
+            max_ep_per_launch=max_ep_per_launch,
             auto_reset_on_overflow=auto_reset_on_overflow,
             enforce_monotonic_epoch=enforce_monotonic_epoch,
         )
@@ -1541,6 +1639,7 @@ class MultiGpuGraphExecutor:
         prepared: PreparedMultiGpuLaunch,
         *,
         streams: Sequence[Any] | None = None,
+        max_ep_per_launch: int = 1,
         auto_reset_on_overflow: bool = False,
         enforce_monotonic_epoch: bool = True,
         upload: bool = False,
@@ -1614,6 +1713,7 @@ class MultiGpuGraphExecutor:
             use_v2=use_v2,
             workspace=workspace,
             epoch_arg_index=prepared._epoch_arg_index,
+            max_ep_per_launch=max_ep_per_launch,
             auto_reset_on_overflow=auto_reset_on_overflow,
             enforce_monotonic_epoch=enforce_monotonic_epoch,
         )
@@ -1632,6 +1732,7 @@ class MultiGpuGraphExecutor:
         slot_workspaces: Sequence[MultiGpuWorkspace] | None = None,
         streams: Sequence[Any] | None = None,
         epoch_arg_index: int | None = None,
+        max_ep_per_launch: int = 1,
         prebind_epochs: bool = True,
         auto_reset_on_overflow: bool = False,
         upload: bool = False,
@@ -1757,6 +1858,7 @@ class MultiGpuGraphExecutor:
             use_v2=use_v2,
             shared_workspace=(None if slot_workspaces is not None else workspace),
             epoch_arg_index=epoch_arg_index,
+            max_ep_per_launch=max_ep_per_launch,
             auto_reset_on_overflow=auto_reset_on_overflow,
         )
         self._handles.append(ring)
@@ -1773,6 +1875,7 @@ class MultiGpuGraphExecutor:
         streams: Sequence[Any] | None = None,
         workspace: MultiGpuWorkspace | None = None,
         epoch_arg_index: int | None = None,
+        max_ep_per_launch: int = 1,
         capture_mode: int = CU_STREAM_CAPTURE_MODE_RELAXED,
         auto_reset_on_overflow: bool = False,
         enforce_monotonic_epoch: bool = True,
@@ -2011,8 +2114,10 @@ class MultiGpuGraphExecutor:
             node_params=node_params_list,
             captured_node_counts=node_counts,
             use_v2=use_v2,
+            streams=torch_streams,
             workspace=workspace,
             epoch_arg_index=epoch_arg_index,
+            max_ep_per_launch=max_ep_per_launch,
             auto_reset_on_overflow=auto_reset_on_overflow,
             enforce_monotonic_epoch=enforce_monotonic_epoch,
         )
@@ -2066,9 +2171,39 @@ def _resolve_multigpu_core_path() -> Path:
 class _CachedOpState:
     receipt: dict[str, Any]
     loaded: MultiGpuLoadedKernel
-    workspace: MultiGpuWorkspace
-    out_bufs: list[Any] | None
-    combined_peer_tables: dict[int, Any] | None
+    workspaces: list[MultiGpuWorkspace]
+    out_bufs_banks: list[list[Any] | None]
+    combined_peer_tables_banks: list[dict[int, Any] | None]
+    bank_events: list[list[Any]]
+    bank_event_recorded: list[bool]
+    next_bank: int = 0
+
+    @property
+    def workspace(self) -> MultiGpuWorkspace:
+        return self.workspaces[0]
+
+    @property
+    def out_bufs(self) -> list[Any] | None:
+        return self.out_bufs_banks[0]
+
+    @property
+    def combined_peer_tables(self) -> dict[int, Any] | None:
+        return self.combined_peer_tables_banks[0]
+
+
+def _ring_allgather_max_ep_per_launch(world_size: int) -> int:
+    """Return certified ``max_ep_per_launch`` for ``kcert_ring_allgather_f32``.
+
+    For ``W = 2``, the kernel emits a single sync round (``epoch_base + 1``).
+    For ``W >= 3``, it emits ``W - 1`` ring rounds (``epoch_base + 1 .. epoch_base + W - 1``)
+    plus an exit bracket at ``epoch_base + W``, requiring ``max_ep_per_launch = W``.
+    """
+    w = int(world_size)
+    if w < 2:
+        raise MultiGpuPlanRejected(
+            f"kcert_mgpu::ring_allgather requires world_size >= 2, got {w}"
+        )
+    return 1 if w == 2 else w
 
 
 class KCertMultiGpuOpCache:
@@ -2120,13 +2255,27 @@ class KCertMultiGpuOpCache:
         num_signal_channels: int,
         max_ep_per_launch: int,
         extra_out_bytes: int | None = None,
+        num_banks: int = 1,
         profile: str = DEFAULT_PROFILE,
     ) -> tuple[MultiGpuTorchContext, _CachedOpState]:
+        if int(num_banks) < 1:
+            raise MultiGpuPlanRejected(f"kcert_mgpu: num_banks must be >= 1, got {num_banks}")
         ctx = self.get_context(device_ids)
         cached = self._ops.get(key)
-        if cached is not None and not cached.loaded.unloaded and not cached.workspace.closed:
+        if (
+            cached is not None
+            and not cached.loaded.unloaded
+            and all(not ws.closed for ws in cached.workspaces)
+        ):
             self._cache_hits += 1
             return ctx, cached
+        if cached is not None:
+            for ws in cached.workspaces:
+                if not ws.closed:
+                    try:
+                        ws.close()
+                    except Exception:
+                        pass
 
         th = _require_torch()
         core_path = _resolve_multigpu_core_path()
@@ -2148,42 +2297,71 @@ class KCertMultiGpuOpCache:
             expected_sha256=receipt["files"]["cubin"]["sha256"],
             dynamic_smem_bytes=dynamic_smem,
         )
-        ws = ctx.allocate_workspace(
-            buf_bytes=buf_bytes,
-            num_signal_channels=num_signal_channels,
-            max_ep_per_launch=max_ep_per_launch,
-            cooperative=bool(binding.get("cooperative", False)),
-        )
 
-        out_bufs: list[Any] | None = None
-        combined_tables: dict[int, Any] | None = None
-        if extra_out_bytes is not None:
-            orig_dev = th.cuda.current_device()
-            try:
-                out_bufs = []
-                for dev in device_ids:
-                    th.cuda.set_device(dev)
-                    out_bufs.append(
-                        th.empty(extra_out_bytes // 4, dtype=th.float32, device=f"cuda:{dev}")
-                    )
-                combined_ptrs = [_ptr_to_signed_i64(p) for p in ws.payload_ptrs] + [
-                    _ptr_to_signed_i64(int(t.data_ptr())) for t in out_bufs
-                ]
-                combined_tables = {}
-                for dev in device_ids:
-                    th.cuda.set_device(dev)
-                    combined_tables[dev] = th.tensor(
-                        combined_ptrs, dtype=th.int64, device=f"cuda:{dev}"
-                    )
-            finally:
-                th.cuda.set_device(orig_dev)
+        n_banks = int(num_banks)
+        workspaces: list[MultiGpuWorkspace] = []
+        out_bufs_banks: list[list[Any] | None] = []
+        combined_tables_banks: list[dict[int, Any] | None] = []
+        bank_events: list[list[Any]] = []
+        try:
+            for _ in range(n_banks):
+                ws = ctx.allocate_workspace(
+                    buf_bytes=buf_bytes,
+                    num_signal_channels=num_signal_channels,
+                    max_ep_per_launch=max_ep_per_launch,
+                    cooperative=bool(binding.get("cooperative", False)),
+                )
+                workspaces.append(ws)
+
+                out_bufs: list[Any] | None = None
+                combined_tables: dict[int, Any] | None = None
+                orig_dev = th.cuda.current_device()
+                try:
+                    if extra_out_bytes is not None:
+                        out_bufs = []
+                        for dev in device_ids:
+                            th.cuda.set_device(dev)
+                            out_bufs.append(
+                                th.empty(
+                                    extra_out_bytes // 4, dtype=th.float32, device=f"cuda:{dev}"
+                                )
+                            )
+                        combined_ptrs = [_ptr_to_signed_i64(p) for p in ws.payload_ptrs] + [
+                            _ptr_to_signed_i64(int(t.data_ptr())) for t in out_bufs
+                        ]
+                        combined_tables = {}
+                        for dev in device_ids:
+                            th.cuda.set_device(dev)
+                            combined_tables[dev] = th.tensor(
+                                combined_ptrs, dtype=th.int64, device=f"cuda:{dev}"
+                            )
+                    evs = []
+                    for dev in device_ids:
+                        th.cuda.set_device(dev)
+                        evs.append(th.cuda.Event())
+                finally:
+                    th.cuda.set_device(orig_dev)
+
+                out_bufs_banks.append(out_bufs)
+                combined_tables_banks.append(combined_tables)
+                bank_events.append(evs)
+        except Exception:
+            for ws in workspaces:
+                try:
+                    ws.close()
+                except Exception:
+                    pass
+            raise
 
         state = _CachedOpState(
             receipt=receipt,
             loaded=loaded,
-            workspace=ws,
-            out_bufs=out_bufs,
-            combined_peer_tables=combined_tables,
+            workspaces=workspaces,
+            out_bufs_banks=out_bufs_banks,
+            combined_peer_tables_banks=combined_tables_banks,
+            bank_events=bank_events,
+            bank_event_recorded=[False] * n_banks,
+            next_bank=0,
         )
         self._ops[key] = state
         return ctx, state
@@ -2191,7 +2369,8 @@ class KCertMultiGpuOpCache:
     def clear(self) -> None:
         """Close all cached workspaces and unload all cached cubins."""
         for state in self._ops.values():
-            state.workspace.close()
+            for ws in state.workspaces:
+                ws.close()
         self._ops.clear()
         for ctx in self._contexts.values():
             ctx.close()
@@ -2223,8 +2402,11 @@ def _validate_tensor_list(
     name: str,
     *,
     expected_ndim: int | None = None,
+    require_cuda: bool = True,
 ) -> tuple[tuple[int, ...], tuple[int, ...]]:
-    th = _require_torch()
+    th = _require_torch() if require_cuda else torch
+    if th is None:
+        raise RuntimeError("multigpu_graphs requires PyTorch")
     if len(tensors) < 2 or len(tensors) > 8:
         raise MultiGpuPlanRejected(
             f"kcert_mgpu: {name} must contain between 2 and 8 tensors, got {len(tensors)}"
@@ -2236,7 +2418,7 @@ def _validate_tensor_list(
             f"kcert_mgpu: {name} elements must be {expected_ndim}D, got shape {ref_shape}"
         )
     for idx, t in enumerate(tensors):
-        if not t.is_cuda:
+        if require_cuda and not t.is_cuda:
             raise MultiGpuPlanRejected(f"kcert_mgpu: {name}[{idx}] must be a CUDA tensor")
         if t.dtype != th.float32:
             raise ValueError(f"kcert_mgpu: {name}[{idx}] must be float32, got {t.dtype}")
@@ -2244,13 +2426,37 @@ def _validate_tensor_list(
             raise MultiGpuPlanRejected(
                 f"kcert_mgpu: {name}[{idx}] shape {tuple(t.shape)} != {ref_shape}"
             )
-        dev_idx = int(t.device.index)
-        device_ids.append(dev_idx)
-    if len(set(device_ids)) != len(device_ids):
+        if require_cuda:
+            dev_idx = int(t.device.index)
+            device_ids.append(dev_idx)
+    if require_cuda and len(set(device_ids)) != len(device_ids):
         raise MultiGpuPlanRejected(
             f"kcert_mgpu: {name} tensors must reside on distinct GPUs, got devices {tuple(device_ids)}"
         )
     return tuple(device_ids), ref_shape
+
+
+def _wait_bank_ready(
+    device_ids: tuple[int, ...],
+    state: _CachedOpState,
+    bank: int,
+) -> None:
+    """Enqueue GPU-side cross-device stream waits so bank ``bank`` cannot be overwritten
+    before every peer has finished cloning its previous output from ``bank`` (zero host sync).
+    """
+    if not state.bank_event_recorded[bank]:
+        return
+    th = _require_torch()
+    events = state.bank_events[bank]
+    orig_dev = th.cuda.current_device()
+    try:
+        for dev in device_ids:
+            th.cuda.set_device(dev)
+            stream = th.cuda.current_stream(dev)
+            for ev in events:
+                stream.wait_event(ev)
+    finally:
+        th.cuda.set_device(orig_dev)
 
 
 def _prepare_epoch_with_auto_reset(
@@ -2301,6 +2507,12 @@ def register_kcert_multigpu_ops() -> Any:
     ) -> list[Any]:
         device_ids, shape = _validate_tensor_list(inputs, "inputs")
         w = len(inputs)
+        blk_i, thr_i = int(blocks), int(threads)
+        if blk_i <= 0 or thr_i <= 0:
+            raise MultiGpuPlanRejected(
+                f"kcert_mgpu::twoshot_allreduce requires blocks > 0 and threads > 0, "
+                f"got blocks={blk_i}, threads={thr_i}"
+            )
         contig = [t.contiguous() for t in inputs]
         n_total = int(contig[0].numel())
         if n_total <= 0 or n_total % (w * 4) != 0:
@@ -2309,25 +2521,31 @@ def register_kcert_multigpu_ops() -> Any:
                 f"got {n_total}"
             )
 
-        key = ("twoshot_allreduce", device_ids, n_total, int(blocks), int(threads))
+        key = ("twoshot_allreduce", device_ids, n_total, blk_i, thr_i)
         ctx, state = _OP_CACHE.get_or_build(
             key,
             device_ids,
-            ["compile", "twoshot_allreduce", str(w), str(n_total), str(int(blocks)), str(int(threads))],
+            ["compile", "twoshot_allreduce", str(w), str(n_total), str(blk_i), str(thr_i)],
             buf_bytes=n_total * 4,
             num_signal_channels=1,
             max_ep_per_launch=2,
             extra_out_bytes=n_total * 4,
+            num_banks=2,
         )
-        assert state.out_bufs is not None and state.combined_peer_tables is not None
+        bank = state.next_bank
+        ws = state.workspaces[bank]
+        out_bufs = state.out_bufs_banks[bank]
+        combined_tables = state.combined_peer_tables_banks[bank]
+        assert out_bufs is not None and combined_tables is not None
 
-        epoch_base = _prepare_epoch_with_auto_reset(ctx, state.workspace)
+        _wait_bank_ready(device_ids, state, bank)
+        epoch_base = _prepare_epoch_with_auto_reset(ctx, ws)
         args_per_rank = [
             [
                 ("pointer", int(contig[r].data_ptr())),
-                ("pointer", int(state.out_bufs[r].data_ptr())),
-                ("pointer", int(state.combined_peer_tables[device_ids[r]].data_ptr())),
-                ("pointer", state.workspace.sig_buf_table_ptrs[r]),
+                ("pointer", int(out_bufs[r].data_ptr())),
+                ("pointer", int(combined_tables[device_ids[r]].data_ptr())),
+                ("pointer", ws.sig_buf_table_ptrs[r]),
                 ("i32", r),
                 ("i32", epoch_base),
             ]
@@ -2337,17 +2555,20 @@ def register_kcert_multigpu_ops() -> Any:
             state.loaded,
             state.receipt["binding"],
             args_per_rank,
-            workspace=state.workspace,
+            workspace=ws,
             synchronize=False,
         )
-        state.workspace.commit_epoch()
+        ws.commit_epoch()
 
         orig_dev = torch.cuda.current_device()
         try:
             outputs = []
             for r, dev in enumerate(device_ids):
                 torch.cuda.set_device(dev)
-                outputs.append(state.out_bufs[r].view(shape).clone())
+                outputs.append(out_bufs[r].view(shape).clone())
+                state.bank_events[bank][r].record(torch.cuda.current_stream(dev))
+            state.bank_event_recorded[bank] = True
+            state.next_bank = (bank + 1) % len(state.workspaces)
             return outputs
         finally:
             torch.cuda.set_device(orig_dev)
@@ -2362,6 +2583,20 @@ def register_kcert_multigpu_ops() -> Any:
     def _twoshot_allreduce_meta(
         inputs: list[Any], blocks: int = 16, threads: int = 256
     ) -> list[Any]:
+        _, shape = _validate_tensor_list(inputs, "inputs", require_cuda=False)
+        w = len(inputs)
+        blk_i, thr_i = int(blocks), int(threads)
+        if blk_i <= 0 or thr_i <= 0:
+            raise MultiGpuPlanRejected(
+                f"kcert_mgpu::twoshot_allreduce requires blocks > 0 and threads > 0, "
+                f"got blocks={blk_i}, threads={thr_i}"
+            )
+        n_total = math.prod(shape) if shape else 1
+        if n_total <= 0 or n_total % (w * 4) != 0:
+            raise MultiGpuPlanRejected(
+                f"kcert_mgpu::twoshot_allreduce requires numel > 0 and divisible by W*4={w * 4}, "
+                f"got {n_total}"
+            )
         return [torch.empty_like(t) for t in inputs]
 
     @torch.library.impl(lib, "ring_allgather", "CUDA")
@@ -2370,10 +2605,16 @@ def register_kcert_multigpu_ops() -> Any:
     ) -> list[Any]:
         device_ids, shard_shape = _validate_tensor_list(inputs, "inputs")
         w = len(inputs)
+        blk_i, thr_i = int(blocks), int(threads)
+        if blk_i <= 0 or thr_i <= 0:
+            raise MultiGpuPlanRejected(
+                f"kcert_mgpu::ring_allgather requires blocks > 0 and threads > 0, "
+                f"got blocks={blk_i}, threads={thr_i}"
+            )
         contig = [t.contiguous() for t in inputs]
         shard_n = int(contig[0].numel())
         n_total = w * shard_n
-        if n_total <= 0 or n_total % (w * 4) != 0:
+        if shard_n <= 0 or n_total % (w * 4) != 0:
             raise MultiGpuPlanRejected(
                 f"kcert_mgpu::ring_allgather requires shard numel > 0 and divisible by 4, got {shard_n}"
             )
@@ -2381,22 +2622,26 @@ def register_kcert_multigpu_ops() -> Any:
             (shard_shape[0] * w, *shard_shape[1:]) if len(shard_shape) >= 1 else (w,)
         )
 
-        key = ("ring_allgather", device_ids, n_total, int(blocks), int(threads))
+        key = ("ring_allgather", device_ids, n_total, blk_i, thr_i)
         ctx, state = _OP_CACHE.get_or_build(
             key,
             device_ids,
-            ["compile", "ring_allgather", str(w), str(n_total), str(int(blocks)), str(int(threads))],
+            ["compile", "ring_allgather", str(w), str(n_total), str(blk_i), str(thr_i)],
             buf_bytes=n_total * 4,
             num_signal_channels=1,
-            max_ep_per_launch=(1 if w == 2 else w - 1),
+            max_ep_per_launch=_ring_allgather_max_ep_per_launch(w),
+            num_banks=2,
         )
+        bank = state.next_bank
+        ws = state.workspaces[bank]
 
-        epoch_base = _prepare_epoch_with_auto_reset(ctx, state.workspace)
+        _wait_bank_ready(device_ids, state, bank)
+        epoch_base = _prepare_epoch_with_auto_reset(ctx, ws)
         args_per_rank = [
             [
                 ("pointer", int(contig[r].data_ptr())),
-                ("pointer", state.workspace.peer_buf_table_ptrs[r]),
-                ("pointer", state.workspace.sig_buf_table_ptrs[r]),
+                ("pointer", ws.peer_buf_table_ptrs[r]),
+                ("pointer", ws.sig_buf_table_ptrs[r]),
                 ("i32", r),
                 ("i32", epoch_base),
             ]
@@ -2406,18 +2651,21 @@ def register_kcert_multigpu_ops() -> Any:
             state.loaded,
             state.receipt["binding"],
             args_per_rank,
-            workspace=state.workspace,
+            workspace=ws,
             synchronize=False,
         )
-        state.workspace.commit_epoch()
+        ws.commit_epoch()
 
         orig_dev = torch.cuda.current_device()
         try:
             outputs = []
             for r, dev in enumerate(device_ids):
                 torch.cuda.set_device(dev)
-                out_view = state.workspace.payload_bufs[r].view(torch.float32)[:n_total].view(out_shape)
+                out_view = ws.payload_bufs[r].view(torch.float32)[:n_total].view(out_shape)
                 outputs.append(out_view.clone())
+                state.bank_events[bank][r].record(torch.cuda.current_stream(dev))
+            state.bank_event_recorded[bank] = True
+            state.next_bank = (bank + 1) % len(state.workspaces)
             return outputs
         finally:
             torch.cuda.set_device(orig_dev)
@@ -2432,7 +2680,20 @@ def register_kcert_multigpu_ops() -> Any:
     def _ring_allgather_meta(
         inputs: list[Any], blocks: int = 16, threads: int = 256
     ) -> list[Any]:
+        _, shard_shape = _validate_tensor_list(inputs, "inputs", require_cuda=False)
         w = len(inputs)
+        blk_i, thr_i = int(blocks), int(threads)
+        if blk_i <= 0 or thr_i <= 0:
+            raise MultiGpuPlanRejected(
+                f"kcert_mgpu::ring_allgather requires blocks > 0 and threads > 0, "
+                f"got blocks={blk_i}, threads={thr_i}"
+            )
+        shard_n = math.prod(shard_shape) if shard_shape else 1
+        n_total = w * shard_n
+        if shard_n <= 0 or n_total % (w * 4) != 0:
+            raise MultiGpuPlanRejected(
+                f"kcert_mgpu::ring_allgather requires shard numel > 0 and divisible by 4, got {shard_n}"
+            )
         outputs = []
         for t in inputs:
             s = tuple(t.shape)
@@ -2463,6 +2724,16 @@ def register_kcert_multigpu_ops() -> Any:
             )
         w = len(a_list)
         bm_i, bn_i, bk_i, blk_i = int(bm), int(bn), int(bk), int(blocks)
+        if bm_i <= 0 or bn_i <= 0 or bk_i <= 0 or blk_i <= 0:
+            raise MultiGpuPlanRejected(
+                f"kcert_mgpu::tp_gemm_reducescatter_tf32 requires bm, bn, bk, blocks > 0, "
+                f"got bm={bm_i}, bn={bn_i}, bk={bk_i}, blocks={blk_i}"
+            )
+        if m <= 0 or n <= 0 or k <= 0:
+            raise MultiGpuPlanRejected(
+                f"kcert_mgpu::tp_gemm_reducescatter_tf32 requires m, n, k > 0, "
+                f"got (m={m}, n={n}, k={k})"
+            )
         if bk_i not in (16, 32):
             raise MultiGpuPlanRejected(
                 f"kcert_mgpu::tp_gemm_reducescatter_tf32 requires bk in (16, 32), got {bk_i}"
@@ -2568,9 +2839,40 @@ def register_kcert_multigpu_ops() -> Any:
         bk: int = 32,
         blocks: int = 16,
     ) -> list[Any]:
+        _, a_shape = _validate_tensor_list(a_list, "a_list", expected_ndim=2, require_cuda=False)
+        _, b_shape = _validate_tensor_list(b_list, "b_list", expected_ndim=2, require_cuda=False)
+        if len(a_list) != len(b_list):
+            raise MultiGpuPlanRejected(
+                f"kcert_mgpu::tp_gemm_reducescatter_tf32 world_size mismatch: "
+                f"len(a_list)={len(a_list)} vs len(b_list)={len(b_list)}"
+            )
+        m, k = a_shape
+        k2, n = b_shape
+        if k != k2:
+            raise ValueError(
+                f"kcert_mgpu::tp_gemm_reducescatter_tf32 inner dim mismatch: A={a_shape}, B={b_shape}"
+            )
         w = len(a_list)
-        m = int(a_list[0].shape[0])
-        n = int(b_list[0].shape[1])
+        bm_i, bn_i, bk_i, blk_i = int(bm), int(bn), int(bk), int(blocks)
+        if bm_i <= 0 or bn_i <= 0 or bk_i <= 0 or blk_i <= 0:
+            raise MultiGpuPlanRejected(
+                f"kcert_mgpu::tp_gemm_reducescatter_tf32 requires bm, bn, bk, blocks > 0, "
+                f"got bm={bm_i}, bn={bn_i}, bk={bk_i}, blocks={blk_i}"
+            )
+        if m <= 0 or n <= 0 or k <= 0:
+            raise MultiGpuPlanRejected(
+                f"kcert_mgpu::tp_gemm_reducescatter_tf32 requires m, n, k > 0, "
+                f"got (m={m}, n={n}, k={k})"
+            )
+        if bk_i not in (16, 32):
+            raise MultiGpuPlanRejected(
+                f"kcert_mgpu::tp_gemm_reducescatter_tf32 requires bk in (16, 32), got {bk_i}"
+            )
+        if m % (w * bm_i) != 0 or n % bn_i != 0 or k % bk_i != 0:
+            raise MultiGpuPlanRejected(
+                f"kcert_mgpu::tp_gemm_reducescatter_tf32 shape ({m}, {n}, {k}) incompatible with "
+                f"W={w}, BM={bm_i}, BN={bn_i}, BK={bk_i}"
+            )
         return [
             torch.empty((m // w, n), dtype=a_list[r].dtype, device=a_list[r].device)
             for r in range(w)
@@ -2605,6 +2907,15 @@ def register_kcert_multigpu_ops() -> Any:
             )
         w = len(a_list)
         blk_i = int(blocks)
+        if blk_i <= 0:
+            raise MultiGpuPlanRejected(
+                f"kcert_mgpu::tp_gemm_allreduce_rmsnorm_tf32 requires blocks > 0, got {blk_i}"
+            )
+        if m <= 0 or n <= 0 or k <= 0:
+            raise MultiGpuPlanRejected(
+                f"kcert_mgpu::tp_gemm_allreduce_rmsnorm_tf32 requires m, n, k > 0, "
+                f"got (m={m}, n={n}, k={k})"
+            )
         if m % (w * 64) != 0 or n % 64 != 0 or k % 32 != 0 or n > 16384:
             raise MultiGpuPlanRejected(
                 f"kcert_mgpu::tp_gemm_allreduce_rmsnorm_tf32 shape ({m}, {n}, {k}) violates "
@@ -2625,18 +2936,24 @@ def register_kcert_multigpu_ops() -> Any:
             num_signal_channels=1,
             max_ep_per_launch=2,
             extra_out_bytes=m * n * 4,
+            num_banks=2,
         )
-        assert state.out_bufs is not None and state.combined_peer_tables is not None
+        bank = state.next_bank
+        ws = state.workspaces[bank]
+        out_bufs = state.out_bufs_banks[bank]
+        combined_tables = state.combined_peer_tables_banks[bank]
+        assert out_bufs is not None and combined_tables is not None
 
-        epoch_base = _prepare_epoch_with_auto_reset(ctx, state.workspace)
+        _wait_bank_ready(a_devs, state, bank)
+        epoch_base = _prepare_epoch_with_auto_reset(ctx, ws)
         args_per_rank = [
             [
                 ("pointer", int(a_contig[r].data_ptr())),
                 ("pointer", int(b_contig[r].data_ptr())),
                 ("pointer", int(g_contig[r].data_ptr())),
-                ("pointer", int(state.out_bufs[r].data_ptr())),
-                ("pointer", int(state.combined_peer_tables[a_devs[r]].data_ptr())),
-                ("pointer", state.workspace.sig_buf_table_ptrs[r]),
+                ("pointer", int(out_bufs[r].data_ptr())),
+                ("pointer", int(combined_tables[a_devs[r]].data_ptr())),
+                ("pointer", ws.sig_buf_table_ptrs[r]),
                 ("f32", float(eps)),
                 ("i32", r),
                 ("i32", epoch_base),
@@ -2647,17 +2964,20 @@ def register_kcert_multigpu_ops() -> Any:
             state.loaded,
             state.receipt["binding"],
             args_per_rank,
-            workspace=state.workspace,
+            workspace=ws,
             synchronize=False,
         )
-        state.workspace.commit_epoch()
+        ws.commit_epoch()
 
         orig_dev = torch.cuda.current_device()
         try:
             outputs = []
             for r, dev in enumerate(a_devs):
                 torch.cuda.set_device(dev)
-                outputs.append(state.out_bufs[r].view((m, n)).clone())
+                outputs.append(out_bufs[r].view((m, n)).clone())
+                state.bank_events[bank][r].record(torch.cuda.current_stream(dev))
+            state.bank_event_recorded[bank] = True
+            state.next_bank = (bank + 1) % len(state.workspaces)
             return outputs
         finally:
             torch.cuda.set_device(orig_dev)
@@ -2682,11 +3002,46 @@ def register_kcert_multigpu_ops() -> Any:
         eps: float = 1e-5,
         blocks: int = 16,
     ) -> list[Any]:
-        m = int(a_list[0].shape[0])
-        n = int(b_list[0].shape[1])
+        if not math.isfinite(eps) or eps <= 0.0:
+            raise MultiGpuPlanRejected(
+                f"kcert_mgpu::tp_gemm_allreduce_rmsnorm_tf32 requires finite eps > 0, got {eps!r}"
+            )
+        _, a_shape = _validate_tensor_list(a_list, "a_list", expected_ndim=2, require_cuda=False)
+        _, b_shape = _validate_tensor_list(b_list, "b_list", expected_ndim=2, require_cuda=False)
+        _, g_shape = _validate_tensor_list(
+            gamma_list, "gamma_list", expected_ndim=1, require_cuda=False
+        )
+        if not (len(a_list) == len(b_list) == len(gamma_list)):
+            raise MultiGpuPlanRejected(
+                f"kcert_mgpu::tp_gemm_allreduce_rmsnorm_tf32 world_size mismatch: "
+                f"a={len(a_list)}, b={len(b_list)}, gamma={len(gamma_list)}"
+            )
+        m, k = a_shape
+        k2, n = b_shape
+        if k != k2 or g_shape[0] != n:
+            raise ValueError(
+                f"kcert_mgpu::tp_gemm_allreduce_rmsnorm_tf32 shape mismatch: "
+                f"A={a_shape}, B={b_shape}, gamma={g_shape}"
+            )
+        w = len(a_list)
+        blk_i = int(blocks)
+        if blk_i <= 0:
+            raise MultiGpuPlanRejected(
+                f"kcert_mgpu::tp_gemm_allreduce_rmsnorm_tf32 requires blocks > 0, got {blk_i}"
+            )
+        if m <= 0 or n <= 0 or k <= 0:
+            raise MultiGpuPlanRejected(
+                f"kcert_mgpu::tp_gemm_allreduce_rmsnorm_tf32 requires m, n, k > 0, "
+                f"got (m={m}, n={n}, k={k})"
+            )
+        if m % (w * 64) != 0 or n % 64 != 0 or k % 32 != 0 or n > 16384:
+            raise MultiGpuPlanRejected(
+                f"kcert_mgpu::tp_gemm_allreduce_rmsnorm_tf32 shape ({m}, {n}, {k}) violates "
+                f"gate constraints (W={w}, M%(W*64)==0, N%64==0, N<=16384, K%32==0)"
+            )
         return [
             torch.empty((m, n), dtype=a_list[r].dtype, device=a_list[r].device)
-            for r in range(len(a_list))
+            for r in range(w)
         ]
 
     _KCERT_LIB = lib

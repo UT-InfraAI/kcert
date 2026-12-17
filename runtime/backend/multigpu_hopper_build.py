@@ -217,22 +217,28 @@ def audit_hopper_sass_hygiene(
         ptx_has_ftz = bool(re.search(r"\.ftz\b", code))
         ptx_has_approx = bool(re.search(r"\.approx\b", code))
 
-    fence_proxy_async_total = max(fence_view_async_total, ptx_fence_proxy_async)
-    has_tma_proxy_fence = fence_proxy_async_total > 0
+    fence_proxy_async_total = fence_view_async_total
+    has_tma_proxy_fence = fence_view_async_total > 0
     has_wgmma = gmma_total > 0
     membar_gpu_zero = base["MEMBAR.ALL.GPU"] == 0
 
+    regs: int | None = None
     stack_bytes: int | None = None
     stack_bytes_ok = True
-    if resources is not None and "stack_bytes" in resources:
-        stack_bytes = int(resources["stack_bytes"])
-        stack_bytes_ok = stack_bytes <= max_stack_bytes
+    if resources is not None:
+        if "reg_count" in resources:
+            regs = int(resources["reg_count"])
+        elif "regs" in resources:
+            regs = int(resources["regs"])
+        if "stack_bytes" in resources:
+            stack_bytes = int(resources["stack_bytes"])
+            stack_bytes_ok = stack_bytes <= max_stack_bytes
 
     violations: list[str] = []
     if require_sys_scope and not base["has_sys_scope_ops"]:
         violations.append("missing .sys scoped synchronization instructions")
     if require_tma_proxy_fence and not has_tma_proxy_fence:
-        violations.append("missing Hopper FENCE.PROXY.ASYNC / FENCE.VIEW.ASYNC instruction")
+        violations.append("missing Hopper SASS FENCE.VIEW.ASYNC (FENCE.PROXY.ASYNC) instruction")
     if require_wgmma and not has_wgmma:
         violations.append("missing Hopper WGMMA (HGMMA/QGMMA/IGMMA) instruction")
     if require_zero_membar_gpu and not membar_gpu_zero:
@@ -266,6 +272,7 @@ def audit_hopper_sass_hygiene(
         "has_tma_proxy_fence": has_tma_proxy_fence,
         "has_wgmma": has_wgmma,
         "membar_gpu_zero": membar_gpu_zero,
+        "regs": regs,
         "stack_bytes": stack_bytes,
         "stack_bytes_ok": stack_bytes_ok,
         "hygiene_ok": len(violations) == 0,
@@ -300,6 +307,26 @@ def build_hopper_multigpu_emission(
         raise ValueError("The compiler provenance must be a dict")
     if type(disassemble) is not bool:
         raise ValueError("disassemble must be boolean")
+    if not disassemble and (
+        require_sys_scope
+        or require_tma_proxy_fence
+        or require_wgmma
+        or require_zero_membar_gpu
+    ):
+        enabled = [
+            name
+            for name, flag in (
+                ("require_sys_scope", require_sys_scope),
+                ("require_tma_proxy_fence", require_tma_proxy_fence),
+                ("require_wgmma", require_wgmma),
+                ("require_zero_membar_gpu", require_zero_membar_gpu),
+            )
+            if flag
+        ]
+        raise ValueError(
+            "disassemble=False cannot satisfy SASS-dependent hygiene requirements: "
+            + ", ".join(enabled)
+        )
 
     target_profile = resolve_target_profile(profile=profile, arch=arch)
 
@@ -420,6 +447,11 @@ def build_hopper_multigpu_emission(
     resources = parse_cuobjdump_output(inspected, entry_point=entry_point, profile=target_profile)
     if not check_deployment_obligations(resources, normalized_binding, target_profile):
         raise ValueError("The compiler candidate exceeds the deployment bounds")
+    actual_stack_bytes = int(resources["stack_bytes"])
+    if actual_stack_bytes > max_stack_bytes:
+        raise ValueError(
+            f"Kernel stack_bytes {actual_stack_bytes} exceeds limit {max_stack_bytes}"
+        )
     files["inspection"].write_text(inspected)
 
     sass_audit: dict[str, Any] | None = None

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ctypes
 from dataclasses import dataclass
+import gc
 from pathlib import Path
 import sys
 import time
@@ -27,14 +28,18 @@ from runtime.launch.multigpu import (
     load_cuda_driver,
     query_device_count,
 )
+import runtime.launch.multigpu_graphs as mg_graphs
 from runtime.launch.multigpu_graphs import (
     CU_KERNEL_NODE_ATTRIBUTE_COOPERATIVE,
     CUDA_KERNEL_NODE_PARAMS_v2,
     CUDA_MEMSET_NODE_PARAMS,
     CUlaunchAttributeValue,
+    KCertMultiGpuOpCache,
+    MultiGpuCapturedGraph,
     MultiGpuGraphExecutor,
     MultiGpuGraphHandle,
     MultiGpuGraphRing,
+    _ring_allgather_max_ep_per_launch,
     clear_kcert_multigpu_op_cache,
     get_kcert_multigpu_op_cache,
     register_kcert_multigpu_ops,
@@ -1142,3 +1147,558 @@ def test_live_2x_a100_torch_library_kcert_mgpu_custom_ops():
         assert float((rms_outs[0].cpu() - rms_ref).abs().max().item()) < 2e-2
     finally:
         clear_kcert_multigpu_op_cache()
+
+
+# ---------------------------------------------------------------------------
+# 4. Regression Tests (Bugs #1, #2, #9, #10, #11, #12, #13)
+# ---------------------------------------------------------------------------
+
+
+def test_regression_bug1_ring_allgather_max_ep_per_launch_w_ge_3(monkeypatch: pytest.MonkeyPatch):
+    """Bug #1: ring_allgather emits W-1 ring rounds + exit bracket at epoch_base + W for W >= 3,
+    so max_ep_per_launch must be 1 for W=2 and W for W=3, 4, 8 (never W-1).
+    """
+    assert _ring_allgather_max_ep_per_launch(2) == 1
+    assert _ring_allgather_max_ep_per_launch(3) == 3
+    assert _ring_allgather_max_ep_per_launch(4) == 4
+    assert _ring_allgather_max_ep_per_launch(8) == 8
+    with pytest.raises(MultiGpuPlanRejected, match="world_size >= 2"):
+        _ring_allgather_max_ep_per_launch(1)
+
+    # Also verify _ring_allgather_cuda passes the exact max_ep_per_launch to _OP_CACHE.get_or_build
+    import torch
+
+    if not torch.cuda.is_available():
+        return
+
+    ns = register_kcert_multigpu_ops()
+    seen_max_ep: dict[int, int] = {}
+
+    class _StopAfterCapture(RuntimeError):
+        pass
+
+    for w, expected_ep in ((2, 1), (3, 3), (4, 4), (8, 8)):
+        def _fake_validate(tensors: Any, name: str, **kwargs: Any) -> tuple[tuple[int, ...], tuple[int, ...]]:
+            return tuple(range(len(tensors))), tuple(int(d) for d in tensors[0].shape)
+
+        def _fake_get_or_build(
+            key: Any,
+            device_ids: tuple[int, ...],
+            kernel_args: list[str],
+            *,
+            buf_bytes: int,
+            num_signal_channels: int,
+            max_ep_per_launch: int,
+            **kwargs: Any,
+        ) -> Any:
+            seen_max_ep[len(device_ids)] = max_ep_per_launch
+            raise _StopAfterCapture("captured max_ep_per_launch")
+
+        monkeypatch.setattr(mg_graphs, "_validate_tensor_list", _fake_validate)
+        monkeypatch.setattr(mg_graphs._OP_CACHE, "get_or_build", _fake_get_or_build)
+
+        dummy_shards = [torch.zeros((16,), dtype=torch.float32, device="cuda:0") for _ in range(w)]
+        with pytest.raises(_StopAfterCapture):
+            ns.ring_allgather(dummy_shards, 8, 128)
+        assert seen_max_ep[w] == expected_ep
+
+
+def test_regression_bug2_live_2x_a100_ring_allgather_16_zero_sync_back_to_back():
+    """Bug #2: 16 back-to-back zero-sync kcert_mgpu::ring_allgather calls on 2x A100 with
+    distinct large inputs per call must produce bit-exact outputs with zero WAR corruption.
+    """
+    _require_2_gpus()
+    if not MULTIGPU_CORE.is_file():
+        pytest.skip(f"multigpu_core binary not found at {MULTIGPU_CORE}")
+
+    import torch
+
+    register_kcert_multigpu_ops()
+    clear_kcert_multigpu_op_cache()
+    cache = get_kcert_multigpu_op_cache()
+    num_calls = 16
+    shard_shape = (256, 256)  # 65536 f32 per shard -> 512 KB gathered per call
+
+    try:
+        # Prepare 16 distinct input pairs ahead of time on GPU 0 and GPU 1.
+        cpu_pairs = [
+            (
+                _make_deterministic_f32(12000 + 31 * k, shard_shape),
+                _make_deterministic_f32(13000 + 37 * k, shard_shape),
+            )
+            for k in range(num_calls)
+        ]
+        gpu_pairs = [
+            (s0.to("cuda:0", non_blocking=False), s1.to("cuda:1", non_blocking=False))
+            for s0, s1 in cpu_pairs
+        ]
+        torch.cuda.synchronize(0)
+        torch.cuda.synchronize(1)
+
+        # Warmup 1 call so compilation is outside the back-to-back zero-sync burst.
+        _ = torch.ops.kcert_mgpu.ring_allgather([gpu_pairs[0][0], gpu_pairs[0][1]], 16, 256)
+        torch.cuda.synchronize(0)
+        torch.cuda.synchronize(1)
+
+        # Verify ping-pong double-buffering (2 workspace banks) is active.
+        ring_states = [s for k, s in cache._ops.items() if k[0] == "ring_allgather"]
+        assert len(ring_states) == 1
+        assert len(ring_states[0].workspaces) == 2
+
+        # Enqueue 16 back-to-back calls with ZERO host synchronization between calls!
+        all_outputs: list[list[Any]] = []
+        for k in range(num_calls):
+            outs = torch.ops.kcert_mgpu.ring_allgather(
+                [gpu_pairs[k][0], gpu_pairs[k][1]], 16, 256
+            )
+            all_outputs.append(outs)
+
+        # Single final sync after all 16 calls have been enqueued asynchronously.
+        torch.cuda.synchronize(0)
+        torch.cuda.synchronize(1)
+
+        # Verify every single one of the 16 output pairs is bit-exact.
+        for k in range(num_calls):
+            s0, s1 = cpu_pairs[k]
+            expected = torch.cat([s0, s1], dim=0)
+            y0 = all_outputs[k][0].cpu()
+            y1 = all_outputs[k][1].cpu()
+            assert torch.equal(y0.view(torch.int32), expected.view(torch.int32)), (
+                f"zero-sync ring_allgather call {k} GPU 0 output corrupted (WAR race)"
+            )
+            assert torch.equal(y1.view(torch.int32), expected.view(torch.int32)), (
+                f"zero-sync ring_allgather call {k} GPU 1 output corrupted (WAR race)"
+            )
+    finally:
+        clear_kcert_multigpu_op_cache()
+
+
+def test_regression_bug9_explicit_epoch_base_wraparound_and_workspace_rejection():
+    """Bug #9: Reject explicit epoch_base when a workspace is attached, and reject u32
+    wraparound (epoch_base = U32_MAX or U32_MAX - max_ep + 1) when unmanaged.
+    """
+    cuda, ctx, loaded, ws, binding = _make_fake_setup(max_ep_per_launch=2, cooperative=False)
+    args = [[("pointer", 0x500000), ("i32", 0)], [("pointer", 0x600000), ("i32", 0)]]
+
+    with MultiGpuGraphExecutor(ctx) as ex:
+        # 1. Workspace attached -> explicit epoch_base MUST be rejected (handle & ring)
+        ws_handle = ex.build_graph(loaded, binding, args, workspace=ws, epoch_arg_index=1)
+        with pytest.raises(MultiGpuPlanRejected, match="explicit epoch_base"):
+            ws_handle.replay(epoch_base=0)
+        with pytest.raises(MultiGpuPlanRejected, match="explicit epoch_base"):
+            ws_handle.replay(epoch_base=10)
+        assert ws.epoch_manager.launch_gen == 0
+        assert len(cuda.launches) == 0
+
+        ws_ring = ex.build_ring(loaded, binding, args, num_slots=2, workspace=ws, epoch_arg_index=1)
+        with pytest.raises(MultiGpuPlanRejected, match="explicit epoch_base"):
+            ws_ring.replay(epoch_base=0)
+        assert ws.epoch_manager.launch_gen == 0
+
+        # Direct MultiGpuCapturedGraph with workspace attached also rejects explicit epoch_base
+        captured_ws = MultiGpuCapturedGraph(
+            context=ctx,
+            loaded=loaded,
+            binding=binding,
+            packed_scalars=ws_handle._packed_scalars,
+            packed_arrays=ws_handle._packed_arrays,
+            stream_ptrs=ws_handle._stream_ptrs,
+            graphs=[ctypes.c_void_p(0), ctypes.c_void_p(0)],
+            kcert_nodes=ws_handle._kernel_nodes,
+            graph_execs=ws_handle._graph_execs,
+            node_params=ws_handle._node_params,
+            captured_node_counts=[1, 1],
+            use_v2=True,
+            workspace=ws,
+            epoch_arg_index=1,
+        )
+        try:
+            with pytest.raises(MultiGpuPlanRejected, match="explicit epoch_base"):
+                captured_ws.replay(epoch_base=0)
+        finally:
+            captured_ws._closed = True  # handles owned by ws_handle
+
+        # 2. Invalid max_ep_per_launch <= 0 rejected
+        with pytest.raises(MultiGpuPlanRejected, match="max_ep_per_launch"):
+            ex.build_graph(
+                loaded, binding, args, workspace=None, epoch_arg_index=1, max_ep_per_launch=0
+            )
+
+        # 3. Unmanaged handle with default max_ep_per_launch=1 rejects epoch_base = U32_MAX
+        manual_1 = ex.build_graph(
+            loaded, binding, args, workspace=None, epoch_arg_index=1, max_ep_per_launch=1
+        )
+        assert manual_1.max_ep_per_launch == 1
+        with pytest.raises(MultiGpuPlanRejected, match="u32 epoch range"):
+            manual_1.replay(epoch_base=U32_MAX)
+        with pytest.raises(MultiGpuPlanRejected, match="u32 epoch range"):
+            manual_1.replay(epoch_base=-1)
+        # U32_MAX - 1 fits (U32_MAX - 1 + 1 == U32_MAX)
+        assert manual_1.replay(epoch_base=U32_MAX - 1) == U32_MAX - 1
+
+        # 4. Unmanaged handle with max_ep_per_launch=4 rejects U32_MAX - max_ep + 1 and U32_MAX
+        max_ep = 4
+        manual_4 = ex.build_graph(
+            loaded, binding, args, workspace=None, epoch_arg_index=1, max_ep_per_launch=max_ep
+        )
+        assert manual_4.max_ep_per_launch == max_ep
+        with pytest.raises(MultiGpuPlanRejected, match="u32 epoch range"):
+            manual_4.replay(epoch_base=U32_MAX)
+        with pytest.raises(MultiGpuPlanRejected, match="u32 epoch range"):
+            manual_4.replay(epoch_base=U32_MAX - max_ep + 1)
+        # U32_MAX - max_ep fits exactly
+        assert manual_4.replay(epoch_base=U32_MAX - max_ep) == U32_MAX - max_ep
+
+
+def test_regression_bug10_captured_graph_owns_streams_and_synchronizes(tmp_path: Path):
+    """Bug #10: capture_graph(streams=None) must retain strong references to created
+    torch.cuda.Stream objects via read-only .streams property and expose .synchronize().
+    """
+    _require_2_gpus()
+    if not MULTIGPU_CORE.is_file():
+        pytest.skip(f"multigpu_core binary not found at {MULTIGPU_CORE}")
+
+    import torch
+
+    n_total = 4096
+    receipt = compile_certified_multigpu_kernel(
+        MULTIGPU_CORE,
+        ["compile", "twoshot_allreduce", "2", str(n_total), "8", "256"],
+        tmp_path / "captured_streams_bug10",
+        profile="a100@v0",
+        disassemble=False,
+    )
+    binding = receipt["binding"]
+
+    with MultiGpuTorchContext((0, 1), require_native_atomics=True) as ctx:
+        loaded = ctx.load_cubin(
+            Path(receipt["cubin_path"]),
+            binding["entry_point"],
+            expected_sha256=receipt["files"]["cubin"]["sha256"],
+        )
+        ws = ctx.allocate_workspace(
+            buf_bytes=n_total * 4,
+            num_signal_channels=1,
+            max_ep_per_launch=2,
+            cooperative=True,
+        )
+        in_bufs = [torch.ones((n_total,), dtype=torch.float32, device=f"cuda:{d}") for d in (0, 1)]
+        out_bufs = [torch.zeros((n_total,), dtype=torch.float32, device=f"cuda:{d}") for d in (0, 1)]
+        combined_ptrs = list(ws.payload_ptrs) + [int(t.data_ptr()) for t in out_bufs]
+        peer_tables = [
+            torch.tensor(
+                [ctypes.c_int64(p).value for p in combined_ptrs], dtype=torch.int64, device=f"cuda:{d}"
+            )
+            for d in (0, 1)
+        ]
+        args_per_rank = [
+            [
+                ("pointer", int(in_bufs[r].data_ptr())),
+                ("pointer", int(out_bufs[r].data_ptr())),
+                ("pointer", int(peer_tables[r].data_ptr())),
+                ("pointer", ws.sig_buf_table_ptrs[r]),
+                ("i32", r),
+                ("i32", 0),
+            ]
+            for r in (0, 1)
+        ]
+
+        with MultiGpuGraphExecutor(ctx) as ex:
+            captured = ex.capture_graph(
+                loaded,
+                binding,
+                args_per_rank,
+                streams=None,
+                workspace=ws,
+                epoch_arg_index=5,
+            )
+            # Force GC to confirm created streams stay alive on MultiGpuCapturedGraph
+            gc.collect()
+            assert isinstance(captured.streams, tuple)
+            assert len(captured.streams) == 2
+            for r, dev in enumerate((0, 1)):
+                s = captured.streams[r]
+                assert isinstance(s, torch.cuda.Stream)
+                assert s.device.index == dev
+                assert int(s.cuda_stream) == int(captured._stream_ptrs[r].value)
+            # Read-only property
+            with pytest.raises(AttributeError):
+                captured.streams = ()  # type: ignore[misc]
+
+            # Async replay + captured.synchronize() must produce bit-exact output
+            x0 = _make_deterministic_f32(15001, (n_total,))
+            x1 = _make_deterministic_f32(15002, (n_total,))
+            in_bufs[0].copy_(x0, non_blocking=False)
+            in_bufs[1].copy_(x1, non_blocking=False)
+            torch.cuda.synchronize(0)
+            torch.cuda.synchronize(1)
+
+            ep = captured.replay(synchronize=False)
+            assert ep == 0
+            captured.synchronize(watchdog_seconds=15.0)
+
+            ref = x0 + x1
+            assert torch.equal(out_bufs[0].cpu().view(torch.int32), ref.view(torch.int32))
+            assert torch.equal(out_bufs[1].cpu().view(torch.int32), ref.view(torch.int32))
+
+        with pytest.raises(RuntimeError, match="closed"):
+            captured.synchronize()
+
+
+def test_regression_bug11_graph_exec_destroyed_on_cuGraphUpload_failure():
+    """Bug #11: If cuGraphUpload fails on rank k, rank k's newly instantiated CUgraphExec
+    must be destroyed along with all prior ranks' CUgraphExec and CUgraph handles.
+    """
+    for fail_on_call in (1, 2):
+        cuda, ctx, loaded, ws, binding = _make_fake_setup(cooperative=True)
+        args = [[("pointer", 0x500000), ("i32", 0)], [("pointer", 0x600000), ("i32", 0)]]
+
+        upload_calls = 0
+
+        def _failing_upload(ge: Any, stream: Any) -> int:
+            nonlocal upload_calls
+            upload_calls += 1
+            if upload_calls == fail_on_call:
+                return 700  # CUDA_ERROR_ILLEGAL_ADDRESS
+            return 0
+
+        cuda.cuGraphUpload = _failing_upload  # type: ignore[attr-defined]
+
+        with MultiGpuGraphExecutor(ctx) as ex:
+            with pytest.raises(RuntimeError, match="cuGraphUpload"):
+                ex.build_graph(loaded, binding, args, workspace=ws, epoch_arg_index=1, upload=True)
+
+        assert upload_calls == fail_on_call
+        assert len(cuda.execs) == 0, f"Leaked CUgraphExec handles on fail_on_call={fail_on_call}"
+        assert len(cuda.graphs) == 0, f"Leaked CUgraph handles on fail_on_call={fail_on_call}"
+        assert len(cuda.destroyed_execs) == fail_on_call
+        assert len(cuda.destroyed_graphs) == fail_on_call
+
+
+def test_regression_bug12_custom_ops_reject_zero_dims_and_tiles_without_ZeroDivisionError():
+    """Bug #12: Zero or negative tile sizes, dimensions, blocks, and threads must raise
+    MultiGpuPlanRejected (never ZeroDivisionError) across all 4 kcert_mgpu ops (Meta & CUDA).
+    """
+    import torch
+
+    ns = register_kcert_multigpu_ops()
+
+    # 1. Meta dispatch checks (run everywhere, no GPU needed)
+    m_vec_ok = [torch.empty((64,), dtype=torch.float32, device="meta") for _ in range(2)]
+    m_vec_zero = [torch.empty((0,), dtype=torch.float32, device="meta") for _ in range(2)]
+    m_a_ok = [torch.empty((128, 64), dtype=torch.float32, device="meta") for _ in range(2)]
+    m_b_ok = [torch.empty((64, 128), dtype=torch.float32, device="meta") for _ in range(2)]
+    m_g_ok = [torch.empty((128,), dtype=torch.float32, device="meta") for _ in range(2)]
+
+    # twoshot_allreduce (Meta)
+    for bad_in, blk, thr in (
+        (m_vec_zero, 16, 256),
+        (m_vec_ok, 0, 256),
+        (m_vec_ok, 16, 0),
+        (m_vec_ok, -1, 256),
+    ):
+        with pytest.raises(MultiGpuPlanRejected):
+            ns.twoshot_allreduce(bad_in, blk, thr)
+
+    # ring_allgather (Meta)
+    for bad_in, blk, thr in (
+        (m_vec_zero, 16, 256),
+        (m_vec_ok, 0, 256),
+        (m_vec_ok, 16, 0),
+    ):
+        with pytest.raises(MultiGpuPlanRejected):
+            ns.ring_allgather(bad_in, blk, thr)
+
+    # tp_gemm_reducescatter_tf32 (Meta): bm=0, bn=0, bk=0, blocks=0, m=0, n=0, k=0
+    for bm, bn, bk, blk in (
+        (0, 64, 32, 16),
+        (64, 0, 32, 16),
+        (64, 64, 0, 16),
+        (64, 64, 32, 0),
+        (-64, 64, 32, 16),
+    ):
+        with pytest.raises(MultiGpuPlanRejected):
+            ns.tp_gemm_reducescatter_tf32(m_a_ok, m_b_ok, bm, bn, bk, blk)
+
+    m_a_m0 = [torch.empty((0, 64), dtype=torch.float32, device="meta") for _ in range(2)]
+    m_b_n0 = [torch.empty((64, 0), dtype=torch.float32, device="meta") for _ in range(2)]
+    m_a_k0 = [torch.empty((128, 0), dtype=torch.float32, device="meta") for _ in range(2)]
+    m_b_k0 = [torch.empty((0, 128), dtype=torch.float32, device="meta") for _ in range(2)]
+    m_g_n0 = [torch.empty((0,), dtype=torch.float32, device="meta") for _ in range(2)]
+
+    with pytest.raises(MultiGpuPlanRejected):
+        ns.tp_gemm_reducescatter_tf32(m_a_m0, m_b_ok, 64, 64, 32, 16)
+    with pytest.raises(MultiGpuPlanRejected):
+        ns.tp_gemm_reducescatter_tf32(m_a_ok, m_b_n0, 64, 64, 32, 16)
+    with pytest.raises(MultiGpuPlanRejected):
+        ns.tp_gemm_reducescatter_tf32(m_a_k0, m_b_k0, 64, 64, 32, 16)
+
+    # tp_gemm_allreduce_rmsnorm_tf32 (Meta): m=0, n=0, k=0, blocks=0
+    with pytest.raises(MultiGpuPlanRejected):
+        ns.tp_gemm_allreduce_rmsnorm_tf32(m_a_ok, m_b_ok, m_g_ok, 1e-5, 0)
+    with pytest.raises(MultiGpuPlanRejected):
+        ns.tp_gemm_allreduce_rmsnorm_tf32(m_a_m0, m_b_ok, m_g_ok, 1e-5, 16)
+    with pytest.raises(MultiGpuPlanRejected):
+        ns.tp_gemm_allreduce_rmsnorm_tf32(m_a_ok, m_b_n0, m_g_n0, 1e-5, 16)
+    with pytest.raises(MultiGpuPlanRejected):
+        ns.tp_gemm_allreduce_rmsnorm_tf32(m_a_k0, m_b_k0, m_g_ok, 1e-5, 16)
+
+    # 2. CUDA dispatch checks when >= 2 GPUs are available
+    if torch.cuda.is_available() and torch.cuda.device_count() >= 2:
+        c_vec_ok = [torch.empty((64,), dtype=torch.float32, device=f"cuda:{d}") for d in (0, 1)]
+        c_vec_zero = [torch.empty((0,), dtype=torch.float32, device=f"cuda:{d}") for d in (0, 1)]
+        c_a_ok = [torch.empty((128, 64), dtype=torch.float32, device=f"cuda:{d}") for d in (0, 1)]
+        c_b_ok = [torch.empty((64, 128), dtype=torch.float32, device=f"cuda:{d}") for d in (0, 1)]
+        c_g_ok = [torch.empty((128,), dtype=torch.float32, device=f"cuda:{d}") for d in (0, 1)]
+        c_a_m0 = [torch.empty((0, 64), dtype=torch.float32, device=f"cuda:{d}") for d in (0, 1)]
+        c_b_n0 = [torch.empty((64, 0), dtype=torch.float32, device=f"cuda:{d}") for d in (0, 1)]
+        c_a_k0 = [torch.empty((128, 0), dtype=torch.float32, device=f"cuda:{d}") for d in (0, 1)]
+        c_b_k0 = [torch.empty((0, 128), dtype=torch.float32, device=f"cuda:{d}") for d in (0, 1)]
+        c_g_n0 = [torch.empty((0,), dtype=torch.float32, device=f"cuda:{d}") for d in (0, 1)]
+
+        for bad_in, blk, thr in ((c_vec_zero, 16, 256), (c_vec_ok, 0, 256), (c_vec_ok, 16, 0)):
+            with pytest.raises(MultiGpuPlanRejected):
+                ns.twoshot_allreduce(bad_in, blk, thr)
+            with pytest.raises(MultiGpuPlanRejected):
+                ns.ring_allgather(bad_in, blk, thr)
+
+        for bm, bn, bk, blk in (
+            (0, 64, 32, 16),
+            (64, 0, 32, 16),
+            (64, 64, 0, 16),
+            (64, 64, 32, 0),
+        ):
+            with pytest.raises(MultiGpuPlanRejected):
+                ns.tp_gemm_reducescatter_tf32(c_a_ok, c_b_ok, bm, bn, bk, blk)
+
+        with pytest.raises(MultiGpuPlanRejected):
+            ns.tp_gemm_reducescatter_tf32(c_a_m0, c_b_ok, 64, 64, 32, 16)
+        with pytest.raises(MultiGpuPlanRejected):
+            ns.tp_gemm_reducescatter_tf32(c_a_ok, c_b_n0, 64, 64, 32, 16)
+        with pytest.raises(MultiGpuPlanRejected):
+            ns.tp_gemm_reducescatter_tf32(c_a_k0, c_b_k0, 64, 64, 32, 16)
+
+        with pytest.raises(MultiGpuPlanRejected):
+            ns.tp_gemm_allreduce_rmsnorm_tf32(c_a_ok, c_b_ok, c_g_ok, 1e-5, 0)
+        with pytest.raises(MultiGpuPlanRejected):
+            ns.tp_gemm_allreduce_rmsnorm_tf32(c_a_m0, c_b_ok, c_g_ok, 1e-5, 16)
+        with pytest.raises(MultiGpuPlanRejected):
+            ns.tp_gemm_allreduce_rmsnorm_tf32(c_a_ok, c_b_n0, c_g_n0, 1e-5, 16)
+        with pytest.raises(MultiGpuPlanRejected):
+            ns.tp_gemm_allreduce_rmsnorm_tf32(c_a_k0, c_b_k0, c_g_ok, 1e-5, 16)
+
+
+def test_regression_bug13_op_cache_closes_workspace_on_extra_out_oom(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    """Bug #13: If extra_out_bytes or second-bank allocation fails with OOM inside
+    KCertMultiGpuOpCache.get_or_build(), every already-allocated workspace must be closed.
+    """
+    cache = KCertMultiGpuOpCache()
+    allocated_workspaces: list[Any] = []
+
+    class _TrackedWorkspace:
+        def __init__(self) -> None:
+            self.payload_ptrs = (0x100000, 0x200000)
+            self.closed = False
+            self.close_calls = 0
+
+        def close(self) -> None:
+            self.closed = True
+            self.close_calls += 1
+
+    fail_on_ws_call: int | None = None
+    ws_call_count = 0
+
+    class _FakeOpCtx:
+        def load_cubin(self, *args: Any, **kwargs: Any) -> _FakeLoadedKernel:
+            return _FakeLoadedKernel((0, 1))
+
+        def allocate_workspace(self, **kwargs: Any) -> _TrackedWorkspace:
+            nonlocal ws_call_count
+            ws_call_count += 1
+            if fail_on_ws_call is not None and ws_call_count == fail_on_ws_call:
+                raise RuntimeError("CUDA out of memory during bank-2 workspace allocation")
+            ws = _TrackedWorkspace()
+            allocated_workspaces.append(ws)
+            return ws
+
+        def close(self) -> None:
+            pass
+
+    fake_ctx = _FakeOpCtx()
+
+    class _FakeCudaNs:
+        def current_device(self) -> int:
+            return 0
+
+        def set_device(self, dev: int) -> None:
+            pass
+
+        def Event(self) -> object:
+            return object()
+
+    class _FakeTorchOom:
+        float32 = "float32"
+        int64 = "int64"
+        cuda = _FakeCudaNs()
+
+        def empty(self, *args: Any, **kwargs: Any) -> Any:
+            raise RuntimeError("CUDA out of memory during extra_out_bytes allocation")
+
+        def tensor(self, *args: Any, **kwargs: Any) -> Any:
+            return object()
+
+    fake_receipt = {
+        "cubin_path": str(tmp_path / "fake.cubin"),
+        "binding": {"entry_point": "fake_op", "cooperative": True, "dynamic_smem_bytes": 0},
+        "files": {"cubin": {"sha256": "0" * 64}},
+    }
+
+    monkeypatch.setattr(cache, "get_context", lambda device_ids: fake_ctx)
+    monkeypatch.setattr(mg_graphs, "_require_torch", lambda: _FakeTorchOom())
+    monkeypatch.setattr(mg_graphs, "_resolve_multigpu_core_path", lambda: tmp_path / "multigpu_core")
+    monkeypatch.setattr(
+        mg_graphs, "compile_certified_multigpu_kernel", lambda *a, **kw: fake_receipt
+    )
+
+    try:
+        # Case A: OOM during extra_out_bytes allocation closes the allocated workspace
+        key_a = ("twoshot_allreduce", (0, 1), 1024, 8, 128)
+        with pytest.raises(RuntimeError, match="extra_out_bytes"):
+            cache.get_or_build(
+                key_a,
+                (0, 1),
+                ["compile", "twoshot_allreduce", "2", "1024", "8", "128"],
+                buf_bytes=4096,
+                num_signal_channels=1,
+                max_ep_per_launch=2,
+                extra_out_bytes=4096,
+                num_banks=1,
+            )
+        assert len(allocated_workspaces) == 1
+        assert allocated_workspaces[0].closed is True
+        assert allocated_workspaces[0].close_calls == 1
+        assert key_a not in cache._ops
+
+        # Case B: OOM during bank-2 workspace allocation closes bank-1 workspace
+        allocated_workspaces.clear()
+        ws_call_count = 0
+        fail_on_ws_call = 2
+        key_b = ("ring_allgather", (0, 1), 1024, 8, 128)
+        with pytest.raises(RuntimeError, match="bank-2"):
+            cache.get_or_build(
+                key_b,
+                (0, 1),
+                ["compile", "ring_allgather", "2", "1024", "8", "128"],
+                buf_bytes=4096,
+                num_signal_channels=1,
+                max_ep_per_launch=1,
+                num_banks=2,
+            )
+        assert len(allocated_workspaces) == 1
+        assert allocated_workspaces[0].closed is True
+        assert allocated_workspaces[0].close_calls == 1
+        assert key_b not in cache._ops
+    finally:
+        cache.clear()

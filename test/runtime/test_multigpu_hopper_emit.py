@@ -149,12 +149,14 @@ def rocq_emissions() -> dict[str, tuple[str, str]]:
         ("hopper_tma_w2", "hopper_tma_twoshot_allreduce_f32_labelled_text 2 1024 1 128"),
         ("hopper_tma_w4_coop", "hopper_tma_twoshot_allreduce_f32_labelled_text 4 1024 2 128"),
         ("hopper_wgmma_bf16_w2", "hopper_wgmma_gemm_reducescatter_bf16_labelled_text 2 128 128 32 4"),
+        ("hopper_wgmma_bf16_w2_256x256", "hopper_wgmma_gemm_reducescatter_bf16_labelled_text 2 256 256 32 4"),
         ("hopper_wgmma_bf16_w4", "hopper_wgmma_gemm_reducescatter_bf16_labelled_text 4 256 64 32 4"),
         # Certified BF16 & FP16 Two-Shot AllReduce kernels
         ("twoshot_bf16_w2", "twoshot_allreduce_bf16_labelled_text 2 1024 1 128"),
         ("twoshot_bf16_w4", "twoshot_allreduce_bf16_labelled_text 4 1024 1 128"),
         ("twoshot_f16_w2", "twoshot_allreduce_f16_labelled_text 2 1024 1 128 32768%Z"),
         ("twoshot_f16_w4", "twoshot_allreduce_f16_labelled_text 4 1024 1 128 32768%Z"),
+        ("twoshot_f16_w4_safe_65400", "twoshot_allreduce_f16_labelled_text 4 1024 1 128 65400%Z"),
         # Certified Hypercube Tree AllReduce (W = 2, 4, 8)
         ("tree_w2", "tree_allreduce_f32_labelled_text 2 1024 1 128"),
         ("tree_w4", "tree_allreduce_f32_labelled_text 4 1024 1 128"),
@@ -168,6 +170,7 @@ def rocq_emissions() -> dict[str, tuple[str, str]]:
         ("rej_wgmma_bad_k", "hopper_wgmma_gemm_reducescatter_bf16_labelled_text 2 128 128 24 4"),
         ("rej_bf16_misaligned", "twoshot_allreduce_bf16_labelled_text 2 100 1 128"),
         ("rej_f16_overflow", "twoshot_allreduce_f16_labelled_text 2 1024 1 128 65504%Z"),
+        ("rej_f16_rounding_overflow_w4", "twoshot_allreduce_f16_labelled_text 4 1024 1 128 65489%Z"),
         ("rej_f16_neg_bound", "twoshot_allreduce_f16_labelled_text 2 1024 1 128 (-1)%Z"),
         ("rej_tree_non_pow2", "tree_allreduce_f32_labelled_text 3 1024 1 128"),
         ("rej_tree_w6", "tree_allreduce_f32_labelled_text 6 1024 1 128"),
@@ -232,6 +235,7 @@ def test_rocq_compile_and_print_assumptions_closed():
         "twoshot_allreduce_bf16_certified_implies_semantic_ok",
         "twoshot_allreduce_f16_certified_implies_protocol_ok",
         "twoshot_allreduce_f16_certified_implies_semantic_ok",
+        "twoshot_allreduce_f16_rejects_rounding_overflow_w4",
         "tree_allreduce_f32_certified_implies_protocol_ok",
         "tree_allreduce_f32_certified_implies_semantic_ok",
         "moe_alltoall_f32_certified_implies_protocol_ok",
@@ -256,14 +260,50 @@ def test_rocq_compile_and_print_assumptions_closed():
     )
     assert "Axioms:" not in proc.stdout
 
+    # Also verify real-valued FP16 no-overflow soundness theorem uses only standard Stdlib axioms.
+    fp16_script = (
+        "From Kcert.Emit Require Import MultiGpuHopperKernels.\n"
+        "Print Assumptions twoshot_allreduce_f16_gate_implies_fp16_no_overflow.\n"
+    )
+    fp16_proc = subprocess.run(
+        [str(rocq_bin), "top", *flags],
+        cwd=str(ROOT),
+        input=fp16_script,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "twoshot_allreduce_f16_gate_implies_fp16_no_overflow" not in fp16_proc.stderr
+    in_axioms = False
+    for line in fp16_proc.stdout.splitlines():
+        if line.strip() == "Axioms:":
+            in_axioms = True
+            continue
+        if in_axioms and line.startswith("Rocq <"):
+            break
+        if in_axioms:
+            m = re.match(r"^([A-Za-z0-9_.]+)\s*:", line)
+            if m:
+                axiom_name = m.group(1)
+                assert any(
+                    axiom_name.startswith(prefix)
+                    for prefix in (
+                        "ClassicalDedekindReals.",
+                        "FunctionalExtensionality.",
+                        "Classical_Prop.",
+                        "Raxioms.",
+                    )
+                ), f"Unexpected custom axiom in FP16 no-overflow theorem: {axiom_name}"
+
 
 def test_negative_gate_rejections(rocq_emissions: dict[str, tuple[str, str]]):
-    """Invalid shapes, non-power-of-2 tree world sizes, and FP16 >= 65504 overflow bounds are rejected."""
+    """Invalid shapes, non-power-of-2 tree world sizes, and FP16 overflow bounds are rejected."""
     for key in (
         "rej_hopper_tma_w1",
         "rej_wgmma_bad_k",
         "rej_bf16_misaligned",
         "rej_f16_overflow",
+        "rej_f16_rounding_overflow_w4",
         "rej_f16_neg_bound",
         "rej_tree_non_pow2",
         "rej_tree_w6",
@@ -272,6 +312,11 @@ def test_negative_gate_rejections(rocq_emissions: dict[str, tuple[str, str]]):
         label, text = rocq_emissions[key]
         assert label == "MgpuRejected", f"{key} should be rejected"
         assert text == "", f"{key} should emit empty string on rejection"
+
+    # Verify W=4, max_abs_sum=65400 is strictly accepted while W=4, max_abs_sum=65489 is rejected.
+    safe_label, safe_text = rocq_emissions["twoshot_f16_w4_safe_65400"]
+    assert safe_label == "MgpuProtocolCertified"
+    assert "kcert.fp16_declared_abs_sum_bound = 65400" in safe_text
 
 
 # ---------------------------------------------------------------------------
@@ -334,14 +379,60 @@ def test_hopper_wgmma_gemm_reducescatter_bf16_sm90a_build_and_sass_audit(
     rocq_emissions: dict[str, tuple[str, str]],
     tmp_path: Path,
 ):
-    """Compile Hopper WGMMA BF16 tile-pipelined GEMM+ReduceScatter for sm_90a (W=2 and W=4)."""
-    for key in ("hopper_wgmma_bf16_w2", "hopper_wgmma_bf16_w4"):
+    """Compile Hopper WGMMA BF16 tile-pipelined GEMM+ReduceScatter for sm_90a (W=2, W=2 256x256, W=4),
+    and verify regression invariants for Bugs #3-#5 (descriptors, core-matrix SMEM layout,
+    m64n64k16 accumulator unpacking, row-major C_out for N > 64, and %ep2 exit bracket)."""
+    # Mathematical bijection sanity checks for Bug #3 (K-major 8x8 BF16 core-matrix SMEM layout)
+    # and Bug #4 (PTX ISA m64n64k16 accumulator fragment -> row-major 64x64 BF16 tile).
+    smem_offsets = {
+        (r // 8) * 256 + (c // 8) * 128 + (r % 8) * 16 + (c % 8) * 2
+        for r in range(64)
+        for c in range(16)
+    }
+    assert smem_offsets == set(range(0, 2048, 2))
+    assert ((8 << 16) | (16 << 32)) == 68720001024
+
+    acc_coords: set[tuple[int, int]] = set()
+    for tid in range(128):
+        warp = tid // 32
+        lane = tid % 32
+        row0 = warp * 16 + lane // 4
+        col0_p = lane % 4
+        r0_base = row0 * 32 + col0_p
+        r1_base = r0_base + 256
+        for g in range(8):
+            for base in (r0_base, r1_base):
+                pair_off = base + 4 * g
+                elem0 = 2 * pair_off
+                elem1 = elem0 + 1
+                acc_coords.add((elem0 // 64, elem0 % 64))
+                acc_coords.add((elem1 // 64, elem1 % 64))
+    assert len(acc_coords) == 64 * 64
+
+    for key in ("hopper_wgmma_bf16_w2", "hopper_wgmma_bf16_w2_256x256", "hopper_wgmma_bf16_w4"):
         label, text = rocq_emissions[key]
         assert label == "MgpuProtocolCertified"
         assert "nvvm.wgmma.mma_async" in text
         assert "fence.proxy.async.global" in text
         assert "fence.proxy.async.shared::cta" in text
         assert "CollectiveMultiPrecBounds.bf16_fp32_accum_allreduce_envelope" in text
+        # Bug #3: canonical LBO=128B / SBO=256B no-swizzle descriptor (never broken LBO=16B)
+        assert "68720001024" in text
+        assert "68719542272" not in text
+        assert "%a_smem_v8" in text
+        assert "%Bs_tbase_p" in text
+        # Bug #4: exact m64n64k16 accumulator unpack & row-major C_out addressing
+        assert "%acc_r0_base" in text
+        assert "%acc_r1_base" in text
+        assert "%rv_row" in text
+        assert "%out_row_v8" in text
+        assert "%out_col_v8" in text
+        # Bug #5: cross-launch exit bracket (grs_exit_tail / %ep2)
+        assert "grs_exit_tail" in text
+        assert "%ep2 = arith.addi %epoch_base, %c2_i32" in text
+        assert "%self_exit_sig" in text
+        assert "scf.for %et = %bid to %cTotalTiles step %gdim" in text
+        assert "%e_sig_ptr" in text
 
         emitted = text.encode("utf-8")
         receipt = build_hopper_multigpu_emission(
@@ -365,6 +456,7 @@ def test_hopper_wgmma_gemm_reducescatter_bf16_sm90a_build_and_sass_audit(
         )
         sa = receipt["sass_audit"]
         assert sa["hygiene_ok"] is True
+        assert sa["HGMMA"] >= 1
         assert sa["GMMA_TOTAL"] >= 1
         assert sa["FENCE.VIEW.ASYNC.G"] >= 1
         assert sa["FENCE.VIEW.ASYNC.S"] >= 1
@@ -372,8 +464,9 @@ def test_hopper_wgmma_gemm_reducescatter_bf16_sm90a_build_and_sass_audit(
         assert sa["DEPBAR"] >= 1
         assert sa["F2FP"] >= 1
         assert sa["MEMBAR.ALL.GPU"] == 0
-        assert sa["SYS_SCOPE_TOTAL"] >= 6
+        assert sa["SYS_SCOPE_TOTAL"] >= 8
         assert sa["stack_bytes"] == 0
+        assert isinstance(sa["regs"], int) and sa["regs"] > 0
         verify_hopper_multigpu_receipt(Path(receipt["receipt_path"]))
 
 
@@ -661,15 +754,88 @@ def test_hopper_sass_hygiene_rejects_missing_proxy_fence_wgmma_and_tampered_rece
     with pytest.raises(ValueError):
         resolve_target_profile(profile="a100@v0", arch="sm_90a")
 
-    # Direct unit test of stack_bytes violation in audit_hopper_sass_hygiene
+    # Direct unit test of stack_bytes violation and regs propagation in audit_hopper_sass_hygiene
     audit = audit_hopper_sass_hygiene(
         "/*0000*/ MEMBAR.ALL.SYS ;",
-        resources={"stack_bytes": 64},
+        resources={"reg_count": 48, "stack_bytes": 64},
         require_sys_scope=True,
         max_stack_bytes=0,
     )
     assert audit["hygiene_ok"] is False
     assert audit["stack_bytes_ok"] is False
+    assert audit["regs"] == 48
+
+    # Bug #7 regression: PTX fence.proxy.async.global must NEVER mask a missing SASS FENCE.VIEW.ASYNC
+    ptx_only_audit = audit_hopper_sass_hygiene(
+        "/*0000*/ MEMBAR.ALL.SYS ;\n/*0010*/ STG.E.STRONG.SYS [R2], R3 ;",
+        resources={"reg_count": 32, "stack_bytes": 0},
+        ptx_text="fence.proxy.async.global;\n",
+        require_sys_scope=True,
+        require_tma_proxy_fence=True,
+    )
+    assert ptx_only_audit["ptx_fence_proxy_async"] == 1
+    assert ptx_only_audit["FENCE.VIEW.ASYNC"] == 0
+    assert ptx_only_audit["has_tma_proxy_fence"] is False
+    assert ptx_only_audit["hygiene_ok"] is False
+    assert any("FENCE.VIEW.ASYNC" in v for v in ptx_only_audit["violations"])
+
+    # Bug #8 regression: disassemble=False must refuse SASS-dependent require_* flags
+    for flag_name in (
+        "require_sys_scope",
+        "require_tma_proxy_fence",
+        "require_wgmma",
+        "require_zero_membar_gpu",
+    ):
+        kwargs = {
+            "require_sys_scope": False,
+            "require_tma_proxy_fence": False,
+            "require_wgmma": False,
+            "require_zero_membar_gpu": False,
+        }
+        kwargs[flag_name] = True
+        with pytest.raises(ValueError, match="disassemble=False"):
+            build_hopper_multigpu_emission(
+                emitted,
+                tmp_path / f"no_disasm_{flag_name}",
+                binding=binding,
+                compiler_provenance=_prov(emitted),
+                arch="sm_90a",
+                disassemble=False,
+                **kwargs,
+            )
+
+    # Bug #8 regression: disassemble=False with all require_*=False still enforces max_stack_bytes
+    with pytest.raises(ValueError, match="stack_bytes"):
+        build_hopper_multigpu_emission(
+            emitted,
+            tmp_path / "no_disasm_stack_fail",
+            binding=binding,
+            compiler_provenance=_prov(emitted),
+            arch="sm_90a",
+            disassemble=False,
+            require_sys_scope=False,
+            require_tma_proxy_fence=False,
+            require_wgmma=False,
+            require_zero_membar_gpu=False,
+            max_stack_bytes=-1,
+        )
+
+    no_disasm_ok = build_hopper_multigpu_emission(
+        emitted,
+        tmp_path / "no_disasm_ok",
+        binding=binding,
+        compiler_provenance=_prov(emitted),
+        arch="sm_90a",
+        disassemble=False,
+        require_sys_scope=False,
+        require_tma_proxy_fence=False,
+        require_wgmma=False,
+        require_zero_membar_gpu=False,
+        max_stack_bytes=0,
+    )
+    assert no_disasm_ok["disassembly"] is False
+    assert no_disasm_ok["sass_audit"] is None
+    assert no_disasm_ok["resources"]["stack_bytes"] == 0
 
 
 # ---------------------------------------------------------------------------
