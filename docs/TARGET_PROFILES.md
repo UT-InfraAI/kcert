@@ -151,9 +151,8 @@ The Rocq instance is [src/spec/profiles/h100_v0](../src/spec/profiles/h100_v0); 
 
 ### Capabilities
 
-The H100 capabilities ([Capabilities.v](../src/spec/profiles/h100_v0/Capabilities.v)) are declared for the architecture `sm_90a`: `dp4a`, the readonly cache, the ordered shared tree, TF32 `mma.sync` m16n8k8, and the new Hopper fields `capability_wgmma`, `capability_tma_bulk_tensor`, `capability_mbarrier` and `capability_clusters`.
-The Hopper fields are false on A100, and no printer selects them yet.
-`capability_f16_mma_m16n8k16` is **not** declared: it only gates the FP16 MMA policy `a100-mma-fp16/v1`, whose output budget is stated for the A100 FP16 envelope only, so declaring it would bind an A100 budget on H100.
+The H100 capabilities ([Capabilities.v](../src/spec/profiles/h100_v0/Capabilities.v)) are declared for the architecture `sm_90a`: `dp4a`, the readonly cache, the ordered shared tree, TF32 `mma.sync` m16n8k8, `capability_f16_mma_m16n8k16`, `capability_redux_sync`, `capability_bf16_wgmma`, `capability_fp8_wgmma`, `capability_fp16_wgmma`, `capability_stmatrix`, and the Hopper asynchronous fields `capability_wgmma`, `capability_tma_bulk_tensor`, `capability_mbarrier` and `capability_clusters`.
+`capability_f16_mma_m16n8k16` is declared on `sm_90a` (`h100_f16_mma_selected`), backed by the 19-allowance H100 FP16 MMA policy `h100-mma-fp16/v1` ([H100Fp16MmaPolicyTheory.v](../src/analyses/staged/H100Fp16MmaPolicyTheory.v)), while `source_mma_policy_targetb` explicitly gates A100's tighter 18-allowance `a100-mma-fp16/v1` policy to `a100-core-scalar-fp/v1` so an A100 budget never binds on H100.
 The TF32 policy `a100-tf32-mma/v1` binds under the profile `h100-core-scalar-fp/v1`; the policy name is unchanged.
 `capability_native_optin_workgroup_bytes` is the 227 KB per-block budget (`max_smem_per_block`), mirroring A100's 163 KB.
 A printer that emits a native dynamic arena (`gpu.dynamic_shared_memory` with `// kcert.dynamic_smem_bytes = N`) binds `smem_optin`, and the launch path sets `CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES` before the launch, as on A100.

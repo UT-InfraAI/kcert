@@ -48,8 +48,9 @@ KCert never accepts a program that it cannot prove.
 | Aliasing between arguments | ✅ | Allowed when the contract permits it; separation is stated in the contract |
 | Uninitialized output buffers | ✅ | Readable views must be fully initialized; writable views may start uninitialized |
 | Dense caller allocations | 🟡 | Up to 1 MiB in modeled execution. Larger capacities use compact byte sources |
-| Atomics | ❌ | Not in the model |
-| Inter-block synchronization | 🟡 | Not in the general model; available only to specific kernels under a stated grid-barrier device premise |
+| Atomics and scoped sync | 🟡 | Phase-separated integer/float atomics, Hopper TMA reduce, DRF-RA scoped acquire/release (`cta`/`cluster`/`gpu`/`sys`), and GH200 NVLink-C2C ATS formally specified and hardware-validated; general source intake pending |
+| Inter-block & cluster synchronization | 🟡 | Cooperative grid barriers wired for persistent kernels; general 2–16 CTA Hopper clusters, cross-CTA DSMEM, and 2D/3D TMA multicast formally specified and GH200-validated |
+| Indirect gather/scatter & varlen `cu_seqlens` | 🟡 | Race-free gather, injective scatter, colliding atomic scatter-add, and monotone `cu_seqlens` partitions formally proved and A100-validated; pass wiring pending |
 
 ## Integer operations
 
@@ -95,12 +96,13 @@ See [math functions](../guides/math-functions.md) and [low precision](../guides/
 | --- | --- | --- |
 | Elementwise parallelization and vectorization | ✅ | `loop.parallelize`, `loop.vectorize` |
 | Row and rectangular mapping | ✅ | `loop.map_rectangular`, `loop.output-group` |
-| Reductions with source order kept (exact) | ✅ | `loop.map_output_folds` family, `loop.warp_fold_tree`, `floating.ordered_shared_tree` |
+| Reductions with source order kept (exact) | ✅ | `loop.map_output_folds` family, `loop.warp_fold_tree`, `floating.ordered_shared_tree`, `loop.reduce_i32_subgroup` (butterfly shuffles or `strings=["redux"]` native `nvvm.redux.sync`) |
 | Reductions with reordering (numerical) | 🟡 | `parallel-half-dot-fp16`, `floating.reassociate_fma_carries`; require a numerical policy |
 | Workgroup coarsening, coalescing and fusion | ✅ | `gpu.*`, `loop.fuse_*` |
 | FP32 GEMM and convolution on CUDA cores | ✅ | `contraction.ordered_fp32_*`, exact |
 | TF32 tensor cores | 🟡 | `contraction.tf32_*`; under a numerical policy and measured device premises |
-| FP16 tensor-core MMA | 🟡 | Explicit opt-in A100 profile `a100-mma-fp16/v1` only |
+| FP16 / BF16 / FP8 / INT8 / INT4 / 2:4-sparse / FP64 Tensor Cores | 🟡 | `a100-mma-fp16/v1` (A100, 18 allowances), `h100-mma-fp16/v1` (H100, 19 allowances), Hopper `wgmma` (SS/RS modes, `f16`/`f32`-acc, 4-pair FP8 block GEMM), INT8/INT4/2:4-sparse/FP64-DMMA formally proved and A100/GH200-validated |
+| Packed 16-bit SIMD ALU, warp vote/compaction & L2 cache hints | 🟡 | Packed `f16x2`/`bf16x2` ALU, `vote.sync`/`match.any`/stream compaction, general multi-stage `cp.async`, and L2 cache/eviction hints formally proved and A100/GH200-validated |
 | Multi-kernel pipelines | ✅ | `SourcePipeline`, 1 to 16 sessions. See [pass pipelines](../guides/pipelines.md) |
 
 The [pass catalogue](passes.md) lists every pass and its input requirements.
@@ -110,12 +112,11 @@ The [pass catalogue](passes.md) lists every pass and its input requirements.
 | Target | Profile | Status | Notes |
 | --- | --- | --- | --- |
 | NVIDIA A100 (`sm_80`) | `a100@v0` | ✅ | The default profile. Limits and device premises measured on an A100 80GB PCIe |
-| NVIDIA H100 (`sm_90a`) | `h100@v0` | 🟡 | Device premises measured on an H100. Launch and shared-memory limits are from NVIDIA's tables and not yet checked on the device |
-| NVIDIA GH200 (`sm_90a`) | `h100@v0` | 🟡 | Runs under the Hopper profile |
+| NVIDIA H100 (`sm_90a`) | `h100@v0` | ✅ | Hopper profile (`sm_90a`). Device premises, opt-in SMEM limits, and full Hopper ISA suite (`wgmma` SS/RS/`f16`-acc/FP8, `stmatrix`, `redux.sync`, 2–16 CTA clusters/DSMEM/TMA multicast/TMA reduce, packed `bf16x2`) validated on live Hopper/GH200 hardware |
+| NVIDIA GH200 (`sm_90a`) | `h100@v0` | ✅ | Runs under the Hopper profile, including live-validated Grace-Hopper NVLink-C2C coherent CPU↔GPU `ScopeSys` ATS message passing |
 | Other NVIDIA GPUs | — | ⏳ | A new GPU needs a profile instance, resource policy, backend recipe and native validation |
 | Non-NVIDIA GPUs | — | ❌ | The backend uses the pinned NVIDIA toolchain |
 
-Some arithmetic budgets, such as the FP16 MMA output budget, are stated for the A100 only.
 See [targets](../guides/targets.md).
 
 ## Correctness scope
