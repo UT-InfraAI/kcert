@@ -34,7 +34,12 @@ Inductive collective_stage_kind :=
   | CollReduceScatter
   | CollAllGather
   | CollAllToAll
-  | CollRingAttentionKV.
+  | CollRingAttentionKV
+  | CollBroadcast
+  | CollReduce
+  | CollScatter
+  | CollGather
+  | CollP2PExchange.
 
 Record collective_stage_call := {
   csc_id : string;
@@ -73,6 +78,16 @@ Definition collective_transition_valid (kind : collective_stage_kind)
   | CollAllGather, DistSharded _ _, DistReplicated => True
   | CollAllToAll, DistSharded _ _, DistSharded _ _ => True
   | CollRingAttentionKV, DistSharded _ _, DistSharded _ _ => True
+  | CollBroadcast, DistReplicated, DistReplicated => True
+  | CollBroadcast, DistSharded _ _, DistReplicated => True
+  | CollBroadcast, DistPartialSum, DistReplicated => True
+  | CollReduce, DistPartialSum, DistReplicated => True
+  | CollReduce, DistReplicated, DistReplicated => True
+  | CollReduce, DistSharded _ _, DistReplicated => True
+  | CollScatter, DistReplicated, DistSharded _ _ => True
+  | CollGather, DistSharded _ _, DistReplicated => True
+  | CollP2PExchange, DistSharded _ _, DistSharded _ _ => True
+  | CollP2PExchange, DistReplicated, DistReplicated => True
   | _, _, _ => False
   end.
 
@@ -84,6 +99,16 @@ Definition collective_transition_validb (kind : collective_stage_kind)
   | CollAllGather, DistSharded _ _, DistReplicated => true
   | CollAllToAll, DistSharded _ _, DistSharded _ _ => true
   | CollRingAttentionKV, DistSharded _ _, DistSharded _ _ => true
+  | CollBroadcast, DistReplicated, DistReplicated => true
+  | CollBroadcast, DistSharded _ _, DistReplicated => true
+  | CollBroadcast, DistPartialSum, DistReplicated => true
+  | CollReduce, DistPartialSum, DistReplicated => true
+  | CollReduce, DistReplicated, DistReplicated => true
+  | CollReduce, DistSharded _ _, DistReplicated => true
+  | CollScatter, DistReplicated, DistSharded _ _ => true
+  | CollGather, DistSharded _ _, DistReplicated => true
+  | CollP2PExchange, DistSharded _ _, DistSharded _ _ => true
+  | CollP2PExchange, DistReplicated, DistReplicated => true
   | _, _, _ => false
   end.
 

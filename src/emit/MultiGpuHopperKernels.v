@@ -53,32 +53,29 @@ From Kcert.Analyses.collective Require Import
   MultiGpuProtocolChecker TwoShotAllReduceProtocol TilePipelinedProtocol
   TreeCollectiveProtocol MoEAllToAllProtocol CollectiveMultiPrecBounds.
 From Kcert.Emit Require Import
-  NormalizedPrinter GridBarrierPrinter MultiGpuCollectivePrinter MultiGpuKernelEmitter.
+  NormalizedPrinter GridBarrierPrinter MultiGpuCollectivePrinter CollectiveSyncAtoms MultiGpuKernelEmitter.
 Import ListNotations.
 Open Scope nat_scope.
 Open Scope string_scope.
 
 (** ** 0. Shared Hopper TMA / Packed-BF16 / Packed-FP16 MLIR Emission Helpers *)
 
-(** Exact Hopper TMA global async-proxy drain matching [h100_nvlink_sync_conformance]
-    ([ClauseTmaAsyncSys]): commits bulk async group, drains to 0, and orders
+(** Exact Hopper TMA global async-proxy drain via [MultiGpuCollectivePrinter] and
+    [CollectiveSyncAtoms]: commits bulk async group, drains to 0, and orders
     async-proxy global writes before generic/system release visibility. *)
 Definition kmgpu_hopper_tma_global_drain_asm : string :=
-  "cp.async.bulk.commit_group; cp.async.bulk.wait_group 0; fence.proxy.async.global;".
+  mgpu_tma_async_drain_asm.
 
 Definition kmgpu_emit_hopper_tma_global_drain (indent : string) : string :=
-  kmgpu_line indent
-    ("llvm.inline_asm has_side_effects """ ++ kmgpu_hopper_tma_global_drain_asm ++
-     """, ""~{memory}"" : () -> ()").
+  render_sync_atom_line indent (SaAsyncProxyFence true).
 
-(** Hopper shared-memory generic-to-async proxy fence before [wgmma.mma_async]. *)
+(** Hopper shared-memory generic-to-async proxy fence before [wgmma.mma_async]
+    via [MultiGpuCollectivePrinter] and [CollectiveSyncAtoms]. *)
 Definition kmgpu_hopper_smem_proxy_fence_asm : string :=
-  "fence.proxy.async.shared::cta;".
+  mgpu_tma_smem_proxy_fence_asm.
 
 Definition kmgpu_emit_hopper_smem_proxy_fence (indent : string) : string :=
-  kmgpu_line indent
-    ("llvm.inline_asm has_side_effects """ ++ kmgpu_hopper_smem_proxy_fence_asm ++
-     """, ""~{memory}"" : () -> ()").
+  render_sync_atom_line indent SaAsyncProxyFenceShared.
 
 (** Exact native IEEE RNE BF16 pair addition ([NormalizedBFloatPairAdd], zero [.ftz]). *)
 Definition kmgpu_bf16x2_add_asm : string :=
@@ -126,17 +123,29 @@ Definition hopper_tma_twoshot_allreduce_f32_gateb (W N blocks threads : nat) : b
   let kind := if Nat.eqb blocks 1 then SettleCta else SettleGrid in
   mgpu_protocol_ok ts_rank (twoshot_push_protocol_with_settle kind W (fun _ _ => 0)).
 
-(** Hopper [ClauseTmaAsyncSys] sync boundary for [W >= 3]:
+(** Hopper [ClauseTmaAsyncSys] sync boundary AST for [W >= 3]:
     async-proxy drain -> intra-GPU settle -> [.sys] release -> [.sys] acquire -> CTA bar.sync. *)
-Definition hopper_tma_emit_sync_gen (W blocks : nat) (tag ep_ssa : string) : string :=
-  kmgpu_emit_hopper_tma_global_drain "      " ++
-  twoshot_emit_sync_gen W blocks tag ep_ssa.
+Definition hopper_tma_sync_gen_stmts (W blocks : nat) (is_exit : bool) (tag ep_ssa : string)
+    : list mlir_stmt :=
+  MsSyncAtom (SaAsyncProxyFence true) :: twoshot_sync_gen_stmts W blocks is_exit tag ep_ssa.
 
-(** Hopper [ClauseTmaAsyncSys] sync boundary for [W = 2]:
+Definition hopper_tma_emit_sync_gen (W blocks : nat) (tag ep_ssa : string) : string :=
+  render_mlir_stmts (hopper_tma_sync_gen_stmts W blocks false tag ep_ssa).
+
+Definition hopper_tma_emit_exit_sync_gen (W blocks : nat) (tag ep_ssa : string) : string :=
+  render_mlir_stmts (hopper_tma_sync_gen_stmts W blocks true tag ep_ssa).
+
+(** Hopper [ClauseTmaAsyncSys] sync boundary AST for [W = 2]:
     async-proxy drain -> intra-GPU settle -> P2P [.sys] release -> local [.sys] acquire -> CTA bar.sync. *)
+Definition hopper_tma_sync_w2_stmts (blocks : nat) (is_exit : bool) (ep_ssa : string)
+    : list mlir_stmt :=
+  MsSyncAtom (SaAsyncProxyFence true) :: twoshot_sync_w2_stmts blocks is_exit ep_ssa.
+
 Definition hopper_tma_emit_sync_w2 (blocks : nat) (ep_ssa : string) : string :=
-  kmgpu_emit_hopper_tma_global_drain "      " ++
-  twoshot_emit_sync_w2 blocks ep_ssa.
+  render_mlir_stmts (hopper_tma_sync_w2_stmts blocks false ep_ssa).
+
+Definition hopper_tma_emit_exit_sync_w2 (blocks : nat) (ep_ssa : string) : string :=
+  render_mlir_stmts (hopper_tma_sync_w2_stmts blocks true ep_ssa).
 
 Definition hopper_tma_twoshot_allreduce_f32_print_module (W N blocks : nat) : string :=
   let n_s := kmgpu_nat N in
@@ -247,7 +256,7 @@ Definition hopper_tma_twoshot_allreduce_f32_print_module (W N blocks : nat) : st
       kmgpu_l8 "llvm.store %p1_ts, %p1_tpp {alignment = 16 : i64} : vector<4xf32>, !llvm.ptr<1>" ++
       kmgpu_l6 "}" ++
       kmgpu_l6 "// Sync 2 (ClauseTmaAsyncSys): TMA drain + completion/exit bracket (ep2)" ++
-      hopper_tma_emit_sync_w2 blocks "%ep2"
+      hopper_tma_emit_exit_sync_w2 blocks "%ep2"
     else
       kmgpu_preload_ptrs_off (2 * W) 0 W "%peer_bufs" "peer_stg" ++
       kmgpu_preload_ptrs_off (2 * W) W W "%peer_bufs" "peer_out" ++
@@ -259,7 +268,7 @@ Definition hopper_tma_twoshot_allreduce_f32_print_module (W N blocks : nat) : st
       kmgpu_l6 "// Phase 1 (Hopper): 100% local reduce + dual-write to %out and peers' %out (4x ILP)" ++
       twoshot_phase1_gen W shard_vec ++
       kmgpu_l6 "// Sync 2 (ClauseTmaAsyncSys): TMA drain + completion/exit bracket (ep2)" ++
-      hopper_tma_emit_sync_gen W blocks "s2" "%ep2" in
+      hopper_tma_emit_exit_sync_gen W blocks "s2" "%ep2" in
   kmgpu_wrap_module header (prologue ++ body).
 
 Definition hopper_tma_twoshot_allreduce_f32_labelled_text (W N blocks threads : nat)
@@ -445,7 +454,7 @@ Definition hopper_wgmma_gemm_reducescatter_bf16_print_module (W M N K : nat) : s
     kmgpu_l12 "%exit_t_off = arith.muli %t_i64, %c32_i64 : i64" ++
     kmgpu_l12 "%exit_sig_off = arith.addi %cExitSigBase_i64, %exit_t_off : i64" ++
     kmgpu_l12 "%self_exit_sig = llvm.getelementptr inbounds %self_sig_ptr[%exit_sig_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i32" ++
-    kmgpu_emit_sys_release "            " "%self_exit_sig" "%ep2" ++
+    kmgpu_emit_exit_release "            " "%self_exit_sig" "%ep2" ++
     kmgpu_l10 "}" ++
     kmgpu_l8 "}" in
   let exit_epilogue :=
@@ -463,7 +472,7 @@ Definition hopper_wgmma_gemm_reducescatter_bf16_print_module (W M N K : nat) : s
     kmgpu_l10 ("%eowner_sig_raw = memref.load %sig_bufs[%eowner_idx] : memref<" ++ w_s ++ "xi64>") ++
     kmgpu_l10 "%eowner_sig_ptr = llvm.inttoptr %eowner_sig_raw : i64 to !llvm.ptr<1>" ++
     kmgpu_l10 "%e_sig_ptr = llvm.getelementptr inbounds %eowner_sig_ptr[%e_sig_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i32" ++
-    kmgpu_emit_sys_acquire "          " "%e_sig_ptr" "%ep2" ++
+    kmgpu_emit_exit_acquire "          " "%e_sig_ptr" "%ep2" ++
     kmgpu_l8 "}" ++
     kmgpu_emit_cta_settle "        " ++
     kmgpu_l6 "}" in
@@ -844,7 +853,7 @@ Definition twoshot_allreduce_packed16_print_module
       kmgpu_l8 "llvm.store %p1_ts, %p1_tpp {alignment = 16 : i64} : vector<4xi32>, !llvm.ptr<1>" ++
       kmgpu_l6 "}" ++
       kmgpu_l6 "// Sync 2: Completion + Exit bracket combined (ep2)" ++
-      twoshot_emit_sync_w2 blocks "%ep2"
+      twoshot_emit_exit_sync_w2 blocks "%ep2"
     else
       kmgpu_preload_ptrs_off (2 * W) 0 W "%peer_bufs" "peer_stg" ++
       kmgpu_preload_ptrs_off (2 * W) W W "%peer_bufs" "peer_out" ++
@@ -856,7 +865,7 @@ Definition twoshot_allreduce_packed16_print_module
       kmgpu_l6 "// Phase 1 (packed 128-bit): local reduce + dual-write to %out and peers' %out" ++
       twoshot_packed16_phase1_gen is_bf16 W shard_vec ++
       kmgpu_l6 "// Sync 2: Completion + Exit bracket combined (ep2)" ++
-      twoshot_emit_sync_gen W blocks "s2" "%ep2" in
+      twoshot_emit_exit_sync_gen W blocks "s2" "%ep2" in
   kmgpu_wrap_module header (prologue ++ body).
 
 Definition twoshot_allreduce_bf16_labelled_text (W N blocks threads : nat)
@@ -1013,7 +1022,7 @@ Definition tree_allreduce_f32_print_module (W N blocks : nat) : string :=
     kmgpu_concat
       (map (fun s =>
          let ss := kmgpu_nat s in
-         kmgpu_emit_sys_acquire "        " ("%r" ++ ss ++ "_psig_ptr") "%ep_exit")
+         kmgpu_emit_exit_acquire "        " ("%r" ++ ss ++ "_psig_ptr") "%ep_exit")
        (seq 0 k)) ++
     kmgpu_l6 "}" ++
     kmgpu_emit_cta_settle "      " in
@@ -1114,7 +1123,7 @@ Definition moe_alltoall_f32_print_module (W max_tokens hidden_dim blocks : nat) 
     kmgpu_preload_ptrs W "%sig_bufs" "sig_ptr" in
   let exit_sync :=
     kmgpu_l6 "// Phase 2: Settle + .sys release + all-peer .sys acquire exit bracket (ep1)" ++
-    twoshot_emit_sync_gen W blocks "moe" "%ep1" in
+    twoshot_emit_exit_sync_gen W blocks "moe" "%ep1" in
   kmgpu_wrap_module header (prologue ++ push_all_experts ++ exit_sync).
 
 Definition moe_alltoall_f32_labelled_text (W max_tokens hidden_dim blocks threads : nat)
@@ -1123,6 +1132,72 @@ Definition moe_alltoall_f32_labelled_text (W max_tokens hidden_dim blocks thread
     (MgpuProtocolCertified, moe_alltoall_f32_print_module W max_tokens hidden_dim blocks)
   else
     (MgpuRejected, "").
+
+(** ** 5b. Sync-Manifest JSON Helpers for Translation Validation of Hopper/Phase-6 Kernels *)
+
+Definition hopper_tma_twoshot_allreduce_f32_sync_manifest_json (W blocks : nat) : string :=
+  let stmts :=
+    if Nat.eqb W 2 then
+      app (hopper_tma_sync_w2_stmts blocks false "%ep1")
+          (hopper_tma_sync_w2_stmts blocks true "%ep2")
+    else
+      app (hopper_tma_sync_gen_stmts W blocks false "s1" "%ep1")
+          (hopper_tma_sync_gen_stmts W blocks true "s2" "%ep2") in
+  sync_manifest_to_json (extract_sync_manifest stmts).
+
+Definition hopper_wgmma_gemm_reducescatter_bf16_sync_manifest_json (W : nat) : string :=
+  let push_branches :=
+    map (fun p =>
+      MsIf ("scf.if %own_eq_" ++ kmgpu_nat p)
+        [MsSyncAtom (SaAsyncProxyFence true);
+         MsSyncAtom (SaGpuSettle SettleCta);
+         MsIf "scf.if %is_tid0" [MsSyncAtom (SaSysRelease ("%psig_ch_" ++ kmgpu_nat p) "%ep1")] []]
+        [])
+      (seq 0 W) in
+  let owner_branch :=
+    MsIf "scf.if %is_owner"
+      [MsIf "scf.if %is_tid0"
+         (map (fun p => MsSyncAtom (SaSysAcquire ("%acq_ptr_" ++ kmgpu_nat p) "%ep1")) (seq 0 W))
+         [];
+       MsSyncAtom (SaGpuSettle SettleCta);
+       MsSyncAtom (SaGpuSettle SettleCta);
+       MsIf "scf.if %is_tid0" [MsSyncAtom (SaExitRelease "%self_exit_sig" "%ep2")] []]
+      [] in
+  let stmts :=
+    [MsFor "scf.for %t"
+       (app [MsFor "scf.for %ks" [MsSyncAtom SaAsyncProxyFenceShared]]
+            (app push_branches [owner_branch]));
+     MsFor "scf.for %et"
+       [MsIf "scf.if %edo_wait" [MsSyncAtom (SaExitAcquire "%e_sig_ptr" "%ep2")] [];
+        MsSyncAtom (SaGpuSettle SettleCta)]] in
+  sync_manifest_to_json (extract_sync_manifest stmts).
+
+Definition twoshot_allreduce_bf16_sync_manifest_json (W blocks : nat) : string :=
+  twoshot_allreduce_sync_manifest_json W blocks.
+
+Definition twoshot_allreduce_f16_sync_manifest_json (W blocks : nat) : string :=
+  twoshot_allreduce_sync_manifest_json W blocks.
+
+Definition tree_allreduce_f32_sync_manifest_json (W blocks : nat) : string :=
+  let sc := if Nat.eqb blocks 1 then SettleCta else SettleGrid in
+  let k := Nat.log2 W in
+  let round_stmts (s : nat) : list mlir_stmt :=
+    [MsIf "scf.if %is_tid0" [MsSyncAtom (SaSysAcquire ("%r" ++ kmgpu_nat s ++ "_psig_ptr") "%ep")] [];
+     MsSyncAtom (SaGpuSettle SettleCta);
+     MsSyncAtom (SaGpuSettle sc);
+     MsIf "scf.if %is_leader" [MsSyncAtom (SaSysRelease "%self_sig_ptr" "%ep")] []] in
+  let stmts :=
+    app [MsSyncAtom (SaGpuSettle sc);
+         MsIf "scf.if %is_leader" [MsSyncAtom (SaSysRelease "%self_sig_ptr" "%ep_init")] []]
+        (app (List.concat (map round_stmts (seq 0 k)))
+             [MsIf "scf.if %is_tid0"
+                (map (fun s => MsSyncAtom (SaExitAcquire ("%r" ++ kmgpu_nat s ++ "_psig_ptr") "%ep_exit"))
+                     (seq 0 k)) [];
+              MsSyncAtom (SaGpuSettle SettleCta)]) in
+  sync_manifest_to_json (extract_sync_manifest stmts).
+
+Definition moe_alltoall_f32_sync_manifest_json (W blocks : nat) : string :=
+  sync_manifest_to_json (extract_sync_manifest (twoshot_sync_gen_stmts W blocks true "moe" "%ep1")).
 
 (** ** 6. Protocol Soundness Theorems (Zero Custom Axioms, Closed Under Global Context) *)
 

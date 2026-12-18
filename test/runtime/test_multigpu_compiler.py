@@ -1,0 +1,1045 @@
+"""Unit and live 2x A100 NV12 tests for KCert's multi-GPU compiler & distributed runtime.
+
+Covers:
+1. ``kcert.multigpu_intake``: AST classification, strict Path A fusion preconditions
+   (positive #16 Gemm+RS, positive dim=0 AllGather+Gemm, negative #12 dim=1 refusal,
+   negative #11 transposed refusal, #45 ReduceScatter+RMSNorm ``inv_w_scale``),
+   and optional full-corpus dry-run via ``KCERT_PKB_REFERENCE_DIR``.
+2. ``kcert.multigpu_session``: ``ShardedSession.from_pipeline`` -> ``verify_and_fuse()``
+   -> ``compile()`` -> ``receipt()`` provenance accounting & Path B linkage.
+3. ``kcert.distributed``: Live 2-process (1-GPU-per-process) 2x A100 NV12 tests for
+   ``patch_torch_distributed()`` across ``all_reduce`` (f32/bf16/f16/N=1),
+   ``all_gather_into_tensor`` (f32/bf16), ``all_to_all_single`` (variable & 0-size
+   splits), ``broadcast``/``scatter``/``gather``/``reduce``, ``reduce_scatter_tensor``,
+   fused #16 ``gemm_reduce_scatter_tf32``, ``ws == 1`` subgroup no-op, ``N == 0``
+   empty tensor no-op, ``async_op=True``, and ``distributed.nn.functional`` autograd.
+"""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import socket
+import sys
+from typing import Any
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from kcert.distributed import (
+    KCertDistributedBackend,
+    default_multigpu_core_path,
+    patch_torch_distributed,
+)
+from kcert.multigpu_intake import (
+    analyze_source,
+    classify_directory,
+)
+from kcert.multigpu_session import (
+    RECEIPT_SCHEMA,
+    ShardedSession,
+)
+from runtime.backend.multigpu_build import verify_multigpu_receipt
+from runtime.launch.multigpu import load_cuda_driver, query_device_count
+
+MULTIGPU_CORE = default_multigpu_core_path()
+
+
+def _require_cuda_gpus(min_gpus: int = 2) -> None:
+    try:
+        cuda = load_cuda_driver()
+        count = query_device_count(cuda)
+    except (OSError, RuntimeError) as exc:
+        pytest.skip(f"CUDA driver unavailable: {exc}")
+    if count < min_gpus:
+        pytest.skip(f"Need >= {min_gpus} GPUs for live multi-GPU test, found {count}")
+
+
+def _find_free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+# ---------------------------------------------------------------------------
+# 1. Unit tests: kcert/multigpu_intake.py
+# ---------------------------------------------------------------------------
+
+
+def test_intake_positive_gemm_reducescatter_fusion():
+    src = """
+import torch
+import torch.distributed as dist
+
+@torch.no_grad()
+def solution(A_local: torch.Tensor, B_local: torch.Tensor) -> torch.Tensor:
+    world_size = dist.get_world_size()
+    M, _ = A_local.shape
+    _, N = B_local.shape
+    C_partial = torch.matmul(A_local.contiguous(), B_local.contiguous())
+    C_local = torch.empty((M // world_size, N), dtype=C_partial.dtype, device=C_partial.device)
+    dist.reduce_scatter_tensor(C_local, C_partial, op=dist.ReduceOp.SUM)
+    return C_local
+"""
+    prog = analyze_source(src, name="gemm_reducescatter.py")
+    assert prog.classification == "path_a_fused"
+    assert len(prog.fusions) == 1
+    assert prog.fusions[0].kind == "FsFusedGemmRS"
+    assert prog.fusions[0].params["reduce_op"] == "SUM"
+    assert prog.fusion_refusals == ()
+
+
+def test_intake_negative_allgather_gemm_dim1_refusal():
+    src = """
+import torch
+import torch.distributed as dist
+
+@torch.no_grad()
+def solution(A_local: torch.Tensor, B: torch.Tensor) -> torch.Tensor:
+    world_size = dist.get_world_size()
+    A_gathered = [torch.empty_like(A_local) for _ in range(world_size)]
+    dist.all_gather(A_gathered, A_local)
+    A_global = torch.cat(A_gathered, dim=1)
+    return torch.matmul(A_global, B)
+"""
+    prog = analyze_source(src, name="allgather_gemm_dim1.py")
+    assert prog.classification == "path_a_collective"
+    assert prog.fusions == ()
+    assert len(prog.fusion_refusals) == 1
+    assert prog.fusion_refusals[0].candidate_kind == "FsFusedAllGatherGemm"
+    assert "dim=1" in prog.fusion_refusals[0].reason
+
+
+def test_intake_positive_allgather_gemm_dim0_and_transposed_refusal():
+    pos_src = """
+import torch
+import torch.distributed as dist
+
+def solution(A_shard: torch.Tensor, B: torch.Tensor) -> torch.Tensor:
+    world_size = dist.get_world_size()
+    shards = [torch.empty_like(A_shard) for _ in range(world_size)]
+    dist.all_gather(shards, A_shard)
+    A_full = torch.cat(shards, dim=0)
+    return torch.matmul(A_full, B)
+"""
+    pos_prog = analyze_source(pos_src, name="allgather_gemm_dim0.py")
+    assert pos_prog.classification == "path_a_fused"
+    assert len(pos_prog.fusions) == 1
+    assert pos_prog.fusions[0].kind == "FsFusedAllGatherGemm"
+    assert pos_prog.fusions[0].params["cat_dim"] == 0
+
+    neg_transposed = """
+import torch
+import torch.distributed as dist
+
+def solution(A_local: torch.Tensor, B: torch.Tensor) -> torch.Tensor:
+    world_size = dist.get_world_size()
+    M, K_local = A_local.shape
+    A_local_t = A_local.transpose(0, 1).contiguous()
+    A_t_buf = A_local_t.new_empty((world_size, K_local, M))
+    dist.all_gather_into_tensor(A_t_buf, A_local_t)
+    A_global_t = A_t_buf.reshape(world_size * K_local, M)
+    C_t = torch.matmul(B.transpose(0, 1), A_global_t)
+    return C_t.transpose(0, 1)
+"""
+    neg_prog = analyze_source(neg_transposed, name="allgather_gemm_AT.py")
+    assert neg_prog.fusions == ()
+    assert any(r.candidate_kind == "FsFusedAllGatherGemm" for r in neg_prog.fusion_refusals)
+
+
+def test_intake_reducescatter_rmsnorm_inv_w_scale_and_no_scale():
+    src_scaled = """
+import torch
+import torch.distributed as dist
+
+def solution(rs_input_1d: torch.Tensor, gamma: torch.Tensor, eps: float) -> torch.Tensor:
+    world_size = dist.get_world_size()
+    chunk = rs_input_1d.numel() // world_size
+    hidden = gamma.numel()
+    rows = chunk // hidden
+    out_flat = torch.empty(chunk, dtype=rs_input_1d.dtype, device=rs_input_1d.device)
+    dist.reduce_scatter_tensor(out_flat, rs_input_1d.contiguous(), op=dist.ReduceOp.SUM)
+    out_flat.div_(world_size)
+    x = out_flat.view(rows, hidden).float()
+    rms = torch.rsqrt(x.pow(2).mean(dim=-1, keepdim=True).add(eps))
+    return (x * rms * gamma.float()).to(dtype=rs_input_1d.dtype)
+"""
+    p_scaled = analyze_source(src_scaled, name="rs_rmsnorm_scaled.py")
+    assert p_scaled.classification == "path_a_fused"
+    assert len(p_scaled.fusions) == 1
+    assert p_scaled.fusions[0].kind == "FsFusedReduceScatterRMSNorm"
+    assert p_scaled.fusions[0].params["inv_w_scale"] is True
+
+    src_unscaled = src_scaled.replace("    out_flat.div_(world_size)\n", "")
+    p_unscaled = analyze_source(src_unscaled, name="rs_rmsnorm_unscaled.py")
+    assert p_unscaled.classification == "path_a_fused"
+    assert p_unscaled.fusions[0].kind == "FsFusedReduceScatterRMSNorm"
+    assert p_unscaled.fusions[0].params["inv_w_scale"] is False
+
+
+def test_intake_gemm_allreduce_rmsnorm_fusion():
+    src = """
+import torch
+import torch.distributed as dist
+
+def solution(A: torch.Tensor, B: torch.Tensor, gamma: torch.Tensor, eps: float) -> torch.Tensor:
+    C = torch.matmul(A, B)
+    dist.all_reduce(C, op=dist.ReduceOp.SUM)
+    rms = torch.rsqrt(C.pow(2).mean(dim=-1, keepdim=True) + eps)
+    return C * rms * gamma
+"""
+    prog = analyze_source(src, name="gemm_ar_rmsnorm.py")
+    assert prog.classification == "path_a_fused"
+    assert len(prog.fusions) == 1
+    assert prog.fusions[0].kind == "FsFusedGemmAllReduceRMSNorm"
+
+
+def test_intake_m6_refusals_inv_w_inplace_bmm_and_no_dup_stages():
+    # 1. FsFusedGemmAllReduceRMSNorm MUST refuse inv_w_scale (div_(world_size))
+    src_ar_invw = """
+import torch
+import torch.distributed as dist
+
+def solution(A: torch.Tensor, B: torch.Tensor, gamma: torch.Tensor, eps: float) -> torch.Tensor:
+    world_size = dist.get_world_size()
+    C = torch.matmul(A, B)
+    dist.all_reduce(C, op=dist.ReduceOp.SUM)
+    C.div_(world_size)
+    rms = torch.rsqrt(C.pow(2).mean(dim=-1, keepdim=True) + eps)
+    return C * rms * gamma
+"""
+    p_ar_invw = analyze_source(src_ar_invw, name="gemm_ar_invw_rmsnorm.py")
+    assert p_ar_invw.fusions == ()
+    assert p_ar_invw.classification == "path_a_collective"
+    assert any(
+        r.candidate_kind == "FsFusedGemmAllReduceRMSNorm" and "inv_w_scale" in r.reason
+        for r in p_ar_invw.fusion_refusals
+    )
+
+    # 2. Intervening in-place mutation C.add_(bias) between matmul and reduce_scatter MUST refuse fusion
+    src_inplace = """
+import torch
+import torch.distributed as dist
+
+def solution(A: torch.Tensor, B: torch.Tensor, bias: torch.Tensor) -> torch.Tensor:
+    world_size = dist.get_world_size()
+    C = torch.matmul(A, B)
+    C.add_(bias)
+    out = torch.empty((C.shape[0] // world_size, C.shape[1]), dtype=C.dtype, device=C.device)
+    dist.reduce_scatter_tensor(out, C, op=dist.ReduceOp.SUM)
+    return out
+"""
+    p_inplace = analyze_source(src_inplace, name="gemm_add_rs.py")
+    assert p_inplace.fusions == ()
+    assert p_inplace.classification == "path_a_collective"
+    assert any(
+        r.candidate_kind == "FsFusedGemmRS" and "add_" in r.reason
+        for r in p_inplace.fusion_refusals
+    )
+
+    # 3. 3D torch.bmm MUST NOT match 2D FsFusedGemmRS
+    src_bmm = """
+import torch
+import torch.distributed as dist
+
+def solution(A: torch.Tensor, B: torch.Tensor) -> torch.Tensor:
+    world_size = dist.get_world_size()
+    C = torch.bmm(A, B)
+    out = torch.empty((C.shape[0] // world_size, C.shape[1], C.shape[2]), dtype=C.dtype, device=C.device)
+    dist.reduce_scatter_tensor(out, C, op=dist.ReduceOp.SUM)
+    return out
+"""
+    p_bmm = analyze_source(src_bmm, name="bmm_rs.py")
+    assert p_bmm.fusions == ()
+    assert p_bmm.classification == "path_a_collective"
+
+    # 4. Dynamic loop containing fusable pattern MUST classify as path_b_dynamic_collective
+    #    with NO duplicate fused stage in prog.stages
+    src_loop = """
+import torch
+import torch.distributed as dist
+
+def solution(A: torch.Tensor, B: torch.Tensor) -> torch.Tensor:
+    world_size = dist.get_world_size()
+    for _ in range(2):
+        C = torch.matmul(A, B)
+        out = torch.empty((C.shape[0] // world_size, C.shape[1]), dtype=C.dtype, device=C.device)
+        dist.reduce_scatter_tensor(out, C, op=dist.ReduceOp.SUM)
+    return out
+"""
+    p_loop = analyze_source(src_loop, name="loop_gemm_rs.py")
+    assert p_loop.classification == "path_b_dynamic_collective"
+    assert all(s.kind != "fused" for s in p_loop.stages)
+    assert len(p_loop.stages) == 1
+
+
+def test_c5_sharded_session_from_source_fuses_pkb16_via_rocq():
+    if not MULTIGPU_CORE.is_file():
+        pytest.skip(f"multigpu_core not found at {MULTIGPU_CORE}")
+    pkb_16_source = """
+import torch
+import torch.distributed as dist
+
+@torch.no_grad()
+def solution(A_local: torch.Tensor, B_local: torch.Tensor) -> torch.Tensor:
+    world_size = dist.get_world_size()
+    M, _ = A_local.shape
+    _, N = B_local.shape
+    C_partial = torch.matmul(A_local.contiguous(), B_local.contiguous())
+    C_local = torch.empty((M // world_size, N), dtype=C_partial.dtype, device=C_partial.device)
+    dist.reduce_scatter_tensor(C_local, C_partial, op=dist.ReduceOp.SUM)
+    return C_local
+"""
+    sess = ShardedSession.from_source(
+        pkb_16_source,
+        name="16_gemm_reducescatter.py",
+        target="a100@v0",
+        world_size=2,
+    )
+    plan = sess.verify_and_fuse()
+    assert plan.verified_by == "multigpu_core:compile-pipeline"
+    assert len(plan.fused_stages) == 1
+    assert plan.fused_stages[0].op == "FsFusedGemmRS"
+    assert plan.unfused_stages == ()
+
+
+def test_intake_dynamic_path_b_and_host_object_classification():
+    p2p_src = """
+import torch
+import torch.distributed as dist
+
+def solution(x: torch.Tensor, group=None):
+    for step in range(4):
+        ops = [dist.P2POp(dist.isend, x, 1, group=group)]
+        reqs = dist.batch_isend_irecv(ops)
+        for r in reqs:
+            r.wait()
+    return x
+"""
+    p2p = analyze_source(p2p_src, name="ring_p2p.py")
+    assert p2p.classification == "path_b_dynamic_collective"
+    assert p2p.uses_p2p is True
+    assert "collective_in_loop" in p2p.dynamic_reasons
+    assert "p2p_isend_irecv" in p2p.dynamic_reasons
+
+    nn_src = """
+import torch
+import torch.distributed.nn.functional as distF
+
+def solution(x: torch.Tensor):
+    return distF.all_reduce(x)
+"""
+    nn_prog = analyze_source(nn_src, name="nn_func.py")
+    assert nn_prog.classification == "path_b_dynamic_collective"
+    assert nn_prog.uses_nn_functional is True
+    assert nn_prog.uses_autograd is True
+
+    host_obj_src = """
+import torch
+import torch.distributed as dist
+
+def solution(x: torch.Tensor):
+    objs = [None, None]
+    dist.all_gather_object(objs, int(x.numel()))
+    dist.all_reduce(x)
+    return x
+"""
+    ho_prog = analyze_source(host_obj_src, name="host_obj.py")
+    assert ho_prog.classification == "host_object_or_unsupported"
+    assert len(ho_prog.host_object_calls) == 1
+    assert ho_prog.host_object_calls[0].startswith("all_gather_object@L")
+
+
+def test_intake_optional_pkb_corpus_zero_crashes():
+    ref_dir = os.environ.get("KCERT_PKB_REFERENCE_DIR")
+    if not ref_dir or not Path(ref_dir).is_dir():
+        pytest.skip("Set KCERT_PKB_REFERENCE_DIR to run full PKB corpus intake dry-run")
+    summary = classify_directory(ref_dir)
+    assert summary["total"] == 87
+    by_name = {p.name: p for p in summary["programs"]}
+    assert by_name["16_gemm_reducescatter.py"].classification == "path_a_fused"
+    assert by_name["16_gemm_reducescatter.py"].fusions[0].kind == "FsFusedGemmRS"
+    assert by_name["45_reducescatter_fused_rmsnorm.py"].classification == "path_a_fused"
+    assert by_name["45_reducescatter_fused_rmsnorm.py"].fusions[0].params["inv_w_scale"] is True
+    assert by_name["12_allgather_gemm.py"].fusions == ()
+    assert any(r.candidate_kind == "FsFusedAllGatherGemm" for r in by_name["12_allgather_gemm.py"].fusion_refusals)
+
+
+# ---------------------------------------------------------------------------
+# 2. Unit tests: kcert/multigpu_session.py (ShardedSession & Receipts)
+# ---------------------------------------------------------------------------
+
+
+def test_sharded_session_verify_fuse_compile_and_receipt(tmp_path: Path):
+    if not MULTIGPU_CORE.is_file():
+        pytest.skip(f"multigpu_core not found at {MULTIGPU_CORE}")
+
+    # Case A: Fusable Gemm + ReduceScatter pipeline
+    spec_fused = {
+        "name": "tp_gemm_rs_pipeline",
+        "stages": [
+            {"id": "s0_mm", "kind": "compute", "op": "matmul", "params": {"M": 256, "N": 256, "K": 128, "BM": 64, "BN": 64, "blocks": 16}},
+            {"id": "s1_rs", "kind": "collective", "op": "reduce_scatter_tensor", "params": {"reduce_op": "SUM"}},
+        ],
+    }
+    sess = ShardedSession.from_pipeline(spec_fused, target="a100@v0", world_size=2, cache_dir=tmp_path / "cache")
+    plan = sess.verify_and_fuse()
+    assert len(plan.fused_stages) == 1
+    assert plan.fused_stages[0].op == "FsFusedGemmRS"
+    assert plan.unfused_stages == ()
+
+    compiled = sess.compile(destination=tmp_path / "build_fused", disassemble=True)
+    assert len(compiled) == 1
+    assert compiled[0].assurance_level == "fused_certified"
+    assert compiled[0].protocol_verified is True
+    assert compiled[0].sass_has_sys_ops is True
+    assert compiled[0].cubin_sha256 is not None and len(compiled[0].cubin_sha256) == 64
+
+    rec = sess.receipt()
+    assert rec["schema"] == RECEIPT_SCHEMA
+    assert rec["overall_assurance"] == "fully_certified"
+    assert len(rec["receipt_sha256"]) == 64
+
+    # Case B: Non-fusable AllGather(cat_dim=1) + Matmul -> explicit refusal + hybrid receipt
+    spec_refused = {
+        "name": "refused_dim1_ag_gemm",
+        "stages": [
+            {"id": "s0_ag", "kind": "collective", "op": "all_gather", "params": {"cat_dim": 1, "N": 1024, "blocks": 4, "threads": 128}},
+            {"id": "s1_mm", "kind": "compute", "op": "matmul", "params": {}},
+        ],
+    }
+    sess_b = ShardedSession.from_pipeline(spec_refused, target="a100@v0", world_size=2)
+    plan_b = sess_b.verify_and_fuse()
+    assert plan_b.fused_stages == ()
+    assert len(plan_b.fusion_refusals) == 1
+    assert "cat_dim=1" in plan_b.fusion_refusals[0]["reason"]
+
+    compiled_b = sess_b.compile(destination=tmp_path / "build_refused", disassemble=False)
+    assert [c.assurance_level for c in compiled_b] == ["collective_certified", "external_compute"]
+    rec_b = sess_b.receipt()
+    assert rec_b["overall_assurance"] == "hybrid_certified"
+    assert rec_b["assurance_counts"] == {"collective_certified": 1, "external_compute": 1}
+
+
+# ---------------------------------------------------------------------------
+# 3. Live 2x A100 NV12 multi-process workers for kcert/distributed.py
+# ---------------------------------------------------------------------------
+
+
+def _worker_all_reduce_16x(rank: int, world_size: int, port: int, cache_dir: str) -> None:
+    import torch
+    import torch.distributed as dist
+
+    os.environ["MASTER_ADDR"] = "127.0.0.1"
+    os.environ["MASTER_PORT"] = str(port)
+    dist.init_process_group(backend="gloo", rank=rank, world_size=world_size)
+    try:
+        torch.cuda.set_device(rank)
+        dev = torch.device(f"cuda:{rank}")
+        with patch_torch_distributed(cache_dir=cache_dir) as backend:
+            # 16 back-to-back FP32 all_reduce calls (zero host sync in loop!)
+            n_f32 = 4096
+            f32_tensors = []
+            for k in range(16):
+                gen = torch.Generator(device="cpu").manual_seed(1000 + 37 * k + 11 * rank)
+                t = (torch.randn((n_f32,), generator=gen, dtype=torch.float32) * 2.0).to(dev)
+                dist.all_reduce(t, op=dist.ReduceOp.SUM)
+                f32_tensors.append(t)
+
+            # 16 back-to-back BF16 all_reduce calls
+            n_bf16 = 4096
+            bf16_tensors = []
+            for k in range(16):
+                gen = torch.Generator(device="cpu").manual_seed(2000 + 41 * k + 13 * rank)
+                t = (torch.randn((n_bf16,), generator=gen, dtype=torch.bfloat16)).to(dev)
+                dist.all_reduce(t, op=dist.ReduceOp.SUM)
+                bf16_tensors.append(t)
+
+            # 16 back-to-back FP16 all_reduce calls
+            n_f16 = 4096
+            f16_tensors = []
+            for k in range(16):
+                gen = torch.Generator(device="cpu").manual_seed(3000 + 43 * k + 17 * rank)
+                t = (torch.randn((n_f16,), generator=gen, dtype=torch.float16)).to(dev)
+                dist.all_reduce(t, op=dist.ReduceOp.SUM)
+                f16_tensors.append(t)
+
+            # Edge cases: N = 1 scalar & N = 7 unaligned FP32
+            scalar = torch.tensor([float(rank + 3)], dtype=torch.float32, device=dev)
+            dist.all_reduce(scalar, op=dist.ReduceOp.SUM)
+
+            odd = torch.arange(7, dtype=torch.float32, device=dev) + float(rank * 10)
+            dist.all_reduce(odd, op=dist.ReduceOp.SUM)
+
+            torch.cuda.synchronize(rank)
+
+            # Verify FP32 bit-exactness across all 16 calls
+            for k in range(16):
+                g0 = torch.Generator(device="cpu").manual_seed(1000 + 37 * k)
+                g1 = torch.Generator(device="cpu").manual_seed(1000 + 37 * k + 11)
+                ref = (torch.randn((n_f32,), generator=g0) * 2.0) + (torch.randn((n_f32,), generator=g1) * 2.0)
+                assert torch.equal(f32_tensors[k].cpu().view(torch.int32), ref.view(torch.int32)), (
+                    f"rank {rank} f32 step {k} mismatch"
+                )
+
+            # Verify BF16 accuracy
+            for k in range(16):
+                g0 = torch.Generator(device="cpu").manual_seed(2000 + 41 * k)
+                g1 = torch.Generator(device="cpu").manual_seed(2000 + 41 * k + 13)
+                ref = (torch.randn((n_bf16,), generator=g0, dtype=torch.bfloat16).float()
+                       + torch.randn((n_bf16,), generator=g1, dtype=torch.bfloat16).float())
+                err = (bf16_tensors[k].cpu().float() - ref).abs().max().item()
+                assert err <= 0.05, f"rank {rank} bf16 step {k} err={err}"
+
+            # Verify FP16 accuracy
+            for k in range(16):
+                g0 = torch.Generator(device="cpu").manual_seed(3000 + 43 * k)
+                g1 = torch.Generator(device="cpu").manual_seed(3000 + 43 * k + 17)
+                ref = (torch.randn((n_f16,), generator=g0, dtype=torch.float16).float()
+                       + torch.randn((n_f16,), generator=g1, dtype=torch.float16).float())
+                err = (f16_tensors[k].cpu().float() - ref).abs().max().item()
+                assert err <= 0.02, f"rank {rank} f16 step {k} err={err}"
+
+            assert float(scalar.cpu().item()) == 7.0
+            expected_odd = torch.arange(7, dtype=torch.float32) * 2.0 + 10.0
+            assert torch.equal(odd.cpu(), expected_odd)
+
+            stats = backend.stats()
+            assert stats["nccl_fallback_calls"] == 0, f"Unexpected fallback: {stats}"
+            assert stats["kcert_certified_calls"] == 50, f"Unexpected stats: {stats}"
+            # M2: f16 sum reduction provenance explicitly records fp16_sum_precondition_max_abs
+            f16_cks = [
+                ck for ck in stats["compiled_kernels"]
+                if "f16" in ck["kernel_args"] or "twoshot_allreduce_f16" in ck["kernel_args"]
+            ]
+            assert f16_cks, f"Expected compiled f16 kernel entry in {stats['compiled_kernels']}"
+            assert all(ck.get("fp16_sum_precondition_max_abs") == backend.fp16_max_abs_sum for ck in f16_cks)
+    finally:
+        dist.destroy_process_group()
+
+
+def test_live_2x_a100_distributed_all_reduce_16x_f32_bf16_f16(tmp_path: Path):
+    _require_cuda_gpus(2)
+    if not MULTIGPU_CORE.is_file():
+        pytest.skip(f"multigpu_core not found at {MULTIGPU_CORE}")
+    import torch.multiprocessing as mp
+
+    port = _find_free_port()
+    mp.spawn(
+        _worker_all_reduce_16x,
+        args=(2, port, str(tmp_path / "cache")),
+        nprocs=2,
+        join=True,
+    )
+
+
+def _worker_all_gather_16x(rank: int, world_size: int, port: int, cache_dir: str) -> None:
+    import torch
+    import torch.distributed as dist
+
+    os.environ["MASTER_ADDR"] = "127.0.0.1"
+    os.environ["MASTER_PORT"] = str(port)
+    dist.init_process_group(backend="gloo", rank=rank, world_size=world_size)
+    try:
+        torch.cuda.set_device(rank)
+        dev = torch.device(f"cuda:{rank}")
+        with patch_torch_distributed(cache_dir=cache_dir) as backend:
+            shard_n = 2048
+            f32_outs = []
+            for k in range(16):
+                gen = torch.Generator(device="cpu").manual_seed(4000 + 29 * k + 7 * rank)
+                inp = torch.randn((shard_n,), generator=gen, dtype=torch.float32).to(dev)
+                out = torch.empty((world_size, shard_n), dtype=torch.float32, device=dev)
+                dist.all_gather_into_tensor(out, inp)
+                f32_outs.append(out)
+
+            bf16_outs = []
+            for k in range(16):
+                gen = torch.Generator(device="cpu").manual_seed(5000 + 31 * k + 19 * rank)
+                inp = torch.randn((shard_n,), generator=gen, dtype=torch.bfloat16).to(dev)
+                out = torch.empty((world_size, shard_n), dtype=torch.bfloat16, device=dev)
+                dist.all_gather_into_tensor(out, inp)
+                bf16_outs.append(out)
+
+            # List-form dist.all_gather with odd unaligned size (3 int32s = 12 bytes)
+            odd_in = torch.tensor([rank * 100 + 1, rank * 100 + 2, rank * 100 + 3], dtype=torch.int32, device=dev)
+            odd_list = [torch.empty_like(odd_in) for _ in range(world_size)]
+            dist.all_gather(odd_list, odd_in)
+
+            torch.cuda.synchronize(rank)
+
+            for k in range(16):
+                g0 = torch.Generator(device="cpu").manual_seed(4000 + 29 * k)
+                g1 = torch.Generator(device="cpu").manual_seed(4000 + 29 * k + 7)
+                ref = torch.stack([torch.randn((shard_n,), generator=g0), torch.randn((shard_n,), generator=g1)], dim=0)
+                assert torch.equal(f32_outs[k].cpu().view(torch.int32), ref.view(torch.int32))
+
+            for k in range(16):
+                g0 = torch.Generator(device="cpu").manual_seed(5000 + 31 * k)
+                g1 = torch.Generator(device="cpu").manual_seed(5000 + 31 * k + 19)
+                ref = torch.stack([
+                    torch.randn((shard_n,), generator=g0, dtype=torch.bfloat16),
+                    torch.randn((shard_n,), generator=g1, dtype=torch.bfloat16),
+                ], dim=0)
+                assert torch.equal(bf16_outs[k].cpu().view(torch.int16), ref.view(torch.int16))
+
+            assert odd_list[0].cpu().tolist() == [1, 2, 3]
+            assert odd_list[1].cpu().tolist() == [101, 102, 103]
+
+            stats = backend.stats()
+            assert stats["nccl_fallback_calls"] == 0, f"Unexpected fallback: {stats}"
+            assert stats["kcert_certified_calls"] == 33, f"Unexpected stats: {stats}"
+    finally:
+        dist.destroy_process_group()
+
+
+def test_live_2x_a100_distributed_all_gather_16x_f32_bf16(tmp_path: Path):
+    _require_cuda_gpus(2)
+    if not MULTIGPU_CORE.is_file():
+        pytest.skip(f"multigpu_core not found at {MULTIGPU_CORE}")
+    import torch.multiprocessing as mp
+
+    port = _find_free_port()
+    mp.spawn(
+        _worker_all_gather_16x,
+        args=(2, port, str(tmp_path / "cache")),
+        nprocs=2,
+        join=True,
+    )
+
+
+def _worker_alltoall_and_collectives(rank: int, world_size: int, port: int, cache_dir: str) -> None:
+    import torch
+    import torch.distributed as dist
+
+    os.environ["MASTER_ADDR"] = "127.0.0.1"
+    os.environ["MASTER_PORT"] = str(port)
+    dist.init_process_group(backend="gloo", rank=rank, world_size=world_size)
+    try:
+        torch.cuda.set_device(rank)
+        dev = torch.device(f"cuda:{rank}")
+        with patch_torch_distributed(cache_dir=cache_dir) as backend:
+            # 1. Variable split_sizes including a 0-size split (16B-aligned rows: hidden=8 f32 = 32B)
+            # Rank 0 sends [3 rows to r0, 0 rows to r1]; Rank 1 sends [1 row to r0, 2 rows to r1]
+            # So Rank 0 receives [3 from r0, 1 from r1] (4 rows); Rank 1 receives [0 from r0, 2 from r1] (2 rows)
+            hidden = 8
+            if rank == 0:
+                in_splits = [3, 0]
+                out_splits = [3, 1]
+                inp = torch.arange(3 * hidden, dtype=torch.float32, device=dev).view(3, hidden) + 10.0
+                out = torch.empty((4, hidden), dtype=torch.float32, device=dev)
+            else:
+                in_splits = [1, 2]
+                out_splits = [0, 2]
+                inp = torch.arange(3 * hidden, dtype=torch.float32, device=dev).view(3, hidden) + 200.0
+                out = torch.empty((2, hidden), dtype=torch.float32, device=dev)
+
+            dist.all_to_all_single(out, inp, output_split_sizes=out_splits, input_split_sizes=in_splits)
+
+            # 2. Unaligned variable split_sizes (1 f32 = 4B per row, with a 0-size split)
+            if rank == 0:
+                u_in = torch.tensor([1.0, 2.0, 3.0], dtype=torch.float32, device=dev)
+                u_out = torch.empty((2,), dtype=torch.float32, device=dev)
+                dist.all_to_all_single(u_out, u_in, output_split_sizes=[2, 0], input_split_sizes=[2, 1])
+            else:
+                u_in = torch.tensor([99.0], dtype=torch.float32, device=dev)
+                u_out = torch.empty((2,), dtype=torch.float32, device=dev)
+                dist.all_to_all_single(u_out, u_in, output_split_sizes=[1, 1], input_split_sizes=[0, 1])
+
+            # 3. Broadcast from src=1
+            bcast_t = torch.full((64,), 77.5 if rank == 1 else -1.0, dtype=torch.float32, device=dev)
+            dist.broadcast(bcast_t, src=1)
+
+            # 4. Scatter from src=0
+            sc_out = torch.empty((32,), dtype=torch.float32, device=dev)
+            sc_list = (
+                [torch.full((32,), 11.0, device=dev), torch.full((32,), 22.0, device=dev)]
+                if rank == 0
+                else None
+            )
+            dist.scatter(sc_out, scatter_list=sc_list, src=0)
+
+            # 5. Gather to dst=1
+            g_in = torch.full((32,), float(rank + 5), dtype=torch.float32, device=dev)
+            g_list = [torch.empty((32,), dtype=torch.float32, device=dev) for _ in range(world_size)] if rank == 1 else None
+            dist.gather(g_in, gather_list=g_list, dst=1)
+
+            # 6. Reduce to dst=0
+            red_t = torch.full((64,), float(rank + 2), dtype=torch.float32, device=dev)
+            dist.reduce(red_t, dst=0, op=dist.ReduceOp.SUM)
+
+            torch.cuda.synchronize(rank)
+
+            # Check variable all_to_all_single (aligned + 0 split)
+            if rank == 0:
+                exp_r0 = torch.cat([
+                    torch.arange(3 * hidden, dtype=torch.float32).view(3, hidden) + 10.0,
+                    torch.arange(1 * hidden, dtype=torch.float32).view(1, hidden) + 200.0,
+                ], dim=0)
+                assert torch.equal(out.cpu(), exp_r0)
+                assert u_out.cpu().tolist() == [1.0, 2.0]
+            else:
+                exp_r1 = torch.arange(1 * hidden, 3 * hidden, dtype=torch.float32).view(2, hidden) + 200.0
+                assert torch.equal(out.cpu(), exp_r1)
+                assert u_out.cpu().tolist() == [3.0, 99.0]
+
+            assert torch.all(bcast_t.cpu() == 77.5).item()
+            assert torch.all(sc_out.cpu() == (11.0 if rank == 0 else 22.0)).item()
+            if rank == 1:
+                assert torch.all(g_list[0].cpu() == 5.0).item()
+                assert torch.all(g_list[1].cpu() == 6.0).item()
+            if rank == 0:
+                assert torch.all(red_t.cpu() == 5.0).item()
+
+            stats = backend.stats()
+            assert stats["nccl_fallback_calls"] == 0, f"Unexpected fallback: {stats}"
+            assert stats["kcert_certified_calls"] == 6, f"Unexpected stats: {stats}"
+    finally:
+        dist.destroy_process_group()
+
+
+def test_live_2x_a100_distributed_all_to_all_single_variable_splits(tmp_path: Path):
+    _require_cuda_gpus(2)
+    if not MULTIGPU_CORE.is_file():
+        pytest.skip(f"multigpu_core not found at {MULTIGPU_CORE}")
+    import torch.multiprocessing as mp
+
+    port = _find_free_port()
+    mp.spawn(
+        _worker_alltoall_and_collectives,
+        args=(2, port, str(tmp_path / "cache")),
+        nprocs=2,
+        join=True,
+    )
+
+
+def _worker_reduce_scatter_and_fused_16(rank: int, world_size: int, port: int, cache_dir: str) -> None:
+    import torch
+    import torch.distributed as dist
+
+    os.environ["MASTER_ADDR"] = "127.0.0.1"
+    os.environ["MASTER_PORT"] = str(port)
+    dist.init_process_group(backend="gloo", rank=rank, world_size=world_size)
+    try:
+        torch.cuda.set_device(rank)
+        dev = torch.device(f"cuda:{rank}")
+
+        spec = {
+            "name": "16_gemm_reducescatter_live",
+            "stages": [
+                {"id": "mm", "kind": "compute", "op": "matmul", "params": {"M": 256, "N": 256, "K": 128}},
+                {"id": "rs", "kind": "collective", "op": "reduce_scatter_tensor", "params": {"reduce_op": "SUM"}},
+            ],
+        }
+        sess = ShardedSession.from_pipeline(spec, target="a100@v0", world_size=world_size, cache_dir=cache_dir)
+        plan = sess.verify_and_fuse()
+        assert plan.fused_stages[0].op == "FsFusedGemmRS"
+
+        try:
+            with sess.patch_torch_distributed() as backend:
+                # 1. Dynamic dist.reduce_scatter_tensor (f32 + bf16)
+                gen = torch.Generator(device="cpu").manual_seed(6000 + 17 * rank)
+                rs_in_f32 = torch.randn((256, 32), generator=gen, dtype=torch.float32).to(dev)
+                rs_out_f32 = torch.empty((128, 32), dtype=torch.float32, device=dev)
+                dist.reduce_scatter_tensor(rs_out_f32, rs_in_f32, op=dist.ReduceOp.SUM)
+
+                rs_in_bf16 = rs_in_f32.to(torch.bfloat16)
+                rs_out_bf16 = torch.empty((128, 32), dtype=torch.bfloat16, device=dev)
+                dist.reduce_scatter_tensor(rs_out_bf16, rs_in_bf16, op=dist.ReduceOp.SUM)
+
+                # 2. Fused #16 GEMM + ReduceScatter (TF32)
+                m, n, k = 256, 256, 128
+                ga = torch.Generator(device="cpu").manual_seed(7000 + 13 * rank)
+                gb = torch.Generator(device="cpu").manual_seed(7500 + 19 * rank)
+                a_local = (torch.randn((m, k), generator=ga, dtype=torch.float32) * 0.25).to(dev)
+                b_local = (torch.randn((k, n), generator=gb, dtype=torch.float32) * 0.25).to(dev)
+                fused_out = backend.gemm_reduce_scatter_tf32(a_local, b_local, bm=64, bn=64, blocks=16)
+
+                torch.cuda.synchronize(rank)
+
+                # Verify reduce_scatter_tensor f32 bit-exact
+                g0 = torch.Generator(device="cpu").manual_seed(6000)
+                g1 = torch.Generator(device="cpu").manual_seed(6017)
+                rs_sum = torch.randn((256, 32), generator=g0) + torch.randn((256, 32), generator=g1)
+                expected_rs = rs_sum[rank * 128 : (rank + 1) * 128]
+                assert torch.equal(rs_out_f32.cpu().view(torch.int32), expected_rs.view(torch.int32))
+                assert (rs_out_bf16.cpu().float() - expected_rs).abs().max().item() <= 0.05
+
+                # Verify fused #16 GEMM + RS against FP64 reference
+                a0 = torch.randn((m, k), generator=torch.Generator(device="cpu").manual_seed(7000)) * 0.25
+                a1 = torch.randn((m, k), generator=torch.Generator(device="cpu").manual_seed(7013)) * 0.25
+                b0 = torch.randn((k, n), generator=torch.Generator(device="cpu").manual_seed(7500)) * 0.25
+                b1 = torch.randn((k, n), generator=torch.Generator(device="cpu").manual_seed(7519)) * 0.25
+                ref_full = a0.double() @ b0.double() + a1.double() @ b1.double()
+                ref_shard = ref_full[rank * (m // 2) : (rank + 1) * (m // 2)].float()
+                max_err = (fused_out.cpu() - ref_shard).abs().max().item()
+                assert max_err < 1e-2, f"rank {rank} fused GEMM+RS max_err={max_err}"
+
+                rec = sess.receipt()
+                rt = rec["runtime_stats"]
+                assert rt is not None
+                assert rt["nccl_fallback_calls"] == 0
+                assert rt["kcert_certified_calls"] == 2
+                assert rt["kcert_fused_calls"] == 1
+        finally:
+            sess.close(barrier=True)
+    finally:
+        dist.destroy_process_group()
+
+
+def test_live_2x_a100_distributed_reduce_scatter_and_fused_gemm_rs_16(tmp_path: Path):
+    _require_cuda_gpus(2)
+    if not MULTIGPU_CORE.is_file():
+        pytest.skip(f"multigpu_core not found at {MULTIGPU_CORE}")
+    import torch.multiprocessing as mp
+
+    port = _find_free_port()
+    mp.spawn(
+        _worker_reduce_scatter_and_fused_16,
+        args=(2, port, str(tmp_path / "cache")),
+        nprocs=2,
+        join=True,
+    )
+
+
+def _worker_edge_cases_ws1_empty_async_autograd(
+    rank: int, world_size: int, port: int, cache_dir: str
+) -> None:
+    import torch
+    import torch.distributed as dist
+    import torch.distributed.nn.functional as distF
+
+    os.environ["MASTER_ADDR"] = "127.0.0.1"
+    os.environ["MASTER_PORT"] = str(port)
+    dist.init_process_group(backend="gloo", rank=rank, world_size=world_size)
+    try:
+        torch.cuda.set_device(rank)
+        dev = torch.device(f"cuda:{rank}")
+
+        # Create ws == 1 singleton subgroups (both ranks must call new_group in order!)
+        sg0 = dist.new_group(ranks=[0])
+        sg1 = dist.new_group(ranks=[1])
+        my_sg = sg0 if rank == 0 else sg1
+
+        with patch_torch_distributed(cache_dir=cache_dir) as backend:
+            # 1. ws == 1 subgroup no-op (all_reduce + all_gather_into_tensor)
+            t_sg = torch.tensor([1.0, 2.0, 3.0, 4.0], dtype=torch.float32, device=dev) * (rank + 1)
+            dist.all_reduce(t_sg, group=my_sg)
+            ag_out_sg = torch.empty_like(t_sg)
+            dist.all_gather_into_tensor(ag_out_sg, t_sg, group=my_sg)
+            assert id(my_sg) not in backend._pools  # zero IPC pool allocated for ws=1!
+
+            # 2. N == 0 empty tensor no-op
+            empty_t = torch.empty((0,), dtype=torch.float32, device=dev)
+            dist.all_reduce(empty_t)
+            dist.all_gather_into_tensor(empty_t, empty_t)
+
+            # 3. async_op=True returns _KCertWork with .wait() / .is_completed() / .synchronize()
+            async_t = torch.full((256,), float(rank + 1), dtype=torch.float32, device=dev)
+            work = dist.all_reduce(async_t, op=dist.ReduceOp.SUM, async_op=True)
+            assert work is not None
+            assert work.wait() is True
+            work.synchronize()
+            assert work.is_completed() is True
+
+            # 4. torch.distributed.nn.functional.all_reduce preserves autograd forward & backward
+            x = torch.full((64,), float(rank + 2), dtype=torch.float32, device=dev, requires_grad=True)
+            y = distF.all_reduce(x)
+            loss = (y * float(rank + 1)).sum()
+            loss.backward()
+
+            torch.cuda.synchronize(rank)
+
+            assert torch.all(t_sg.cpu() == torch.tensor([1.0, 2.0, 3.0, 4.0]) * (rank + 1)).item()
+            assert torch.equal(ag_out_sg.cpu(), t_sg.cpu())
+            assert torch.all(async_t.cpu() == 3.0).item()
+            assert torch.all(y.detach().cpu() == 5.0).item()
+            # Backward grad: d(loss)/dy_r = (rank+1), all_reduced across ranks -> 1 + 2 = 3.0!
+            assert x.grad is not None
+            assert torch.all(x.grad.cpu() == 3.0).item()
+
+            stats = backend.stats()
+            assert stats["nccl_fallback_calls"] == 0, f"Unexpected fallback: {stats}"
+            assert stats["local_noop_calls"] == 4, f"Unexpected noops: {stats}"
+            # 1 async all_reduce + 1 distF forward all_reduce + 1 distF backward all_reduce = 3
+            assert stats["kcert_certified_calls"] == 3, f"Unexpected certified: {stats}"
+    finally:
+        dist.destroy_process_group()
+
+
+def test_live_2x_a100_distributed_edge_cases_ws1_empty_async_autograd(tmp_path: Path):
+    _require_cuda_gpus(2)
+    if not MULTIGPU_CORE.is_file():
+        pytest.skip(f"multigpu_core not found at {MULTIGPU_CORE}")
+    import torch.multiprocessing as mp
+
+    port = _find_free_port()
+    mp.spawn(
+        _worker_edge_cases_ws1_empty_async_autograd,
+        args=(2, port, str(tmp_path / "cache")),
+        nprocs=2,
+        join=True,
+    )
+
+
+def _worker_phase7_regressions_c1_c2_m4_m5(
+    rank: int, world_size: int, port: int, cache_dir: str
+) -> None:
+    import json
+    import torch
+    import torch.distributed as dist
+    import torch.distributed.nn.functional as distF
+
+    os.environ["MASTER_ADDR"] = "127.0.0.1"
+    os.environ["MASTER_PORT"] = str(port)
+    dist.init_process_group(backend="gloo", rank=rank, world_size=world_size)
+    try:
+        torch.cuda.set_device(rank)
+        dev = torch.device(f"cuda:{rank}")
+        with patch_torch_distributed(cache_dir=cache_dir) as backend:
+            # --- C1a: batch_isend_irecv with 2 ops per peer (bidirectional) ---
+            peer = 1 - rank
+            s_a = torch.arange(16, dtype=torch.float32, device=dev) + float(rank * 100)
+            s_b = torch.arange(24, dtype=torch.float32, device=dev) + float(rank * 100 + 50)
+            r_a = torch.empty(16, dtype=torch.float32, device=dev)
+            r_b = torch.empty(24, dtype=torch.float32, device=dev)
+            reqs = dist.batch_isend_irecv([
+                dist.P2POp(dist.isend, s_a, peer),
+                dist.P2POp(dist.isend, s_b, peer),
+                dist.P2POp(dist.irecv, r_a, peer),
+                dist.P2POp(dist.irecv, r_b, peer),
+            ])
+            for req in reqs:
+                req.wait()
+
+            # --- C1b: batch_isend_irecv asymmetric send/recv (rank 0 -> rank 1 only) ---
+            asym_buf = torch.arange(128, dtype=torch.float32, device=dev) * 2.0 + 7.0
+            if rank == 0:
+                reqs_asym = dist.batch_isend_irecv([dist.P2POp(dist.isend, asym_buf, 1)])
+            else:
+                asym_recv = torch.empty(128, dtype=torch.float32, device=dev)
+                reqs_asym = dist.batch_isend_irecv([dist.P2POp(dist.irecv, asym_recv, 0)])
+            for req in reqs_asym:
+                req.wait()
+
+            # --- C1c: batch_isend_irecv self-send + peer-send (rank 0 sends to 0 AND 1; rank 1 only recvs from 0) ---
+            if rank == 0:
+                self_s = torch.tensor([11.0, 22.0, 33.0, 44.0], dtype=torch.float32, device=dev)
+                self_r = torch.empty(4, dtype=torch.float32, device=dev)
+                peer_s = torch.tensor([55.0, 66.0, 77.0, 88.0], dtype=torch.float32, device=dev)
+                reqs_self = dist.batch_isend_irecv([
+                    dist.P2POp(dist.isend, self_s, 0),
+                    dist.P2POp(dist.irecv, self_r, 0),
+                    dist.P2POp(dist.isend, peer_s, 1),
+                ])
+            else:
+                peer_r = torch.empty(4, dtype=torch.float32, device=dev)
+                reqs_self = dist.batch_isend_irecv([
+                    dist.P2POp(dist.irecv, peer_r, 0),
+                ])
+            for req in reqs_self:
+                req.wait()
+
+            # --- C2: Misaligned user slice buf[1:] (data_ptr() % 16 == 4) ---
+            raw_bcast = torch.arange(65, dtype=torch.float32, device=dev) + float(rank * 500)
+            slice_bcast = raw_bcast[1:]
+            assert int(slice_bcast.data_ptr()) % 16 == 4
+            dist.broadcast(slice_bcast, src=0)
+
+            raw_ag = torch.arange(33, dtype=torch.float32, device=dev) + float(rank * 200)
+            slice_ag = raw_ag[1:]
+            assert int(slice_ag.data_ptr()) % 16 == 4
+            ag_out = torch.empty((world_size, 32), dtype=torch.float32, device=dev)
+            dist.all_gather_into_tensor(ag_out, slice_ag)
+
+            raw_a2a = torch.arange(33, dtype=torch.float32, device=dev) + float(rank * 300)
+            slice_a2a = raw_a2a[1:]
+            assert int(slice_a2a.data_ptr()) % 16 == 4
+            a2a_out = torch.empty((32,), dtype=torch.float32, device=dev)
+            dist.all_to_all_single(a2a_out, slice_a2a)
+
+            # --- M5: dist.nn.functional.all_gather returns list & handles None in grad_outputs ---
+            x_ag = torch.full((16,), float(rank + 1), dtype=torch.float32, device=dev, requires_grad=True)
+            gathered = distF.all_gather(x_ag)
+            assert isinstance(gathered, list), f"Expected list, got {type(gathered)}"
+            assert len(gathered) == world_size
+            # Only consume gathered[0] so grad_outputs[1] is None during backward!
+            loss_ag = (gathered[0] * 3.0).sum()
+            loss_ag.backward()
+
+            torch.cuda.synchronize(rank)
+
+            # Verify C1a
+            exp_a = torch.arange(16, dtype=torch.float32) + float(peer * 100)
+            exp_b = torch.arange(24, dtype=torch.float32) + float(peer * 100 + 50)
+            assert torch.equal(r_a.cpu(), exp_a)
+            assert torch.equal(r_b.cpu(), exp_b)
+            # Verify C1b
+            if rank == 1:
+                assert torch.equal(asym_recv.cpu(), torch.arange(128, dtype=torch.float32) * 2.0 + 7.0)
+            # Verify C1c
+            if rank == 0:
+                assert self_r.cpu().tolist() == [11.0, 22.0, 33.0, 44.0]
+            else:
+                assert peer_r.cpu().tolist() == [55.0, 66.0, 77.0, 88.0]
+
+            # Verify C2
+            exp_bcast = torch.arange(1, 65, dtype=torch.float32)
+            assert torch.equal(slice_bcast.cpu(), exp_bcast)
+            exp_ag = torch.stack([
+                torch.arange(1, 33, dtype=torch.float32),
+                torch.arange(1, 33, dtype=torch.float32) + 200.0,
+            ], dim=0)
+            assert torch.equal(ag_out.cpu(), exp_ag)
+            if rank == 0:
+                exp_a2a = torch.cat([
+                    torch.arange(1, 17, dtype=torch.float32),
+                    torch.arange(1, 17, dtype=torch.float32) + 300.0,
+                ], dim=0)
+            else:
+                exp_a2a = torch.cat([
+                    torch.arange(17, 33, dtype=torch.float32),
+                    torch.arange(17, 33, dtype=torch.float32) + 300.0,
+                ], dim=0)
+            assert torch.equal(a2a_out.cpu(), exp_a2a)
+
+            # Verify M5
+            assert x_ag.grad is not None
+            expected_grad = 6.0 if rank == 0 else 0.0
+            assert torch.all(x_ag.grad.cpu() == expected_grad).item(), (
+                f"rank {rank} expected grad {expected_grad}, got {x_ag.grad.cpu()}"
+            )
+
+            stats = backend.stats()
+            assert stats["nccl_fallback_calls"] == 0, f"Unexpected fallback: {stats}"
+            assert stats["kcert_certified_calls"] >= 8, f"Unexpected certified count: {stats}"
+
+            # --- M4: Verify every cached build.json passes verify_multigpu_receipt ---
+            if rank == 0:
+                build_files = sorted(Path(cache_dir).rglob("build.json"))
+                assert len(build_files) >= 4, f"Expected >= 4 cached build.json files, found {len(build_files)}"
+                for bp in build_files:
+                    verify_multigpu_receipt(bp)
+                    meta_p = bp.parent / "cache_meta.json"
+                    assert meta_p.is_file(), f"Missing cache_meta.json next to {bp}"
+                    meta = json.loads(meta_p.read_text(encoding="utf-8"))
+                    assert meta.get("sync_verified") is True
+    finally:
+        dist.destroy_process_group()
+
+
+def test_live_2x_a100_phase7_regressions_c1_c2_m4_m5(tmp_path: Path):
+    _require_cuda_gpus(2)
+    if not MULTIGPU_CORE.is_file():
+        pytest.skip(f"multigpu_core not found at {MULTIGPU_CORE}")
+    import torch.multiprocessing as mp
+
+    port = _find_free_port()
+    mp.spawn(
+        _worker_phase7_regressions_c1_c2_m4_m5,
+        args=(2, port, str(tmp_path / "cache")),
+        nprocs=2,
+        join=True,
+    )

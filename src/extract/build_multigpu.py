@@ -69,10 +69,16 @@ def main() -> None:
     OUT_PUBLIC.mkdir(parents=True, exist_ok=True)
 
     for dep_v in (
+        ROOT / "src" / "spec" / "ir" / "ShardedPipelineProgram.v",
+        ROOT / "src" / "analyses" / "collective" / "CollectiveKernelIR.v",
+        ROOT / "src" / "analyses" / "collective" / "ShardedFusionPass.v",
+        ROOT / "src" / "emit" / "MultiGpuCollectivePrinter.v",
+        ROOT / "src" / "emit" / "CollectiveSyncAtoms.v",
         ROOT / "src" / "extract" / "Extraction.v",
         ROOT / "src" / "emit" / "MultiGpuKernelEmitter.v",
         ROOT / "src" / "emit" / "MultiGpuFusedKernels.v",
         ROOT / "src" / "emit" / "MultiGpuHopperKernels.v",
+        ROOT / "src" / "emit" / "CollectiveIrPrinter.v",
     ):
         if needs_compile(dep_v):
             run(rocq, "c", *qflags, str(dep_v.relative_to(ROOT)))
