@@ -603,6 +603,18 @@ def _make_trn_nki_infer(default_policy: str):
     return _infer
 
 
+def _make_tpu_mosaic_infer(default_policy: str):
+    def _infer(
+        prog_ir: dict[str, Any],
+        slice_stages: list[dict[str, Any]],
+        params: dict[str, Any],
+    ) -> tuple[str, dict[str, Any], str]:
+        variant = str(params.get("variant", "mosaic_mlir"))
+        resolved = {k: v for k, v in params.items() if k != "variant"}
+        return variant, resolved, default_policy
+    return _infer
+
+
 SUBGRAPH_REGISTRY: dict[str, SubgraphSpec] = {
     "attention.fused_online_sdpa": SubgraphSpec(
         family="attention.fused_online_sdpa", variants=("strict", "tf32_qk", "tf32_mma", "strict_warp", "tf32_mma_pruned"), stage_arity=(1, 4, 6),
@@ -725,6 +737,38 @@ SUBGRAPH_REGISTRY: dict[str, SubgraphSpec] = {
         default_policy="trn2-fp8-double-row/v1",
         allowed_params=frozenset({"variant", "m", "n", "k", "symbol", "version"}),
         infer_defaults=_make_trn_nki_infer("trn2-fp8-double-row/v1"),
+    ),
+    "tpu.bf16_gemm": SubgraphSpec(
+        family="tpu.bf16_gemm",
+        variants=("mosaic_mlir",),
+        stage_arity=(1,),
+        default_policy="tpu-bf16-matmul/v1",
+        allowed_params=frozenset({"variant", "m", "n", "k", "symbol", "version"}),
+        infer_defaults=_make_tpu_mosaic_infer("tpu-bf16-matmul/v1"),
+    ),
+    "tpu.rmsnorm": SubgraphSpec(
+        family="tpu.rmsnorm",
+        variants=("mosaic_mlir",),
+        stage_arity=(1,),
+        default_policy="tpu-rmsnorm-vpu/v1",
+        allowed_params=frozenset({"variant", "m", "n", "eps_num", "eps_den", "symbol", "version"}),
+        infer_defaults=_make_tpu_mosaic_infer("tpu-rmsnorm-vpu/v1"),
+    ),
+    "tpu.online_softmax": SubgraphSpec(
+        family="tpu.online_softmax",
+        variants=("mosaic_mlir",),
+        stage_arity=(1,),
+        default_policy="tpu-online-softmax-vpu/v1",
+        allowed_params=frozenset({"variant", "m", "n", "symbol", "version"}),
+        infer_defaults=_make_tpu_mosaic_infer("tpu-online-softmax-vpu/v1"),
+    ),
+    "tpu.fused_online_sdpa": SubgraphSpec(
+        family="tpu.fused_online_sdpa",
+        variants=("mosaic_mlir",),
+        stage_arity=(1,),
+        default_policy="tpu-fused-sdpa/v1",
+        allowed_params=frozenset({"variant", "m", "n", "k", "scale_num", "scale_den", "symbol", "version"}),
+        infer_defaults=_make_tpu_mosaic_infer("tpu-fused-sdpa/v1"),
     ),
 }
 

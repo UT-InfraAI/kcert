@@ -17,6 +17,8 @@ From Kcert.Spec.profiles.a100_v0 Require Import Baseline.
 From Kcert.Spec.profiles.h100_v0 Require Import Baseline.
 From Kcert.Spec.profiles.trn1_v0 Require Import Baseline.
 From Kcert.Spec.profiles.trn2_v0 Require Import Baseline.
+From Kcert.Spec.profiles.tpu_v5e_v0 Require Import Baseline.
+From Kcert.Spec.profiles.tpu_v6e_v0 Require Import Baseline.
 From Kcert.Framework Require Import SourceApi.
 From Kcert.Analyses.plans Require Import BFloatDotPlan.
 From Kcert.Emit Require Import OccupancyHint.
@@ -85,7 +87,7 @@ From Kcert.Core Require Import RowNormCompositeEmission FusedSdpaCompositeEmissi
 From Kcert.Analyses.admission Require Import ExtendedSourceAdmission.
 From Kcert.Emit Require Import A100ScalarApproxPrinter CacheHintPrinter PackedFp16AluPrinter
   CpAsyncVotePrinter SpecializedTcPrinter AtomicsClusterSyncPrinter
-  TrainiumNkiPrinter ExtendedSourcePrinter TrainingBackwardPrinter.
+  TrainiumNkiPrinter TpuMosaicPrinter ExtendedSourcePrinter TrainingBackwardPrinter.
 From Kcert.Extract Require Import Extraction.
 
 Extraction "src/extract/kcert_core.ml" winograd_prepare winograd_pack_module source_api_tile_anchor_check check_native_optin_workgroup target_optin_workgroup_bytes make_source_pipeline_component with_pipeline_native_dimensions source_pipeline_bound_check
@@ -268,6 +270,9 @@ Extraction "src/extract/kcert_core.ml" winograd_prepare winograd_pack_module sou
  trn1_default_target trn1_floating_default_target
  trn2_default_target trn2_floating_default_target
  trn_kernel_kind trn_kernel_config print_trn_nki_kernel parse_trn_kernel_kind
+ tpu_v5e_default_target tpu_v5e_floating_default_target
+ tpu_v6e_default_target tpu_v6e_floating_default_target
+ tpu_kernel_kind tpu_kernel_config print_tpu_mosaic_kernel parse_tpu_kernel_kind
  parse_ext_f64_op parse_ext_f64_kernel_kind parse_ext_atomic_rmw_op
  check_ext_f64_kernelb check_ext_bounded_whileb check_ext_atomic_rmwb check_ext_varlen_indirectb
  admit_extended_source_kernel emit_extended_source_kernel emit_extended_source_for_target

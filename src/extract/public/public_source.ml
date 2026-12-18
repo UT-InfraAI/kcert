@@ -483,7 +483,19 @@ let trn2_v0_profile = {profile_id="trn2@v0";
   tf32_device_premise="trn2_nc_matmul_fp8_conformance";tf32_progress_premise="none";
   mma_budget_definition="trn2-fp8-double-row-output-budget/v0";fp32_approx_premise=None;tf32_allowances=0;
   tf32_theorem=(fun name -> "not-stated-for-trn2@v0 (" ^ name ^ ")");tf32_wgmma=[]}
-let target_profiles = [a100_v0_profile;h100_v0_profile;trn1_v0_profile;trn2_v0_profile]
+let tpu_v5e_v0_profile = {profile_id="tpu_v5e@v0";
+  integer_target=K.tpu_v5e_default_target;floating_target=K.tpu_v5e_floating_default_target;
+  f16_mma_envelope="tpu_v5e-bf16-mxu-envelope/v0";tf32_mma_envelope="unsupported-on-tpu_v5e@v0";
+  tf32_device_premise="tpu_mxu_bf16_conformance";tf32_progress_premise="none";
+  mma_budget_definition="tpu_v5e-bf16-mxu-output-budget/v0";fp32_approx_premise=None;tf32_allowances=0;
+  tf32_theorem=(fun name -> "not-stated-for-tpu_v5e@v0 (" ^ name ^ ")");tf32_wgmma=[]}
+let tpu_v6e_v0_profile = {profile_id="tpu_v6e@v0";
+  integer_target=K.tpu_v6e_default_target;floating_target=K.tpu_v6e_floating_default_target;
+  f16_mma_envelope="tpu_v6e-bf16-mxu-envelope/v0";tf32_mma_envelope="unsupported-on-tpu_v6e@v0";
+  tf32_device_premise="tpu_mxu_bf16_conformance";tf32_progress_premise="none";
+  mma_budget_definition="tpu_v6e-bf16-mxu-output-budget/v0";fp32_approx_premise=None;tf32_allowances=0;
+  tf32_theorem=(fun name -> "not-stated-for-tpu_v6e@v0 (" ^ name ^ ")");tf32_wgmma=[]}
+let target_profiles = [a100_v0_profile;h100_v0_profile;trn1_v0_profile;trn2_v0_profile;tpu_v5e_v0_profile;tpu_v6e_v0_profile]
 let default_profile = a100_v0_profile
 let known_profile id = List.exists (fun p -> p.profile_id=id) target_profiles
 let select_profile = function
@@ -2231,12 +2243,15 @@ let profiles_json () =
     "tf32_device_premise",String p.tf32_device_premise;"tf32_progress_premise",String p.tf32_progress_premise;
     "mma_budget_definition",String p.mma_budget_definition] in
   let is_neuron p = p.profile_id = "trn1@v0" || p.profile_id = "trn2@v0" in
-  let cuda_profiles = List.filter (fun p -> not (is_neuron p)) target_profiles in
+  let is_tpu p = p.profile_id = "tpu_v5e@v0" || p.profile_id = "tpu_v6e@v0" in
+  let cuda_profiles = List.filter (fun p -> not (is_neuron p) && not (is_tpu p)) target_profiles in
   let neuron_profiles = List.filter is_neuron target_profiles in
+  let tpu_profiles = List.filter is_tpu target_profiles in
   Object ["ok",Bool true;"schema",String "kcert.compiler-target-profiles/v1";"default",String default_profile.profile_id;
     "build_identity",String build;
     "profiles",Array (List.map profile_entry cuda_profiles);
-    "neuron_profiles",Array (List.map profile_entry neuron_profiles)]
+    "neuron_profiles",Array (List.map profile_entry neuron_profiles);
+    "tpu_profiles",Array (List.map profile_entry tpu_profiles)]
 (* Direct dispatch for Wave 1D proved emitters, gated by the selected profile's Coq baseline_target. *)
 let emit_proved_json profile_opt r =
   let prof = select_profile profile_opt in

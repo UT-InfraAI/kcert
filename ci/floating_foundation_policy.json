@@ -403,7 +403,8 @@
     "src/numerics/online/SourceTails.v": "Kcert.Numerics.online.SourceTails",
     "src/numerics/output/Tf32MmaBmmRefinement.v": "Kcert.Numerics.output.Tf32MmaBmmRefinement",
     "src/analyses/numerics/AtomicFloatReduction.v": "Kcert.Analyses.numerics.AtomicFloatReduction",
-    "src/numerics/output/TrnNativeRefinement.v": "Kcert.Numerics.output.TrnNativeRefinement"
+    "src/numerics/output/TrnNativeRefinement.v": "Kcert.Numerics.output.TrnNativeRefinement",
+    "src/numerics/output/TpuNativeRefinement.v": "Kcert.Numerics.output.TpuNativeRefinement"
   },
   "results": {
     "Kcert.Analyses.numerics.PooledOrderedMax.pool_left_unordered": [],
@@ -24236,7 +24237,32 @@
     "Kcert.Numerics.output.TrnNativeRefinement.trn_online_softmax_emit_refined_at": [],
     "Kcert.Numerics.output.TrnNativeRefinement.trn_peel_ok": [],
     "Kcert.Numerics.output.TrnNativeRefinement.trn_peel_ok_proven": [],
-    "Kcert.Numerics.output.TrnNativeRefinement.trn_rmsnorm_emit_refined_at": []
+    "Kcert.Numerics.output.TrnNativeRefinement.trn_rmsnorm_emit_refined_at": [],
+    "Kcert.Numerics.output.TpuNativeRefinement.tpu_accum_chain_to_mma_chain": [],
+    "Kcert.Numerics.output.TpuNativeRefinement.tpu_bf16_gemm_emit_refined_at": [],
+    "Kcert.Numerics.output.TpuNativeRefinement.tpu_fp32_pos_zero_units": [],
+    "Kcert.Numerics.output.TpuNativeRefinement.tpu_fused_online_sdpa_emit_refined_at": [],
+    "Kcert.Numerics.output.TpuNativeRefinement.tpu_mosaic_emit_dma_lifecycle_sound": [],
+    "Kcert.Numerics.output.TpuNativeRefinement.tpu_mosaic_emit_rejects_cuda_and_trn": [],
+    "Kcert.Numerics.output.TpuNativeRefinement.tpu_mosaic_emit_rejects_non_tpu": [],
+    "Kcert.Numerics.output.TpuNativeRefinement.tpu_mxu_accum_chain": [],
+    "Kcert.Numerics.output.TpuNativeRefinement.tpu_mxu_chain": [],
+    "Kcert.Numerics.output.TpuNativeRefinement.tpu_mxu_chain_error_at": [],
+    "Kcert.Numerics.output.TpuNativeRefinement.tpu_mxu_tile_pos": [],
+    "Kcert.Numerics.output.TpuNativeRefinement.tpu_online_softmax_emit_refined_at": [],
+    "Kcert.Numerics.output.TpuNativeRefinement.tpu_peel_ok": [],
+    "Kcert.Numerics.output.TpuNativeRefinement.tpu_peel_ok_proven": [],
+    "Kcert.Numerics.output.TpuNativeRefinement.tpu_rmsnorm_emit_refined_at": [],
+    "Kcert.Numerics.output.TpuNativeRefinement.tpu_target_gen_v5e": [],
+    "Kcert.Numerics.output.TpuNativeRefinement.tpu_target_gen_v6e": [],
+    "Kcert.Numerics.output.TpuNativeRefinement.tpu_v5e_bf16_gemm_emit_refined": [],
+    "Kcert.Numerics.output.TpuNativeRefinement.tpu_v5e_fused_online_sdpa_emit_refined": [],
+    "Kcert.Numerics.output.TpuNativeRefinement.tpu_v5e_online_softmax_emit_refined": [],
+    "Kcert.Numerics.output.TpuNativeRefinement.tpu_v5e_rmsnorm_emit_refined": [],
+    "Kcert.Numerics.output.TpuNativeRefinement.tpu_v6e_bf16_gemm_emit_refined": [],
+    "Kcert.Numerics.output.TpuNativeRefinement.tpu_v6e_fused_online_sdpa_emit_refined": [],
+    "Kcert.Numerics.output.TpuNativeRefinement.tpu_v6e_online_softmax_emit_refined": [],
+    "Kcert.Numerics.output.TpuNativeRefinement.tpu_v6e_rmsnorm_emit_refined": []
   },
   "roots": [
     "src/spec/numerics",
@@ -24293,5 +24319,5 @@
     "src/numerics/row_reduce"
   ],
   "schema": "kcert.floating-foundations/v1",
-  "strict_audit_sha256": "eabace5a4aea2213170c201b5a1d2089e30625d65131a656ea2aeefbb0410dd4"
+  "strict_audit_sha256": "1a34b5a6bcc46add946de98668583b8e98de404cb1dcdbf8ebde9304764ced34"
 }
