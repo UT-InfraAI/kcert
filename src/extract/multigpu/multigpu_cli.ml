@@ -75,6 +75,7 @@ let rec pos_of_int (n : int) : K.positive =
 let z_of_int (n : int) : K.z =
   if n = 0 then K.Z0
   else if n > 0 then K.Zpos (pos_of_int n)
+  else if n = min_int then K.Zneg (K.XO (pos_of_int (-(min_int / 2))))
   else K.Zneg (pos_of_int (-n))
 
 let emit_compile_json_for_target

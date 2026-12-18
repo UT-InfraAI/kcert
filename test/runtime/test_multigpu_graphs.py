@@ -1628,6 +1628,10 @@ def test_regression_bug13_op_cache_closes_workspace_on_extra_out_oom(
 
     fake_ctx = _FakeOpCtx()
 
+    class _FakeEventNoop:
+        def record(self, stream: Any) -> None:
+            pass
+
     class _FakeCudaNs:
         def current_device(self) -> int:
             return 0
@@ -1635,8 +1639,11 @@ def test_regression_bug13_op_cache_closes_workspace_on_extra_out_oom(
         def set_device(self, dev: int) -> None:
             pass
 
-        def Event(self) -> object:
+        def current_stream(self, dev: int) -> object:
             return object()
+
+        def Event(self) -> _FakeEventNoop:
+            return _FakeEventNoop()
 
     class _FakeTorchOom:
         float32 = "float32"
@@ -1702,3 +1709,148 @@ def test_regression_bug13_op_cache_closes_workspace_on_extra_out_oom(
         assert key_b not in cache._ops
     finally:
         cache.clear()
+
+
+def test_regression_second_pass_cold_start_init_events_recorded(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    """Second-pass Bug #1: KCertMultiGpuOpCache.get_or_build() must record per-device
+    init events on every bank's current stream and set bank_event_recorded = [True] * n_banks,
+    preventing cold-start cross-device/cross-stream races against th.zeros/pointer-table H2D copies.
+    """
+    cache = KCertMultiGpuOpCache()
+    recorded: list[tuple[int, str]] = []
+
+    class _FakeWs:
+        def __init__(self) -> None:
+            self.payload_ptrs = [0x1000, 0x2000]
+
+        def close(self) -> None:
+            pass
+
+    class _FakeCtx:
+        def load_cubin(self, *args: Any, **kwargs: Any) -> object:
+            return object()
+
+        def allocate_workspace(self, **kwargs: Any) -> _FakeWs:
+            return _FakeWs()
+
+        def close(self) -> None:
+            pass
+
+    class _FakeEvent:
+        def __init__(self, dev: int) -> None:
+            self.dev = dev
+
+        def record(self, stream: Any) -> None:
+            recorded.append((self.dev, str(stream)))
+
+    class _FakeCuda:
+        def __init__(self) -> None:
+            self._dev = 0
+
+        def current_device(self) -> int:
+            return self._dev
+
+        def set_device(self, d: int) -> None:
+            self._dev = d
+
+        def current_stream(self, d: int) -> str:
+            return f"stream_dev_{d}"
+
+        def Event(self) -> _FakeEvent:
+            return _FakeEvent(self._dev)
+
+    class _FakeTorch:
+        float32 = "f32"
+        int64 = "i64"
+
+        def __init__(self) -> None:
+            self.cuda = _FakeCuda()
+
+    fake_receipt = {
+        "cubin_path": str(tmp_path / "fake.cubin"),
+        "binding": {"entry_point": "fake_op", "cooperative": False, "dynamic_smem_bytes": 0},
+        "files": {"cubin": {"sha256": "0" * 64}},
+    }
+
+    monkeypatch.setattr(cache, "get_context", lambda device_ids: _FakeCtx())
+    monkeypatch.setattr(mg_graphs, "_require_torch", lambda: _FakeTorch())
+    monkeypatch.setattr(mg_graphs, "_resolve_multigpu_core_path", lambda: tmp_path / "multigpu_core")
+    monkeypatch.setattr(
+        mg_graphs, "compile_certified_multigpu_kernel", lambda *a, **kw: fake_receipt
+    )
+
+    try:
+        _, state = cache.get_or_build(
+            ("ring_allgather", (0, 1), 1024, 8, 128),
+            (0, 1),
+            ["compile", "ring_allgather", "2", "1024", "8", "128"],
+            buf_bytes=4096,
+            num_signal_channels=1,
+            max_ep_per_launch=1,
+            num_banks=2,
+        )
+        assert state.bank_event_recorded == [True, True]
+        assert recorded == [
+            (0, "stream_dev_0"),
+            (1, "stream_dev_1"),
+            (0, "stream_dev_0"),
+            (1, "stream_dev_1"),
+        ]
+    finally:
+        cache.clear()
+
+
+def test_regression_second_pass_live_2x_a100_tp_gemm_rs_2bank_cross_stream():
+    """Second-pass Bug #2: kcert_mgpu::tp_gemm_reducescatter_tf32 must use 2 ping-pong banks
+    with _wait_bank_ready() and per-bank event recording so alternating cross-stream calls
+    execute cleanly with zero cold-start or cross-stream workspace races.
+    """
+    _require_2_gpus()
+    import torch
+
+    clear_kcert_multigpu_op_cache()
+    register_kcert_multigpu_ops()
+    cache = get_kcert_multigpu_op_cache()
+    m, n, k = 128, 128, 64
+    try:
+        s_a0, s_a1 = torch.cuda.Stream(device=0), torch.cuda.Stream(device=1)
+        s_b0, s_b1 = torch.cuda.Stream(device=0), torch.cuda.Stream(device=1)
+        refs: list[torch.Tensor] = []
+        outputs: list[list[torch.Tensor]] = []
+
+        for step in range(8):
+            a0 = _make_deterministic_f32(15000 + step * 17, (m, k))
+            a1 = _make_deterministic_f32(15100 + step * 19, (m, k))
+            b0 = _make_deterministic_f32(15200 + step * 23, (k, n))
+            b1 = _make_deterministic_f32(15300 + step * 29, (k, n))
+            refs.append((a0.double() @ b0.double() + a1.double() @ b1.double()).float())
+
+            st0, st1 = (s_a0, s_a1) if step % 2 == 0 else (s_b0, s_b1)
+            with torch.cuda.stream(st0), torch.cuda.stream(st1):
+                outs = torch.ops.kcert_mgpu.tp_gemm_reducescatter_tf32(
+                    [a0.to("cuda:0", non_blocking=True), a1.to("cuda:1", non_blocking=True)],
+                    [b0.to("cuda:0", non_blocking=True), b1.to("cuda:1", non_blocking=True)],
+                    64,
+                    64,
+                    32,
+                    8,
+                )
+            outputs.append(outs)
+
+        torch.cuda.synchronize(0)
+        torch.cuda.synchronize(1)
+
+        key = ("tp_gemm_reducescatter_tf32", (0, 1), m, n, k, 64, 64, 32, 8)
+        state = cache._ops[key]
+        assert len(state.workspaces) == 2
+        assert state.bank_event_recorded == [True, True]
+
+        for step, (outs, ref) in enumerate(zip(outputs, refs)):
+            err0 = float((outs[0].cpu() - ref[:64]).abs().max().item())
+            err1 = float((outs[1].cpu() - ref[64:]).abs().max().item())
+            assert err0 < 1e-2, f"step {step} GPU 0 err={err0}"
+            assert err1 < 1e-2, f"step {step} GPU 1 err={err1}"
+    finally:
+        clear_kcert_multigpu_op_cache()

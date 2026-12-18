@@ -2338,7 +2338,9 @@ class KCertMultiGpuOpCache:
                     evs = []
                     for dev in device_ids:
                         th.cuda.set_device(dev)
-                        evs.append(th.cuda.Event())
+                        ev = th.cuda.Event()
+                        ev.record(th.cuda.current_stream(dev))
+                        evs.append(ev)
                 finally:
                     th.cuda.set_device(orig_dev)
 
@@ -2360,7 +2362,7 @@ class KCertMultiGpuOpCache:
             out_bufs_banks=out_bufs_banks,
             combined_peer_tables_banks=combined_tables_banks,
             bank_events=bank_events,
-            bank_event_recorded=[False] * n_banks,
+            bank_event_recorded=[True] * n_banks,
             next_bank=0,
         )
         self._ops[key] = state
@@ -2783,7 +2785,12 @@ def register_kcert_multigpu_ops() -> Any:
             buf_bytes=staging_bytes,
             num_signal_channels=2 * tiles_total,
             max_ep_per_launch=2,
+            num_banks=2,
         )
+
+        bank = state.next_bank
+        ws = state.workspaces[bank]
+        _wait_bank_ready(a_devs, state, bank)
 
         orig_dev = torch.cuda.current_device()
         try:
@@ -2794,14 +2801,14 @@ def register_kcert_multigpu_ops() -> Any:
         finally:
             torch.cuda.set_device(orig_dev)
 
-        epoch_base = _prepare_epoch_with_auto_reset(ctx, state.workspace)
+        epoch_base = _prepare_epoch_with_auto_reset(ctx, ws)
         args_per_rank = [
             [
                 ("pointer", int(a_contig[r].data_ptr())),
                 ("pointer", int(b_contig[r].data_ptr())),
                 ("pointer", int(out_shards[r].data_ptr())),
-                ("pointer", state.workspace.peer_buf_table_ptrs[r]),
-                ("pointer", state.workspace.sig_buf_table_ptrs[r]),
+                ("pointer", ws.peer_buf_table_ptrs[r]),
+                ("pointer", ws.sig_buf_table_ptrs[r]),
                 ("i32", r),
                 ("i32", epoch_base),
             ]
@@ -2811,10 +2818,20 @@ def register_kcert_multigpu_ops() -> Any:
             state.loaded,
             state.receipt["binding"],
             args_per_rank,
-            workspace=state.workspace,
+            workspace=ws,
             synchronize=False,
         )
-        state.workspace.commit_epoch()
+        ws.commit_epoch()
+
+        orig_dev = torch.cuda.current_device()
+        try:
+            for r, dev in enumerate(a_devs):
+                torch.cuda.set_device(dev)
+                state.bank_events[bank][r].record(torch.cuda.current_stream(dev))
+        finally:
+            torch.cuda.set_device(orig_dev)
+        state.bank_event_recorded[bank] = True
+        state.next_bank = (bank + 1) % len(state.workspaces)
         return out_shards
 
     @torch.library.impl(lib, "tp_gemm_reducescatter_tf32", "CPU")
