@@ -1,0 +1,28 @@
+{
+  "benchmark": "hopper_sm90a_tma_wgmma_bench",
+  "gpu_name": "NVIDIA GH200 120GB",
+  "sm_count": 132,
+  "compute_capability": "9.0",
+  "shape": {"M": 4096, "N": 4096, "K": 4096},
+  "dynamic_smem_bytes": 132096,
+  "bf16": {
+    "instruction": "wgmma.mma_async.sync.aligned.m64n64k16.f32.bf16.bf16",
+    "tma_wgmma_ms": 0.2739,
+    "tma_wgmma_tflops": 501.72,
+    "cublas_ms": 0.1774,
+    "cublas_tflops": 774.68,
+    "max_abs_err_vs_cublas": 0.000000e+00,
+    "sys_release_tiles_done": 1024,
+    "total_tiles": 1024
+  },
+  "tf32": {
+    "instruction": "wgmma.mma_async.sync.aligned.m64n64k8.f32.tf32.tf32",
+    "tma_wgmma_ms": 0.5000,
+    "tma_wgmma_tflops": 274.89,
+    "cublas_ms": 0.3166,
+    "cublas_tflops": 434.09,
+    "max_abs_err_vs_cublas": 0.000000e+00,
+    "sys_release_tiles_done": 1024,
+    "total_tiles": 1024
+  }
+}

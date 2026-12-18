@@ -72,6 +72,7 @@ def main() -> None:
         ROOT / "src" / "extract" / "Extraction.v",
         ROOT / "src" / "emit" / "MultiGpuKernelEmitter.v",
         ROOT / "src" / "emit" / "MultiGpuFusedKernels.v",
+        ROOT / "src" / "emit" / "MultiGpuHopperKernels.v",
     ):
         if needs_compile(dep_v):
             run(rocq, "c", *qflags, str(dep_v.relative_to(ROOT)))

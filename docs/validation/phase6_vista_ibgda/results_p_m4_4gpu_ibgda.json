@@ -1,0 +1,139 @@
+{
+  "benchmark": "p_m4_ibgda_litmus",
+  "world_size": 4,
+  "gpu_name": "NVIDIA GH200 120GB",
+  "sm_count": 132,
+  "compute_capability": "9.0",
+  "nvshmem_version": "1.3",
+  "nvshmem_name": "NVSHMEM v2.11.0",
+  "env": {
+    "NVSHMEM_IB_ENABLE_IBGDA": "1",
+    "NVSHMEM_REMOTE_TRANSPORT": "default",
+    "NVSHMEM_IBGDA_NUM_RC_PER_PE": "default",
+    "NVSHMEM_IBGDA_RC_MAP_BY": "default",
+    "NVSHMEM_IBGDA_NUM_DCI": "default",
+    "NVSHMEM_IBGDA_NUM_DCT": "default"
+  },
+  "cases": [
+    {
+      "name": "p_m4_quiet_signal_16k_pass",
+      "control_type": "positive",
+      "payload_bytes": 16384,
+      "rounds_per_rank": 1024,
+      "total_rounds_all_ranks": 4096,
+      "total_stale_rounds": 0,
+      "total_stale_words": 0,
+      "total_timeouts": 0,
+      "elapsed_ms": 131.413,
+      "us_per_round": 128.333
+    },
+    {
+      "name": "p_m4_quiet_signal_64k_pass",
+      "control_type": "positive",
+      "payload_bytes": 65536,
+      "rounds_per_rank": 1024,
+      "total_rounds_all_ranks": 4096,
+      "total_stale_rounds": 0,
+      "total_stale_words": 0,
+      "total_timeouts": 0,
+      "elapsed_ms": 156.538,
+      "us_per_round": 152.869
+    },
+    {
+      "name": "p_m4_quiet_signal_2mb_pass",
+      "control_type": "positive",
+      "payload_bytes": 2097152,
+      "rounds_per_rank": 256,
+      "total_rounds_all_ranks": 1024,
+      "total_stale_rounds": 0,
+      "total_stale_words": 0,
+      "total_timeouts": 0,
+      "elapsed_ms": 301.789,
+      "us_per_round": 1178.865
+    },
+    {
+      "name": "p_m4_nvshmem_signal_wait_16k_pass",
+      "control_type": "positive",
+      "payload_bytes": 16384,
+      "rounds_per_rank": 256,
+      "total_rounds_all_ranks": 1024,
+      "total_stale_rounds": 0,
+      "total_stale_words": 0,
+      "total_timeouts": 0,
+      "elapsed_ms": 32.986,
+      "us_per_round": 128.853
+    },
+    {
+      "name": "neg_missing_quiet_same_cta_64k",
+      "control_type": "negative",
+      "payload_bytes": 65536,
+      "rounds_per_rank": 1024,
+      "total_rounds_all_ranks": 4096,
+      "total_stale_rounds": 0,
+      "total_stale_words": 0,
+      "total_timeouts": 0,
+      "elapsed_ms": 62.366,
+      "us_per_round": 60.904
+    },
+    {
+      "name": "neg_missing_quiet_same_cta_2mb",
+      "control_type": "negative",
+      "payload_bytes": 2097152,
+      "rounds_per_rank": 256,
+      "total_rounds_all_ranks": 1024,
+      "total_stale_rounds": 0,
+      "total_stale_words": 0,
+      "total_timeouts": 0,
+      "elapsed_ms": 278.483,
+      "us_per_round": 1087.824
+    },
+    {
+      "name": "neg_missing_quiet_generic_fence_only_64k",
+      "control_type": "negative",
+      "payload_bytes": 65536,
+      "rounds_per_rank": 1024,
+      "total_rounds_all_ranks": 4096,
+      "total_stale_rounds": 0,
+      "total_stale_words": 0,
+      "total_timeouts": 0,
+      "elapsed_ms": 63.283,
+      "us_per_round": 61.800
+    },
+    {
+      "name": "neg_missing_quiet_cross_cta_qp_64k",
+      "control_type": "negative",
+      "payload_bytes": 65536,
+      "rounds_per_rank": 1024,
+      "total_rounds_all_ranks": 4096,
+      "total_stale_rounds": 0,
+      "total_stale_words": 0,
+      "total_timeouts": 0,
+      "elapsed_ms": 65.197,
+      "us_per_round": 63.669
+    },
+    {
+      "name": "neg_missing_quiet_cross_cta_qp_2mb",
+      "control_type": "negative",
+      "payload_bytes": 2097152,
+      "rounds_per_rank": 256,
+      "total_rounds_all_ranks": 1024,
+      "total_stale_rounds": 1024,
+      "total_stale_words": 20595712,
+      "total_timeouts": 0,
+      "elapsed_ms": 264.404,
+      "us_per_round": 1032.828
+    },
+    {
+      "name": "neg_missing_quiet_cross_cta_sysfence_2mb",
+      "control_type": "negative",
+      "payload_bytes": 2097152,
+      "rounds_per_rank": 256,
+      "total_rounds_all_ranks": 1024,
+      "total_stale_rounds": 1024,
+      "total_stale_words": 20302976,
+      "total_timeouts": 0,
+      "elapsed_ms": 264.503,
+      "us_per_round": 1033.214
+    }
+  ]
+}
