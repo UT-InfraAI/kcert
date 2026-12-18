@@ -1043,3 +1043,241 @@ def test_live_2x_a100_phase7_regressions_c1_c2_m4_m5(tmp_path: Path):
         nprocs=2,
         join=True,
     )
+
+
+def _worker_varlen_a2a_and_vectorized_reduce(
+    rank: int, world_size: int, port: int, cache_dir: str
+) -> None:
+    import torch
+    import torch.distributed as dist
+
+    os.environ["MASTER_ADDR"] = "127.0.0.1"
+    os.environ["MASTER_PORT"] = str(port)
+    dist.init_process_group(backend="gloo", rank=rank, world_size=world_size)
+    try:
+        torch.cuda.set_device(rank)
+        dev = torch.device(f"cuda:{rank}")
+        with patch_torch_distributed(cache_dir=cache_dir) as backend:
+            assert "alltoall_varlen_bytes" in backend.capabilities
+            assert backend._use_fastlaunch is True
+
+            # ----------------------------------------------------------
+            # 1. alltoall_varlen_bytes: 16 back-to-back variable-split calls
+            #    covering zero-size splits, misaligned splits, and unaligned buf[1:]
+            # ----------------------------------------------------------
+            # Each entry: (r0_in_splits, r1_in_splits, dtype, unaligned_slice)
+            varlen_cases: list[tuple[list[int], list[int], Any, bool]] = [
+                ([3, 5], [7, 2], torch.uint8, False),          # misaligned odd bytes
+                ([0, 11], [13, 0], torch.uint8, False),        # zero-size splits
+                ([0, 0], [0, 9], torch.uint8, False),          # rank 0 completely empty
+                ([17, 3], [5, 19], torch.bfloat16, False),     # odd bf16 counts
+                ([64, 32], [16, 48], torch.float32, True),     # unaligned user ptr buf[1:]
+                ([7, 0], [3, 11], torch.float32, True),        # unaligned ptr + zero split
+                ([1, 2], [3, 4], torch.uint8, True),           # 1-byte unaligned ptr
+                ([128, 256], [64, 512], torch.bfloat16, False),
+            ]
+            # Repeat to 16 back-to-back calls (no host sync inside loop!)
+            all_16_cases = varlen_cases * 2
+            varlen_outputs: list[tuple[Any, Any]] = []
+            for k, (s0, s1, dt, use_unaligned) in enumerate(all_16_cases):
+                in_sp = s0 if rank == 0 else s1
+                out_sp = [s0[rank], s1[rank]]
+                n_in = sum(in_sp)
+                n_out = sum(out_sp)
+
+                # Deterministic rank-tagged input pattern
+                base_vals = (torch.arange(n_in, dtype=torch.int64) + 1 + 100 * rank + 1000 * k)
+                if dt == torch.uint8:
+                    in_data = (base_vals % 251).to(torch.uint8).to(dev)
+                elif dt == torch.bfloat16:
+                    in_data = ((base_vals % 97).to(torch.float32) * 0.25).to(torch.bfloat16).to(dev)
+                else:
+                    in_data = ((base_vals % 199).to(torch.float32) * 0.5).to(dev)
+
+                if use_unaligned and n_in > 0:
+                    raw_in = torch.empty((n_in + 1,), dtype=dt, device=dev)
+                    raw_in[1:].copy_(in_data)
+                    inp = raw_in[1:]
+                    assert int(inp.data_ptr()) % 16 != 0
+                else:
+                    inp = in_data
+
+                if use_unaligned and n_out > 0:
+                    raw_out = torch.empty((n_out + 1,), dtype=dt, device=dev)
+                    out = raw_out[1:]
+                    assert int(out.data_ptr()) % 16 != 0
+                else:
+                    out = torch.empty((n_out,), dtype=dt, device=dev)
+
+                dist.all_to_all_single(out, inp, output_split_sizes=out_sp, input_split_sizes=in_sp)
+
+                # Build CPU reference
+                b0 = torch.arange(sum(s0), dtype=torch.int64) + 1 + 1000 * k
+                b1 = torch.arange(sum(s1), dtype=torch.int64) + 1 + 100 + 1000 * k
+                if dt == torch.uint8:
+                    r0_full = (b0 % 251).to(torch.uint8)
+                    r1_full = (b1 % 251).to(torch.uint8)
+                elif dt == torch.bfloat16:
+                    r0_full = ((b0 % 97).to(torch.float32) * 0.25).to(torch.bfloat16)
+                    r1_full = ((b1 % 97).to(torch.float32) * 0.25).to(torch.bfloat16)
+                else:
+                    r0_full = (b0 % 199).to(torch.float32) * 0.5
+                    r1_full = (b1 % 199).to(torch.float32) * 0.5
+                p0 = r0_full[: s0[0]] if rank == 0 else r0_full[s0[0] :]
+                p1 = r1_full[: s1[0]] if rank == 0 else r1_full[s1[0] :]
+                expected = torch.cat([p0, p1], dim=0)
+                varlen_outputs.append((out, expected))
+
+            # Also test list-form dist.all_to_all (hits single-shot varlen path)
+            a2a_in_list = [
+                torch.full((12 + 4 * rank,), float(10 * rank + p + 1), dtype=torch.bfloat16, device=dev)
+                for p in range(world_size)
+            ]
+            a2a_out_list = [
+                torch.empty((12 + 4 * p,), dtype=torch.bfloat16, device=dev)
+                for p in range(world_size)
+            ]
+            dist.all_to_all(a2a_out_list, a2a_in_list)
+
+            # ----------------------------------------------------------
+            # 2. Vectorized reducescatter_typed (f32 & bf16, aligned 1048576 + unaligned 7)
+            # ----------------------------------------------------------
+            n_big = 1048576
+            shard_big = n_big // world_size
+
+            g_rs_f32 = torch.Generator(device="cpu").manual_seed(8100 + 31 * rank)
+            rs_in_f32 = torch.randn((n_big,), generator=g_rs_f32, dtype=torch.float32).to(dev)
+            rs_out_f32 = torch.empty((shard_big,), dtype=torch.float32, device=dev)
+            dist.reduce_scatter_tensor(rs_out_f32, rs_in_f32, op=dist.ReduceOp.SUM)
+
+            g_rs_bf16 = torch.Generator(device="cpu").manual_seed(8200 + 37 * rank)
+            rs_in_bf16 = torch.randn((n_big,), generator=g_rs_bf16, dtype=torch.bfloat16).to(dev)
+            rs_out_bf16 = torch.empty((shard_big,), dtype=torch.bfloat16, device=dev)
+            dist.reduce_scatter_tensor(rs_out_bf16, rs_in_bf16, op=dist.ReduceOp.SUM)
+
+            # Unaligned shard size 7 (total 14) + unaligned user pointers buf[1:]
+            rs_in_7_f32 = (torch.arange(14, dtype=torch.float32, device=dev) + float(rank * 100))
+            rs_out_7_f32 = torch.empty((7,), dtype=torch.float32, device=dev)
+            dist.reduce_scatter_tensor(rs_out_7_f32, rs_in_7_f32, op=dist.ReduceOp.SUM)
+
+            rs_in_7_bf16 = rs_in_7_f32.to(torch.bfloat16)
+            rs_out_7_bf16 = torch.empty((7,), dtype=torch.bfloat16, device=dev)
+            dist.reduce_scatter_tensor(rs_out_7_bf16, rs_in_7_bf16, op=dist.ReduceOp.SUM)
+
+            raw_rs_u = torch.arange(17, dtype=torch.float32, device=dev) + float(rank * 50)
+            raw_rs_o = torch.empty((9,), dtype=torch.float32, device=dev)
+            dist.reduce_scatter_tensor(raw_rs_o[1:], raw_rs_u[1:], op=dist.ReduceOp.SUM)
+
+            # ----------------------------------------------------------
+            # 3. Vectorized reduce_typed (f32 & bf16, aligned 1048576 + unaligned 7, in-place)
+            # ----------------------------------------------------------
+            g_rd_f32 = torch.Generator(device="cpu").manual_seed(8300 + 41 * rank)
+            rd_f32_init = torch.randn((n_big,), generator=g_rd_f32, dtype=torch.float32)
+            rd_f32 = rd_f32_init.to(dev)
+            dist.reduce(rd_f32, dst=0, op=dist.ReduceOp.SUM)
+
+            g_rd_bf16 = torch.Generator(device="cpu").manual_seed(8400 + 43 * rank)
+            rd_bf16_init = torch.randn((n_big,), generator=g_rd_bf16, dtype=torch.bfloat16)
+            rd_bf16 = rd_bf16_init.to(dev)
+            dist.reduce(rd_bf16, dst=1, op=dist.ReduceOp.SUM)
+
+            rd_7_f32 = torch.arange(7, dtype=torch.float32, device=dev) + float(rank * 20)
+            dist.reduce(rd_7_f32, dst=0, op=dist.ReduceOp.SUM)
+
+            rd_7_bf16 = (torch.arange(7, dtype=torch.float32, device=dev) + float(rank * 20)).to(torch.bfloat16)
+            dist.reduce(rd_7_bf16, dst=1, op=dist.ReduceOp.SUM)
+
+            raw_rd_u = torch.arange(17, dtype=torch.float32, device=dev) + float(rank * 30)
+            dist.reduce(raw_rd_u[1:], dst=0, op=dist.ReduceOp.SUM)
+
+            torch.cuda.synchronize(rank)
+
+            # Verify all 16 varlen all_to_all_single calls
+            for idx, (out_gpu, exp_cpu) in enumerate(varlen_outputs):
+                assert torch.equal(out_gpu.cpu(), exp_cpu), (
+                    f"rank {rank} varlen step {idx} mismatch: got {out_gpu.cpu()[:8]}, expected {exp_cpu[:8]}"
+                )
+
+            # Verify list-form all_to_all
+            for p in range(world_size):
+                exp_val = float(10 * p + rank + 1)
+                assert torch.all(a2a_out_list[p].cpu() == exp_val).item()
+
+            # Verify reducescatter_typed aligned 1048576 (f32 bit-exact, bf16 tol)
+            rs_ref_f32 = (
+                torch.randn((n_big,), generator=torch.Generator(device="cpu").manual_seed(8100))
+                + torch.randn((n_big,), generator=torch.Generator(device="cpu").manual_seed(8131))
+            )[rank * shard_big : (rank + 1) * shard_big]
+            assert torch.equal(rs_out_f32.cpu().view(torch.int32), rs_ref_f32.view(torch.int32))
+
+            rs_ref_bf16 = (
+                torch.randn((n_big,), generator=torch.Generator(device="cpu").manual_seed(8200), dtype=torch.bfloat16).float()
+                + torch.randn((n_big,), generator=torch.Generator(device="cpu").manual_seed(8237), dtype=torch.bfloat16).float()
+            )[rank * shard_big : (rank + 1) * shard_big]
+            assert (rs_out_bf16.cpu().float() - rs_ref_bf16).abs().max().item() <= 0.05
+
+            # Verify reducescatter_typed unaligned N=14 (shard=7) & unaligned ptr
+            exp_rs_7 = (torch.arange(14, dtype=torch.float32) * 2.0 + 100.0)[rank * 7 : (rank + 1) * 7]
+            assert torch.equal(rs_out_7_f32.cpu(), exp_rs_7)
+            assert (rs_out_7_bf16.cpu().float() - exp_rs_7).abs().max().item() <= 1.0
+            exp_rs_u = (torch.arange(1, 17, dtype=torch.float32) * 2.0 + 50.0)[rank * 8 : (rank + 1) * 8]
+            assert torch.equal(raw_rs_o[1:].cpu(), exp_rs_u)
+
+            # Verify reduce_typed aligned 1048576 (root gets sum; non-root untouched!)
+            rd_ref_f32 = (
+                torch.randn((n_big,), generator=torch.Generator(device="cpu").manual_seed(8300))
+                + torch.randn((n_big,), generator=torch.Generator(device="cpu").manual_seed(8341))
+            )
+            if rank == 0:
+                assert torch.equal(rd_f32.cpu().view(torch.int32), rd_ref_f32.view(torch.int32))
+            else:
+                assert torch.equal(rd_f32.cpu().view(torch.int32), rd_f32_init.view(torch.int32))
+
+            rd_ref_bf16 = (
+                torch.randn((n_big,), generator=torch.Generator(device="cpu").manual_seed(8400), dtype=torch.bfloat16).float()
+                + torch.randn((n_big,), generator=torch.Generator(device="cpu").manual_seed(8443), dtype=torch.bfloat16).float()
+            )
+            if rank == 1:
+                assert (rd_bf16.cpu().float() - rd_ref_bf16).abs().max().item() <= 0.05
+            else:
+                assert torch.equal(rd_bf16.cpu().view(torch.int16), rd_bf16_init.view(torch.int16))
+
+            # Verify reduce_typed unaligned N=7 & unaligned ptr
+            exp_rd_7 = torch.arange(7, dtype=torch.float32) * 2.0 + 20.0
+            if rank == 0:
+                assert torch.equal(rd_7_f32.cpu(), exp_rd_7)
+                assert torch.equal(raw_rd_u[1:].cpu(), torch.arange(1, 17, dtype=torch.float32) * 2.0 + 30.0)
+            else:
+                assert torch.equal(rd_7_bf16.cpu().float(), exp_rd_7)
+
+            # Verify pool adaptive cap, varlen banks, and honest provenance
+            pool = next(iter(backend._pools.values()))
+            assert pool.a2a_cap_bytes >= 8 * 1024 * 1024
+            assert pool._varlen_stg_banks is not None
+            assert pool._varlen_meta_banks is not None
+
+            stats = backend.stats()
+            assert stats["nccl_fallback_calls"] == 0, f"Unexpected fallback: {stats}"
+            assert stats["kcert_certified_calls"] == 27, f"Unexpected stats: {stats}"
+            subcmds = {ck["kernel_args"][1] for ck in stats["compiled_kernels"] if len(ck["kernel_args"]) >= 2}
+            assert "alltoall_varlen_bytes" in subcmds
+            assert "reducescatter_typed" in subcmds
+            assert "reduce_typed" in subcmds
+            assert all(ck["sync_verified"] is True for ck in stats["compiled_kernels"])
+    finally:
+        dist.destroy_process_group()
+
+
+def test_live_2x_a100_varlen_a2a_and_vectorized_reduce(tmp_path: Path):
+    _require_cuda_gpus(2)
+    if not MULTIGPU_CORE.is_file():
+        pytest.skip(f"multigpu_core not found at {MULTIGPU_CORE}")
+    import torch.multiprocessing as mp
+
+    port = _find_free_port()
+    mp.spawn(
+        _worker_varlen_a2a_and_vectorized_reduce,
+        args=(2, port, str(tmp_path / "cache")),
+        nprocs=2,
+        join=True,
+    )

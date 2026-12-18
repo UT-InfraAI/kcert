@@ -27,6 +27,7 @@ Key runtime invariants:
 from __future__ import annotations
 
 from contextlib import contextmanager
+import ctypes
 from dataclasses import dataclass, field
 try:
     import fcntl
@@ -69,6 +70,11 @@ from runtime.launch.multigpu_ipc import (
     build_combined_peer_table,
 )
 from runtime.toolchain import ROOT
+
+try:
+    from runtime.launch import fastlaunch as _fastlaunch
+except Exception:  # pragma: no cover - graceful fallback when fastlaunch unavailable
+    _fastlaunch = None  # type: ignore[assignment]
 
 
 # Optional lazy import of runtime/backend/verify_emitted_sync.py (created in parallel).
@@ -316,6 +322,30 @@ class _KCertWork:
 # ---------------------------------------------------------------------------
 
 
+class _FastLaunchSpec:
+    """Compact cached launch descriptor for zero-overhead C fast-launch calls."""
+
+    __slots__ = ("loaded", "fn_ptr", "gx", "bx", "smem", "needs_coop", "counter_ptr")
+
+    def __init__(
+        self,
+        loaded: IpcLoadedKernel,
+        fn_ptr: int,
+        gx: int,
+        bx: int,
+        smem: int,
+        needs_coop: int,
+        counter_ptr: int,
+    ) -> None:
+        self.loaded = loaded
+        self.fn_ptr = fn_ptr
+        self.gx = gx
+        self.bx = bx
+        self.smem = smem
+        self.needs_coop = needs_coop
+        self.counter_ptr = counter_ptr
+
+
 @dataclass(frozen=True)
 class _CompiledCollectiveArtifact:
     key: str
@@ -435,10 +465,35 @@ class _SymmetricStagingPool:
                 require_native_atomics=True,
             )
             self._signal_allocs: dict[int, tuple[IpcSymmetricAllocation, SignalEpochManager]] = {}
-            self._ensure_signal_pool(self.num_signal_channels)
+            self._default_sig_alloc, self._default_ep_mgr = self._ensure_signal_pool(
+                self.num_signal_channels
+            )
+            # Compute adaptive single-shot staging cap for alltoall_varlen_bytes and
+            # coordinate MIN across all ranks so every rank agrees on exact capacity.
+            local_cap = 8 * 1024 * 1024
+            if torch is not None and torch.cuda.is_available():
+                try:
+                    free_b, _total_b = torch.cuda.mem_get_info(self.device_id)
+                    local_cap = max(
+                        8 * 1024 * 1024,
+                        min(96 * 1024 * 1024, (int(free_b) // 16) & ~(1024 * 1024 - 1)),
+                    )
+                except Exception:
+                    local_cap = 8 * 1024 * 1024
+            if self.world_size > 1 and dist is not None and dist.is_initialized() and torch is not None:
+                cap_t = torch.tensor([local_cap], dtype=torch.int64, device=f"cuda:{self.device_id}")
+                orig_ar = _ORIG_DIST_FUNCS.get("all_reduce", dist.all_reduce)
+                orig_ar(cap_t, op=dist.ReduceOp.MIN, group=self.group)
+                self.a2a_cap_bytes: int = int(cap_t.item())
+            else:
+                self.a2a_cap_bytes = int(local_cap)
 
         self._banks: dict[int, _SymmetricBankPair] = {}
         self._stg_banks: dict[int, _StgOnlyBankPair] = {}
+        self._varlen_meta_banks: _StgOnlyBankPair | None = None
+        self._varlen_stg_banks: _StgOnlyBankPair | None = None
+        self._varlen_send_counts_dev: Any = None
+        self._varlen_bank_seq: int = 0
         self._local_scratch: dict[int, Any] = {}
         self._eq_a2a_meta_cache: dict[int, tuple[Any, Any, Any]] = {}
         self._bank_seq: int = 0
@@ -478,7 +533,11 @@ class _SymmetricStagingPool:
         required_max_ep: int = 2,
     ) -> tuple[IpcSymmetricAllocation, SignalEpochManager, int]:
         """Return ``(signal_alloc, epoch_mgr, epoch_base)``, auto-resetting before u32 wrap."""
-        sig_alloc, ep_mgr = self._ensure_signal_pool(num_channels)
+        if num_channels <= self.num_signal_channels:
+            sig_alloc = self._default_sig_alloc
+            ep_mgr = self._default_ep_mgr
+        else:
+            sig_alloc, ep_mgr = self._ensure_signal_pool(num_channels)
         if required_max_ep > ep_mgr.max_ep_per_launch:
             raise RuntimeError(
                 f"kcert.distributed: kernel requires max_ep={required_max_ep} "
@@ -576,6 +635,62 @@ class _SymmetricStagingPool:
 
         return pair, pair.next_bank_index()
 
+    def get_varlen_banks(
+        self,
+    ) -> tuple[IpcSymmetricAllocation, IpcSymmetricAllocation, Any]:
+        """Lazily allocate & return ping-ponged ``(stg_alloc, meta_alloc, send_counts_dev)``."""
+        if self._varlen_stg_banks is None or self._varlen_meta_banks is None:
+            meta_bytes = max(256, 4 * self.world_size * self.world_size)
+            stg_bytes = self.a2a_cap_bytes
+            if stg_bytes >= 4 * 1024 * 1024 and torch is not None and torch.cuda.is_available():
+                torch.cuda.empty_cache()
+            with _internal_dist_guard():
+                meta0 = self.ctx.allocate_symmetric(meta_bytes, zero=True, barrier=False)
+                meta1 = self.ctx.allocate_symmetric(meta_bytes, zero=True, barrier=False)
+                stg0 = self.ctx.allocate_symmetric(stg_bytes, zero=False, barrier=False)
+                stg1 = self.ctx.allocate_symmetric(stg_bytes, zero=False, barrier=True)
+                sig_alloc = self._default_sig_alloc
+                for alloc, bbytes in (
+                    (meta0, meta_bytes),
+                    (meta1, meta_bytes),
+                    (stg0, stg_bytes),
+                    (stg1, stg_bytes),
+                ):
+                    contract = MultiGpuLaunchContract(
+                        world_size=self.world_size,
+                        buf_slots=max(1, bbytes // 4),
+                        num_channels=self.num_signal_channels,
+                        signal_bases=sig_alloc.peer_ptrs,
+                        payload_bases=alloc.peer_ptrs,
+                        payload_bytes=bbytes,
+                        device_ids=self.ctx.peer_device_ids,
+                        payload_extents=tuple(bbytes for _ in range(self.world_size)),
+                        signal_stride_bytes=SIGNAL_ALIGNMENT,
+                        signal_bytes=sig_alloc.nbytes,
+                        launch_gen=0,
+                        max_ep_per_launch=self.max_ep_per_launch,
+                        require_native_atomics=True,
+                    )
+                    contract.validate(cuda=None)
+            self._varlen_meta_banks = _StgOnlyBankPair(
+                bucket_bytes=meta_bytes,
+                stg_allocs=(meta0, meta1),
+            )
+            self._varlen_stg_banks = _StgOnlyBankPair(
+                bucket_bytes=stg_bytes,
+                stg_allocs=(stg0, stg1),
+            )
+            self._varlen_send_counts_dev = torch.zeros(
+                (self.world_size,), dtype=torch.int32, device=f"cuda:{self.device_id}"
+            )
+        bidx = self._varlen_bank_seq & 1
+        self._varlen_bank_seq += 1
+        return (
+            self._varlen_stg_banks.stg_allocs[bidx],
+            self._varlen_meta_banks.stg_allocs[bidx],
+            self._varlen_send_counts_dev,
+        )
+
     def get_local_scratch_u8(self, required_bytes: int) -> Any:
         """Return a reusable local PyTorch CUDA ``uint8`` scratch buffer."""
         bucket = _next_bucket_bytes(required_bytes, min_bucket=4096)
@@ -590,6 +705,13 @@ class _SymmetricStagingPool:
             return
         self._closed = True
         with _internal_dist_guard():
+            if self._varlen_stg_banks is not None:
+                self._varlen_stg_banks.close(barrier=barrier)
+                self._varlen_stg_banks = None
+            if self._varlen_meta_banks is not None:
+                self._varlen_meta_banks.close(barrier=barrier)
+                self._varlen_meta_banks = None
+            self._varlen_send_counts_dev = None
             for pair in self._banks.values():
                 pair.close(barrier=barrier)
             self._banks.clear()
@@ -600,6 +722,7 @@ class _SymmetricStagingPool:
                 sig_alloc.close(barrier=barrier)
             self._signal_allocs.clear()
             self._local_scratch.clear()
+            self._eq_a2a_meta_cache.clear()
             self.ctx.close()
 
 
@@ -683,7 +806,12 @@ class KCertDistributedBackend:
         self._pools: dict[tuple[int, ...], _SymmetricStagingPool] = {}
         self._compiled: dict[tuple[str, ...], _CompiledCollectiveArtifact] = {}
         self._loaded: dict[tuple[int, str], IpcLoadedKernel] = {}
+        self._hot_kernel_cache: dict[
+            tuple[Any, ...], tuple[_CompiledCollectiveArtifact, IpcLoadedKernel, int, int]
+        ] = {}
         self._prepared_launches: dict[tuple[int, str], Any] = {}
+        self._fast_specs: dict[tuple[int, str], _FastLaunchSpec | None] = {}
+        self._use_fastlaunch: bool = bool(_fastlaunch is not None and _fastlaunch.is_available())
         self._alloc_u8_cache: dict[int, Any] = {}
         self._group_cache: dict[int, tuple[Any, int, int, tuple[int, ...]]] = {}
         self._stats = ProvenanceStats()
@@ -703,6 +831,8 @@ class KCertDistributedBackend:
 
     def close(self, *, barrier: bool = True) -> None:
         """Cleanly release all cached IPC pools and loaded cubins."""
+        self._fast_specs.clear()
+        self._hot_kernel_cache.clear()
         self._prepared_launches.clear()
         self._alloc_u8_cache.clear()
         self._group_cache.clear()
@@ -730,14 +860,11 @@ class KCertDistributedBackend:
         ``id(pg)``) lets programs that create transient ``dist.new_group(ranks)``
         handles inside loops (e.g., PKB #48 ``48_fsdp_and_tp``) reuse the same
         symmetric IPC pool across all iterations with zero IPC handle leaks.
+        Only caches ``group is None`` / ``WORLD`` so transient subgroups are never pinned.
         """
-        if group is None:
+        if group is None or (dist is not None and group is dist.group.WORLD):
             cached = self._group_cache.get(0)
-            if cached is not None:
-                return cached
-        else:
-            cached = self._group_cache.get(id(group))
-            if cached is not None and cached[0] is group:
+            if cached is not None and dist is not None and cached[0] is dist.group.WORLD:
                 return cached
         if dist is None or not dist.is_initialized():
             return group, 0, 1, (0,)
@@ -746,14 +873,11 @@ class KCertDistributedBackend:
         rk = int(dist.get_rank(group=pg))
         if pg is dist.group.WORLD:
             rkey = tuple(range(ws))
-        else:
-            rkey = tuple(int(r) for r in dist.get_process_group_ranks(pg))
-        res = (pg, rk, ws, rkey)
-        if group is None:
+            res = (pg, rk, ws, rkey)
             self._group_cache[0] = res
-        elif len(self._group_cache) < 64:
-            self._group_cache[id(group)] = res
-        return res
+            return res
+        rkey = tuple(int(r) for r in dist.get_process_group_ranks(pg))
+        return (pg, rk, ws, rkey)
 
     def _to_group_rank(self, group: Any, global_rank: int) -> int:
         if dist is None or not dist.is_initialized():
@@ -774,8 +898,9 @@ class KCertDistributedBackend:
             return int(dist.get_global_rank(group, 0))
         return int(dist.get_process_group_ranks(group)[0])
 
-    def _get_pool(self, group: Any, device_id: int) -> _SymmetricStagingPool:
-        pg, rk, ws, key = self._resolve_group(group)
+    def _get_pool_resolved(
+        self, pg: Any, rk: int, ws: int, key: tuple[int, ...], device_id: int
+    ) -> _SymmetricStagingPool:
         pool = self._pools.get(key)
         if pool is None:
             pool = _SymmetricStagingPool(
@@ -786,6 +911,29 @@ class KCertDistributedBackend:
             )
             self._pools[key] = pool
         return pool
+
+    def _get_pool(self, group: Any, device_id: int) -> _SymmetricStagingPool:
+        pg, rk, ws, key = self._resolve_group(group)
+        return self._get_pool_resolved(pg, rk, ws, key, device_id)
+
+    def _get_hot_kernel(
+        self,
+        hot_key: tuple[Any, ...],
+        kernel_args_fn: Any,
+        *,
+        group: Any,
+        pool: _SymmetricStagingPool,
+        default_max_ep: int = 2,
+    ) -> tuple[_CompiledCollectiveArtifact, IpcLoadedKernel, int, int]:
+        cached = self._hot_kernel_cache.get(hot_key)
+        if cached is not None and not cached[1].unloaded:
+            return cached
+        art, loaded = self._get_or_compile(kernel_args_fn(), group=group, pool=pool)
+        num_ch = int(art.binding.get("num_channels", 1))
+        req_ep = int(art.binding.get("max_ep_per_launch", default_max_ep))
+        entry = (art, loaded, num_ch, req_ep)
+        self._hot_kernel_cache[hot_key] = entry
+        return entry
 
     # ------------------------------------------------------------------
     # Multi-rank race-free compilation + sync verification + caching
@@ -1082,6 +1230,518 @@ class KCertDistributedBackend:
                 raise RuntimeError(f"kcert.distributed: cuLaunchKernel failed (code={res})")
         ep_mgr.commit_launch()
 
+    def _ensure_fallback_memcpy(self, cuda: Any) -> None:
+        if not getattr(cuda, "_kcert_dist_memcpy_bound", False):
+            cuda.cuMemcpyDtoDAsync_v2.argtypes = [
+                ctypes.c_uint64,
+                ctypes.c_uint64,
+                ctypes.c_size_t,
+                ctypes.c_void_p,
+            ]
+            cuda.cuMemcpyDtoDAsync_v2.restype = ctypes.c_int
+            cuda.cuMemcpyHtoDAsync_v2.argtypes = [
+                ctypes.c_uint64,
+                ctypes.c_void_p,
+                ctypes.c_size_t,
+                ctypes.c_void_p,
+            ]
+            cuda.cuMemcpyHtoDAsync_v2.restype = ctypes.c_int
+            cuda._kcert_dist_memcpy_bound = True
+
+    def _fallback_d2d_copy(
+        self,
+        pool: _SymmetricStagingPool,
+        copy_dst: int,
+        copy_src: int,
+        copy_bytes: int,
+        stream_ptr: int,
+    ) -> None:
+        if copy_bytes <= 0 or copy_dst == copy_src:
+            return
+        cuda = pool.ctx.cuda
+        self._ensure_fallback_memcpy(cuda)
+        res = cuda.cuMemcpyDtoDAsync_v2(
+            int(copy_dst), int(copy_src), int(copy_bytes), ctypes.c_void_p(stream_ptr)
+        )
+        if res != 0:
+            raise RuntimeError(f"kcert.distributed: cuMemcpyDtoDAsync_v2 failed (code={res})")
+
+    def _fallback_h2d_i32(
+        self,
+        pool: _SymmetricStagingPool,
+        h2d_dst: int,
+        h2d_vals: Sequence[int],
+        stream_ptr: int,
+    ) -> None:
+        n = len(h2d_vals)
+        if n <= 0 or h2d_dst == 0:
+            return
+        cuda = pool.ctx.cuda
+        self._ensure_fallback_memcpy(cuda)
+        arr = (ctypes.c_int32 * n)(*h2d_vals)
+        res = cuda.cuMemcpyHtoDAsync_v2(
+            int(h2d_dst),
+            ctypes.c_void_p(ctypes.addressof(arr)),
+            n * 4,
+            ctypes.c_void_p(stream_ptr),
+        )
+        if res != 0:
+            raise RuntimeError(f"kcert.distributed: cuMemcpyHtoDAsync_v2 failed (code={res})")
+
+    def _build_fast_spec(
+        self,
+        pool: _SymmetricStagingPool,
+        art: _CompiledCollectiveArtifact,
+        loaded: IpcLoadedKernel,
+        init_kernel_args: Sequence[tuple[str, Any]],
+        stream: Any,
+    ) -> _FastLaunchSpec | None:
+        prepared = pool.ctx.prepare_launch(
+            loaded,
+            art.binding,
+            init_kernel_args,
+            stream=stream,
+        )
+        pkey = (pool.device_id, art.key)
+        self._prepared_launches[pkey] = prepared
+        gx, gy, gz = prepared._grid_dim
+        bx, by, bz = prepared._block_dim
+        if gy != 1 or gz != 1 or by != 1 or bz != 1:
+            self._fast_specs[pkey] = None
+            return None
+        fn_raw = prepared._fn
+        fn_ptr = int(fn_raw.value) if hasattr(fn_raw, "value") else int(fn_raw)
+        counter_ptr = (
+            int(prepared._counter_ptr)
+            if (prepared._uses_grid_barrier and prepared._counter_ptr is not None)
+            else 0
+        )
+        spec = _FastLaunchSpec(
+            loaded=loaded,
+            fn_ptr=fn_ptr,
+            gx=int(gx),
+            bx=int(bx),
+            smem=int(prepared._dynamic_smem),
+            needs_coop=1 if prepared._needs_coresidency else 0,
+            counter_ptr=counter_ptr,
+        )
+        self._fast_specs[pkey] = spec
+        return spec
+
+    def _fast_launch_5(
+        self,
+        pool: _SymmetricStagingPool,
+        art: _CompiledCollectiveArtifact,
+        loaded: IpcLoadedKernel,
+        p0: int,
+        p1: int,
+        p2: int,
+        rank: int,
+        ep_base: int,
+        ep_mgr: SignalEpochManager,
+        copy_dst: int = 0,
+        copy_src: int = 0,
+        copy_bytes: int = 0,
+    ) -> None:
+        dev = pool.device_id
+        stream = torch.cuda.current_stream(dev)
+        stream_ptr = int(stream.cuda_stream)
+        if self._use_fastlaunch:
+            pkey = (dev, art.key)
+            spec = self._fast_specs.get(pkey)
+            if spec is None or spec.loaded is not loaded or loaded.unloaded:
+                if pkey not in self._fast_specs or (spec is not None and (spec.loaded is not loaded or loaded.unloaded)):
+                    spec = self._build_fast_spec(
+                        pool,
+                        art,
+                        loaded,
+                        [
+                            ("pointer", p0),
+                            ("pointer", p1),
+                            ("pointer", p2),
+                            ("i32", rank),
+                            ("i32", ep_base),
+                        ],
+                        stream,
+                    )
+            if spec is not None:
+                rc = _fastlaunch.launch_5(
+                    spec.fn_ptr,
+                    spec.gx,
+                    spec.bx,
+                    spec.smem,
+                    stream_ptr,
+                    spec.needs_coop,
+                    spec.counter_ptr,
+                    p0,
+                    p1,
+                    p2,
+                    rank,
+                    ep_base,
+                    copy_dst,
+                    copy_src,
+                    copy_bytes,
+                )
+                if rc != 0:
+                    raise RuntimeError(f"kcert.distributed: fastlaunch.launch_5 failed (code={rc})")
+                ep_mgr.commit_launch()
+                return
+        self._launch_on_current_stream(
+            pool,
+            art,
+            loaded,
+            [
+                ("pointer", p0),
+                ("pointer", p1),
+                ("pointer", p2),
+                ("i32", rank),
+                ("i32", ep_base),
+            ],
+            ep_mgr,
+        )
+        if copy_bytes > 0 and copy_dst != copy_src:
+            self._fallback_d2d_copy(pool, copy_dst, copy_src, copy_bytes, stream_ptr)
+
+    def _fast_launch_6(
+        self,
+        pool: _SymmetricStagingPool,
+        art: _CompiledCollectiveArtifact,
+        loaded: IpcLoadedKernel,
+        p0: int,
+        p1: int,
+        p2: int,
+        p3: int,
+        rank: int,
+        ep_base: int,
+        ep_mgr: SignalEpochManager,
+        copy_dst: int = 0,
+        copy_src: int = 0,
+        copy_bytes: int = 0,
+    ) -> None:
+        dev = pool.device_id
+        stream = torch.cuda.current_stream(dev)
+        stream_ptr = int(stream.cuda_stream)
+        if self._use_fastlaunch:
+            pkey = (dev, art.key)
+            spec = self._fast_specs.get(pkey)
+            if spec is None or spec.loaded is not loaded or loaded.unloaded:
+                if pkey not in self._fast_specs or (spec is not None and (spec.loaded is not loaded or loaded.unloaded)):
+                    spec = self._build_fast_spec(
+                        pool,
+                        art,
+                        loaded,
+                        [
+                            ("pointer", p0),
+                            ("pointer", p1),
+                            ("pointer", p2),
+                            ("pointer", p3),
+                            ("i32", rank),
+                            ("i32", ep_base),
+                        ],
+                        stream,
+                    )
+            if spec is not None:
+                rc = _fastlaunch.launch_6(
+                    spec.fn_ptr,
+                    spec.gx,
+                    spec.bx,
+                    spec.smem,
+                    stream_ptr,
+                    spec.needs_coop,
+                    spec.counter_ptr,
+                    p0,
+                    p1,
+                    p2,
+                    p3,
+                    rank,
+                    ep_base,
+                    copy_dst,
+                    copy_src,
+                    copy_bytes,
+                )
+                if rc != 0:
+                    raise RuntimeError(f"kcert.distributed: fastlaunch.launch_6 failed (code={rc})")
+                ep_mgr.commit_launch()
+                return
+        self._launch_on_current_stream(
+            pool,
+            art,
+            loaded,
+            [
+                ("pointer", p0),
+                ("pointer", p1),
+                ("pointer", p2),
+                ("pointer", p3),
+                ("i32", rank),
+                ("i32", ep_base),
+            ],
+            ep_mgr,
+        )
+        if copy_bytes > 0 and copy_dst != copy_src:
+            self._fallback_d2d_copy(pool, copy_dst, copy_src, copy_bytes, stream_ptr)
+
+    def _fast_launch_7_h2d_i32(
+        self,
+        pool: _SymmetricStagingPool,
+        art: _CompiledCollectiveArtifact,
+        loaded: IpcLoadedKernel,
+        p0: int,
+        p1: int,
+        p2: int,
+        p3: int,
+        p4: int,
+        rank: int,
+        ep_base: int,
+        ep_mgr: SignalEpochManager,
+        h2d_dst: int = 0,
+        h2d_vals: Sequence[int] = (),
+        copy_dst: int = 0,
+        copy_src: int = 0,
+        copy_bytes: int = 0,
+    ) -> None:
+        dev = pool.device_id
+        stream = torch.cuda.current_stream(dev)
+        stream_ptr = int(stream.cuda_stream)
+        if self._use_fastlaunch:
+            pkey = (dev, art.key)
+            spec = self._fast_specs.get(pkey)
+            if spec is None or spec.loaded is not loaded or loaded.unloaded:
+                if pkey not in self._fast_specs or (spec is not None and (spec.loaded is not loaded or loaded.unloaded)):
+                    spec = self._build_fast_spec(
+                        pool,
+                        art,
+                        loaded,
+                        [
+                            ("pointer", p0),
+                            ("pointer", p1),
+                            ("pointer", p2),
+                            ("pointer", p3),
+                            ("pointer", p4),
+                            ("i32", rank),
+                            ("i32", ep_base),
+                        ],
+                        stream,
+                    )
+            if spec is not None:
+                rc = _fastlaunch.launch_7_with_h2d_i32(
+                    spec.fn_ptr,
+                    spec.gx,
+                    spec.bx,
+                    spec.smem,
+                    stream_ptr,
+                    spec.needs_coop,
+                    spec.counter_ptr,
+                    p0,
+                    p1,
+                    p2,
+                    p3,
+                    p4,
+                    rank,
+                    ep_base,
+                    h2d_dst,
+                    h2d_vals,
+                    copy_dst,
+                    copy_src,
+                    copy_bytes,
+                )
+                if rc != 0:
+                    raise RuntimeError(
+                        f"kcert.distributed: fastlaunch.launch_7_with_h2d_i32 failed (code={rc})"
+                    )
+                ep_mgr.commit_launch()
+                return
+        if h2d_vals and h2d_dst:
+            self._fallback_h2d_i32(pool, h2d_dst, h2d_vals, stream_ptr)
+        self._launch_on_current_stream(
+            pool,
+            art,
+            loaded,
+            [
+                ("pointer", p0),
+                ("pointer", p1),
+                ("pointer", p2),
+                ("pointer", p3),
+                ("pointer", p4),
+                ("i32", rank),
+                ("i32", ep_base),
+            ],
+            ep_mgr,
+        )
+        if copy_bytes > 0 and copy_dst != copy_src:
+            self._fallback_d2d_copy(pool, copy_dst, copy_src, copy_bytes, stream_ptr)
+
+    def _fast_launch_8_a2a(
+        self,
+        pool: _SymmetricStagingPool,
+        art: _CompiledCollectiveArtifact,
+        loaded: IpcLoadedKernel,
+        p0: int,
+        p1: int,
+        p2: int,
+        p3: int,
+        p4: int,
+        p5: int,
+        rank: int,
+        ep_base: int,
+        ep_mgr: SignalEpochManager,
+        copy_dst: int = 0,
+        copy_src: int = 0,
+        copy_bytes: int = 0,
+    ) -> None:
+        dev = pool.device_id
+        stream = torch.cuda.current_stream(dev)
+        stream_ptr = int(stream.cuda_stream)
+        if self._use_fastlaunch:
+            pkey = (dev, art.key)
+            spec = self._fast_specs.get(pkey)
+            if spec is None or spec.loaded is not loaded or loaded.unloaded:
+                if pkey not in self._fast_specs or (spec is not None and (spec.loaded is not loaded or loaded.unloaded)):
+                    spec = self._build_fast_spec(
+                        pool,
+                        art,
+                        loaded,
+                        [
+                            ("pointer", p0),
+                            ("pointer", p1),
+                            ("pointer", p2),
+                            ("pointer", p3),
+                            ("pointer", p4),
+                            ("pointer", p5),
+                            ("i32", rank),
+                            ("i32", ep_base),
+                        ],
+                        stream,
+                    )
+            if spec is not None:
+                rc = _fastlaunch.launch_8_a2a(
+                    spec.fn_ptr,
+                    spec.gx,
+                    spec.bx,
+                    spec.smem,
+                    stream_ptr,
+                    spec.needs_coop,
+                    spec.counter_ptr,
+                    p0,
+                    p1,
+                    p2,
+                    p3,
+                    p4,
+                    p5,
+                    rank,
+                    ep_base,
+                    copy_dst,
+                    copy_src,
+                    copy_bytes,
+                )
+                if rc != 0:
+                    raise RuntimeError(f"kcert.distributed: fastlaunch.launch_8_a2a failed (code={rc})")
+                ep_mgr.commit_launch()
+                return
+        self._launch_on_current_stream(
+            pool,
+            art,
+            loaded,
+            [
+                ("pointer", p0),
+                ("pointer", p1),
+                ("pointer", p2),
+                ("pointer", p3),
+                ("pointer", p4),
+                ("pointer", p5),
+                ("i32", rank),
+                ("i32", ep_base),
+            ],
+            ep_mgr,
+        )
+        if copy_bytes > 0 and copy_dst != copy_src:
+            self._fallback_d2d_copy(pool, copy_dst, copy_src, copy_bytes, stream_ptr)
+
+    def _fast_launch_8_p2p(
+        self,
+        pool: _SymmetricStagingPool,
+        art: _CompiledCollectiveArtifact,
+        loaded: IpcLoadedKernel,
+        p0: int,
+        p1: int,
+        p2: int,
+        rank: int,
+        send_peer: int,
+        recv_peer: int,
+        send_bytes: int,
+        ep_base: int,
+        ep_mgr: SignalEpochManager,
+        copy_dst: int = 0,
+        copy_src: int = 0,
+        copy_bytes: int = 0,
+    ) -> None:
+        dev = pool.device_id
+        stream = torch.cuda.current_stream(dev)
+        stream_ptr = int(stream.cuda_stream)
+        if self._use_fastlaunch:
+            pkey = (dev, art.key)
+            spec = self._fast_specs.get(pkey)
+            if spec is None or spec.loaded is not loaded or loaded.unloaded:
+                if pkey not in self._fast_specs or (spec is not None and (spec.loaded is not loaded or loaded.unloaded)):
+                    spec = self._build_fast_spec(
+                        pool,
+                        art,
+                        loaded,
+                        [
+                            ("pointer", p0),
+                            ("pointer", p1),
+                            ("pointer", p2),
+                            ("i32", rank),
+                            ("i32", send_peer),
+                            ("i32", recv_peer),
+                            ("i32", send_bytes),
+                            ("i32", ep_base),
+                        ],
+                        stream,
+                    )
+            if spec is not None:
+                rc = _fastlaunch.launch_8_p2p(
+                    spec.fn_ptr,
+                    spec.gx,
+                    spec.bx,
+                    spec.smem,
+                    stream_ptr,
+                    spec.needs_coop,
+                    spec.counter_ptr,
+                    p0,
+                    p1,
+                    p2,
+                    rank,
+                    send_peer,
+                    recv_peer,
+                    send_bytes,
+                    ep_base,
+                    copy_dst,
+                    copy_src,
+                    copy_bytes,
+                )
+                if rc != 0:
+                    raise RuntimeError(f"kcert.distributed: fastlaunch.launch_8_p2p failed (code={rc})")
+                ep_mgr.commit_launch()
+                return
+        self._launch_on_current_stream(
+            pool,
+            art,
+            loaded,
+            [
+                ("pointer", p0),
+                ("pointer", p1),
+                ("pointer", p2),
+                ("i32", rank),
+                ("i32", send_peer),
+                ("i32", recv_peer),
+                ("i32", send_bytes),
+                ("i32", ep_base),
+            ],
+            ep_mgr,
+        )
+        if copy_bytes > 0 and copy_dst != copy_src:
+            self._fallback_d2d_copy(pool, copy_dst, copy_src, copy_bytes, stream_ptr)
+
     def _wrap_async(self, async_op: bool, device_id: int, on_wait: Any = None) -> Any:
         if not async_op:
             if on_wait is not None:
@@ -1102,6 +1762,47 @@ class KCertDistributedBackend:
     # ------------------------------------------------------------------
     # Internal certified byte-exchange primitives
     # ------------------------------------------------------------------
+
+    def _exec_allgather_bytes_ptrs(
+        self,
+        pool: _SymmetricStagingPool,
+        group: Any,
+        src_ptr: int,
+        dst_ptr: int,
+        shard_bytes: int,
+    ) -> IpcSymmetricAllocation:
+        """Fast pointer-only ``allgather_bytes`` (``w * shard_bytes <= 8 MiB``)."""
+        w = pool.world_size
+        total_bytes = w * shard_bytes
+        blocks, threads = _choose_grid(total_bytes, w)
+        art, loaded, num_ch, req_ep = self._get_hot_kernel(
+            (pool.device_id, "allgather_bytes", w, total_bytes, blocks, threads),
+            lambda: ["compile", "allgather_bytes", str(w), str(total_bytes), str(blocks), str(threads)],
+            group=group,
+            pool=pool,
+            default_max_ep=max(2, w),
+        )
+        pair, bidx = pool.get_stg_bank_pair(total_bytes)
+        stg = pair.stg_allocs[bidx]
+        sig_alloc, ep_mgr, ep_base = pool.acquire_signal_epoch(
+            num_channels=num_ch,
+            required_max_ep=req_ep,
+        )
+        self._fast_launch_5(
+            pool,
+            art,
+            loaded,
+            src_ptr,
+            stg.peer_table_ptr,
+            sig_alloc.peer_table_ptr,
+            pool.rank,
+            ep_base,
+            ep_mgr,
+            copy_dst=dst_ptr,
+            copy_src=stg.local_ptr if dst_ptr != 0 else 0,
+            copy_bytes=total_bytes if dst_ptr != 0 else 0,
+        )
+        return stg
 
     def _exec_allgather_bytes(
         self,
@@ -1136,32 +1837,17 @@ class KCertDistributedBackend:
 
         if "allgather_bytes" in self._capabilities:
             src_aligned = _ensure_aligned16_u8(pool, src_u8)
-            art, loaded = self._get_or_compile(
-                ["compile", "allgather_bytes", str(w), str(total_bytes), str(blocks), str(threads)],
-                group=group,
-                pool=pool,
-            )
-            pair, bidx = pool.get_stg_bank_pair(total_bytes)
-            stg = pair.stg_allocs[bidx]
-            sig_alloc, ep_mgr, ep_base = pool.acquire_signal_epoch(
-                num_channels=int(art.binding.get("num_channels", 1)),
-                required_max_ep=int(art.binding.get("max_ep_per_launch", max(2, w))),
-            )
-            self._launch_on_current_stream(
+            dst_contig = dst_u8.is_contiguous()
+            stg = self._exec_allgather_bytes_ptrs(
                 pool,
-                art,
-                loaded,
-                [
-                    ("pointer", int(src_aligned.data_ptr())),
-                    ("pointer", stg.peer_table_ptr),
-                    ("pointer", sig_alloc.peer_table_ptr),
-                    ("i32", pool.rank),
-                    ("i32", ep_base),
-                ],
-                ep_mgr,
+                group,
+                int(src_aligned.data_ptr()),
+                int(dst_u8.data_ptr()) if dst_contig else 0,
+                shard_bytes,
             )
-            out_view = self._alloc_u8_view(stg)[:total_bytes]
-            dst_u8[:total_bytes].copy_(out_view, non_blocking=True)
+            if not dst_contig:
+                out_view = self._alloc_u8_view(stg)[:total_bytes]
+                dst_u8[:total_bytes].copy_(out_view, non_blocking=True)
             return
 
         # Existing certified kernel: ring_allgather (pure 16-byte vec4 load/store)
@@ -1169,10 +1855,12 @@ class KCertDistributedBackend:
         total_pad_bytes = w * shard_pad_bytes
         n_f32 = total_pad_bytes // 4
 
-        art, loaded = self._get_or_compile(
-            ["compile", "ring_allgather", str(w), str(n_f32), str(blocks), str(threads)],
+        art, loaded, _num_ch, _req_ep = self._get_hot_kernel(
+            (pool.device_id, "ring_allgather", w, n_f32, blocks, threads),
+            lambda: ["compile", "ring_allgather", str(w), str(n_f32), str(blocks), str(threads)],
             group=group,
             pool=pool,
+            default_max_ep=1 if w == 2 else w,
         )
         pair, bidx = pool.get_stg_bank_pair(total_pad_bytes)
         stg = pair.stg_allocs[bidx]
@@ -1188,26 +1876,79 @@ class KCertDistributedBackend:
             scratch[:shard_bytes].copy_(src_u8[:shard_bytes], non_blocking=True)
             in_ptr = int(scratch.data_ptr())
 
-        self._launch_on_current_stream(
+        fused_copy = shard_bytes == shard_pad_bytes and dst_u8.is_contiguous()
+        self._fast_launch_5(
             pool,
             art,
             loaded,
-            [
-                ("pointer", in_ptr),
-                ("pointer", stg.peer_table_ptr),
-                ("pointer", sig_alloc.peer_table_ptr),
-                ("i32", pool.rank),
-                ("i32", ep_base),
-            ],
+            in_ptr,
+            stg.peer_table_ptr,
+            sig_alloc.peer_table_ptr,
+            pool.rank,
+            ep_base,
             ep_mgr,
+            copy_dst=int(dst_u8.data_ptr()) if fused_copy else 0,
+            copy_src=stg.local_ptr if fused_copy else 0,
+            copy_bytes=total_bytes if fused_copy else 0,
         )
 
-        out_view = stg.local_tensor(torch.uint8, (total_pad_bytes,))
-        if shard_bytes == shard_pad_bytes:
-            dst_u8[:total_bytes].copy_(out_view, non_blocking=True)
-        else:
-            out_2d = out_view.view(w, shard_pad_bytes)[:, :shard_bytes]
-            dst_u8[:total_bytes].view(w, shard_bytes).copy_(out_2d, non_blocking=True)
+        if not fused_copy:
+            out_view = self._alloc_u8_view(stg)[:total_pad_bytes]
+            if shard_bytes == shard_pad_bytes:
+                dst_u8[:total_bytes].copy_(out_view, non_blocking=True)
+            else:
+                out_2d = out_view.view(w, shard_pad_bytes)[:, :shard_bytes]
+                dst_u8[:total_bytes].view(w, shard_bytes).copy_(out_2d, non_blocking=True)
+
+    def _exec_alltoall_varlen_bytes(
+        self,
+        pool: _SymmetricStagingPool,
+        group: Any,
+        src_ptr: int,
+        in_bytes_list: Sequence[int],
+        *,
+        copy_dst: int = 0,
+        copy_bytes: int = 0,
+    ) -> IpcSymmetricAllocation:
+        """Certified 2-sync single-shot variable-length alltoall via ``alltoall_varlen_bytes``.
+
+        Uses fixed ``(32, 256)`` grid across all ranks so every rank compiles and
+        launches the identical kernel with zero cross-rank sync and zero ``.item()`` stalls.
+        """
+        w = pool.world_size
+        blocks, threads = 64, 256
+        art, loaded, num_ch, req_ep = self._get_hot_kernel(
+            (pool.device_id, "alltoall_varlen_bytes", w, blocks, threads),
+            lambda: ["compile", "alltoall_varlen_bytes", str(w), "16", str(blocks), str(threads)],
+            group=group,
+            pool=pool,
+            default_max_ep=2,
+        )
+        stg, meta, send_counts_dev = pool.get_varlen_banks()
+        sig_alloc, ep_mgr, ep_base = pool.acquire_signal_epoch(
+            num_channels=num_ch,
+            required_max_ep=max(req_ep, 2),
+        )
+        send_counts_ptr = int(send_counts_dev.data_ptr())
+        self._fast_launch_7_h2d_i32(
+            pool,
+            art,
+            loaded,
+            src_ptr,
+            stg.peer_table_ptr,
+            meta.peer_table_ptr,
+            send_counts_ptr,
+            sig_alloc.peer_table_ptr,
+            pool.rank,
+            ep_base,
+            ep_mgr,
+            h2d_dst=send_counts_ptr,
+            h2d_vals=in_bytes_list,
+            copy_dst=copy_dst,
+            copy_src=stg.local_ptr if copy_bytes > 0 else 0,
+            copy_bytes=copy_bytes,
+        )
+        return stg
 
     def _exec_alltoall_vec4_or_bytes(
         self,
@@ -1226,10 +1967,10 @@ class KCertDistributedBackend:
         blocks, threads = _choose_grid(max(max_bytes, 4096), w)
 
         if "alltoall_bytes" in self._capabilities:
-            max_win = 8 * 1024 * 1024
+            max_win = pool.a2a_cap_bytes
             if max_bytes > max_win:
-                # Windowed certified alltoall_bytes: caps symmetric IPC staging at 2*8 MiB
-                # for arbitrarily large payloads (e.g. 48-83 MiB FFT/spherical conv tensors).
+                # Windowed certified alltoall_bytes: caps symmetric IPC staging at 2*a2a_cap_bytes
+                # for arbitrarily large payloads exceeding pool.a2a_cap_bytes.
                 src_off_h = src_off_bytes.to("cpu").tolist()
                 dst_off_h = dst_off_bytes.to("cpu").tolist()
                 cnt_h = cnt_bytes.to("cpu").tolist()
@@ -1268,45 +2009,51 @@ class KCertDistributedBackend:
             bucket = _next_bucket_bytes(max(max_bytes, 16), min_bucket=4096)
             # Dynamic byte_counts governs exact transfer length; pass small static
             # memref extent (16) so Rocq unary nat compilation is O(1) and cached once.
-            art, loaded = self._get_or_compile(
-                ["compile", "alltoall_bytes", str(w), "16", str(blocks), str(threads)],
+            art, loaded, num_ch, req_ep = self._get_hot_kernel(
+                (pool.device_id, "alltoall_bytes", w, blocks, threads),
+                lambda: ["compile", "alltoall_bytes", str(w), "16", str(blocks), str(threads)],
                 group=group,
                 pool=pool,
+                default_max_ep=2,
             )
             pair, bidx = pool.get_stg_bank_pair(bucket)
             stg = pair.stg_allocs[bidx]
             sig_alloc, ep_mgr, ep_base = pool.acquire_signal_epoch(
-                num_channels=int(art.binding.get("num_channels", 1)),
-                required_max_ep=int(art.binding.get("max_ep_per_launch", 2)),
+                num_channels=num_ch,
+                required_max_ep=req_ep,
             )
-            self._launch_on_current_stream(
+            recv_n = min(int(dst_u8.numel()), bucket) if (max_bytes > 0 and dst_u8.numel() > 0) else 0
+            dst_contig = recv_n > 0 and dst_u8.is_contiguous()
+            self._fast_launch_8_a2a(
                 pool,
                 art,
                 loaded,
-                [
-                    ("pointer", int(src_u8.data_ptr())),
-                    ("pointer", stg.peer_table_ptr),
-                    ("pointer", int(src_off_bytes.data_ptr())),
-                    ("pointer", int(dst_off_bytes.data_ptr())),
-                    ("pointer", int(cnt_bytes.data_ptr())),
-                    ("pointer", sig_alloc.peer_table_ptr),
-                    ("i32", pool.rank),
-                    ("i32", ep_base),
-                ],
+                int(src_u8.data_ptr()),
+                stg.peer_table_ptr,
+                int(src_off_bytes.data_ptr()),
+                int(dst_off_bytes.data_ptr()),
+                int(cnt_bytes.data_ptr()),
+                sig_alloc.peer_table_ptr,
+                pool.rank,
+                ep_base,
                 ep_mgr,
+                copy_dst=int(dst_u8.data_ptr()) if dst_contig else 0,
+                copy_src=stg.local_ptr if dst_contig else 0,
+                copy_bytes=recv_n if dst_contig else 0,
             )
-            if max_bytes > 0 and dst_u8.numel() > 0:
-                recv_n = min(int(dst_u8.numel()), bucket)
+            if recv_n > 0 and not dst_contig:
                 out_view = self._alloc_u8_view(stg)[:recv_n]
                 dst_u8[:recv_n].copy_(out_view, non_blocking=True)
             return
 
         # Existing certified kernel: moe_alltoall_f32 with hidden_dim=4 (1 token = 16 bytes)
         # Note: all offsets and counts passed here MUST be multiples of 16 bytes!
-        art, loaded = self._get_or_compile(
-            ["compile", "moe_alltoall_f32", str(w), "1024", "4", str(blocks), str(threads)],
+        art, loaded, _num_ch, _req_ep = self._get_hot_kernel(
+            (pool.device_id, "moe_alltoall_f32", w, blocks, threads),
+            lambda: ["compile", "moe_alltoall_f32", str(w), "1024", "4", str(blocks), str(threads)],
             group=group,
             pool=pool,
+            default_max_ep=1,
         )
         bucket = max(max_bytes, 16)
         pair, bidx = pool.get_stg_bank_pair(bucket)
@@ -1319,25 +2066,27 @@ class KCertDistributedBackend:
         send_cnt_v4 = (cnt_bytes // 16).to(torch.int32).contiguous()
         dst_off_v4 = (dst_off_bytes // 16).to(torch.int32).contiguous()
 
-        self._launch_on_current_stream(
+        recv_n = int(dst_u8.numel())
+        dst_contig = recv_n > 0 and dst_u8.is_contiguous()
+        self._fast_launch_8_a2a(
             pool,
             art,
             loaded,
-            [
-                ("pointer", int(src_u8.data_ptr())),
-                ("pointer", stg.peer_table_ptr),
-                ("pointer", int(send_off_v4.data_ptr())),
-                ("pointer", int(send_cnt_v4.data_ptr())),
-                ("pointer", int(dst_off_v4.data_ptr())),
-                ("pointer", sig_alloc.peer_table_ptr),
-                ("i32", pool.rank),
-                ("i32", ep_base),
-            ],
+            int(src_u8.data_ptr()),
+            stg.peer_table_ptr,
+            int(send_off_v4.data_ptr()),
+            int(send_cnt_v4.data_ptr()),
+            int(dst_off_v4.data_ptr()),
+            sig_alloc.peer_table_ptr,
+            pool.rank,
+            ep_base,
             ep_mgr,
+            copy_dst=int(dst_u8.data_ptr()) if dst_contig else 0,
+            copy_src=stg.local_ptr if dst_contig else 0,
+            copy_bytes=recv_n if dst_contig else 0,
         )
-        if dst_u8.numel() > 0:
-            recv_n = int(dst_u8.numel())
-            out_view = stg.local_tensor(torch.uint8, (recv_n,))
+        if recv_n > 0 and not dst_contig:
+            out_view = self._alloc_u8_view(stg)[:recv_n]
             dst_u8.copy_(out_view, non_blocking=True)
 
     # ------------------------------------------------------------------
@@ -1348,13 +2097,16 @@ class KCertDistributedBackend:
         self,
         pool: _SymmetricStagingPool,
         group: Any,
-        flat_in: Any,
+        tensor_in: Any,
         n_elems: int,
         dtype: Any,
+        *,
+        copy_dst: int = 0,
+        copy_bytes: int = 0,
     ) -> Any:
-        """Execute existing certified ``twoshot_allreduce*`` (SUM on f32/bf16/f16) and return out view."""
+        """Execute existing certified ``twoshot_allreduce*`` (SUM on f32/bf16/f16)."""
         w = pool.world_size
-        elem_size = int(flat_in.element_size())
+        elem_size = int(tensor_in.element_size())
         if dtype == torch.float32:
             vec_elems = 4
             subcmd = "twoshot_allreduce"
@@ -1373,11 +2125,24 @@ class KCertDistributedBackend:
         blocks, threads = _choose_grid(pad_bytes, w)
 
         if subcmd == "twoshot_allreduce_f16":
-            kargs = ["compile", subcmd, str(w), str(n_pad), str(blocks), str(threads), str(self.fp16_max_abs_sum)]
+            art, loaded, _num_ch, _req_ep = self._get_hot_kernel(
+                (pool.device_id, subcmd, w, n_pad, blocks, threads, self.fp16_max_abs_sum),
+                lambda: [
+                    "compile", subcmd, str(w), str(n_pad), str(blocks), str(threads), str(self.fp16_max_abs_sum)
+                ],
+                group=group,
+                pool=pool,
+                default_max_ep=2,
+            )
         else:
-            kargs = ["compile", subcmd, str(w), str(n_pad), str(blocks), str(threads)]
+            art, loaded, _num_ch, _req_ep = self._get_hot_kernel(
+                (pool.device_id, subcmd, w, n_pad, blocks, threads),
+                lambda: ["compile", subcmd, str(w), str(n_pad), str(blocks), str(threads)],
+                group=group,
+                pool=pool,
+                default_max_ep=2,
+            )
 
-        art, loaded = self._get_or_compile(kargs, group=group, pool=pool)
         pair, bidx = pool.get_bank_pair(pad_bytes)
         out_alloc = pair.out_allocs[bidx]
         combined_tbl = pair.combined_tables[bidx]
@@ -1386,9 +2151,10 @@ class KCertDistributedBackend:
             required_max_ep=2,
         )
 
-        if n_elems == n_pad and flat_in.is_contiguous() and (int(flat_in.data_ptr()) % 16 == 0):
-            in_ptr = int(flat_in.data_ptr())
+        if n_elems == n_pad and tensor_in.is_contiguous() and (int(tensor_in.data_ptr()) % 16 == 0):
+            in_ptr = int(tensor_in.data_ptr())
         else:
+            flat_in = tensor_in.contiguous().view(-1)
             scratch_u8 = pool.get_local_scratch_u8(pad_bytes)
             scratch_t = scratch_u8[:pad_bytes].view(dtype)
             scratch_t[:n_elems].copy_(flat_in, non_blocking=True)
@@ -1396,20 +2162,23 @@ class KCertDistributedBackend:
                 scratch_t[n_elems:n_pad].zero_()
             in_ptr = int(scratch_t.data_ptr())
 
-        self._launch_on_current_stream(
+        self._fast_launch_6(
             pool,
             art,
             loaded,
-            [
-                ("pointer", in_ptr),
-                ("pointer", out_alloc.local_ptr),
-                ("pointer", int(combined_tbl.data_ptr())),
-                ("pointer", sig_alloc.peer_table_ptr),
-                ("i32", pool.rank),
-                ("i32", ep_base),
-            ],
+            in_ptr,
+            out_alloc.local_ptr,
+            int(combined_tbl.data_ptr()),
+            sig_alloc.peer_table_ptr,
+            pool.rank,
+            ep_base,
             ep_mgr,
+            copy_dst=copy_dst,
+            copy_src=out_alloc.local_ptr if copy_bytes > 0 else 0,
+            copy_bytes=copy_bytes,
         )
+        if copy_bytes > 0:
+            return None
         return self._alloc_u8_view(out_alloc)[:pad_bytes].view(dtype)
 
     # ------------------------------------------------------------------
@@ -1442,7 +2211,9 @@ class KCertDistributedBackend:
 
         n_elems = int(tensor.numel())
         dev = int(tensor.device.index)
-        pool = self._get_pool(pg, dev)
+        pool = self._get_pool_resolved(pg, _rk, ws, _key, dev)
+        elem_size = int(tensor.element_size())
+        tensor_contig = tensor.is_contiguous()
 
         # Fast vectorized 128-bit path: already-certified twoshot_allreduce* for aligned SUM
         if op_str == "sum" and tensor.dtype in (torch.float32, torch.bfloat16, torch.float16):
@@ -1458,9 +2229,20 @@ class KCertDistributedBackend:
                 and n_elems <= 4 * 1024 * 1024
                 and n_elems % (ws * vec_elems) == 0
             ):
-                flat_in = tensor.contiguous().view(-1)
-                out_pad = self._exec_twoshot_allreduce_legacy(pool, pg, flat_in, n_elems, tensor.dtype)
-                tensor.copy_(out_pad[:n_elems].view(tensor.shape), non_blocking=True)
+                if tensor_contig:
+                    self._exec_twoshot_allreduce_legacy(
+                        pool,
+                        pg,
+                        tensor,
+                        n_elems,
+                        tensor.dtype,
+                        copy_dst=int(tensor.data_ptr()),
+                        copy_bytes=n_elems * elem_size,
+                    )
+                else:
+                    flat_in = tensor.contiguous().view(-1)
+                    out_pad = self._exec_twoshot_allreduce_legacy(pool, pg, flat_in, n_elems, tensor.dtype)
+                    tensor.copy_(out_pad[:n_elems].view(tensor.shape), non_blocking=True)
                 self._stats.record_certified("all_reduce")
                 return self._wrap_async(async_op, dev)
 
@@ -1475,59 +2257,82 @@ class KCertDistributedBackend:
                     sub = flat[off : off + sz]
                     self.all_reduce(sub, op=op, group=pg, async_op=False)
                     off += sz
-                if not tensor.is_contiguous():
+                if not tensor_contig:
                     tensor.copy_(flat.view(tensor.shape), non_blocking=True)
                 return self._wrap_async(async_op, dev)
-            total_bytes = n_elems * int(tensor.element_size())
+            total_bytes = n_elems * elem_size
             blocks, threads = _choose_grid(total_bytes, ws)
-            kargs = [
-                "compile",
-                "allreduce_typed",
-                str(ws),
-                str(n_elems),
-                str(blocks),
-                str(threads),
-                dt_str,
-                op_str,
-                str(self.fp16_max_abs_sum),
-            ]
-            art, loaded = self._get_or_compile(kargs, group=pg, pool=pool)
-            elem_size = int(tensor.element_size())
+            art, loaded, num_ch, req_ep = self._get_hot_kernel(
+                (dev, "allreduce_typed", ws, n_elems, blocks, threads, dt_str, op_str, self.fp16_max_abs_sum),
+                lambda: [
+                    "compile",
+                    "allreduce_typed",
+                    str(ws),
+                    str(n_elems),
+                    str(blocks),
+                    str(threads),
+                    dt_str,
+                    op_str,
+                    str(self.fp16_max_abs_sum),
+                ],
+                group=pg,
+                pool=pool,
+                default_max_ep=2,
+            )
             pair, bidx = pool.get_bank_pair(max((n_elems + ws) * elem_size, 16))
-            stg = pair.stg_allocs[bidx]
             out_alloc = pair.out_allocs[bidx]
             combined_tbl = pair.combined_tables[bidx]
             sig_alloc, ep_mgr, ep_base = pool.acquire_signal_epoch(
-                num_channels=int(art.binding.get("num_channels", 1)),
-                required_max_ep=int(art.binding.get("max_ep_per_launch", 2)),
+                num_channels=num_ch,
+                required_max_ep=req_ep,
             )
-            flat_in = tensor.contiguous().view(-1)
+            if tensor_contig:
+                in_ptr = int(tensor.data_ptr())
+                copy_dst = in_ptr
+                copy_bytes = total_bytes
+            else:
+                flat_in = tensor.contiguous().view(-1)
+                in_ptr = int(flat_in.data_ptr())
+                copy_dst = 0
+                copy_bytes = 0
             # Some typed kernels take 2W combined table; 1W kernels only read first W entries
-            peer_tbl_ptr = int(combined_tbl.data_ptr())
-            self._launch_on_current_stream(
+            self._fast_launch_6(
                 pool,
                 art,
                 loaded,
-                [
-                    ("pointer", int(flat_in.data_ptr())),
-                    ("pointer", out_alloc.local_ptr),
-                    ("pointer", peer_tbl_ptr),
-                    ("pointer", sig_alloc.peer_table_ptr),
-                    ("i32", pool.rank),
-                    ("i32", ep_base),
-                ],
+                in_ptr,
+                out_alloc.local_ptr,
+                int(combined_tbl.data_ptr()),
+                sig_alloc.peer_table_ptr,
+                pool.rank,
+                ep_base,
                 ep_mgr,
+                copy_dst=copy_dst,
+                copy_src=out_alloc.local_ptr if copy_bytes > 0 else 0,
+                copy_bytes=copy_bytes,
             )
-            out_view = self._alloc_u8_view(out_alloc)[: n_elems * elem_size].view(tensor.dtype).view(tensor.shape)
-            tensor.copy_(out_view, non_blocking=True)
+            if not tensor_contig:
+                out_view = self._alloc_u8_view(out_alloc)[:total_bytes].view(tensor.dtype).view(tensor.shape)
+                tensor.copy_(out_view, non_blocking=True)
             self._stats.record_certified("all_reduce")
             return self._wrap_async(async_op, dev)
 
         # Existing Phase 5/6 certified kernels: SUM on f32/bf16/f16
         if op_str == "sum" and tensor.dtype in (torch.float32, torch.bfloat16, torch.float16):
-            flat_in = tensor.contiguous().view(-1)
-            out_pad = self._exec_twoshot_allreduce_legacy(pool, pg, flat_in, n_elems, tensor.dtype)
-            tensor.copy_(out_pad[:n_elems].view(tensor.shape), non_blocking=True)
+            if tensor_contig:
+                self._exec_twoshot_allreduce_legacy(
+                    pool,
+                    pg,
+                    tensor,
+                    n_elems,
+                    tensor.dtype,
+                    copy_dst=int(tensor.data_ptr()),
+                    copy_bytes=n_elems * elem_size,
+                )
+            else:
+                flat_in = tensor.contiguous().view(-1)
+                out_pad = self._exec_twoshot_allreduce_legacy(pool, pg, flat_in, n_elems, tensor.dtype)
+                tensor.copy_(out_pad[:n_elems].view(tensor.shape), non_blocking=True)
             self._stats.record_certified("all_reduce")
             return self._wrap_async(async_op, dev)
 
@@ -1578,10 +2383,27 @@ class KCertDistributedBackend:
             )
 
         dev = int(output_tensor.device.index)
-        pool = self._get_pool(pg, dev)
+        pool = self._get_pool_resolved(pg, _rk, ws, _key, dev)
+        out_contig = output_tensor.is_contiguous()
+        if (
+            "allgather_bytes" in self._capabilities
+            and ws * shard_bytes <= 8 * 1024 * 1024
+            and out_contig
+            and input_tensor.is_contiguous()
+            and (int(input_tensor.data_ptr()) % 16 == 0)
+        ):
+            self._exec_allgather_bytes_ptrs(
+                pool,
+                pg,
+                int(input_tensor.data_ptr()),
+                int(output_tensor.data_ptr()),
+                shard_bytes,
+            )
+            self._stats.record_certified("all_gather_into_tensor")
+            return self._wrap_async(async_op, dev)
+
         src_c = input_tensor.contiguous()
         src_u8 = src_c.reshape(-1).view(torch.uint8)
-        out_contig = output_tensor.is_contiguous()
         if out_contig:
             dst_u8 = output_tensor.reshape(-1).view(torch.uint8)
         else:
@@ -1649,10 +2471,19 @@ class KCertDistributedBackend:
             self._stats.record_certified("all_gather")
             return self._wrap_async(async_op, dev)
 
-        pool = self._get_pool(pg, dev)
-        src_u8 = tensor.contiguous().reshape(-1).view(torch.uint8)
-        gathered_u8 = torch.empty((ws * shard_bytes,), dtype=torch.uint8, device=f"cuda:{dev}")
-        self._exec_allgather_bytes(pool, pg, src_u8, gathered_u8, shard_bytes)
+        pool = self._get_pool_resolved(pg, _rk, ws, _key, dev)
+        if "allgather_bytes" in self._capabilities and ws * shard_bytes <= 8 * 1024 * 1024:
+            if tensor.is_contiguous() and (int(tensor.data_ptr()) % 16 == 0):
+                src_ptr = int(tensor.data_ptr())
+            else:
+                src_aligned = _ensure_aligned16_u8(pool, tensor.contiguous().reshape(-1).view(torch.uint8))
+                src_ptr = int(src_aligned.data_ptr())
+            stg = self._exec_allgather_bytes_ptrs(pool, pg, src_ptr, 0, shard_bytes)
+            gathered_u8 = self._alloc_u8_view(stg)[: ws * shard_bytes]
+        else:
+            src_u8 = tensor.contiguous().reshape(-1).view(torch.uint8)
+            gathered_u8 = torch.empty((ws * shard_bytes,), dtype=torch.uint8, device=f"cuda:{dev}")
+            self._exec_allgather_bytes(pool, pg, src_u8, gathered_u8, shard_bytes)
         for r, out_t in enumerate(tensor_list):
             chunk = gathered_u8[r * shard_bytes : (r + 1) * shard_bytes].view(out_t.dtype).view(out_t.shape)
             out_t.copy_(chunk, non_blocking=True)
@@ -1744,54 +2575,89 @@ class KCertDistributedBackend:
                 output.copy_(out_flat.view(output.shape), non_blocking=True)
             return self._wrap_async(async_op, dev)
 
-        pool = self._get_pool(pg, dev)
-        flat_in = input.contiguous().view(-1)
+        pool = self._get_pool_resolved(pg, rk, ws, _key, dev)
 
         if "reducescatter_typed" in self._capabilities:
-            total_bytes = total_elems * int(input.element_size())
-            blocks, threads = _choose_grid(total_bytes, ws)
-            kargs = [
-                "compile",
-                "reducescatter_typed",
-                str(ws),
-                str(total_elems),
-                str(blocks),
-                str(threads),
-                dt_str,
-                op_str,
-                str(self.fp16_max_abs_sum),
-            ]
-            art, loaded = self._get_or_compile(kargs, group=pg, pool=pool)
             elem_size = int(input.element_size())
-            pair, bidx = pool.get_bank_pair(max((total_elems + ws) * elem_size, 16))
-            out_alloc = pair.out_allocs[bidx]
-            combined_tbl = pair.combined_tables[bidx]
-            sig_alloc, ep_mgr, ep_base = pool.acquire_signal_epoch(
-                num_channels=int(art.binding.get("num_channels", 1)),
-                required_max_ep=int(art.binding.get("max_ep_per_launch", 2)),
-            )
-            self._launch_on_current_stream(
-                pool,
-                art,
-                loaded,
-                [
-                    ("pointer", int(flat_in.data_ptr())),
-                    ("pointer", out_alloc.local_ptr),
-                    ("pointer", int(combined_tbl.data_ptr())),
-                    ("pointer", sig_alloc.peer_table_ptr),
-                    ("i32", pool.rank),
-                    ("i32", ep_base),
+            total_bytes = total_elems * elem_size
+            out_bytes = out_elems * elem_size
+            blocks, threads = _choose_grid(total_bytes, ws)
+            art, loaded, num_ch, req_ep = self._get_hot_kernel(
+                (dev, "reducescatter_typed", ws, total_elems, blocks, threads, dt_str, op_str, self.fp16_max_abs_sum),
+                lambda: [
+                    "compile",
+                    "reducescatter_typed",
+                    str(ws),
+                    str(total_elems),
+                    str(blocks),
+                    str(threads),
+                    dt_str,
+                    op_str,
+                    str(self.fp16_max_abs_sum),
                 ],
-                ep_mgr,
+                group=pg,
+                pool=pool,
+                default_max_ep=2,
             )
-            out_view = self._alloc_u8_view(out_alloc)[: out_elems * elem_size].view(output.dtype).view(output.shape)
-            output.copy_(out_view, non_blocking=True)
+            # reducescatter_typed only writes peer data to stg (1W table) and writes
+            # this rank's reduced shard locally to %out -> 100% zero-copy on contiguous output!
+            pair, bidx = pool.get_stg_bank_pair(max((total_elems + ws) * elem_size, 16))
+            stg = pair.stg_allocs[bidx]
+            sig_alloc, ep_mgr, ep_base = pool.acquire_signal_epoch(
+                num_channels=num_ch,
+                required_max_ep=req_ep,
+            )
+            if input.is_contiguous():
+                in_ptr = int(input.data_ptr())
+            else:
+                flat_in = input.contiguous().view(-1)
+                in_ptr = int(flat_in.data_ptr())
+            out_contig = output.is_contiguous()
+            out_start = int(output.data_ptr())
+            no_alias = (out_start + out_bytes <= in_ptr) or (in_ptr + total_bytes <= out_start)
+            if out_contig and no_alias:
+                self._fast_launch_6(
+                    pool,
+                    art,
+                    loaded,
+                    in_ptr,
+                    out_start,
+                    stg.peer_table_ptr,
+                    sig_alloc.peer_table_ptr,
+                    pool.rank,
+                    ep_base,
+                    ep_mgr,
+                )
+            else:
+                scratch_out = pool.get_local_scratch_u8(max(out_bytes, 16))
+                scratch_ptr = int(scratch_out.data_ptr())
+                self._fast_launch_6(
+                    pool,
+                    art,
+                    loaded,
+                    in_ptr,
+                    scratch_ptr,
+                    stg.peer_table_ptr,
+                    sig_alloc.peer_table_ptr,
+                    pool.rank,
+                    ep_base,
+                    ep_mgr,
+                    copy_dst=out_start if out_contig else 0,
+                    copy_src=scratch_ptr if out_contig else 0,
+                    copy_bytes=out_bytes if out_contig else 0,
+                )
+                if not out_contig:
+                    output.copy_(
+                        scratch_out[:out_bytes].view(output.dtype).view(output.shape),
+                        non_blocking=True,
+                    )
             self._stats.record_certified("reduce_scatter_tensor")
             return self._wrap_async(async_op, dev)
 
         # Existing certified twoshot_allreduce* path (SUM on f32/bf16/f16):
         # AllReduce the full buffer and extract rank rk's exact shard!
         if op_str == "sum" and input.dtype in (torch.float32, torch.bfloat16, torch.float16):
+            flat_in = input.contiguous().view(-1)
             out_pad = self._exec_twoshot_allreduce_legacy(pool, pg, flat_in, total_elems, input.dtype)
             shard = out_pad[rk * out_elems : (rk + 1) * out_elems].view(output.shape)
             output.copy_(shard, non_blocking=True)
@@ -1883,15 +2749,22 @@ class KCertDistributedBackend:
                 row_elems *= int(d)
         row_bytes = row_elems * elem_size
 
-        if input_split_sizes is None:
+        has_in_splits = input_split_sizes is not None and len(input_split_sizes) > 0
+        has_out_splits = output_split_sizes is not None and len(output_split_sizes) > 0
+
+        if not has_in_splits:
             in_rows = int(input.shape[0]) if input.dim() > 0 else 0
             in_splits = [in_rows // ws] * ws
+        elif isinstance(input_split_sizes, torch.Tensor):
+            in_splits = [int(x) for x in input_split_sizes.tolist()]
         else:
             in_splits = [int(x) for x in input_split_sizes]
 
-        if output_split_sizes is None:
+        if not has_out_splits:
             out_rows = int(output.shape[0]) if output.dim() > 0 else 0
             out_splits = [out_rows // ws] * ws
+        elif isinstance(output_split_sizes, torch.Tensor):
+            out_splits = [int(x) for x in output_split_sizes.tolist()]
         else:
             out_splits = [int(x) for x in output_split_sizes]
 
@@ -1902,11 +2775,50 @@ class KCertDistributedBackend:
 
         # Note: in variable all_to_all_single, THIS rank might have 0 bytes while peers
         # have >0 bytes! Only short-circuit as noop when equal-split and total is 0.
-        if input_split_sizes is None and output_split_sizes is None and total_in_bytes == 0 and total_out_bytes == 0:
-            self._stats.record_noop("all_to_all_single")
+        if not has_in_splits and not has_out_splits and total_in_bytes == 0 and total_out_bytes == 0:
+            if _record_stats:
+                self._stats.record_noop("all_to_all_single")
             return self._wrap_async(async_op, dev)
 
-        pool = self._get_pool(pg, dev)
+        pool = self._get_pool_resolved(pg, rk, ws, _key, dev)
+
+        # Fast 2-sync single-shot certified varlen path for explicit splits (ZERO .item(), ZERO torch.tensor() alloc):
+        if (
+            (has_in_splits or has_out_splits)
+            and "alltoall_varlen_bytes" in self._capabilities
+            and total_in_bytes <= pool.a2a_cap_bytes
+            and total_out_bytes <= pool.a2a_cap_bytes
+        ):
+            if total_in_bytes == 0:
+                src_ptr = int(pool.get_local_scratch_u8(16).data_ptr())
+            elif input.is_contiguous() and (int(input.data_ptr()) % 16 == 0):
+                src_ptr = int(input.data_ptr())
+            else:
+                src_aligned = _ensure_aligned16_u8(
+                    pool, input.contiguous().reshape(-1).view(torch.uint8)
+                )
+                src_ptr = int(src_aligned.data_ptr())
+
+            out_contig = output.is_contiguous()
+            if out_contig and total_out_bytes > 0:
+                self._exec_alltoall_varlen_bytes(
+                    pool,
+                    pg,
+                    src_ptr,
+                    in_bytes_list,
+                    copy_dst=int(output.data_ptr()),
+                    copy_bytes=total_out_bytes,
+                )
+            else:
+                stg = self._exec_alltoall_varlen_bytes(pool, pg, src_ptr, in_bytes_list)
+                if total_out_bytes > 0:
+                    output.copy_(
+                        self._alloc_u8_view(stg)[:total_out_bytes].view(output.dtype).view(output.shape),
+                        non_blocking=True,
+                    )
+            if _record_stats:
+                self._stats.record_certified("all_to_all_single")
+            return self._wrap_async(async_op, dev)
 
         # Exchange W-element int32 send_bytes table across all ranks via our own certified allgather!
         # That computes dst_offsets[p] = sum_{q < rk} send_bytes[q][p] with ZERO fallback!
@@ -1923,7 +2835,7 @@ class KCertDistributedBackend:
 
         if use_direct:
             # Direct zero-padding path!
-            if input_split_sizes is None and output_split_sizes is None:
+            if not has_in_splits and not has_out_splits:
                 chunk_b = in_bytes_list[0]
                 cached_meta = pool._eq_a2a_meta_cache.get(chunk_b)
                 if cached_meta is None:
@@ -1935,6 +2847,49 @@ class KCertDistributedBackend:
                 else:
                     in_cnt_t, in_off_t, dst_off_t = cached_meta
                 max_bytes = max(total_in_bytes, total_out_bytes, 16)
+                # Fast single-shot equal-split 1-sync alltoall_bytes (zero uint8 view wrappers):
+                if (
+                    has_alltoall_bytes
+                    and max_bytes <= pool.a2a_cap_bytes
+                    and output.is_contiguous()
+                    and input.is_contiguous()
+                    and (int(input.data_ptr()) % 16 == 0)
+                ):
+                    blocks, threads = _choose_grid(max(max_bytes, 4096), ws)
+                    bucket = _next_bucket_bytes(max(max_bytes, 16), min_bucket=4096)
+                    art, loaded, num_ch, req_ep = self._get_hot_kernel(
+                        (dev, "alltoall_bytes", ws, blocks, threads),
+                        lambda: ["compile", "alltoall_bytes", str(ws), "16", str(blocks), str(threads)],
+                        group=pg,
+                        pool=pool,
+                        default_max_ep=2,
+                    )
+                    pair, bidx = pool.get_stg_bank_pair(bucket)
+                    stg = pair.stg_allocs[bidx]
+                    sig_alloc, ep_mgr, ep_base = pool.acquire_signal_epoch(
+                        num_channels=num_ch,
+                        required_max_ep=req_ep,
+                    )
+                    self._fast_launch_8_a2a(
+                        pool,
+                        art,
+                        loaded,
+                        int(input.data_ptr()),
+                        stg.peer_table_ptr,
+                        int(in_off_t.data_ptr()),
+                        int(dst_off_t.data_ptr()),
+                        int(in_cnt_t.data_ptr()),
+                        sig_alloc.peer_table_ptr,
+                        pool.rank,
+                        ep_base,
+                        ep_mgr,
+                        copy_dst=int(output.data_ptr()) if total_out_bytes > 0 else 0,
+                        copy_src=stg.local_ptr if total_out_bytes > 0 else 0,
+                        copy_bytes=total_out_bytes,
+                    )
+                    if _record_stats:
+                        self._stats.record_certified("all_to_all_single")
+                    return self._wrap_async(async_op, dev)
             else:
                 in_cnt_t = torch.tensor(in_bytes_list, dtype=torch.int32, device=f"cuda:{dev}")
                 in_off_list: list[int] = []
@@ -2052,8 +3007,39 @@ class KCertDistributedBackend:
         in_u8_list = [t.contiguous().reshape(-1).view(torch.uint8) for t in input_tensor_list]
         in_splits = [int(t.numel()) for t in in_u8_list]
         out_splits = [int(t.numel()) * int(t.element_size()) for t in output_tensor_list]
-        flat_in = torch.cat(in_u8_list, dim=0) if sum(in_splits) > 0 else torch.empty((0,), dtype=torch.uint8, device=f"cuda:{dev}")
-        flat_out = torch.empty((sum(out_splits),), dtype=torch.uint8, device=f"cuda:{dev}")
+        total_in = sum(in_splits)
+        total_out = sum(out_splits)
+        pool = self._get_pool_resolved(pg, _rk, ws, _key, dev)
+
+        # Single-shot varlen fast path directly from stg -> output_tensor_list (zero flat_out double copy!)
+        if (
+            "alltoall_varlen_bytes" in self._capabilities
+            and len(input_tensor_list) == ws
+            and len(output_tensor_list) == ws
+            and total_in <= pool.a2a_cap_bytes
+            and total_out <= pool.a2a_cap_bytes
+        ):
+            if total_in > 0:
+                flat_in = _ensure_aligned16_u8(pool, torch.cat(in_u8_list, dim=0))
+                src_ptr = int(flat_in.data_ptr())
+            else:
+                src_ptr = int(pool.get_local_scratch_u8(16).data_ptr())
+            stg = self._exec_alltoall_varlen_bytes(pool, pg, src_ptr, in_splits)
+            if total_out > 0:
+                out_u8 = self._alloc_u8_view(stg)
+                off = 0
+                for out_t, nbytes in zip(output_tensor_list, out_splits):
+                    if nbytes > 0:
+                        out_t.copy_(
+                            out_u8[off : off + nbytes].view(out_t.dtype).view(out_t.shape),
+                            non_blocking=True,
+                        )
+                    off += nbytes
+            self._stats.record_certified("all_to_all")
+            return self._wrap_async(async_op, dev)
+
+        flat_in = torch.cat(in_u8_list, dim=0) if total_in > 0 else torch.empty((0,), dtype=torch.uint8, device=f"cuda:{dev}")
+        flat_out = torch.empty((total_out,), dtype=torch.uint8, device=f"cuda:{dev}")
         work = self.all_to_all_single(
             flat_out,
             flat_in,
@@ -2093,7 +3079,7 @@ class KCertDistributedBackend:
 
         root = int(group_src) if group_src is not None else self._to_group_rank(pg, src)
         dev = int(tensor.device.index)
-        pool = self._get_pool(pg, dev)
+        pool = self._get_pool_resolved(pg, rk, ws, _key, dev)
 
         if "broadcast_bytes" in self._capabilities:
             max_chunk_bytes = 8 * 1024 * 1024
@@ -2109,32 +3095,43 @@ class KCertDistributedBackend:
                     tensor.copy_(flat_u8.view(tensor.dtype).view(tensor.shape), non_blocking=True)
                 return self._wrap_async(async_op, dev)
             blocks, threads = _choose_grid(total_bytes, ws)
-            art, loaded = self._get_or_compile(
-                ["compile", "broadcast_bytes", str(ws), str(total_bytes), str(root), str(blocks), str(threads)],
+            art, loaded, num_ch, req_ep = self._get_hot_kernel(
+                (dev, "broadcast_bytes", ws, total_bytes, root, blocks, threads),
+                lambda: ["compile", "broadcast_bytes", str(ws), str(total_bytes), str(root), str(blocks), str(threads)],
                 group=pg,
                 pool=pool,
+                default_max_ep=2,
             )
             pair, bidx = pool.get_stg_bank_pair(max(total_bytes, 16))
             stg = pair.stg_allocs[bidx]
             sig_alloc, ep_mgr, ep_base = pool.acquire_signal_epoch(
-                num_channels=int(art.binding.get("num_channels", 1)),
-                required_max_ep=int(art.binding.get("max_ep_per_launch", 2)),
+                num_channels=num_ch,
+                required_max_ep=req_ep,
             )
-            src_u8 = _ensure_aligned16_u8(pool, tensor.contiguous().reshape(-1).view(torch.uint8))
-            self._launch_on_current_stream(
+            t_contig = tensor.is_contiguous()
+            if t_contig and (int(tensor.data_ptr()) % 16 == 0):
+                src_ptr = int(tensor.data_ptr())
+            elif rk != root:
+                src_ptr = int(pool.get_local_scratch_u8(16).data_ptr())
+            else:
+                src_u8 = _ensure_aligned16_u8(pool, tensor.contiguous().reshape(-1).view(torch.uint8))
+                src_ptr = int(src_u8.data_ptr())
+            fused_copy = rk != root and t_contig
+            self._fast_launch_5(
                 pool,
                 art,
                 loaded,
-                [
-                    ("pointer", int(src_u8.data_ptr())),
-                    ("pointer", stg.peer_table_ptr),
-                    ("pointer", sig_alloc.peer_table_ptr),
-                    ("i32", pool.rank),
-                    ("i32", ep_base),
-                ],
+                src_ptr,
+                stg.peer_table_ptr,
+                sig_alloc.peer_table_ptr,
+                pool.rank,
+                ep_base,
                 ep_mgr,
+                copy_dst=int(tensor.data_ptr()) if fused_copy else 0,
+                copy_src=stg.local_ptr if fused_copy else 0,
+                copy_bytes=total_bytes if fused_copy else 0,
             )
-            if rk != root:
+            if rk != root and not t_contig:
                 out_view = self._alloc_u8_view(stg)[:total_bytes].view(tensor.dtype).view(tensor.shape)
                 tensor.copy_(out_view, non_blocking=True)
             self._stats.record_certified("broadcast")
@@ -2206,48 +3203,59 @@ class KCertDistributedBackend:
                 tensor.copy_(flat.view(tensor.shape), non_blocking=True)
             return self._wrap_async(async_op, dev)
 
-        pool = self._get_pool(pg, dev)
+        pool = self._get_pool_resolved(pg, rk, ws, _key, dev)
 
         if "reduce_typed" in self._capabilities:
             total_bytes = n_elems * int(tensor.element_size())
             blocks, threads = _choose_grid(total_bytes, ws)
-            kargs = [
-                "compile",
-                "reduce_typed",
-                str(ws),
-                str(n_elems),
-                str(root),
-                str(blocks),
-                str(threads),
-                dt_str,
-                op_str,
-                str(self.fp16_max_abs_sum),
-            ]
-            art, loaded = self._get_or_compile(kargs, group=pg, pool=pool)
+            art, loaded, num_ch, req_ep = self._get_hot_kernel(
+                (dev, "reduce_typed", ws, n_elems, root, blocks, threads, dt_str, op_str, self.fp16_max_abs_sum),
+                lambda: [
+                    "compile",
+                    "reduce_typed",
+                    str(ws),
+                    str(n_elems),
+                    str(root),
+                    str(blocks),
+                    str(threads),
+                    dt_str,
+                    op_str,
+                    str(self.fp16_max_abs_sum),
+                ],
+                group=pg,
+                pool=pool,
+                default_max_ep=2,
+            )
             pair, bidx = pool.get_stg_bank_pair(max(ws * total_bytes, 16))
             stg = pair.stg_allocs[bidx]
-            local_out = torch.empty((n_elems,), dtype=tensor.dtype, device=f"cuda:{dev}")
             sig_alloc, ep_mgr, ep_base = pool.acquire_signal_epoch(
-                num_channels=int(art.binding.get("num_channels", 1)),
-                required_max_ep=int(art.binding.get("max_ep_per_launch", 2)),
+                num_channels=num_ch,
+                required_max_ep=req_ep,
             )
-            flat_in = tensor.contiguous().view(-1)
-            self._launch_on_current_stream(
+            # reduce_typed is 100% in-place safe: Phase 0 only runs on non-root (writes stg),
+            # Phase 1 only runs on root (loads %in[i], reduces with stg, stores %out[i]).
+            t_contig = tensor.is_contiguous()
+            if t_contig:
+                in_ptr = int(tensor.data_ptr())
+                out_ptr = in_ptr
+            else:
+                flat_in = tensor.contiguous().view(-1)
+                in_ptr = int(flat_in.data_ptr())
+                out_ptr = in_ptr
+            self._fast_launch_6(
                 pool,
                 art,
                 loaded,
-                [
-                    ("pointer", int(flat_in.data_ptr())),
-                    ("pointer", int(local_out.data_ptr())),
-                    ("pointer", stg.peer_table_ptr),
-                    ("pointer", sig_alloc.peer_table_ptr),
-                    ("i32", pool.rank),
-                    ("i32", ep_base),
-                ],
+                in_ptr,
+                out_ptr,
+                stg.peer_table_ptr,
+                sig_alloc.peer_table_ptr,
+                pool.rank,
+                ep_base,
                 ep_mgr,
             )
-            if rk == root:
-                tensor.copy_(local_out.view(tensor.shape), non_blocking=True)
+            if rk == root and not t_contig:
+                tensor.copy_(flat_in.view(tensor.shape), non_blocking=True)
             self._stats.record_certified("reduce")
             return self._wrap_async(async_op, dev)
 
@@ -2321,20 +3329,22 @@ class KCertDistributedBackend:
                 tensor.copy_(out_u8.view(tensor.dtype).view(tensor.shape), non_blocking=True)
             return self._wrap_async(async_op, dev)
 
-        pool = self._get_pool(pg, dev)
+        pool = self._get_pool_resolved(pg, rk, ws, _key, dev)
 
         if "scatter_bytes" in self._capabilities:
             blocks, threads = _choose_grid(ws * shard_bytes, ws)
-            art, loaded = self._get_or_compile(
-                ["compile", "scatter_bytes", str(ws), str(shard_bytes), str(root), str(blocks), str(threads)],
+            art, loaded, num_ch, req_ep = self._get_hot_kernel(
+                (dev, "scatter_bytes", ws, shard_bytes, root, blocks, threads),
+                lambda: ["compile", "scatter_bytes", str(ws), str(shard_bytes), str(root), str(blocks), str(threads)],
                 group=pg,
                 pool=pool,
+                default_max_ep=2,
             )
             pair, bidx = pool.get_stg_bank_pair(max(shard_bytes, 16))
             stg = pair.stg_allocs[bidx]
             sig_alloc, ep_mgr, ep_base = pool.acquire_signal_epoch(
-                num_channels=int(art.binding.get("num_channels", 1)),
-                required_max_ep=int(art.binding.get("max_ep_per_launch", 2)),
+                num_channels=num_ch,
+                required_max_ep=req_ep,
             )
             if rk == root and scatter_list is not None:
                 packed_src = _ensure_aligned16_u8(
@@ -2343,21 +3353,24 @@ class KCertDistributedBackend:
                 )
             else:
                 packed_src = pool.get_local_scratch_u8(16)
-            self._launch_on_current_stream(
+            t_contig = tensor.is_contiguous()
+            self._fast_launch_5(
                 pool,
                 art,
                 loaded,
-                [
-                    ("pointer", int(packed_src.data_ptr())),
-                    ("pointer", stg.peer_table_ptr),
-                    ("pointer", sig_alloc.peer_table_ptr),
-                    ("i32", pool.rank),
-                    ("i32", ep_base),
-                ],
+                int(packed_src.data_ptr()),
+                stg.peer_table_ptr,
+                sig_alloc.peer_table_ptr,
+                pool.rank,
+                ep_base,
                 ep_mgr,
+                copy_dst=int(tensor.data_ptr()) if t_contig else 0,
+                copy_src=stg.local_ptr if t_contig else 0,
+                copy_bytes=shard_bytes if t_contig else 0,
             )
-            out_view = stg.local_tensor(torch.uint8, (shard_bytes,)).view(tensor.dtype).view(tensor.shape)
-            tensor.copy_(out_view, non_blocking=True)
+            if not t_contig:
+                out_view = self._alloc_u8_view(stg)[:shard_bytes].view(tensor.dtype).view(tensor.shape)
+                tensor.copy_(out_view, non_blocking=True)
             self._stats.record_certified("scatter")
             return self._wrap_async(async_op, dev)
 
@@ -2442,37 +3455,41 @@ class KCertDistributedBackend:
                         out_t.copy_(dst_u8.view(out_t.dtype).view(out_t.shape), non_blocking=True)
             return self._wrap_async(async_op, dev)
 
-        pool = self._get_pool(pg, dev)
+        pool = self._get_pool_resolved(pg, rk, ws, _key, dev)
 
         if "gather_bytes" in self._capabilities:
             blocks, threads = _choose_grid(ws * shard_bytes, ws)
-            art, loaded = self._get_or_compile(
-                ["compile", "gather_bytes", str(ws), str(shard_bytes), str(root), str(blocks), str(threads)],
+            art, loaded, num_ch, req_ep = self._get_hot_kernel(
+                (dev, "gather_bytes", ws, shard_bytes, root, blocks, threads),
+                lambda: ["compile", "gather_bytes", str(ws), str(shard_bytes), str(root), str(blocks), str(threads)],
                 group=pg,
                 pool=pool,
+                default_max_ep=2,
             )
             pair, bidx = pool.get_stg_bank_pair(max(ws * shard_bytes, 16))
             stg = pair.stg_allocs[bidx]
             sig_alloc, ep_mgr, ep_base = pool.acquire_signal_epoch(
-                num_channels=int(art.binding.get("num_channels", 1)),
-                required_max_ep=int(art.binding.get("max_ep_per_launch", 2)),
+                num_channels=num_ch,
+                required_max_ep=req_ep,
             )
-            src_u8 = _ensure_aligned16_u8(pool, tensor.contiguous().reshape(-1).view(torch.uint8))
-            self._launch_on_current_stream(
+            if tensor.is_contiguous() and (int(tensor.data_ptr()) % 16 == 0):
+                src_ptr = int(tensor.data_ptr())
+            else:
+                src_u8 = _ensure_aligned16_u8(pool, tensor.contiguous().reshape(-1).view(torch.uint8))
+                src_ptr = int(src_u8.data_ptr())
+            self._fast_launch_5(
                 pool,
                 art,
                 loaded,
-                [
-                    ("pointer", int(src_u8.data_ptr())),
-                    ("pointer", stg.peer_table_ptr),
-                    ("pointer", sig_alloc.peer_table_ptr),
-                    ("i32", pool.rank),
-                    ("i32", ep_base),
-                ],
+                src_ptr,
+                stg.peer_table_ptr,
+                sig_alloc.peer_table_ptr,
+                pool.rank,
+                ep_base,
                 ep_mgr,
             )
             if rk == root and gather_list is not None:
-                out_view = stg.local_tensor(torch.uint8, (ws * shard_bytes,))
+                out_view = self._alloc_u8_view(stg)[: ws * shard_bytes]
                 for p, out_t in enumerate(gather_list):
                     chunk = out_view[p * shard_bytes : (p + 1) * shard_bytes].view(out_t.dtype).view(out_t.shape)
                     out_t.copy_(chunk, non_blocking=True)
@@ -2601,35 +3618,44 @@ class KCertDistributedBackend:
             blocks, threads = _choose_grid(max(max_bytes, 16), ws)
             # Dynamic send_bytes governs exact transfer length; pass small static
             # memref extent (16) so Rocq unary nat compilation is O(1) and cached once.
-            art, loaded = self._get_or_compile(
-                ["compile", "p2p_exchange_bytes", str(ws), "16", str(blocks), str(threads)],
+            art, loaded, num_ch, req_ep = self._get_hot_kernel(
+                (dev, "p2p_exchange_bytes", ws, blocks, threads),
+                lambda: ["compile", "p2p_exchange_bytes", str(ws), "16", str(blocks), str(threads)],
                 group=pg,
                 pool=pool,
+                default_max_ep=2,
             )
             pair, bidx = pool.get_stg_bank_pair(max(max_bytes, 16))
             stg = pair.stg_allocs[bidx]
             sig_alloc, ep_mgr, ep_base = pool.acquire_signal_epoch(
-                num_channels=int(art.binding.get("num_channels", 1)),
-                required_max_ep=int(art.binding.get("max_ep_per_launch", 2)),
+                num_channels=num_ch,
+                required_max_ep=req_ep,
             )
-            self._launch_on_current_stream(
+            single_fused_recv = (
+                len(recv_unpack) == 1
+                and recv_unpack[0][1] == 0
+                and recv_unpack[0][2] > 0
+                and recv_unpack[0][0].is_contiguous()
+            )
+            self._fast_launch_8_p2p(
                 pool,
                 art,
                 loaded,
-                [
-                    ("pointer", int(packed_send.data_ptr())),
-                    ("pointer", stg.peer_table_ptr),
-                    ("pointer", sig_alloc.peer_table_ptr),
-                    ("i32", pool.rank),
-                    ("i32", int(send_peer)),
-                    ("i32", int(recv_peer)),
-                    ("i32", int(send_bytes)),
-                    ("i32", ep_base),
-                ],
+                int(packed_send.data_ptr()),
+                stg.peer_table_ptr,
+                sig_alloc.peer_table_ptr,
+                pool.rank,
+                int(send_peer),
+                int(recv_peer),
+                int(send_bytes),
+                ep_base,
                 ep_mgr,
+                copy_dst=int(recv_unpack[0][0].data_ptr()) if single_fused_recv else 0,
+                copy_src=stg.local_ptr if single_fused_recv else 0,
+                copy_bytes=recv_unpack[0][2] if single_fused_recv else 0,
             )
-            if total_recv > 0:
-                out_view = stg.local_tensor(torch.uint8, (total_recv,))
+            if total_recv > 0 and not single_fused_recv:
+                out_view = self._alloc_u8_view(stg)[:total_recv]
                 for t, off, nb in recv_unpack:
                     if nb > 0:
                         t.copy_(out_view[off : off + nb].view(t.dtype).view(t.shape), non_blocking=True)
@@ -2710,13 +3736,17 @@ class KCertDistributedBackend:
             raise ValueError(f"gemm_reduce_scatter_tf32 supports world_size <= 8, got {ws}")
 
         dev = int(a_local.device.index)
-        pool = self._get_pool(pg, dev)
+        pool = self._get_pool_resolved(pg, rk, ws, _key, dev)
         tiles_total = (m // bm) * (n // bn)
 
-        art, loaded = self._get_or_compile(
-            ["compile", "tp_gemm_rs_tf32_bk32", str(ws), str(m), str(n), str(k), str(bm), str(bn), str(blocks)],
+        art, loaded, _num_ch, _req_ep = self._get_hot_kernel(
+            (dev, "tp_gemm_rs_tf32_bk32", ws, m, n, k, bm, bn, blocks),
+            lambda: [
+                "compile", "tp_gemm_rs_tf32_bk32", str(ws), str(m), str(n), str(k), str(bm), str(bn), str(blocks)
+            ],
             group=pg,
             pool=pool,
+            default_max_ep=2,
         )
         shard_m = m // ws
         buf_bytes = max(1, ws - 1) * shard_m * n * 4
@@ -2727,23 +3757,21 @@ class KCertDistributedBackend:
             required_max_ep=2,
         )
 
-        a_c = a_local.contiguous()
-        b_c = b_local.contiguous()
+        a_c = a_local if a_local.is_contiguous() else a_local.contiguous()
+        b_c = b_local if b_local.is_contiguous() else b_local.contiguous()
         out_shard = torch.empty((shard_m, n), dtype=torch.float32, device=f"cuda:{dev}")
 
-        self._launch_on_current_stream(
+        self._fast_launch_7_h2d_i32(
             pool,
             art,
             loaded,
-            [
-                ("pointer", int(a_c.data_ptr())),
-                ("pointer", int(b_c.data_ptr())),
-                ("pointer", int(out_shard.data_ptr())),
-                ("pointer", stg.peer_table_ptr),
-                ("pointer", sig_alloc.peer_table_ptr),
-                ("i32", rk),
-                ("i32", ep_base),
-            ],
+            int(a_c.data_ptr()),
+            int(b_c.data_ptr()),
+            int(out_shard.data_ptr()),
+            stg.peer_table_ptr,
+            sig_alloc.peer_table_ptr,
+            rk,
+            ep_base,
             ep_mgr,
         )
         self._stats.record_certified("tp_gemm_rs_tf32_bk32", fused=True)

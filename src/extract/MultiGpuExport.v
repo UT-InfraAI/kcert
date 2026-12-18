@@ -40,6 +40,7 @@ Extraction "outputs/multigpu/kcert_multigpu_core.ml"
   compile_ckir_program
   ckir_allgather_bytes_labelled
   ckir_alltoall_bytes_labelled
+  ckir_alltoall_varlen_bytes_labelled
   ckir_broadcast_bytes_labelled
   ckir_scatter_bytes_labelled
   ckir_gather_bytes_labelled

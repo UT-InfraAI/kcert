@@ -14,6 +14,7 @@
          + [i8] byte tail loop + [N = 0] certified no-op):
          * [ckir_allgather_bytes_labelled]   -> [@kcert_allgather_bytes]
          * [ckir_alltoall_bytes_labelled]    -> [@kcert_alltoall_bytes]
+         * [ckir_alltoall_varlen_bytes_labelled] -> [@kcert_alltoall_varlen_bytes]
          * [ckir_broadcast_bytes_labelled]   -> [@kcert_broadcast_bytes]
          * [ckir_scatter_bytes_labelled]     -> [@kcert_scatter_bytes]
          * [ckir_gather_bytes_labelled]      -> [@kcert_gather_bytes]
@@ -330,6 +331,48 @@ Definition ckir_emit_scalar_reduce_op (dt : ckir_dtype) (rop : ckir_reduce_op)
       kmgpu_line indent (dst ++ " = arith.addi " ++ lhs ++ ", " ++ rhs ++ " : i8")
   end.
 
+(** Exact native IEEE RNE BF16 pair addition ([fma.rn.bf16x2], zero [.ftz]). *)
+Definition ckir_bf16x2_add_asm : string :=
+  "{ .reg .b32 c; mov.b32 c, 0x3f803f80; fma.rn.bf16x2 $0, $1, c, $2; }".
+
+(** Emit 128-bit ([vector<4xi32>] = 8 BF16 elements) packed BF16 vector addition
+    using pre-defined lane indices [%vbf_c0_i32 .. %vbf_c3_i32]. *)
+Definition ckir_emit_bf16_vec4_add (indent dst_ssa lhs_ssa rhs_ssa tag : string) : string :=
+  let lane_add (idx : nat) : string :=
+    let is := kmgpu_nat idx in
+    kmgpu_line indent ("%" ++ tag ++ "_a" ++ is ++ " = llvm.extractelement " ++ lhs_ssa ++ "[%vbf_c" ++ is ++ "_i32 : i32] : vector<4xi32>") ++
+    kmgpu_line indent ("%" ++ tag ++ "_b" ++ is ++ " = llvm.extractelement " ++ rhs_ssa ++ "[%vbf_c" ++ is ++ "_i32 : i32] : vector<4xi32>") ++
+    kmgpu_line indent ("%" ++ tag ++ "_s" ++ is ++ " = llvm.inline_asm """ ++ ckir_bf16x2_add_asm ++ """, ""=r,r,r"" %" ++ tag ++ "_a" ++ is ++ ", %" ++ tag ++ "_b" ++ is ++ " : (i32, i32) -> i32") in
+  lane_add 0 ++ lane_add 1 ++ lane_add 2 ++ lane_add 3 ++
+  kmgpu_line indent ("%" ++ tag ++ "_u = llvm.mlir.poison : vector<4xi32>") ++
+  kmgpu_line indent ("%" ++ tag ++ "_v0 = llvm.insertelement %" ++ tag ++ "_s0, %" ++ tag ++ "_u[%vbf_c0_i32 : i32] : vector<4xi32>") ++
+  kmgpu_line indent ("%" ++ tag ++ "_v1 = llvm.insertelement %" ++ tag ++ "_s1, %" ++ tag ++ "_v0[%vbf_c1_i32 : i32] : vector<4xi32>") ++
+  kmgpu_line indent ("%" ++ tag ++ "_v2 = llvm.insertelement %" ++ tag ++ "_s2, %" ++ tag ++ "_v1[%vbf_c2_i32 : i32] : vector<4xi32>") ++
+  kmgpu_line indent (dst_ssa ++ " = llvm.insertelement %" ++ tag ++ "_s3, %" ++ tag ++ "_v2[%vbf_c3_i32 : i32] : vector<4xi32>").
+
+Definition ckir_emit_vec_sum_op (is_bf16 : bool) (indent dst_ssa lhs_ssa rhs_ssa tag : string)
+    : string :=
+  if is_bf16 then
+    ckir_emit_bf16_vec4_add indent dst_ssa lhs_ssa rhs_ssa tag
+  else
+    kmgpu_line indent (dst_ssa ++ " = arith.addf " ++ lhs_ssa ++ ", " ++ rhs_ssa ++ " : vector<4xf32>").
+
+(** Determine whether a typed reduction of [len] elements can use a 128-bit
+    vectorized loop: returns [Some (is_bf16, vec_ty, vec_len)] for
+    [(CkF32, CkSum)] with [len > 0 /\ len mod 4 = 0] and [(CkBF16, CkSum)]
+    with [len > 0 /\ len mod 8 = 0], else [None]. *)
+Definition ckir_vec128_sum_mode (dt : ckir_dtype) (rop : ckir_reduce_op) (len : nat)
+    : option (bool * string * nat) :=
+  match dt, rop with
+  | CkF32, CkSum =>
+      if ((0 <? len) && (len mod 4 =? 0))%nat then Some (false, "vector<4xf32>", (len / 4)%nat)
+      else None
+  | CkBF16, CkSum =>
+      if ((0 <? len) && (len mod 8 =? 0))%nat then Some (true, "vector<4xi32>", (len / 8)%nat)
+      else None
+  | _, _ => None
+  end.
+
 (** Common thread/grid/leader/grid-counter prologue string for general collective kernels. *)
 Definition ckir_common_prologue (W blocks : nat) : string :=
   let w_s := kmgpu_nat W in
@@ -558,6 +601,131 @@ Definition ckir_alltoall_bytes_labelled (W max_bytes blocks threads : nat)
       "%epoch_base: i32" ++
       (if is_single then ") kernel" else ", " ++ grid_counter_name ++ ": " ++ grid_counter_type ++ ") kernel") in
     let stmts := ckir_alltoall_bytes_stmts W max_bytes blocks in
+    (MgpuProtocolCertified,
+     kmgpu_wrap_module header (render_mlir_stmts stmts),
+     sync_manifest_to_json (extract_sync_manifest stmts))
+  else
+    (MgpuRejected, "", "[]").
+
+(** *** 3.2b Variable-Length In-Kernel AllToAll Bytes ([@kcert_alltoall_varlen_bytes]) *)
+
+Definition ckir_alltoall_varlen_bytes_stmts (W max_bytes blocks : nat) : list mlir_stmt :=
+  let m_buf := Nat.max 1 max_bytes in
+  let w_s := kmgpu_nat W in
+  let setup :=
+    kmgpu_l6 ("// kcert.collective = alltoall_varlen_bytes (W=" ++ w_s ++ ", max_bytes=" ++ kmgpu_nat max_bytes ++ ")") ++
+    ckir_common_prologue W blocks ++
+    kmgpu_l6 ("%send_i = memref.extract_aligned_pointer_as_index %send_buf : memref<" ++ kmgpu_nat m_buf ++ "xi8> -> index") ++
+    kmgpu_l6 "%send_q = arith.index_cast %send_i : index to i64" ++
+    kmgpu_l6 "%send_ptr = llvm.inttoptr %send_q : i64 to !llvm.ptr<1>" ++
+    kmgpu_preload_ptrs W "%peer_recvs" "peer_recv" ++
+    kmgpu_preload_ptrs W "%peer_metas" "peer_meta" ++
+    kmgpu_l6 ("%my_meta_raw = memref.load %peer_metas[%rank_idx] : memref<" ++ w_s ++ "xi64>") ++
+    kmgpu_l6 "%my_meta_ptr = llvm.inttoptr %my_meta_raw : i64 to !llvm.ptr<1>" ++
+    kmgpu_l6 ("%a2av_cW_i64 = arith.constant " ++ w_s ++ " : i64") ++
+    kmgpu_l6 "%a2av_rank_row = arith.muli %rank_i64, %a2av_cW_i64 : i64" ++
+    kmgpu_l6 "%a2av_c0_i32 = arith.constant 0 : i32" in
+  let phase0_loads :=
+    kmgpu_concat
+      (map (fun k =>
+         let ks := kmgpu_nat k in
+         kmgpu_l8 ("%a2av_kidx_" ++ ks ++ " = arith.constant " ++ ks ++ " : index") ++
+         kmgpu_l8 ("%a2av_k64_" ++ ks ++ " = arith.constant " ++ ks ++ " : i64") ++
+         kmgpu_l8 ("%a2av_sc_" ++ ks ++ " = memref.load %send_counts[%a2av_kidx_" ++ ks ++ "] : memref<" ++ w_s ++ "xi32>"))
+       (seq 0 W)) in
+  let phase0_stores :=
+    kmgpu_concat
+      (map (fun p =>
+         let ps := kmgpu_nat p in
+         kmgpu_l8 ("%a2av_mp_" ++ ps ++ " = llvm.getelementptr inbounds %peer_meta_" ++ ps ++ "[%a2av_rank_row] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i32") ++
+         kmgpu_concat
+           (map (fun k =>
+              let ks := kmgpu_nat k in
+              kmgpu_l8 ("%a2av_mdp_" ++ ps ++ "_" ++ ks ++ " = llvm.getelementptr inbounds %a2av_mp_" ++ ps ++ "[%a2av_k64_" ++ ks ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i32") ++
+              kmgpu_l8 ("llvm.store %a2av_sc_" ++ ks ++ ", %a2av_mdp_" ++ ps ++ "_" ++ ks ++ " {alignment = 4 : i64} : i32, !llvm.ptr<1>"))
+            (seq 0 W)))
+       (seq 0 W)) in
+  let phase0 :=
+    kmgpu_l6 "scf.if %is_leader {" ++
+    phase0_loads ++
+    phase0_stores ++
+    kmgpu_l6 "}" ++
+    kmgpu_l6 "gpu.barrier" in
+  let emit_dst_off (p : nat) : string * string :=
+    let ps := kmgpu_nat p in
+    (fix go_dst (first : bool) (prev : string) (qs : list nat) : string * string :=
+       match qs with
+       | [] => ("", prev)
+       | q :: rest =>
+           let qs_s := kmgpu_nat q in
+           let flat_off := (q * W + p)%nat in
+           let sel_ssa := "%a2av_qsel_" ++ ps ++ "_" ++ qs_s in
+           let next_ssa := if first then sel_ssa else "%a2av_do_" ++ ps ++ "_" ++ qs_s in
+           let step_s :=
+             kmgpu_l6 ("%a2av_qoff_" ++ ps ++ "_" ++ qs_s ++ " = arith.constant " ++ kmgpu_nat flat_off ++ " : i64") ++
+             kmgpu_l6 ("%a2av_qp_" ++ ps ++ "_" ++ qs_s ++ " = llvm.getelementptr inbounds %my_meta_ptr[%a2av_qoff_" ++ ps ++ "_" ++ qs_s ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i32") ++
+             kmgpu_l6 ("%a2av_qv_" ++ ps ++ "_" ++ qs_s ++ " = llvm.load %a2av_qp_" ++ ps ++ "_" ++ qs_s ++ " {alignment = 4 : i64} : !llvm.ptr<1> -> i32") ++
+             kmgpu_l6 ("%a2av_qc_" ++ ps ++ "_" ++ qs_s ++ " = arith.constant " ++ qs_s ++ " : i32") ++
+             kmgpu_l6 ("%a2av_qlt_" ++ ps ++ "_" ++ qs_s ++ " = arith.cmpi slt, %a2av_qc_" ++ ps ++ "_" ++ qs_s ++ ", %rank : i32") ++
+             kmgpu_l6 (sel_ssa ++ " = arith.select %a2av_qlt_" ++ ps ++ "_" ++ qs_s ++ ", %a2av_qv_" ++ ps ++ "_" ++ qs_s ++ ", %a2av_c0_i32 : i32") ++
+             (if first then ""
+              else kmgpu_l6 (next_ssa ++ " = arith.addi " ++ prev ++ ", " ++ sel_ssa ++ " : i32")) in
+           let '(tail_s, final_v) := go_dst false next_ssa rest in
+           (step_s ++ tail_s, final_v)
+       end) true "%a2av_c0_i32" (seq 0 (W - 1)) in
+  let phase1_peers :=
+    (fix go_peers (src_off_ssa : string) (ps : list nat) : string :=
+       match ps with
+       | [] => ""
+       | p :: rest =>
+           let ps_s := kmgpu_nat p in
+           let '(dst_code, dst_off_ssa) := emit_dst_off p in
+           let next_src_ssa := "%a2av_so32_" ++ kmgpu_nat (p + 1) in
+           let adv_src :=
+             match rest with
+             | [] => ""
+             | _ :: _ => kmgpu_l6 (next_src_ssa ++ " = arith.addi " ++ src_off_ssa ++ ", %a2av_bc32_" ++ ps_s ++ " : i32")
+             end in
+           kmgpu_l6 ("%a2av_p64_" ++ ps_s ++ " = arith.constant " ++ ps_s ++ " : i64") ++
+           kmgpu_l6 ("%a2av_cntp_" ++ ps_s ++ " = llvm.getelementptr inbounds %a2av_my_row_ptr[%a2av_p64_" ++ ps_s ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i32") ++
+           kmgpu_l6 ("%a2av_bc32_" ++ ps_s ++ " = llvm.load %a2av_cntp_" ++ ps_s ++ " {alignment = 4 : i64} : !llvm.ptr<1> -> i32") ++
+           dst_code ++
+           kmgpu_l6 ("%a2av_so64_" ++ ps_s ++ " = arith.extui " ++ src_off_ssa ++ " : i32 to i64") ++
+           kmgpu_l6 ("%a2av_do64_" ++ ps_s ++ " = arith.extui " ++ dst_off_ssa ++ " : i32 to i64") ++
+           kmgpu_l6 ("%a2av_bc64_" ++ ps_s ++ " = arith.extui %a2av_bc32_" ++ ps_s ++ " : i32 to i64") ++
+           kmgpu_l6 ("%a2av_cnt_" ++ ps_s ++ " = arith.index_cast %a2av_bc64_" ++ ps_s ++ " : i64 to index") ++
+           kmgpu_l6 ("%a2av_al_" ++ ps_s ++ " = arith.ori " ++ src_off_ssa ++ ", " ++ dst_off_ssa ++ " : i32") ++
+           kmgpu_l6 ("%a2av_sp_" ++ ps_s ++ " = llvm.getelementptr inbounds %send_ptr[%a2av_so64_" ++ ps_s ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i8") ++
+           kmgpu_l6 ("%a2av_dp_" ++ ps_s ++ " = llvm.getelementptr inbounds %peer_recv_" ++ ps_s ++ "[%a2av_do64_" ++ ps_s ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i8") ++
+           ckir_emit_dynamic_byte_copy "      " ("%a2av_sp_" ++ ps_s) ("%a2av_dp_" ++ ps_s) ("%a2av_cnt_" ++ ps_s) ("%a2av_al_" ++ ps_s) ("a2av" ++ ps_s) ++
+           adv_src ++
+           go_peers next_src_ssa rest
+       end) "%a2av_c0_i32" (seq 0 W) in
+  let phase1 :=
+    kmgpu_l6 "%a2av_my_row_ptr = llvm.getelementptr inbounds %my_meta_ptr[%a2av_rank_row] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i32" ++
+    phase1_peers in
+  app [MsRawLocal (setup ++ phase0)]
+      (app (ckir_sync_stmts W blocks false "a2av1" "%ep1")
+           (MsRawLocal phase1 :: ckir_sync_stmts W blocks true "a2av2" "%ep2")).
+
+Definition ckir_alltoall_varlen_bytes_labelled (W max_bytes blocks threads : nat)
+    : mgpu_compile_label * string * string :=
+  let K := ckir_alltoall_varlen_bytes W max_bytes blocks threads in
+  if ckir_ok K && (W <=? 8)%nat then
+    let m_buf := Nat.max 1 max_bytes in
+    let w_s := kmgpu_nat W in
+    let is_single := Nat.eqb blocks 1 in
+    let header :=
+      "gpu.func @kcert_alltoall_varlen_bytes(" ++
+      "%send_buf: memref<" ++ kmgpu_nat m_buf ++ "xi8>, " ++
+      "%peer_recvs: memref<" ++ w_s ++ "xi64>, " ++
+      "%peer_metas: memref<" ++ w_s ++ "xi64>, " ++
+      "%send_counts: memref<" ++ w_s ++ "xi32>, " ++
+      "%sig_bufs: memref<" ++ w_s ++ "xi64>, " ++
+      "%rank: i32, " ++
+      "%epoch_base: i32" ++
+      (if is_single then ") kernel" else ", " ++ grid_counter_name ++ ": " ++ grid_counter_type ++ ") kernel") in
+    let stmts := ckir_alltoall_varlen_bytes_stmts W max_bytes blocks in
     (MgpuProtocolCertified,
      kmgpu_wrap_module header (render_mlir_stmts stmts),
      sync_manifest_to_json (extract_sync_manifest stmts))
@@ -908,6 +1076,19 @@ Definition ckir_reducescatter_typed_stmts (W N blocks : nat) (dt : ckir_dtype) (
   let ty := ckir_mlir_elem_type dt in
   let al := ckir_elem_align dt in
   let w_s := kmgpu_nat W in
+  let vec_mode := ckir_vec128_sum_mode dt rop shard in
+  let vec_align_setup :=
+    match vec_mode with
+    | None => ""
+    | Some _ =>
+        kmgpu_l6 "%vec_c15_i64 = arith.constant 15 : i64" ++
+        kmgpu_l6 "%vec_c0_i64 = arith.constant 0 : i64" ++
+        kmgpu_l6 "%vec_in_rem = arith.andi %in_q, %vec_c15_i64 : i64" ++
+        kmgpu_l6 "%vec_in_a16 = arith.cmpi eq, %vec_in_rem, %vec_c0_i64 : i64" ++
+        kmgpu_l6 "%vec_io_or = arith.ori %in_q, %out_q : i64" ++
+        kmgpu_l6 "%vec_io_rem = arith.andi %vec_io_or, %vec_c15_i64 : i64" ++
+        kmgpu_l6 "%vec_io_a16 = arith.cmpi eq, %vec_io_rem, %vec_c0_i64 : i64"
+    end in
   let setup :=
     kmgpu_l6 ("// kcert.collective = reducescatter_typed (W=" ++ w_s ++ ", N=" ++ kmgpu_nat N ++
               ", dt=" ++ ckir_dtype_tag dt ++ ", op=" ++ ckir_rop_tag rop ++ ")") ++
@@ -923,60 +1104,152 @@ Definition ckir_reducescatter_typed_stmts (W N blocks : nat) (dt : ckir_dtype) (
     kmgpu_l6 ("%cSh_idx = arith.constant " ++ kmgpu_nat shard ++ " : index") ++
     kmgpu_l6 ("%cSh_i64 = arith.constant " ++ kmgpu_nat shard ++ " : i64") ++
     kmgpu_l6 "%rank_sh_off = arith.muli %rank_i64, %cSh_i64 : i64" ++
-    kmgpu_preload_ptrs W "%peer_stg_bufs" "peer_stg" in
+    kmgpu_preload_ptrs W "%peer_stg_bufs" "peer_stg" ++
+    vec_align_setup in
+  let scalar_phase0 (ind : string) : string :=
+    let ind2 := ind ++ "  " in
+    let ind4 := ind ++ "    " in
+    kmgpu_concat
+      (map (fun p =>
+         let ps := kmgpu_nat p in
+         let soff := (p * shard)%nat in
+         kmgpu_line ind ("%rs0_cp_" ++ ps ++ " = arith.constant " ++ ps ++ " : i32") ++
+         kmgpu_line ind ("%rs0_ne_" ++ ps ++ " = arith.cmpi ne, %rs0_cp_" ++ ps ++ ", %rank : i32") ++
+         kmgpu_line ind ("scf.if %rs0_ne_" ++ ps ++ " {") ++
+         kmgpu_line ind2 ("%rs0_so_" ++ ps ++ " = arith.constant " ++ kmgpu_nat soff ++ " : i64") ++
+         kmgpu_line ind2 ("%rs0_sb_" ++ ps ++ " = llvm.getelementptr inbounds %in_ptr[%rs0_so_" ++ ps ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty) ++
+         kmgpu_line ind2 ("%rs0_db_" ++ ps ++ " = llvm.getelementptr inbounds %peer_stg_" ++ ps ++ "[%rank_sh_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty) ++
+         kmgpu_line ind2 ("scf.for %rs0_i_" ++ ps ++ " = %gid to %cSh_idx step %total_threads {") ++
+         kmgpu_line ind4 ("%rs0_i64_" ++ ps ++ " = arith.index_cast %rs0_i_" ++ ps ++ " : index to i64") ++
+         kmgpu_line ind4 ("%rs0_sp_" ++ ps ++ " = llvm.getelementptr inbounds %rs0_sb_" ++ ps ++ "[%rs0_i64_" ++ ps ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty) ++
+         kmgpu_line ind4 ("%rs0_dp_" ++ ps ++ " = llvm.getelementptr inbounds %rs0_db_" ++ ps ++ "[%rs0_i64_" ++ ps ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty) ++
+         kmgpu_line ind4 ("%rs0_v_" ++ ps ++ " = llvm.load %rs0_sp_" ++ ps ++ " {alignment = " ++ al ++ " : i64} : !llvm.ptr<1> -> " ++ ty) ++
+         kmgpu_line ind4 ("llvm.store %rs0_v_" ++ ps ++ ", %rs0_dp_" ++ ps ++ " {alignment = " ++ al ++ " : i64} : " ++ ty ++ ", !llvm.ptr<1>") ++
+         kmgpu_line ind2 "}" ++
+         kmgpu_line ind "}")
+       (seq 0 W)) in
   let phase0 :=
     if Nat.eqb shard 0 then ""
     else
+      match vec_mode with
+      | None => scalar_phase0 "      "
+      | Some (_, vty, sh_vec) =>
+          let vec_push :=
+            kmgpu_l8 ("%rs0v_cSh_idx = arith.constant " ++ kmgpu_nat sh_vec ++ " : index") ++
+            kmgpu_l8 ("%rs0v_cSh_i64 = arith.constant " ++ kmgpu_nat sh_vec ++ " : i64") ++
+            kmgpu_l8 "%rs0v_rank_off = arith.muli %rank_i64, %rs0v_cSh_i64 : i64" ++
+            kmgpu_concat
+              (map (fun p =>
+                 let ps := kmgpu_nat p in
+                 let soff := (p * sh_vec)%nat in
+                 kmgpu_l8 ("%rs0v_cp_" ++ ps ++ " = arith.constant " ++ ps ++ " : i32") ++
+                 kmgpu_l8 ("%rs0v_ne_" ++ ps ++ " = arith.cmpi ne, %rs0v_cp_" ++ ps ++ ", %rank : i32") ++
+                 kmgpu_l8 ("scf.if %rs0v_ne_" ++ ps ++ " {") ++
+                 kmgpu_l10 ("%rs0v_so_" ++ ps ++ " = arith.constant " ++ kmgpu_nat soff ++ " : i64") ++
+                 kmgpu_l10 ("%rs0v_sb_" ++ ps ++ " = llvm.getelementptr inbounds %in_ptr[%rs0v_so_" ++ ps ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ vty) ++
+                 kmgpu_l10 ("%rs0v_db_" ++ ps ++ " = llvm.getelementptr inbounds %peer_stg_" ++ ps ++ "[%rs0v_rank_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ vty) ++
+                 kmgpu_l10 ("scf.for %rs0v_i_" ++ ps ++ " = %gid to %rs0v_cSh_idx step %total_threads {") ++
+                 kmgpu_l12 ("%rs0v_i64_" ++ ps ++ " = arith.index_cast %rs0v_i_" ++ ps ++ " : index to i64") ++
+                 kmgpu_l12 ("%rs0v_sp_" ++ ps ++ " = llvm.getelementptr inbounds %rs0v_sb_" ++ ps ++ "[%rs0v_i64_" ++ ps ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ vty) ++
+                 kmgpu_l12 ("%rs0v_dp_" ++ ps ++ " = llvm.getelementptr inbounds %rs0v_db_" ++ ps ++ "[%rs0v_i64_" ++ ps ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ vty) ++
+                 kmgpu_l12 ("%rs0v_v_" ++ ps ++ " = llvm.load %rs0v_sp_" ++ ps ++ " {alignment = 16 : i64} : !llvm.ptr<1> -> " ++ vty) ++
+                 kmgpu_l12 ("llvm.store %rs0v_v_" ++ ps ++ ", %rs0v_dp_" ++ ps ++ " {alignment = 16 : i64} : " ++ vty ++ ", !llvm.ptr<1>") ++
+                 kmgpu_l10 "}" ++
+                 kmgpu_l8 "}")
+               (seq 0 W)) in
+          kmgpu_l6 "scf.if %vec_in_a16 {" ++
+          vec_push ++
+          kmgpu_l6 "} else {" ++
+          scalar_phase0 "        " ++
+          kmgpu_l6 "}"
+      end in
+  let scalar_phase1 (ind : string) : string :=
+    let ind2 := ind ++ "  " in
+    let ind4 := ind ++ "    " in
+    let last_acc := "%rs1_acc_" ++ kmgpu_nat (W - 1) in
+    let red_steps :=
       kmgpu_concat
         (map (fun p =>
            let ps := kmgpu_nat p in
-           let soff := (p * shard)%nat in
-           kmgpu_l6 ("%rs0_cp_" ++ ps ++ " = arith.constant " ++ ps ++ " : i32") ++
-           kmgpu_l6 ("%rs0_ne_" ++ ps ++ " = arith.cmpi ne, %rs0_cp_" ++ ps ++ ", %rank : i32") ++
-           kmgpu_l6 ("scf.if %rs0_ne_" ++ ps ++ " {") ++
-           kmgpu_l8 ("%rs0_so_" ++ ps ++ " = arith.constant " ++ kmgpu_nat soff ++ " : i64") ++
-           kmgpu_l8 ("%rs0_sb_" ++ ps ++ " = llvm.getelementptr inbounds %in_ptr[%rs0_so_" ++ ps ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty) ++
-           kmgpu_l8 ("%rs0_db_" ++ ps ++ " = llvm.getelementptr inbounds %peer_stg_" ++ ps ++ "[%rank_sh_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty) ++
-           kmgpu_l8 ("scf.for %rs0_i_" ++ ps ++ " = %gid to %cSh_idx step %total_threads {") ++
-           kmgpu_l10 ("%rs0_i64_" ++ ps ++ " = arith.index_cast %rs0_i_" ++ ps ++ " : index to i64") ++
-           kmgpu_l10 ("%rs0_sp_" ++ ps ++ " = llvm.getelementptr inbounds %rs0_sb_" ++ ps ++ "[%rs0_i64_" ++ ps ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty) ++
-           kmgpu_l10 ("%rs0_dp_" ++ ps ++ " = llvm.getelementptr inbounds %rs0_db_" ++ ps ++ "[%rs0_i64_" ++ ps ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty) ++
-           kmgpu_l10 ("%rs0_v_" ++ ps ++ " = llvm.load %rs0_sp_" ++ ps ++ " {alignment = " ++ al ++ " : i64} : !llvm.ptr<1> -> " ++ ty) ++
-           kmgpu_l10 ("llvm.store %rs0_v_" ++ ps ++ ", %rs0_dp_" ++ ps ++ " {alignment = " ++ al ++ " : i64} : " ++ ty ++ ", !llvm.ptr<1>") ++
-           kmgpu_l8 "}" ++
-           kmgpu_l6 "}")
+           let prev := if Nat.eqb p 0 then "%rs1_v0" else "%rs1_acc_" ++ kmgpu_nat (p - 1) in
+           kmgpu_line ind2 ("%rs1_cp_" ++ ps ++ " = arith.constant " ++ ps ++ " : i32") ++
+           kmgpu_line ind2 ("%rs1_ne_" ++ ps ++ " = arith.cmpi ne, %rs1_cp_" ++ ps ++ ", %rank : i32") ++
+           kmgpu_line ind2 ("%rs1_acc_" ++ ps ++ " = scf.if %rs1_ne_" ++ ps ++ " -> (" ++ ty ++ ") {") ++
+           kmgpu_line ind4 ("%rs1_so_" ++ ps ++ " = arith.constant " ++ kmgpu_nat (p * shard) ++ " : i64") ++
+           kmgpu_line ind4 ("%rs1_si_" ++ ps ++ " = arith.addi %rs1_so_" ++ ps ++ ", %rs1_i64 : i64") ++
+           kmgpu_line ind4 ("%rs1_sp_" ++ ps ++ " = llvm.getelementptr inbounds %self_stg_ptr[%rs1_si_" ++ ps ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty) ++
+           kmgpu_line ind4 ("%rs1_sv_" ++ ps ++ " = llvm.load %rs1_sp_" ++ ps ++ " {alignment = " ++ al ++ " : i64} : !llvm.ptr<1> -> " ++ ty) ++
+           ckir_emit_scalar_reduce_op dt rop ind4 ("%rs1_r_" ++ ps) prev ("%rs1_sv_" ++ ps) ("rs1_p" ++ ps) ++
+           kmgpu_line ind4 ("scf.yield %rs1_r_" ++ ps ++ " : " ++ ty) ++
+           kmgpu_line ind2 "} else {" ++
+           kmgpu_line ind4 ("scf.yield " ++ prev ++ " : " ++ ty) ++
+           kmgpu_line ind2 "}")
          (seq 0 W)) in
+    kmgpu_line ind ("%rs1_in_base = llvm.getelementptr inbounds %in_ptr[%rank_sh_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty) ++
+    kmgpu_line ind "scf.for %rs1_i = %gid to %cSh_idx step %total_threads {" ++
+    kmgpu_line ind2 "%rs1_i64 = arith.index_cast %rs1_i : index to i64" ++
+    kmgpu_line ind2 ("%rs1_ip = llvm.getelementptr inbounds %rs1_in_base[%rs1_i64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty) ++
+    kmgpu_line ind2 ("%rs1_v0 = llvm.load %rs1_ip {alignment = " ++ al ++ " : i64} : !llvm.ptr<1> -> " ++ ty) ++
+    red_steps ++
+    kmgpu_line ind2 ("%rs1_op = llvm.getelementptr inbounds %out_ptr[%rs1_i64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty) ++
+    kmgpu_line ind2 ("llvm.store " ++ last_acc ++ ", %rs1_op {alignment = " ++ al ++ " : i64} : " ++ ty ++ ", !llvm.ptr<1>") ++
+    kmgpu_line ind "}" in
   let phase1 :=
     if Nat.eqb shard 0 then ""
     else
-      let last_acc := "%rs1_acc_" ++ kmgpu_nat (W - 1) in
-      let red_steps :=
-        kmgpu_concat
-          (map (fun p =>
-             let ps := kmgpu_nat p in
-             let prev := if Nat.eqb p 0 then "%rs1_v0" else "%rs1_acc_" ++ kmgpu_nat (p - 1) in
-             kmgpu_l8 ("%rs1_cp_" ++ ps ++ " = arith.constant " ++ ps ++ " : i32") ++
-             kmgpu_l8 ("%rs1_ne_" ++ ps ++ " = arith.cmpi ne, %rs1_cp_" ++ ps ++ ", %rank : i32") ++
-             kmgpu_l8 ("%rs1_acc_" ++ ps ++ " = scf.if %rs1_ne_" ++ ps ++ " -> (" ++ ty ++ ") {") ++
-             kmgpu_l10 ("%rs1_so_" ++ ps ++ " = arith.constant " ++ kmgpu_nat (p * shard) ++ " : i64") ++
-             kmgpu_l10 ("%rs1_si_" ++ ps ++ " = arith.addi %rs1_so_" ++ ps ++ ", %rs1_i64 : i64") ++
-             kmgpu_l10 ("%rs1_sp_" ++ ps ++ " = llvm.getelementptr inbounds %self_stg_ptr[%rs1_si_" ++ ps ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty) ++
-             kmgpu_l10 ("%rs1_sv_" ++ ps ++ " = llvm.load %rs1_sp_" ++ ps ++ " {alignment = " ++ al ++ " : i64} : !llvm.ptr<1> -> " ++ ty) ++
-             ckir_emit_scalar_reduce_op dt rop "          " ("%rs1_r_" ++ ps) prev ("%rs1_sv_" ++ ps) ("rs1_p" ++ ps) ++
-             kmgpu_l10 ("scf.yield %rs1_r_" ++ ps ++ " : " ++ ty) ++
-             kmgpu_l8 "} else {" ++
-             kmgpu_l10 ("scf.yield " ++ prev ++ " : " ++ ty) ++
-             kmgpu_l8 "}")
-           (seq 0 W)) in
-      kmgpu_l6 "%rs1_in_base = llvm.getelementptr inbounds %in_ptr[%rank_sh_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty ++
-      kmgpu_l6 "scf.for %rs1_i = %gid to %cSh_idx step %total_threads {" ++
-      kmgpu_l8 "%rs1_i64 = arith.index_cast %rs1_i : index to i64" ++
-      kmgpu_l8 ("%rs1_ip = llvm.getelementptr inbounds %rs1_in_base[%rs1_i64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty) ++
-      kmgpu_l8 ("%rs1_v0 = llvm.load %rs1_ip {alignment = " ++ al ++ " : i64} : !llvm.ptr<1> -> " ++ ty) ++
-      red_steps ++
-      kmgpu_l8 ("%rs1_op = llvm.getelementptr inbounds %out_ptr[%rs1_i64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty) ++
-      kmgpu_l8 ("llvm.store " ++ last_acc ++ ", %rs1_op {alignment = " ++ al ++ " : i64} : " ++ ty ++ ", !llvm.ptr<1>") ++
-      kmgpu_l6 "}" in
+      match vec_mode with
+      | None => scalar_phase1 "      "
+      | Some (is_bf16, vty, sh_vec) =>
+          let bf_consts :=
+            if is_bf16 then
+              kmgpu_l8 "%vbf_c0_i32 = arith.constant 0 : i32" ++
+              kmgpu_l8 "%vbf_c1_i32 = arith.constant 1 : i32" ++
+              kmgpu_l8 "%vbf_c2_i32 = arith.constant 2 : i32" ++
+              kmgpu_l8 "%vbf_c3_i32 = arith.constant 3 : i32"
+            else "" in
+          let hoist_peers :=
+            kmgpu_concat
+              (map (fun p =>
+                 let ps := kmgpu_nat p in
+                 kmgpu_l8 ("%rs1v_cp_" ++ ps ++ " = arith.constant " ++ ps ++ " : i32") ++
+                 kmgpu_l8 ("%rs1v_ne_" ++ ps ++ " = arith.cmpi ne, %rs1v_cp_" ++ ps ++ ", %rank : i32") ++
+                 kmgpu_l8 ("%rs1v_so_" ++ ps ++ " = arith.constant " ++ kmgpu_nat (p * sh_vec) ++ " : i64") ++
+                 kmgpu_l8 ("%rs1v_stg_" ++ ps ++ " = llvm.getelementptr inbounds %self_stg_ptr[%rs1v_so_" ++ ps ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ vty))
+               (seq 0 W)) in
+          let last_acc := "%rs1v_acc_" ++ kmgpu_nat (W - 1) in
+          let red_steps :=
+            kmgpu_concat
+              (map (fun p =>
+                 let ps := kmgpu_nat p in
+                 let prev := if Nat.eqb p 0 then "%rs1v_v0" else "%rs1v_acc_" ++ kmgpu_nat (p - 1) in
+                 kmgpu_l10 ("%rs1v_acc_" ++ ps ++ " = scf.if %rs1v_ne_" ++ ps ++ " -> (" ++ vty ++ ") {") ++
+                 kmgpu_l12 ("%rs1v_sp_" ++ ps ++ " = llvm.getelementptr inbounds %rs1v_stg_" ++ ps ++ "[%rs1v_i64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ vty) ++
+                 kmgpu_l12 ("%rs1v_sv_" ++ ps ++ " = llvm.load %rs1v_sp_" ++ ps ++ " {alignment = 16 : i64} : !llvm.ptr<1> -> " ++ vty) ++
+                 ckir_emit_vec_sum_op is_bf16 "            " ("%rs1v_r_" ++ ps) prev ("%rs1v_sv_" ++ ps) ("rs1v_p" ++ ps) ++
+                 kmgpu_l12 ("scf.yield %rs1v_r_" ++ ps ++ " : " ++ vty) ++
+                 kmgpu_l10 "} else {" ++
+                 kmgpu_l12 ("scf.yield " ++ prev ++ " : " ++ vty) ++
+                 kmgpu_l10 "}")
+               (seq 0 W)) in
+          kmgpu_l6 "scf.if %vec_io_a16 {" ++
+          bf_consts ++
+          kmgpu_l8 ("%rs1v_cSh_idx = arith.constant " ++ kmgpu_nat sh_vec ++ " : index") ++
+          kmgpu_l8 ("%rs1v_cSh_i64 = arith.constant " ++ kmgpu_nat sh_vec ++ " : i64") ++
+          kmgpu_l8 "%rs1v_rank_off = arith.muli %rank_i64, %rs1v_cSh_i64 : i64" ++
+          kmgpu_l8 ("%rs1v_in_base = llvm.getelementptr inbounds %in_ptr[%rs1v_rank_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ vty) ++
+          hoist_peers ++
+          kmgpu_l8 "scf.for %rs1v_i = %gid to %rs1v_cSh_idx step %total_threads {" ++
+          kmgpu_l10 "%rs1v_i64 = arith.index_cast %rs1v_i : index to i64" ++
+          kmgpu_l10 ("%rs1v_ip = llvm.getelementptr inbounds %rs1v_in_base[%rs1v_i64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ vty) ++
+          kmgpu_l10 ("%rs1v_v0 = llvm.load %rs1v_ip {alignment = 16 : i64} : !llvm.ptr<1> -> " ++ vty) ++
+          red_steps ++
+          kmgpu_l10 ("%rs1v_op = llvm.getelementptr inbounds %out_ptr[%rs1v_i64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ vty) ++
+          kmgpu_l10 ("llvm.store " ++ last_acc ++ ", %rs1v_op {alignment = 16 : i64} : " ++ vty ++ ", !llvm.ptr<1>") ++
+          kmgpu_l8 "}" ++
+          kmgpu_l6 "} else {" ++
+          scalar_phase1 "        " ++
+          kmgpu_l6 "}"
+      end in
   app [MsRawLocal (setup ++ phase0)]
       (app (ckir_sync_stmts W blocks false "rs1" "%ep1")
            (MsRawLocal phase1 :: ckir_sync_stmts W blocks true "rs2" "%ep2")).
@@ -1015,6 +1288,19 @@ Definition ckir_reduce_typed_stmts (W N root blocks : nat) (dt : ckir_dtype) (ro
   let ty := ckir_mlir_elem_type dt in
   let al := ckir_elem_align dt in
   let w_s := kmgpu_nat W in
+  let vec_mode := ckir_vec128_sum_mode dt rop N in
+  let vec_align_setup :=
+    match vec_mode with
+    | None => ""
+    | Some _ =>
+        kmgpu_l6 "%vec_c15_i64 = arith.constant 15 : i64" ++
+        kmgpu_l6 "%vec_c0_i64 = arith.constant 0 : i64" ++
+        kmgpu_l6 "%vec_in_rem = arith.andi %in_q, %vec_c15_i64 : i64" ++
+        kmgpu_l6 "%vec_in_a16 = arith.cmpi eq, %vec_in_rem, %vec_c0_i64 : i64" ++
+        kmgpu_l6 "%vec_io_or = arith.ori %in_q, %out_q : i64" ++
+        kmgpu_l6 "%vec_io_rem = arith.andi %vec_io_or, %vec_c15_i64 : i64" ++
+        kmgpu_l6 "%vec_io_a16 = arith.cmpi eq, %vec_io_rem, %vec_c0_i64 : i64"
+    end in
   let setup :=
     kmgpu_l6 ("// kcert.collective = reduce_typed (W=" ++ w_s ++ ", root=" ++ kmgpu_nat root ++
               ", N=" ++ kmgpu_nat N ++ ", dt=" ++ ckir_dtype_tag dt ++ ", op=" ++ ckir_rop_tag rop ++ ")") ++
@@ -1032,51 +1318,128 @@ Definition ckir_reduce_typed_stmts (W N root blocks : nat) (dt : ckir_dtype) (ro
     kmgpu_l6 ("%root_stg_raw = memref.load %peer_stg_bufs[%cRoot_idx] : memref<" ++ w_s ++ "xi64>") ++
     kmgpu_l6 "%root_stg_ptr = llvm.inttoptr %root_stg_raw : i64 to !llvm.ptr<1>" ++
     kmgpu_l6 ("%cN_idx = arith.constant " ++ kmgpu_nat N ++ " : index") ++
-    kmgpu_l6 ("%cN_i64 = arith.constant " ++ kmgpu_nat N ++ " : i64") in
+    kmgpu_l6 ("%cN_i64 = arith.constant " ++ kmgpu_nat N ++ " : i64") ++
+    vec_align_setup in
+  let scalar_phase0_body (ind : string) : string :=
+    let ind2 := ind ++ "  " in
+    kmgpu_line ind "%rd0_off = arith.muli %rank_i64, %cN_i64 : i64" ++
+    kmgpu_line ind ("%rd0_db = llvm.getelementptr inbounds %root_stg_ptr[%rd0_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty) ++
+    kmgpu_line ind "scf.for %rd0_i = %gid to %cN_idx step %total_threads {" ++
+    kmgpu_line ind2 "%rd0_i64 = arith.index_cast %rd0_i : index to i64" ++
+    kmgpu_line ind2 ("%rd0_sp = llvm.getelementptr inbounds %in_ptr[%rd0_i64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty) ++
+    kmgpu_line ind2 ("%rd0_dp = llvm.getelementptr inbounds %rd0_db[%rd0_i64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty) ++
+    kmgpu_line ind2 ("%rd0_v = llvm.load %rd0_sp {alignment = " ++ al ++ " : i64} : !llvm.ptr<1> -> " ++ ty) ++
+    kmgpu_line ind2 ("llvm.store %rd0_v, %rd0_dp {alignment = " ++ al ++ " : i64} : " ++ ty ++ ", !llvm.ptr<1>") ++
+    kmgpu_line ind "}" in
   let phase0 :=
     if Nat.eqb N 0 then ""
     else
-      kmgpu_l6 "scf.if %not_root {" ++
-      kmgpu_l8 "%rd0_off = arith.muli %rank_i64, %cN_i64 : i64" ++
-      kmgpu_l8 ("%rd0_db = llvm.getelementptr inbounds %root_stg_ptr[%rd0_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty) ++
-      kmgpu_l8 "scf.for %rd0_i = %gid to %cN_idx step %total_threads {" ++
-      kmgpu_l10 "%rd0_i64 = arith.index_cast %rd0_i : index to i64" ++
-      kmgpu_l10 ("%rd0_sp = llvm.getelementptr inbounds %in_ptr[%rd0_i64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty) ++
-      kmgpu_l10 ("%rd0_dp = llvm.getelementptr inbounds %rd0_db[%rd0_i64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty) ++
-      kmgpu_l10 ("%rd0_v = llvm.load %rd0_sp {alignment = " ++ al ++ " : i64} : !llvm.ptr<1> -> " ++ ty) ++
-      kmgpu_l10 ("llvm.store %rd0_v, %rd0_dp {alignment = " ++ al ++ " : i64} : " ++ ty ++ ", !llvm.ptr<1>") ++
-      kmgpu_l8 "}" ++
-      kmgpu_l6 "}" in
+      match vec_mode with
+      | None =>
+          kmgpu_l6 "scf.if %not_root {" ++
+          scalar_phase0_body "        " ++
+          kmgpu_l6 "}"
+      | Some (_, vty, n_vec) =>
+          kmgpu_l6 "scf.if %not_root {" ++
+          kmgpu_l8 "scf.if %vec_in_a16 {" ++
+          kmgpu_l10 ("%rd0v_cN_idx = arith.constant " ++ kmgpu_nat n_vec ++ " : index") ++
+          kmgpu_l10 ("%rd0v_cN_i64 = arith.constant " ++ kmgpu_nat n_vec ++ " : i64") ++
+          kmgpu_l10 "%rd0v_off = arith.muli %rank_i64, %rd0v_cN_i64 : i64" ++
+          kmgpu_l10 ("%rd0v_db = llvm.getelementptr inbounds %root_stg_ptr[%rd0v_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ vty) ++
+          kmgpu_l10 "scf.for %rd0v_i = %gid to %rd0v_cN_idx step %total_threads {" ++
+          kmgpu_l12 "%rd0v_i64 = arith.index_cast %rd0v_i : index to i64" ++
+          kmgpu_l12 ("%rd0v_sp = llvm.getelementptr inbounds %in_ptr[%rd0v_i64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ vty) ++
+          kmgpu_l12 ("%rd0v_dp = llvm.getelementptr inbounds %rd0v_db[%rd0v_i64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ vty) ++
+          kmgpu_l12 ("%rd0v_v = llvm.load %rd0v_sp {alignment = 16 : i64} : !llvm.ptr<1> -> " ++ vty) ++
+          kmgpu_l12 ("llvm.store %rd0v_v, %rd0v_dp {alignment = 16 : i64} : " ++ vty ++ ", !llvm.ptr<1>") ++
+          kmgpu_l10 "}" ++
+          kmgpu_l8 "} else {" ++
+          scalar_phase0_body "          " ++
+          kmgpu_l8 "}" ++
+          kmgpu_l6 "}"
+      end in
+  let peers_other := filter (fun p => negb (Nat.eqb p root)) (seq 0 W) in
+  let scalar_phase1_body (ind : string) : string :=
+    let ind2 := ind ++ "  " in
+    let '(red_code, final_ssa) :=
+      (fix go_red (idx : nat) (prev : string) (ps : list nat) : string * string :=
+         match ps with
+         | [] => ("", prev)
+         | p :: rest =>
+             let ps_s := kmgpu_nat p in
+             let nxt := "%rd1_acc_" ++ kmgpu_nat idx in
+             let step_s :=
+               kmgpu_line ind2 ("%rd1_so_" ++ ps_s ++ " = arith.constant " ++ kmgpu_nat (p * N) ++ " : i64") ++
+               kmgpu_line ind2 ("%rd1_si_" ++ ps_s ++ " = arith.addi %rd1_so_" ++ ps_s ++ ", %rd1_i64 : i64") ++
+               kmgpu_line ind2 ("%rd1_sp_" ++ ps_s ++ " = llvm.getelementptr inbounds %root_stg_ptr[%rd1_si_" ++ ps_s ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty) ++
+               kmgpu_line ind2 ("%rd1_sv_" ++ ps_s ++ " = llvm.load %rd1_sp_" ++ ps_s ++ " {alignment = " ++ al ++ " : i64} : !llvm.ptr<1> -> " ++ ty) ++
+               ckir_emit_scalar_reduce_op dt rop ind2 nxt prev ("%rd1_sv_" ++ ps_s) ("rd1_p" ++ ps_s) in
+             let '(tail_s, final_v) := go_red (idx + 1)%nat nxt rest in
+             (step_s ++ tail_s, final_v)
+         end) 0 "%rd1_v0" peers_other in
+    kmgpu_line ind "scf.for %rd1_i = %gid to %cN_idx step %total_threads {" ++
+    kmgpu_line ind2 "%rd1_i64 = arith.index_cast %rd1_i : index to i64" ++
+    kmgpu_line ind2 ("%rd1_ip = llvm.getelementptr inbounds %in_ptr[%rd1_i64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty) ++
+    kmgpu_line ind2 ("%rd1_v0 = llvm.load %rd1_ip {alignment = " ++ al ++ " : i64} : !llvm.ptr<1> -> " ++ ty) ++
+    red_code ++
+    kmgpu_line ind2 ("%rd1_op = llvm.getelementptr inbounds %out_ptr[%rd1_i64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty) ++
+    kmgpu_line ind2 ("llvm.store " ++ final_ssa ++ ", %rd1_op {alignment = " ++ al ++ " : i64} : " ++ ty ++ ", !llvm.ptr<1>") ++
+    kmgpu_line ind "}" in
   let phase1 :=
     if Nat.eqb N 0 then ""
     else
-      let peers_other := filter (fun p => negb (Nat.eqb p root)) (seq 0 W) in
-      let '(red_code, final_ssa) :=
-        (fix go_red (idx : nat) (prev : string) (ps : list nat) : string * string :=
-           match ps with
-           | [] => ("", prev)
-           | p :: rest =>
-               let ps_s := kmgpu_nat p in
-               let nxt := "%rd1_acc_" ++ kmgpu_nat idx in
-               let step_s :=
-                 kmgpu_l10 ("%rd1_so_" ++ ps_s ++ " = arith.constant " ++ kmgpu_nat (p * N) ++ " : i64") ++
-                 kmgpu_l10 ("%rd1_si_" ++ ps_s ++ " = arith.addi %rd1_so_" ++ ps_s ++ ", %rd1_i64 : i64") ++
-                 kmgpu_l10 ("%rd1_sp_" ++ ps_s ++ " = llvm.getelementptr inbounds %root_stg_ptr[%rd1_si_" ++ ps_s ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty) ++
-                 kmgpu_l10 ("%rd1_sv_" ++ ps_s ++ " = llvm.load %rd1_sp_" ++ ps_s ++ " {alignment = " ++ al ++ " : i64} : !llvm.ptr<1> -> " ++ ty) ++
-                 ckir_emit_scalar_reduce_op dt rop "          " nxt prev ("%rd1_sv_" ++ ps_s) ("rd1_p" ++ ps_s) in
-               let '(tail_s, final_v) := go_red (idx + 1)%nat nxt rest in
-               (step_s ++ tail_s, final_v)
-           end) 0 "%rd1_v0" peers_other in
-      kmgpu_l6 "scf.if %is_root {" ++
-      kmgpu_l8 "scf.for %rd1_i = %gid to %cN_idx step %total_threads {" ++
-      kmgpu_l10 "%rd1_i64 = arith.index_cast %rd1_i : index to i64" ++
-      kmgpu_l10 ("%rd1_ip = llvm.getelementptr inbounds %in_ptr[%rd1_i64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty) ++
-      kmgpu_l10 ("%rd1_v0 = llvm.load %rd1_ip {alignment = " ++ al ++ " : i64} : !llvm.ptr<1> -> " ++ ty) ++
-      red_code ++
-      kmgpu_l10 ("%rd1_op = llvm.getelementptr inbounds %out_ptr[%rd1_i64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty) ++
-      kmgpu_l10 ("llvm.store " ++ final_ssa ++ ", %rd1_op {alignment = " ++ al ++ " : i64} : " ++ ty ++ ", !llvm.ptr<1>") ++
-      kmgpu_l8 "}" ++
-      kmgpu_l6 "}" in
+      match vec_mode with
+      | None =>
+          kmgpu_l6 "scf.if %is_root {" ++
+          scalar_phase1_body "        " ++
+          kmgpu_l6 "}"
+      | Some (is_bf16, vty, n_vec) =>
+          let bf_consts :=
+            if is_bf16 then
+              kmgpu_l10 "%vbf_c0_i32 = arith.constant 0 : i32" ++
+              kmgpu_l10 "%vbf_c1_i32 = arith.constant 1 : i32" ++
+              kmgpu_l10 "%vbf_c2_i32 = arith.constant 2 : i32" ++
+              kmgpu_l10 "%vbf_c3_i32 = arith.constant 3 : i32"
+            else "" in
+          let hoist_peers :=
+            kmgpu_concat
+              (map (fun p =>
+                 let ps_s := kmgpu_nat p in
+                 kmgpu_l10 ("%rd1v_so_" ++ ps_s ++ " = arith.constant " ++ kmgpu_nat (p * n_vec) ++ " : i64") ++
+                 kmgpu_l10 ("%rd1v_stg_" ++ ps_s ++ " = llvm.getelementptr inbounds %root_stg_ptr[%rd1v_so_" ++ ps_s ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ vty))
+               peers_other) in
+          let '(red_code, final_ssa) :=
+            (fix go_red (idx : nat) (prev : string) (ps : list nat) : string * string :=
+               match ps with
+               | [] => ("", prev)
+               | p :: rest =>
+                   let ps_s := kmgpu_nat p in
+                   let nxt := "%rd1v_acc_" ++ kmgpu_nat idx in
+                   let step_s :=
+                     kmgpu_l12 ("%rd1v_sp_" ++ ps_s ++ " = llvm.getelementptr inbounds %rd1v_stg_" ++ ps_s ++ "[%rd1v_i64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ vty) ++
+                     kmgpu_l12 ("%rd1v_sv_" ++ ps_s ++ " = llvm.load %rd1v_sp_" ++ ps_s ++ " {alignment = 16 : i64} : !llvm.ptr<1> -> " ++ vty) ++
+                     ckir_emit_vec_sum_op is_bf16 "            " nxt prev ("%rd1v_sv_" ++ ps_s) ("rd1v_p" ++ ps_s) in
+                   let '(tail_s, final_v) := go_red (idx + 1)%nat nxt rest in
+                   (step_s ++ tail_s, final_v)
+               end) 0 "%rd1v_v0" peers_other in
+          kmgpu_l6 "scf.if %is_root {" ++
+          kmgpu_l8 "scf.if %vec_io_a16 {" ++
+          bf_consts ++
+          kmgpu_l10 ("%rd1v_cN_idx = arith.constant " ++ kmgpu_nat n_vec ++ " : index") ++
+          hoist_peers ++
+          kmgpu_l10 "scf.for %rd1v_i = %gid to %rd1v_cN_idx step %total_threads {" ++
+          kmgpu_l12 "%rd1v_i64 = arith.index_cast %rd1v_i : index to i64" ++
+          kmgpu_l12 ("%rd1v_ip = llvm.getelementptr inbounds %in_ptr[%rd1v_i64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ vty) ++
+          kmgpu_l12 ("%rd1v_v0 = llvm.load %rd1v_ip {alignment = 16 : i64} : !llvm.ptr<1> -> " ++ vty) ++
+          red_code ++
+          kmgpu_l12 ("%rd1v_op = llvm.getelementptr inbounds %out_ptr[%rd1v_i64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ vty) ++
+          kmgpu_l12 ("llvm.store " ++ final_ssa ++ ", %rd1v_op {alignment = 16 : i64} : " ++ vty ++ ", !llvm.ptr<1>") ++
+          kmgpu_l10 "}" ++
+          kmgpu_l8 "} else {" ++
+          scalar_phase1_body "          " ++
+          kmgpu_l8 "}" ++
+          kmgpu_l6 "}"
+      end in
   app [MsRawLocal (setup ++ phase0)]
       (app (ckir_sync_stmts W blocks false "rd1" "%ep1")
            (MsRawLocal phase1 :: ckir_sync_stmts W blocks true "rd2" "%ep2")).
@@ -1151,6 +1514,17 @@ Proof.
   intros W max_bytes blocks threads mlir mjson H.
   unfold ckir_alltoall_bytes_labelled in H.
   destruct (ckir_ok (ckir_alltoall_bytes W max_bytes blocks threads)) eqn:Hok; cbn in H; [| discriminate].
+  exact (proj1 (ckir_ok_implies_certified_drf_ra _ Hok)).
+Qed.
+
+Theorem ckir_alltoall_varlen_bytes_labelled_certified : forall W max_bytes blocks threads mlir mjson,
+  ckir_alltoall_varlen_bytes_labelled W max_bytes blocks threads = (MgpuProtocolCertified, mlir, mjson) ->
+  protocol_semantic_ok
+    (project_emitted_to_cprog (ckir_to_emitted_program (ckir_alltoall_varlen_bytes W max_bytes blocks threads))).
+Proof.
+  intros W max_bytes blocks threads mlir mjson H.
+  unfold ckir_alltoall_varlen_bytes_labelled in H.
+  destruct (ckir_ok (ckir_alltoall_varlen_bytes W max_bytes blocks threads)) eqn:Hok; cbn in H; [| discriminate].
   exact (proj1 (ckir_ok_implies_certified_drf_ra _ Hok)).
 Qed.
 

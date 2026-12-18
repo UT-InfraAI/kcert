@@ -184,6 +184,7 @@ let usage_text =
   ^ "  multigpu_core compile moe_alltoall_f32 <W> <max_tokens> <hidden_dim> <blocks> <threads>\n"
   ^ "  multigpu_core compile allgather_bytes <W> <total_bytes> <blocks> <threads>\n"
   ^ "  multigpu_core compile alltoall_bytes <W> <max_bytes> <blocks> <threads>\n"
+  ^ "  multigpu_core compile alltoall_varlen_bytes <W> <max_bytes> <blocks> <threads>\n"
   ^ "  multigpu_core compile broadcast_bytes <W> <total_bytes> <root> <blocks> <threads>\n"
   ^ "  multigpu_core compile scatter_bytes <W> <shard_bytes> <root> <blocks> <threads>\n"
   ^ "  multigpu_core compile gather_bytes <W> <shard_bytes> <root> <blocks> <threads>\n"
@@ -575,6 +576,28 @@ let run_compile (args : string list) =
       ~label
       ~mlir_coq
       ~manifest_json:(native_string manifest_coq)
+  | [ "alltoall_varlen_bytes"; w_s; max_b_s; blocks_s; threads_s ] ->
+    let w = parse_nonneg "W" w_s in
+    let max_b = parse_nonneg "max_bytes" max_b_s in
+    let blocks = parse_nonneg "blocks" blocks_s in
+    let threads = parse_nonneg "threads" threads_s in
+    let t0 = Unix.gettimeofday () in
+    let (label, mlir_coq), manifest_coq = K.ckir_alltoall_varlen_bytes_labelled w max_b blocks threads in
+    let t1 = Unix.gettimeofday () in
+    emit_compile_json
+      ~entry_point:"kcert_alltoall_varlen_bytes"
+      ~argument_abi:[ "pointer"; "pointer"; "pointer"; "pointer"; "pointer"; "i32"; "i32" ]
+      ~grid_dim:[ blocks; 1; 1 ]
+      ~block_dim:[ threads; 1; 1 ]
+      ~cooperative:(blocks > 1)
+      ~requires_coresidency:true
+      ~dynamic_smem_bytes:0
+      ~max_ep_per_launch:2
+      ~num_channels:1
+      ~elapsed_ms:((t1 -. t0) *. 1000.0)
+      ~label
+      ~mlir_coq
+      ~manifest_json:(native_string manifest_coq)
   | [ "broadcast_bytes"; w_s; total_b_s; root_s; blocks_s; threads_s ] ->
     let w = parse_nonneg "W" w_s in
     let total_b = parse_nonneg "total_bytes" total_b_s in
@@ -924,6 +947,8 @@ let run_compile_ir () =
     run_compile [ "allgather_bytes"; w; string_of_int (jint_def "total_bytes" 0 j); blocks; threads ]
   | "alltoall_bytes" ->
     run_compile [ "alltoall_bytes"; w; string_of_int (jint_def "max_bytes" 0 j); blocks; threads ]
+  | "alltoall_varlen_bytes" ->
+    run_compile [ "alltoall_varlen_bytes"; w; string_of_int (jint_def "max_bytes" 0 j); blocks; threads ]
   | "broadcast_bytes" ->
     run_compile [ "broadcast_bytes"; w; string_of_int (jint_def "total_bytes" 0 j); root; blocks; threads ]
   | "scatter_bytes" ->

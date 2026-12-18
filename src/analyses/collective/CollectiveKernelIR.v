@@ -55,6 +55,7 @@ Inductive ckir_reduce_op : Type :=
 Inductive ckir_collective_kind : Type :=
 | CkKindAllGatherBytes
 | CkKindAllToAllBytes
+| CkKindAllToAllVarlenBytes
 | CkKindBroadcastBytes
 | CkKindScatterBytes
 | CkKindGatherBytes
@@ -578,6 +579,25 @@ Definition ckir_alltoall_bytes (W max_bytes blocks threads : nat) : ckir_program
         CkLocalCompute 1 g false;
         CkPeerDispatch (fun p => if p =? g then [] else [CkRemoteWrite p 1 g CkRawBytes])]
        ++ ckir_sync_exit_block sc 0 1 g).
+
+(** 2b. Variable-Length In-Kernel AllToAll (2-sync P2P push:
+        Phase 0 pushes local [send_counts] row to every peer's [peer_metas[p][rank*W..]];
+        Sync 1 settles + .sys releases/acquires ep1;
+        Phase 1 computes prefix-sum offsets in registers and pushes payload to [peer_recvs[p]];
+        Sync 2 exit bracket settles + .sys releases/acquires ep2 + exits). *)
+Definition ckir_alltoall_varlen_bytes (W max_bytes blocks threads : nat) : ckir_program :=
+  let sc := ckir_settle_scope_for_blocks blocks in
+  mk_ckir_program
+    (mk_ckir_kernel_spec W max_bytes blocks threads CkRawBytes CkSum 0%Z false
+       CkKindAllToAllVarlenBytes (3 * W) W 1)
+    (fun g =>
+       [CkLocalCompute 0 g false;
+        CkLocalCompute 1 g false;
+        CkPeerDispatch (fun p => if p =? g then [] else [CkRemoteWrite p 1 g CkRawBytes])]
+       ++ ckir_sync_block sc 0 1 g
+       ++ [CkLocalCompute 2 g false;
+           CkPeerDispatch (fun p => if p =? g then [] else [CkRemoteWrite p 2 g CkRawBytes])]
+       ++ ckir_sync_exit_block sc 0 2 g).
 
 (** 3. Broadcast (byte-copy, root pushes to all peers, 1-sync). *)
 Definition ckir_broadcast_bytes (W total_bytes root blocks threads : nat) : ckir_program :=
@@ -1503,6 +1523,81 @@ Theorem ckir_alltoall_bytes_ok_all_W : forall W max_bytes blocks threads,
 Proof.
   intros W max_bytes blocks threads HW HB HT.
   exact (ckir_allgather_bytes_ok_all_W W max_bytes blocks threads HW HB HT).
+Qed.
+
+Theorem ckir_alltoall_varlen_bytes_ok : forall W max_bytes blocks threads,
+  2 <= W -> 1 <= blocks -> 32 <= threads <= 1024 ->
+  ckir_ok (ckir_alltoall_varlen_bytes W max_bytes blocks threads) = true.
+Proof.
+  intros W max_bytes blocks threads HW HB HT.
+  unfold ckir_ok. apply Bool.andb_true_iff; split.
+  { unfold ckir_spec_shape_ok, ckir_fp16_bound_ok.
+    cbn [ck_spec ckir_alltoall_varlen_bytes ck_world_size ck_blocks ck_threads
+         ck_buf_slots ck_buf_stride ck_num_channels ck_dtype ck_reduce_op ck_kind
+         ckir_kind_is_reduction].
+    repeat match goal with
+    | |- (_ && _)%bool = true => apply Bool.andb_true_iff; split
+    | |- (_ <=? _)%nat = true => apply Nat.leb_le; lia
+    end; reflexivity. }
+  set (sc := ckir_settle_scope_for_blocks blocks).
+  set (p0l := fun g => [CLocalPhase [] [g] (fun _ _ => g) false;
+                        CLocalPhase [] [W + g] (fun _ _ => g) false]).
+  set (p0r := fun g => concat (map (fun p => if p =? g then [] else [CRemoteWrite p g (W + g)]) (seq 0 W))).
+  set (p1l := fun g => [CLocalPhase [] [2 * W + g] (fun _ _ => g) false]).
+  set (p1r := fun g => concat (map (fun p => if p =? g then [] else [CRemoteWrite p g (2 * W + g)]) (seq 0 W))).
+  erewrite project_ckir_eq with (progs := fun g =>
+    p0l g ++ [] ++ p0r g ++
+    [] ++ [CGpuSettle sc 0 1; CSysRelease ScopeSys 0 1] ++
+    map (fun p => CSysAcquire ScopeSys p 0 1) (seq 0 W) ++
+    p1l g ++ [] ++ p1r g ++
+    [] ++ [CGpuSettle sc 0 2; CSysRelease ScopeSys 0 2] ++
+    map (fun p => CSysAcquire ScopeSys p 0 2) (seq 0 W) ++ [CExit]).
+  - cbn [ck_spec ckir_alltoall_varlen_bytes ck_world_size ck_buf_slots ck_num_channels].
+    apply (two_sync_push_protocol_ok W (3 * W) sc false p0l p0r p1l p1r); [exact HW | lia | | | |].
+    + intros g Hg. unfold p0l. repeat constructor;
+        [exists g; split; [reflexivity | lia] | exists (W + g); split; [reflexivity | lia]].
+    + intros g Hg. unfold p0r. apply forall_in_concat_push. intros p Hp Hpg.
+      exists p, g, (W + g). repeat split; try lia.
+      * unfold p0l. repeat (apply Forall_nil || apply Forall_cons); cbn [op_touches_local_off existsb orb];
+          repeat match goal with |- context [?a =? ?b] => destruct (Nat.eqb_spec a b); try lia end; reflexivity.
+      * unfold p0r. apply forall_in_concat_push. intros q Hq Hqp.
+        cbn [op_touches_local_off]. destruct (Nat.eqb_spec p (W + g)); [lia | reflexivity].
+      * unfold p0r. apply forall_in_concat_push. intros r Hr Hrq.
+        cbn [op_remote_writes_target].
+        repeat match goal with |- context [?a =? ?b] => destruct (Nat.eqb_spec a b); try lia end; reflexivity.
+      * unfold p1r. apply forall_in_concat_push. intros r Hr Hrq.
+        cbn [op_remote_writes_target].
+        repeat match goal with |- context [?a =? ?b] => destruct (Nat.eqb_spec a b); try lia end; reflexivity.
+    + intros g Hg. unfold p1l. repeat constructor. exists (2 * W + g). split; [reflexivity | lia].
+    + intros g Hg. unfold p1r. apply forall_in_concat_push. intros p Hp Hpg.
+      exists p, g, (2 * W + g). repeat split; try lia.
+      * unfold p0l. repeat (apply Forall_nil || apply Forall_cons); cbn [op_touches_local_off existsb orb];
+          repeat match goal with |- context [?a =? ?b] => destruct (Nat.eqb_spec a b); try lia end; reflexivity.
+      * unfold p0r. apply forall_in_concat_push. intros q Hq Hqp.
+        cbn [op_touches_local_off]. destruct (Nat.eqb_spec p (2 * W + g)); [lia | reflexivity].
+      * unfold p1l. repeat constructor. cbn [op_touches_local_off existsb orb].
+        destruct (Nat.eqb_spec (2 * W + g) (2 * W + p)); [lia | reflexivity].
+      * unfold p1r. apply forall_in_concat_push. intros q Hq Hqp.
+        cbn [op_touches_local_off]. destruct (Nat.eqb_spec p (2 * W + g)); [lia | reflexivity].
+      * unfold p0r. apply forall_in_concat_push. intros r Hr Hrq.
+        cbn [op_remote_writes_target].
+        repeat match goal with |- context [?a =? ?b] => destruct (Nat.eqb_spec a b); try lia end; reflexivity.
+      * unfold p1r. apply forall_in_concat_push. intros r Hr Hrq.
+        cbn [op_remote_writes_target].
+        repeat match goal with |- context [?a =? ?b] => destruct (Nat.eqb_spec a b); try lia end; reflexivity.
+  - intros g Hg.
+    cbn [ck_spec ck_rank_ops ckir_alltoall_varlen_bytes ck_world_size ck_buf_stride app lower_ckir_ops_aux].
+    rewrite !erase_pure_ops_app, erase_peer_push_writes, erase_sync_block_app.
+    cbn [app lower_ckir_ops_aux].
+    rewrite !erase_pure_ops_app, erase_peer_push_writes, erase_sync_exit_block.
+    cbn [lower_ckir_op pure_vec4_fma erase_pure_ops project_sync_op app].
+    unfold p0l, p0r, p1l, p1r, sc, ckir_flat_slot.
+    replace (0 * W + g + 0) with g by lia.
+    replace (1 * W + g + 0) with (W + g) by lia.
+    replace (1 * W + g) with (W + g) by lia.
+    replace (2 * W + g + 0) with (2 * W + g) by lia.
+    replace (2 * W + g) with (2 * W + g) by lia.
+    cbn [app]. reflexivity.
 Qed.
 
 Theorem ckir_broadcast_bytes_ok_all_W : forall W total_bytes root blocks threads,
