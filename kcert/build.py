@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 from kcert.diagnostics import Rejected
 from kcert.recipe import BUILD_RECEIPT_SCHEMA, BUILD_RECEIPT_SCHEMA_VERSION
 from runtime.backend.mlir_nvvm import source_cooperative_launch, source_dynamic_shared_memory, validate_launch
+from runtime.backend.mosaic_tpu import compile_mosaic_mlir
 from runtime.backend.neuron_nki import compile_nki_source
 
 if TYPE_CHECKING:
@@ -213,7 +214,13 @@ def build_session(
         for st in stage_infos:
             raw_st = stage_by_id.get(st.id, {})
             is_nki = raw_st.get("backend") == "neuron-nki"
-            artifact_ext = str(raw_st.get("artifact_ext", ".nki.py")) if is_nki else ".mlir"
+            is_tpu = raw_st.get("backend") == "mosaic-tpu"
+            if is_nki:
+                artifact_ext = str(raw_st.get("artifact_ext", ".nki.py"))
+            elif is_tpu:
+                artifact_ext = str(raw_st.get("artifact_ext", ".tpu.mlir"))
+            else:
+                artifact_ext = ".mlir"
             key_digest = hashlib.sha256(
                 (
                     f"{session.compiler_sha256}:{session.pins_sha256}:"
@@ -236,7 +243,7 @@ def build_session(
                     argument_metadata=argument_metadata,
                     min_blocks_per_sm=min_blocks_per_sm,
                 )
-                mlir_bytes = answer["emission"].encode("utf-8" if is_nki else "ascii")
+                mlir_bytes = answer["emission"].encode("utf-8" if (is_nki or is_tpu) else "ascii")
                 labels = {"emission_assurance": answer["emission_assurance"],
                           "stage0_assurance": answer.get("stage0_assurance")}
                 if cached_file is not None:
@@ -255,7 +262,7 @@ def build_session(
                 and sym_ast.get("kernel_symbol")
                 else st.symbol
             )
-            entry_symbol = str(raw_st.get("symbol", st.symbol)) if is_nki else _emitted_entry_symbol(mlir_bytes, fallback_symbol)
+            entry_symbol = str(raw_st.get("symbol", st.symbol)) if (is_nki or is_tpu) else _emitted_entry_symbol(mlir_bytes, fallback_symbol)
             rec: dict[str, Any] = {
                 "id": st.id,
                 "symbol": entry_symbol,
@@ -298,6 +305,16 @@ def build_session(
                 rec["validation"] = compile_receipt["validation"]
                 rec["compile_status"] = compile_receipt["status"]
                 rec["neuron_compile"] = compile_receipt
+            elif is_tpu:
+                mosaic_text = mlir_bytes.decode("utf-8")
+                compile_receipt = compile_mosaic_mlir(mosaic_text, profile=session.target, out_dir=out_path)
+                rec["backend"] = "mosaic-tpu"
+                rec["artifact_ext"] = artifact_ext
+                rec["mosaic_source"] = mosaic_text
+                rec["mosaic_sha256"] = compile_receipt["sha256"]
+                rec["validation"] = compile_receipt["validation"]
+                rec["compile_status"] = compile_receipt["status"]
+                rec["tpu_compile"] = compile_receipt
             elif st.launch is not None:
                 rec["launch"]["dynamic_smem"] = resolve_launch_shared_memory(
                     rec["launch"], mlir_bytes, session.target, native=raw_st.get("kind") == "native_launch")

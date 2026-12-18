@@ -120,6 +120,30 @@
       "psum_bank_fp32_elems": 512,
       "psum_bytes": 2097152,
       "cc_flags": ["--auto-cast=none", "--target=trn2", "--lnc=2"]
+    },
+    "tpu_v5e@v0": {
+      "backend": "mosaic-tpu",
+      "device_family": "TPUv5e",
+      "selection_profiles": ["tpu-v5e-core-int/v1", "tpu-v5e-core-scalar-fp/v1"],
+      "tpu_arch": "tpu_v5e",
+      "mxu_dim": 128,
+      "vreg_sublanes": 8,
+      "vreg_lanes": 128,
+      "vmem_bytes": 16777216,
+      "smem_bytes": 1048576,
+      "dma_sems": 8
+    },
+    "tpu_v6e@v0": {
+      "backend": "mosaic-tpu",
+      "device_family": "TPUv6e",
+      "selection_profiles": ["tpu-v6e-core-int/v1", "tpu-v6e-core-scalar-fp/v1"],
+      "tpu_arch": "tpu_v6e",
+      "mxu_dim": 256,
+      "vreg_sublanes": 8,
+      "vreg_lanes": 128,
+      "vmem_bytes": 33554432,
+      "smem_bytes": 1048576,
+      "dma_sems": 8
     }
   }
 }

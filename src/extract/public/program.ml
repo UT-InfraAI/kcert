@@ -415,6 +415,10 @@ let select_coq_target profile uses_floating device =
   | "trn1@v0", false -> K.trn1_default_target dev
   | "trn2@v0", true -> K.trn2_floating_default_target dev
   | "trn2@v0", false -> K.trn2_default_target dev
+  | "tpu_v5e@v0", true -> K.tpu_v5e_floating_default_target dev
+  | "tpu_v5e@v0", false -> K.tpu_v5e_default_target dev
+  | "tpu_v6e@v0", true -> K.tpu_v6e_floating_default_target dev
+  | "tpu_v6e@v0", false -> K.tpu_v6e_default_target dev
   | _ -> fail_diag ~code:"unknown_target_profile" ~detail:("Unknown target profile: " ^ profile) "unknown target profile"
 
 (* Compact caller conversion for Coq intake *)
