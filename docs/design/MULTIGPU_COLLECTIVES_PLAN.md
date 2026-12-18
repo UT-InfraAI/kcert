@@ -1,7 +1,7 @@
 # Extending KCert to Multi-GPU Collectives: Detailed Architecture & Verification Plan
 
-**Status:** Phase 5A/5B/5C/5D implemented, machine-checked, extracted (`outputs/public/multigpu_core`), & live-validated on 2× A100 NV12 and GH200 (`sm_90a`) (PR #18 on branch `feat/multigpu-collectives-design`)  
-**Target profiles:** `a100_nvlink@v0` (`sm_80`), `h100_nvlink@v0` (`sm_90a`, H100/H200/GH200)  
+**Status:** Phase 5 (PR #18, `feat/multigpu-collectives-design`) and Phase 6 (`feat/multigpu-phase6-hopper-multinode`: Hopper `sm_90a` WGMMA+TMA, BF16/FP16, Tree/MoE emitters, formal seam tightening, CUDA Graphs + `torch.ops.kcert_mgpu.*`, `ci/hardware_axioms.py` registration of `P_M1`–`P_M4`, and live 4× TACC Vista GH200 NDR InfiniBand NVSHMEM IBGDA `P_M4` validation) implemented and verified. See [MULTIGPU_ARCHITECTURE_REPORT.md](MULTIGPU_ARCHITECTURE_REPORT.md) and [phase6_vista_ibgda/README.md](../validation/phase6_vista_ibgda/README.md) for the complete architecture, API, and hardware benchmark writeup.  
+**Target profiles:** `a100_nvlink@v0` (`sm_80`), `h100_nvlink@v0` (`sm_90a`, H100/H200/GH200), `gh200_ndr@v0` (`sm_90a` + 400Gb/s NDR InfiniBand / IBGDA)  
 **Core invariant:** Zero custom axioms, zero `Admitted`, strict layer compliance (`ci/layers.json`), millisecond solver-free extracted OCaml checking (`outputs/public/multigpu_core`).
 
 ---

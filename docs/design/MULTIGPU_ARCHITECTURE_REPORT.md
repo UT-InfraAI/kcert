@@ -1,27 +1,33 @@
 # KCert Multi-GPU Collectives & Certified Compilation — Architecture, API, and Design Report
 
-> **PR:** [UT-InfraAI/kcert#18](https://github.com/UT-InfraAI/kcert/pull/18) (`feat/multigpu-collectives-design` → `main`)  
-> **Commits:** `8a05953` (Phase 5 multi-GPU implementation) + `c0847e3` (independent adversarial review fixes)  
-> **Verification Status:** 21 Rocq modules (~490+ proved lemmas/theorems), 0 `Admitted`, 0 custom axioms, 7/7 KCert CI gates PASS, 48/48 `pytest` PASS (live 2× A100 80GB NV12 UVA + 2-process `torchrun` CUDA IPC), live TACC Vista GH200 (`sm_90a`) & 2-node NDR InfiniBand validation.
+> **Phase 5 PR:** [UT-InfraAI/kcert#18](https://github.com/UT-InfraAI/kcert/pull/18) (`feat/multigpu-collectives-design` → `main`)  
+> **Phase 6 Branch:** `feat/multigpu-phase6-hopper-multinode` (stacked on PR #18)  
+> **Verification Status:** 24 Rocq modules (~530+ proved lemmas/theorems), **0 `Admitted`**, **0 custom axioms**, **8/8 KCert CI gates PASS** (including full `ci/hardware_axioms.py` across 3,486 library files & 66,686 compiled constants), **93/93 `pytest` PASS** (live 2× A100 80GB NV12 UVA + 2-process `torchrun` CUDA IPC + Hopper/BF16/FP16/Tree/MoE + CUDA Graphs & `torch.library`), live **4× TACC Vista GH200 (`sm_90a`, 400Gb/s NDR InfiniBand)** NVSHMEM IBGDA `P_M4` & TMA/WGMMA validation, and 3 independent adversarial review passes (all 21 findings fixed).
 
 ---
 
 ## 1. Executive Summary
 
-KCert Phase 5 extends verified GPU kernel compilation from single-GPU kernels to **multi-GPU NVLink collectives and fused tensor-parallel (TP) compute+collective kernels** without incurring combinatorial thread-interleaving proof blowup and without modifying KCert's existing single-GPU Layer 0 TCB (`Capabilities.v`, `PipelineProgram.v`).
+KCert Phases 5 and 6 extend verified GPU kernel compilation from single-GPU kernels to **intra-node NVLink and multi-node NDR InfiniBand/IBGDA collectives and fused tensor-parallel (TP) / expert-parallel (EP) kernels** without incurring combinatorial thread-interleaving proof blowup and without modifying KCert's existing single-GPU Layer 0 TCB (`Capabilities.v`, `PipelineProgram.v`).
 
 The key architectural insight is **3-tier sync-point-only verification**:
 - Individual GPU threads are **never** interleaved globally across GPUs.
-- Cross-GPU reasoning happens exclusively at explicit collective synchronization points (`.sys`-scoped release/acquire, P2P push/pull, intra-GPU CTA/grid settle, async-proxy drain) in a minimal coarse state machine (`CollectiveSyncModel.v`).
-- Three formal seams connect this coarse cross-GPU machine down to intra-GPU CTA/grid semantics, symmetric P2P/IPC heap addressing, and Flocq/Reals floating-point error envelopes.
+- Cross-GPU reasoning happens exclusively at explicit collective synchronization points (`.sys`-scoped release/acquire, P2P push/pull, intra-GPU CTA/grid settle, async-proxy drain, RDMA `quiet`) in a minimal coarse state machine (`CollectiveSyncModel.v`).
+- Three mechanized formal seams plus two Phase 6 end-to-end refinement/preservation theorems connect this coarse cross-GPU machine down to concrete lowered sync streams, intra-GPU CTA/grid semantics, symmetric P2P/IPC heap addressing, and Flocq/Reals floating-point error envelopes.
 
-On live 2× A100 80GB NV12 hardware, KCert's extracted native OCaml verifier+emitter (`outputs/public/multigpu_core`) compiles certified multi-GPU kernels in ~1.7 ms (rejecting malformed protocols in ≤ 0.003 ms) and beats PyTorch/cuBLAS TF32 + NCCL baselines across all 5 ParallelKernelBench kernel families (`1.01×–1.99×`), with `MEMBAR.GPU = 0`, `stack_bytes = 0`, and measured numerical error at `0.21–0.29%` of the formally proved Flocq bound.
+### Headline Empirical Results
+- **2× A100 80GB NV12 (`sm_80`):** Native extracted OCaml verifier+emitter (`outputs/public/multigpu_core`, 13 certified emitters, 12/12 negative controls rejected in `<= 0.004 ms`) beats PyTorch/cuBLAS TF32 + NCCL across all 5 ParallelKernelBench families (**`1.01×–1.99×`**), with `MEMBAR.GPU = 0`, `stack_bytes = 0`, and `0.21–0.29%` of the proved Flocq error bound. CUDA Graph capture (`MultiGpuCapturedGraph`) delivers a **`10.06×`** speedup (`327.63 μs → 32.57 μs`) on composite PyTorch + cooperative AllReduce pipelines.
+- **4× TACC Vista GH200 (`sm_90a`, 400Gb/s NDR InfiniBand):**
+  - **Live `P_M4` hardware proof (`ProxyRdma <> ProxyGeneric`):** Under pure GPU-initiated `NVSHMEM_IB_ENABLE_IBGDA=1`, omitting `nvshmem_quiet()` on cross-CTA/multi-QP 2 MB transfers caused **`1,024 / 1,024` (100%) stale rounds (`20.96M` stale words) even with `__threadfence_system()` (`MEMBAR.ALL.SYS`)**, while KCert's `putmem_nbi → nvshmem_quiet() → signal_op → ld.acquire.sys` achieved **`0` stale words across `4,096` rounds**.
+  - **Real upstream NVSHMEM 2.11.0 bug caught:** `nvshmem_signal_wait_until()` (`nvshmem_defines.h:486`) spins on a plain C `volatile` load without `ld.acquire.sys` (`CCTL.IVALL`), producing **`1,020 / 1,024` (99.6%, `4.18M` stale words)** under `IBRC`; KCert's mandatory `IbgdaSysAcquire ScopeSys` reduced stale words to **`0`**.
+  - **4× GH200 collective scaling vs. NCCL 12.4 (`0.0e+00` error):** Hypercube Tree AllReduce 1 MB **`1.51×` faster** (`180.31 μs` IBRC; tuned `IBGDA=1 RC=1,DCI=1` **`1.46×`** at `187.13 μs` vs. `272.55 μs` NCCL); MoE All-to-All (4 tok × 4096) **`1.18×` faster** (`21.98 μs` vs. `25.98 μs`).
+  - **Live GH200 `sm_90a` TMA + WGMMA:** **`501.72 TFLOPS`** BF16 and **`274.89 TFLOPS`** TF32 (`max_abs_err = 0.0`, verified SASS), plus live `cuModuleLoad` verification of both Rocq-emitted `sm_90a` cubins on `NVIDIA GH200 120GB`.
 
 ---
 
 ## 2. Architecture: 3-Tier Sync-Point-Only Verification
 
-Interleaving individual threads across $W$ GPUs scales as $O((W \cdot T)!)$ and renders mechanized verification intractable. KCert decomposes multi-GPU verification into three orthogonal tiers joined by three soundness seams:
+Interleaving individual threads across $W$ GPUs scales as $O((W \cdot T)!)$ and renders mechanized verification intractable. KCert decomposes multi-GPU verification into three orthogonal tiers joined by explicit soundness seams:
 
 ```
 ┌────────────────────────────────────────────────────────────────────────────┐
@@ -30,6 +36,8 @@ Interleaving individual threads across $W$ GPUs scales as $O((W \cdot T)!)$ and 
 │    CSysRelease, CSysAcquire, CRemoteCopy, CRemoteAdd, CRemoteWrite, CExit │
 │  • Interleaves ONLY across W GPUs at collective sync points               │
 │  • Verified once per protocol family via decidable MultiGpuProtocolChecker│
+│  • Emitter Refinement (CollectiveEmitterRefinement.v): stuttering         │
+│    simulation from concrete lowered sync IR (with pure compute) to cprog  │
 └───────────────────────────────┬────────────────────────────────────────────┘
                                 │ Seam 2 (zero-TCB fine multi-CTA reduction:
                                 │   CollectiveFineValidation.v)
@@ -45,16 +53,18 @@ Interleaving individual threads across $W$ GPUs scales as $O((W \cdot T)!)$ and 
                                 │   sym_addr_injective + P_M2 launch contract)
 ┌───────────────────────────────▼────────────────────────────────────────────┐
 │ Tier 1: Per-Thread Compute & Floating-Point Semantics                      │
-│  • Pure compute / MMA / TF32 / RMSNorm / online-softmax envelopes         │
-│  • Composed with collective error in CollectiveFloatBounds.v &            │
-│    CollectiveMultiPrecBounds.v (Flocq + Reals)                            │
+│  • Pure compute / MMA / TF32 / WGMMA / RMSNorm / online-softmax envelopes │
+│  • End-to-End Sharded Value Preservation (ShardedValuePreservation.v)     │
+│    linking ShardedPipelineProgram to CollectiveFloat/MultiPrecBounds      │
 └────────────────────────────────────────────────────────────────────────────┘
 ```
 
-### The Three Soundness Seams
-1. **Seam 1 (Symmetric Heap Disjointness):** `sym_addr (g, buf, slot)` is proved injective (`sym_addr_injective` in `src/spec/machine/CollectiveSyncModel.v`) and enforced at runtime by `P_M2` (`MultiGpuLaunchContract` in `runtime/launch/multigpu.py`), guaranteeing symmetric per-GPU extents and 128-byte aligned non-overlapping signal and payload regions.
-2. **Seam 2 (Coarse-to-Fine Multi-CTA Reduction):** Proved at **0 TCB** in `src/analyses/collective/CollectiveFineValidation.v`. Shows that any well-formed fine multi-CTA execution with `CGpuSettle` (`SettleCta` or `SettleGrid`) and `CAsyncDrain` refines the coarse sync-point state machine. Accompanied by **3 executable necessity counterexamples** showing that omitting `CGpuSettle`, omitting `CAsyncDrain`, or using `.gpu` instead of `.sys` scope produces real data races.
-3. **Seam 3 (Scoped DRF-RA Cross-GPU Handoff Bridge):** Proved in `src/analyses/collective/CollectiveScopedBridge.v`. Genuinely derives `cross_gpu_payload_handoff_discipline` directly from `protocol_semantic_ok P`, `cprog_steps`, and `trace_channels_ok` (`protocol_semantic_ok_cross_gpu_handoff`) with proper 3-event `CRemoteAdd` lowering and zero circular hypotheses.
+### The Soundness Seams & Phase 6 End-to-End Theorems
+1. **Seam 1 (Symmetric Heap Disjointness):** `sym_addr (g, buf, slot)` is proved injective (`sym_addr_injective` in `CollectiveSyncModel.v`) and enforced at runtime by `P_M2` (`MultiGpuLaunchContract`).
+2. **Seam 2 (Coarse-to-Fine Multi-CTA Reduction):** Proved at **0 TCB** in `CollectiveFineValidation.v` alongside **3 executable necessity counterexamples** (omitting `CGpuSettle`, omitting `CAsyncDrain`, or using `.gpu` instead of `.sys` scope).
+3. **Seam 3 (Scoped DRF-RA Cross-GPU Handoff Bridge):** Proved in `CollectiveScopedBridge.v`, deriving `cross_gpu_payload_handoff_discipline` directly from `protocol_semantic_ok P` + `cprog_steps` + `trace_channels_ok` (`protocol_semantic_ok_cross_gpu_handoff`) with proper 3-event `CRemoteAdd` lowering and zero circular hypotheses.
+4. **Emitter-to-Protocol Correspondence (Phase 6, `CollectiveEmitterRefinement.v`):** Stuttering forward simulation `emitted_trace_refines_cprog` lifting `mgpu_protocol_ok` to universal DRF-RA, deadlock-freedom, and termination over concrete lowered sync streams interleaved with arbitrary pure register compute across all 5 major collective families + 3 universally quantified negative controls (all 15 main theorems `Closed under the global context`).
+5. **End-to-End Sharded Value Preservation (Phase 6, `ShardedValuePreservation.v`):** Connects `ShardedPipelineProgram` + `CollectiveFloatBounds` + `CollectiveMultiPrecBounds` to prove unsharded reference tensor preservation for `AllGather` (exact 0-error), `AllReduce` (FP32 atomic/tree/linear, BF16, FP16), `ReduceScatter`, `TP GEMM+ReduceScatter`, `TP AllGather+GEMM`, and `TP GEMM+AllReduce+RMSNorm` (`W=8`).
 
 ---
 
@@ -62,74 +72,35 @@ Interleaving individual threads across $W$ GPUs scales as $O((W \cdot T)!)$ and 
 
 | Layer | TCB Impact | Modules | Responsibilities |
 |---|---|---|---|
-| **Layer 0** (`src/spec/`) | **Minimal TCB** (0 lines changed in existing `Capabilities.v` or `PipelineProgram.v`) | `src/spec/machine/CollectiveSyncModel.v`<br>`src/spec/target/PtxMultiGpuPremises.v`<br>`src/spec/target/PtxMultimemPremise.v`<br>`src/spec/target/MultiGpuCapabilities.v`<br>`src/spec/ir/ShardedPipelineProgram.v` | Symmetric addressing (`sym_addr`), coarse sync-point operational semantics, 10-obligation `protocol_semantic_ok`, profile-split `P_M1`–`P_M4` hardware premises, `a100_nvlink_v0` / `h100_nvlink_v0` / `gh200_ndr_v0` capability profiles, and `ShardedPipelineProgram` IR. |
-| **Layer 1** (`src/analyses/collective/`) | **0 TCB** (12 proved modules) | `MultiGpuProtocolChecker.v`<br>`TwoShotAllReduceProtocol.v`<br>`TilePipelinedProtocol.v`<br>`RingCollectiveProtocol.v`<br>`TreeCollectiveProtocol.v`<br>`MoEAllToAllProtocol.v`<br>`BoundedRingPipelineProtocol.v`<br>`CollectiveScopedBridge.v`<br>`CollectiveFineValidation.v`<br>`MultiGpuPremiseAudit.v`<br>`CollectiveFloatBounds.v`<br>`CollectiveMultiPrecBounds.v` | Decidable `mgpu_protocol_ok` checker + master soundness theorem (`fault_free`, `drf_ra`, `push_drf_ra`, `mixed_push_pull_drf_ra`, `cross_gpu_conflict_ordered`, `deadlock_free`, constructive `terminates`); 12 executable negative controls; 6 symbolic collective protocol families; Seam 2 & Seam 3 proofs; premise satisfiability/orthogonality audit; FP32/BF16/FP16/FP8/Ring-Attention/RMSNorm Flocq error bounds. |
-| **Layer 2** (`src/emit/`) | Emitter | `src/emit/MultiGpuCollectivePrinter.v`<br>`src/emit/MultiGpuKernelEmitter.v`<br>`src/emit/MultiGpuFusedKernels.v` | Protocol-gated MLIR 22 emitters (`emit_*` return `None` unless `mgpu_protocol_ok` returns `true`) for 7 NVLink collective & fused TP kernels. |
-| **Layer 8** (`src/extract/`) | Extracted binary | `src/extract/MultiGpuExport.v`<br>`src/extract/multigpu/multigpu_cli.ml`<br>`src/extract/build_multigpu.py` | Reuses `Kcert.Extract.Extraction` (0 new `Extract` directives) to build native OCaml CLI `outputs/public/multigpu_core`. |
-| **Backend & Runtime** (`runtime/`) | Host / Driver | `runtime/backend/multigpu_build.py`<br>`runtime/launch/multigpu.py`<br>`runtime/launch/multigpu_torch.py`<br>`runtime/launch/multigpu_ipc.py` | `mlir-opt 22.1.8` → PTX validation → `ptxas 12.3` → `cuobjdump` SASS hygiene audit → signed `build.json` receipts; `P_M2` launch contract + anti-ABA `SignalEpochManager`; single-process PyTorch UVA runtime; multi-process `torchrun` CUDA IPC runtime. |
+| **Layer 0** (`src/spec/`) | **Minimal TCB** (0 lines changed in existing `Capabilities.v` or `PipelineProgram.v`) | `src/spec/machine/CollectiveSyncModel.v`<br>`src/spec/target/PtxMultiGpuPremises.v`<br>`src/spec/target/PtxMultimemPremise.v`<br>`src/spec/target/MultiGpuCapabilities.v`<br>`src/spec/ir/ShardedPipelineProgram.v` | Symmetric addressing (`sym_addr`), coarse sync-point operational semantics, 10-obligation `protocol_semantic_ok`, profile-split `P_M1`–`P_M4` hardware premises, `a100_nvlink_v0` / `h100_nvlink_v0` / `gh200_ndr_v0` profiles, and `ShardedPipelineProgram` IR. |
+| **Layer 1** (`src/analyses/collective/`) | **0 TCB** (14 proved modules) | `MultiGpuProtocolChecker.v`<br>`TwoShotAllReduceProtocol.v`, `TilePipelinedProtocol.v`, `RingCollectiveProtocol.v`, `TreeCollectiveProtocol.v`, `MoEAllToAllProtocol.v`, `BoundedRingPipelineProtocol.v`<br>`CollectiveScopedBridge.v`, `CollectiveFineValidation.v`, `MultiGpuPremiseAudit.v`<br>`CollectiveFloatBounds.v`, `CollectiveMultiPrecBounds.v`<br>`CollectiveEmitterRefinement.v`, `ShardedValuePreservation.v` | Decidable `mgpu_protocol_ok` checker + master soundness theorem (`fault_free`, `drf_ra`, `push_drf_ra`, `mixed_push_pull_drf_ra`, `cross_gpu_conflict_ordered`, `deadlock_free`, constructive `terminates`); 12 executable negative controls; 6 symbolic protocol families; Seam 2 & Seam 3 proofs; premise audit; Flocq multi-precision error bounds; stuttering emitter refinement; end-to-end sharded value preservation. |
+| **Layer 2** (`src/emit/`) | Emitter | `src/emit/MultiGpuCollectivePrinter.v`<br>`src/emit/MultiGpuKernelEmitter.v`<br>`src/emit/MultiGpuFusedKernels.v`<br>`src/emit/MultiGpuHopperKernels.v` | Protocol-gated MLIR 22 emitters (`emit_*` return `MgpuRejected` unless `mgpu_protocol_ok` and shape/overflow gates pass) for **13 kernels**: Ampere FP32/TF32 collectives & fused TP kernels, Hopper `sm_90a` TMA & BF16 WGMMA+RS, BF16/FP16 Two-Shot AllReduce (with proved FP16 rounding-overflow gate), $W=2,4,8$ Hypercube Tree AllReduce, and $2 \le W \le 8$ MoE All-to-All. |
+| **Layer 8** (`src/extract/`) | Extracted binary | `src/extract/MultiGpuExport.v`<br>`src/extract/multigpu/multigpu_cli.ml`<br>`src/extract/build_multigpu.py` | Reuses `Kcert.Extract.Extraction` (0 new `Extract` directives) to build native OCaml CLI `outputs/public/multigpu_core` (13 emitters, 12 negative controls, `verify-pipelines`). |
+| **Backend & Runtime** (`runtime/`) | Host / Driver | `runtime/backend/multigpu_build.py`<br>`runtime/backend/multigpu_hopper_build.py`<br>`runtime/launch/multigpu.py`<br>`runtime/launch/multigpu_torch.py`<br>`runtime/launch/multigpu_ipc.py`<br>`runtime/launch/multigpu_graphs.py` | `mlir-opt 22.1.8` → PTX validation → `ptxas (-arch=sm_80 \| sm_90a)` → `cuobjdump` Ampere/Hopper SASS hygiene audit (`FENCE.VIEW.ASYNC`, `HGMMA`, `.SYS`, `MEMBAR.ALL.GPU`, `stack_bytes`, `regs`) → signed `build.json` receipts; `P_M2` launch contract + anti-ABA `SignalEpochManager`; UVA, multi-process `torchrun` CUDA IPC, CUDA Graphs (`CU_KERNEL_NODE_ATTRIBUTE_COOPERATIVE=2`, `cuGraphExecKernelNodeSetParams_v2`, 2-bank ping-pong), and `torch.ops.kcert_mgpu.*`. |
 
 ---
 
-## 4. Trust Boundary (`P_M1`–`P_M4`) & Silicon Litmus Grounding
+## 4. Trust Boundary (`P_M1`–`P_M4`) & CI Hardware Policy Registration
 
-Phase 5 introduces four explicit, isolated hardware premises (documented in `docs/TRUST_BOUNDARY.md` and audited for satisfiability and orthogonality in `src/analyses/collective/MultiGpuPremiseAudit.v`):
+All 4 multi-GPU hardware premises (plus parametric `nvlink_sys_conformance_clause`) are formally registered in `ci/hardware_hypothesis_policy.json` and `test/check_hardware_assumptions.v`, and audited across all **3,486 library files and 66,686 compiled constants** by `ci/hardware_axioms.py`:
 
-- **`P_M1` (`src/spec/target/PtxMultiGpuPremises.v`) — Profile-Split NVLink `.sys` Sync Conformance:**
-  - `a100_nvlink_sync_conformance` (`ClauseGenericSys`): `.sys`-scoped release/acquire (`fence.acq_rel.sys`, `atom.sys.release`, `ld.acquire.sys`) orders generic NVLink stores/loads after `CGpuSettle`.
-  - `h100_nvlink_sync_conformance` (adds `ClauseTmaAsyncSys`): Hopper async bulk tensor copies (`cp.async.bulk.tensor`) require `fence.proxy.async.global` + `cp.async.bulk.wait_group 0` before `.sys` release. Proved orthogonal to `ClauseGenericSys`.
-- **`P_M2` (`src/spec/target/PtxMultiGpuPremises.v`) — Multi-GPU Launch & Signal Contract (Safety-Only):**
-  - Enforces symmetric buffer extents, 128-byte aligned non-overlapping signal/payload regions, peer P2P access, per-device cooperative SM co-residency, and monotonic epoch separation (`launch_gen_epoch_separation`, proved premise-free in Rocq).
-- **`P_M3` (`src/spec/target/PtxMultimemPremise.v`) — Deferred NVLS `multimem` Premise:**
-  - Isolated separately; requires `CU_DEVICE_ATTRIBUTE_MULTICAST_SUPPORTED = 1` and explicit `f16` `65504` no-overflow guard for hardware `multimem.ld_reduce` / `multimem.st`.
-- **`P_M4` (`src/spec/target/PtxMultimemPremise.v`) — Deferred Cross-Node RDMA / IBGDA Premise:**
-  - Isolated separately; introduces distinct `ProxyRdma` proxy ordering for GPU-initiated RDMA transfers.
-
-### Empirical Silicon Litmus Validation
-- **2× A100 80GB NV12 (`docs/validation/phase5_multigpu/`):**
-  - **5/5 positive controls PASS:** `393,216` `.sys` release/acquire trials → `0` stale reads.
-  - **3/3 negative controls triggered live on silicon:**
-    - `.gpu` scope instead of `.sys`: **`1,907` stale reads**.
-    - Missing `CGpuSettle` before `.sys` release: **`158,973` stale reads**.
-    - Missing exit bracket across back-to-back launches: **`524,288 / 524,288` poisoned reads**.
-- **TACC Vista GH200 (`sm_90a`) & 2-Node NDR InfiniBand (`docs/validation/phase5_gh200/`):**
-  - Hopper TMA GMEM `ClauseTmaAsyncSys`: `32,768` trials → `0` stale reads (SASS verified).
-  - Grace-Hopper NVLink-C2C (GPU TMA → Grace ARM64 `ldar`): `4,096` rounds → `0` stale reads (`3.86 μs/round`).
-  - 2-node NDR InfiniBand NCCL baseline: `43.03 GB/s` at 64 MB, `14.76 μs` at 4 KB; Hopper TF32 GEMM `190.92 TFLOPS`.
-  - Single-GPU GH200 reports `CU_DEVICE_ATTRIBUTE_MULTICAST_SUPPORTED = 0`, confirming the need to isolate `P_M3`.
+| Premise | CI Policy Profile | Status & Hardware Grounding |
+|---|---|---|
+| **`P_M1`** (`a100_nvlink_sync_conformance`, `h100_nvlink_sync_conformance`, parametric `nvlink_sys_conformance_clause`) | `a100-nvlink-sync/v1`, `h100-nvlink-sync/v1` | **Validated live** on 2× A100 NV12 (`393,216` `.sys` trials → `0` stale; 3 negative hazards triggered live: `.gpu` `1,907`, missing settle `158,973`, missing exit bracket `524,288/524,288`) & TACC Vista GH200 `sm_90a` (`32,768` TMA GMEM + `4,096` NVLink-C2C GPU→Grace rounds → `0` stale; `501.72 TFLOPS` BF16 WGMMA+TMA SASS verified; Rocq-emitted `sm_90a` cubins loaded live on `NVIDIA GH200 120GB`). |
+| **`P_M2`** (`multigpu_signal_contract`, safety-only) | `a100-nvlink-sync/v1`, `h100-nvlink-sync/v1` | **Validated live** on 2× A100 NV12 across single-process UVA, 2-process `torchrun` CUDA IPC, and CUDA Graphs + `torch.ops.kcert_mgpu.*` (`launch_gen_epoch_separation` proved premise-free). |
+| **`P_M3`** (`multimem_nvls_conformance`) | `h100-multimem-nvls/v1` | **Isolated & deferred:** requires `CU_DEVICE_ATTRIBUTE_MULTICAST_SUPPORTED = 1` and explicit `f16` `65504` no-overflow guard (single-GPU GH200 reports attribute `= 0`). |
+| **`P_M4`** (`ibgda_rdma_proxy_conformance`) | `gh200-ibgda-rdma/v1` | **Validated live on 2× & 4× TACC Vista GH200 NDR 400Gb/s InfiniBand** (`docs/validation/phase6_vista_ibgda/`): `4,096` clean `IBGDA=1` / `IBRC` rounds → `0` stale; cross-CTA/multi-QP 2 MB negative control omitting `nvshmem_quiet()` triggered **`1,024 / 1,024` (100%) stale rounds (`20.96M` stale words) even with `__threadfence_system()`** (while same-CTA single-QP showed `0/4,096` due to single-QP FIFO). Caught NVSHMEM 2.11.0 `nvshmem_signal_wait_until()` missing `ld.acquire.sys` bug (`1,020/1,024` stale under `IBRC`; `0` stale with KCert's `ld.acquire.sys`). |
 
 ---
 
 ## 5. API Reference
 
-### 5.1 Layer 0–1 Rocq APIs
+### 5.1 Extracted Native OCaml CLI (`outputs/public/multigpu_core`)
 
-- **Coarse Sync-Point Machine (`src/spec/machine/CollectiveSyncModel.v`):**
-  - `sym_addr (g : gpu_id) (buf : buf_id) (slot : slot_id)` + `sym_addr_injective`.
-  - `cstep`: `CLocalPhase`, `CAsyncDrain`, `CGpuSettle (SettleCta | SettleGrid)`, `CSysRelease`, `CSysAcquire`, `CRemoteCopy`, `CRemoteAdd`, `CRemoteWrite`, `CExit`.
-  - `protocol_semantic_ok (P : cprog) : Prop` — 10 semantic obligations: `ps_fault_free`, `ps_drf_ra`, `ps_push_drf_ra`, `ps_mixed_push_pull_drf_ra`, `ps_cross_gpu_conflict_ordered`, `ps_deadlock_free`, `ps_terminates`, `ps_epoch_distinct`, `ps_settle_before_release`, `ps_exit_bracketed`.
-- **Decidable Checker (`src/analyses/collective/MultiGpuProtocolChecker.v`):**
-  - `mgpu_protocol_ok (P : cprog) : bool` with master soundness theorem `mgpu_protocol_ok_implies_semantic_ok`.
-  - **12 executable negative controls** verifying rejection of `.gpu` scope, missing settle, unfenced async, ABA epoch reuse, missing exit bracket, cyclic deadlock, cross-GPU RW race, sync-after-async, wrong-channel settle, push peer-touch race, push WAW race, and `W >= 3` mixed push+pull race (`neg_w3_mixed_push_pull_race_rejected`).
-- **6 Symbolic Collective Protocol Families (proved for arbitrary $W \ge 2$ / $W = 2^k$):**
-  1. `TwoShotAllReduceProtocol.v` — Pull and 2-sync P2P push AllReduce.
-  2. `TilePipelinedProtocol.v` — `GEMM + ReduceScatter` with per-tile `SettleCta` (zero grid barriers).
-  3. `RingCollectiveProtocol.v` — Push Ring AllGather + 1-sync `W=2` variant.
-  4. `TreeCollectiveProtocol.v` — $O(\log W)$ hypercube AllReduce for $W = 2^k$.
-  5. `MoEAllToAllProtocol.v` — Variable-length prefix-sum disjoint `CRemoteWrite` dispatch/combine.
-  6. `BoundedRingPipelineProtocol.v` — $O(S)$ bounded-ring backpressure + Tier-2↔Tier-3 `ByteMemory` bridge.
-- **Sharded Pipeline IR (`src/spec/ir/ShardedPipelineProgram.v`):**
-  - `buffer_distribution`: `DistReplicated | DistSharded | DistPartialSum | DistSymmetricScratch`.
-  - `sharded_pipeline_ok : sharded_pipeline -> bool` validates both `CollectiveStage` distribution transitions and `LocalComputeStage` buffer bounds/non-scratch invariants.
-  - `single_gpu_pipeline_embeds` embeds existing KCert single-GPU pipelines; `gemm_allreduce_rmsnorm_sharded_pipeline_ok` certifies the fused TP transformer block.
-- **Numerical Error Composition (`CollectiveFloatBounds.v`, `CollectiveMultiPrecBounds.v`):**
-  - `gemm_collective_error_compose` (FP32 GEMM + atomic/tree/linear collective).
-  - Multi-precision envelopes: BF16, FP16 (`65504` overflow guard + FTZ), FP8 WGMMA + collective, Ring Attention online-softmax composition, and $D$-coordinate RMSNorm Lipschitz $(1 + \sqrt{D}) / \sqrt{\varepsilon_{\text{rms}}}$ (`gemm_allreduce_rmsnorm_vector_end_to_end`).
-
-### 5.2 Extracted Native OCaml CLI (`outputs/public/multigpu_core`)
-
-Built via `python3 src/extract/build_multigpu.py`. Every `compile` invocation runs the extracted Rocq `mgpu_protocol_ok` checker before printing MLIR:
+Built via `python3 src/extract/build_multigpu.py`. Every `compile` invocation runs the extracted Rocq `mgpu_protocol_ok` checker (and shape/overflow gates) before emitting MLIR:
 
 ```bash
+# Phase 5 Ampere (sm_80) Collectives & Fused TP Kernels
 ./outputs/public/multigpu_core compile twoshot_allreduce <W> <N> <blocks> <threads>
 ./outputs/public/multigpu_core compile ring_allgather <W> <N> <blocks> <threads>
 ./outputs/public/multigpu_core compile tp_gemm_reducescatter <W> <M> <N> <K> <BM> <BN> <BK> <blocks>
@@ -137,103 +108,96 @@ Built via `python3 src/extract/build_multigpu.py`. Every `compile` invocation ru
 ./outputs/public/multigpu_core compile tp_gemm_rs_tf32_bk32 <W> <M> <N> <K> <BM> <BN> <blocks>
 ./outputs/public/multigpu_core compile tp_allgather_gemm_tf32 <W> <M> <N> <K> <BM> <BN> <BK> <blocks>
 ./outputs/public/multigpu_core compile tp_gemm_allreduce_rmsnorm_tf32 <W> <M> <N> <K> <blocks>
-./outputs/public/multigpu_core check-negatives
+
+# Phase 6 Hopper (sm_90a), Multi-Precision (BF16/FP16), Tree & MoE Kernels
+./outputs/public/multigpu_core compile hopper_tma_twoshot_allreduce_f32 <W> <N> <blocks> <threads>
+./outputs/public/multigpu_core compile hopper_wgmma_gemm_reducescatter_bf16 <W> <M> <N> <K> <blocks>
+./outputs/public/multigpu_core compile twoshot_allreduce_bf16 <W> <N> <blocks> <threads>
+./outputs/public/multigpu_core compile twoshot_allreduce_f16 <W> <N> <blocks> <threads> <max_abs_sum>
+./outputs/public/multigpu_core compile tree_allreduce_f32 <W> <N> <blocks> <threads>
+./outputs/public/multigpu_core compile moe_alltoall_f32 <W> <max_tokens> <hidden_dim> <blocks> <threads>
+
+# Verification & Negative-Control Self-Tests
+./outputs/public/multigpu_core check-negatives    # 12/12 bad protocols rejected in <= 0.004 ms
+./outputs/public/multigpu_core verify-pipelines   # ShardedPipelineProgram verified in ~0.008 ms
 ```
 
-Output JSON schema:
-```json
-{
-  "status": "certified",
-  "protocol_verified": true,
-  "check_and_emit_ms": 1.74,
-  "entry_point": "kcert_twoshot_allreduce_f32",
-  "binding": {
-    "entry_point": "kcert_twoshot_allreduce_f32",
-    "argument_abi": ["pointer", "pointer", "pointer", "pointer", "i32", "i32"],
-    "grid_dim": [16, 1, 1],
-    "block_dim": [256, 1, 1],
-    "cooperative": true,
-    "requires_coresidency": true,
-    "dynamic_smem_bytes": 0,
-    "target": {"architecture": "sm_80", "profile": "a100@v0"}
-  },
-  "mlir": "..."
-}
-```
+### 5.2 Python Backend Receipt Builders & Multi-GPU Runtimes
 
-### 5.3 Python Backend Receipt Builder & Multi-GPU Runtimes
-
-1. **`runtime/backend/multigpu_build.py`:**
-   - `invoke_multigpu_core(kernel, *args)` — runs `outputs/public/multigpu_core`.
-   - `build_multigpu_emission(mlir_text, binding, out_dir, ...)` — executes `mlir-opt 22.1.8` → `externalize_dynamic_shared_memory` → `validate_ptx` (rejects `.ftz`/`.approx`) → `ptxas 12.3 (-arch=sm_80 -O3 --fmad=false)` → `audit_sass_collective_hygiene` (`cuobjdump` audit of `.SYS` syncs, `MEMBAR.GPU`, and `stack_bytes`) → signed `build.json` receipt.
-   - `compile_certified_multigpu_kernel(kernel, *args, out_dir=...)` — end-to-end one-call wrapper.
+1. **`runtime/backend/multigpu_build.py` & `runtime/backend/multigpu_hopper_build.py`:**
+   - `compile_certified_multigpu_kernel(...)` (`sm_80`) and `build_hopper_multigpu_emission(...)` (`sm_80` / `sm_90a`): `mlir-opt` → PTX validation → `ptxas` → `cuobjdump` resource & SASS hygiene audit (enforcing actual SASS `FENCE.VIEW.ASYNC.*`, `HGMMA`, `.SYS`, `MEMBAR.ALL.GPU`, `stack_bytes <= max_stack_bytes`, `regs`, failing fast if `disassemble=False` conflicts with any `require_*`) → signed `build.json` receipt.
 2. **`runtime/launch/multigpu.py`:**
-   - `MultiGpuLaunchContract` — enforces `P_M2` (symmetric extents, 128-byte alignment, disjointness, P2P access, per-device cooperative SM co-residency).
-   - `SignalEpochManager` — monotonic anti-ABA epochs across launches without host resets; refuses `u32` wrap before overflow and runs a host-synced all-rank reset when needed.
-   - `check_p2p_topology(...)`, `check_per_device_cooperative_capacity(...)`, `launch_multigpu_kernel(...)` (per-device `cuLaunchCooperativeKernel`, zero deprecated `cuLaunchCooperativeKernelMultiDevice`, CUDA context save/restore).
+   - `MultiGpuLaunchContract`, `SignalEpochManager` (anti-ABA monotonic epoch progression with `u32` wrap refusal/reset), `check_p2p_topology`, `check_per_device_cooperative_capacity`, and per-device `cuLaunchCooperativeKernel` (zero deprecated `cuLaunchCooperativeKernelMultiDevice`).
 3. **`runtime/launch/multigpu_torch.py` (Single-Process UVA):**
-   ```python
-   with MultiGpuTorchContext(devices=[0, 1]) as ctx:
-       prepared = ctx.prepare_kernel(receipt_path, payload_bytes=..., num_channels=...)
-       prepared.launch_twoshot_allreduce(inputs, outputs)  # 0 host syncs between launches
-   ```
-   Also exports `CollectiveFloatBounds` helpers (`atomic_f32_bound`, `tree_f32_bound`, `gemm_collective_error_bound`).
+   - `MultiGpuTorchContext`, `MultiGpuWorkspace`, `PreparedMultiGpuLaunch`, and `CollectiveFloatBounds` numerical helpers.
 4. **`runtime/launch/multigpu_ipc.py` (Multi-Process `torchrun` CUDA IPC):**
-   ```python
-   with MultiGpuIpcContext(process_group=pg) as ctx:
-       buf = ctx.alloc_symmetric(shape=(M, N), dtype=torch.float32)  # cuMemAlloc_v2 + CUipcMemHandle
-       prepared = ctx.prepare_kernel(receipt_path, payload_bytes=buf.nbytes, num_channels=...)
-       prepared.launch(buf)  # zero-copy __cuda_array_interface__, GPU-synced teardown
-   ```
+   - `MultiGpuIpcProcessContext` using dedicated `cuMemAlloc_v2` + 64-byte `CUipcMemHandle` exchange + zero-copy `__cuda_array_interface__` + GPU-synchronized teardown.
+5. **`runtime/launch/multigpu_graphs.py` (CUDA Graphs & `torch.library` Custom Ops):**
+   - `MultiGpuGraphExecutor` with:
+     - `MultiGpuGraphHandle`: explicit per-device `cuGraphAddKernelNode_v2` + `CU_KERNEL_NODE_ATTRIBUTE_COOPERATIVE=2` + optional `%kgrid_counter` `cuGraphAddMemsetNode`, patching ONLY `epoch_base` in-place via `cuGraphExecKernelNodeSetParams_v2` on every `.replay()`.
+     - `MultiGpuGraphRing`: pre-instantiated $R$-slot graph ring with zero-update pre-bound epoch strides on revolution 1 and automatic in-place epoch advancement on revolution 2+.
+     - `MultiGpuCapturedGraph`: captures PyTorch pre/post ops + certified KCert cooperative kernels via `cuStreamBeginCapture_v2` with stream ownership & `.synchronize()`.
+   - `register_kcert_multigpu_ops()` registers 4 cached, 2-bank ping-pong custom ops under `torch.ops.kcert_mgpu`:
+     - `kcert_mgpu::twoshot_allreduce`
+     - `kcert_mgpu::ring_allgather`
+     - `kcert_mgpu::tp_gemm_reducescatter_tf32`
+     - `kcert_mgpu::tp_gemm_allreduce_rmsnorm_tf32`
 
 ---
 
 ## 6. Key Design Choices & Tradeoffs
 
-1. **Coarse-only in Layer 0; fine multi-CTA model in Layer 1 (0 TCB):** Keeping `CollectiveSyncModel.v` at the sync-point abstraction minimizes Layer 0 TCB and leaves single-GPU `Capabilities.v` and `PipelineProgram.v` untouched, while `CollectiveFineValidation.v` proves the coarse rules are sound and tight.
-2. **Profile-split `P_M1` (`ClauseGenericSys` vs. `ClauseTmaAsyncSys`):** Isolates Hopper async-proxy TMA obligations from Ampere generic NVLink obligations (proved orthogonal in `MultiGpuPremiseAudit.v`).
-3. **First-class `CRemoteWrite` P2P push:** Enables 1-sync `W=2` Ring AllGather, 2-sync Two-Shot AllReduce, and MoE All-to-All while statically rejecting push WAW, push peer-touch, and `W >= 3` mixed push+pull races.
-4. **Decoupling `requires_coresidency` from `cooperative`:** Tile-pipelined (`SettleCta`) kernels omit the grid barrier (`%kgrid_counter`, `cooperative=false`) yet still spin-wait on remote `.sys` flags. Separating `requires_coresidency=true` ensures SM co-residency checks and `cuLaunchCooperativeKernel` are always enforced without paying for unnecessary grid barriers.
-5. **Anti-ABA `SignalEpochManager`:** Advances monotonic per-launch epoch strides (`launch_gen * max_ep_per_launch`) proved collision-free in `launch_gen_epoch_separation`, eliminating host-blocking `cudaDeviceSynchronize()` + `memset` resets between back-to-back launches.
-6. **Dedicated `cuMemAlloc_v2` + `CUipcMemHandle` for `torchrun`:** Avoids PyTorch `CUDACachingAllocator` sub-allocation pool conflicts, giving exact symmetric IPC handles wrapped as zero-copy PyTorch tensors via `__cuda_array_interface__` with stream-synchronized teardown.
-7. **`BK=32` XOR-swizzled SMEM + L2 rasterization + `MEMBAR.GPU = 0`:** Doubles MMA compute-to-`cp.async` ratio, eliminates SMEM bank conflicts, boosts L2 reuse, and uses per-tile `SettleCta` ownership to eliminate all grid-wide `MEMBAR.GPU` fences.
+1. **Coarse-only in Layer 0; fine multi-CTA model & refinement in Layer 1 (0 TCB):** Minimizes Layer 0 TCB with zero edits to single-GPU `Capabilities.v` or `PipelineProgram.v`.
+2. **Profile-split `P_M1` (`ClauseGenericSys` vs. `ClauseTmaAsyncSys`) and isolated `P_M3`/`P_M4`:** Keeps Ampere NVLink, Hopper TMA, NVSwitch SHARP, and multi-node RDMA/IBGDA assumptions completely orthogonal and individually auditable via `ci/hardware_axioms.py`.
+3. **First-class `CRemoteWrite` P2P push + `W >= 3` mixed push/pull race checks:** Enables 1-sync `W=2` Ring AllGather, 2-sync Two-Shot AllReduce, and MoE All-to-All while statically rejecting push WAW, push peer-touch, and `W >= 3` mixed push+pull races.
+4. **Decoupling `requires_coresidency` from `cooperative` (`uses_grid_barrier`):** Tile-pipelined (`SettleCta`) kernels omit `%kgrid_counter` (`MEMBAR.ALL.GPU = 0`) while still enforcing SM co-residency and `cuLaunchCooperativeKernel` / `CU_KERNEL_NODE_ATTRIBUTE_COOPERATIVE = 2`.
+5. **Anti-ABA `SignalEpochManager` & CUDA Graph In-Place Epoch Patching:** Eliminates host-blocking `cudaDeviceSynchronize()` + `memset` between back-to-back launches, and preserves `launch_gen_epoch_separation` across CUDA Graph replays via `cuGraphExecKernelNodeSetParams_v2`.
+6. **2-Bank Ping-Pong Workspaces with GPU-Side Cross-Device `stream.wait_event`:** Eliminates cross-GPU WAR races and cold-start `th.zeros` / H2D pointer-table races in `torch.ops.kcert_mgpu.*` with zero host synchronization, preserving `torch.cuda.current_device()` across cold-start compilation and cache teardown.
+7. **Bijective 8×8 BF16 Core-Matrix WGMMA SMEM Layout & Exact FP16 Rounding-Overflow Gate:** `hopper_wgmma_gemm_reducescatter_bf16` stages `As` and transpose-staged K-major `Bs` with `LBO = 128 B, SBO = 256 B` (`desc_hi = 68720001024`), exact PTX `m64n64k16` accumulator unpacking, row-major `C_out`, and per-tile `%ep2` exit brackets (`MEMBAR.ALL.GPU = 0`). `twoshot_allreduce_f16_gateb` enforces `(2048 * max_abs_sum <? (2048 - (W - 1)) * 65504 - 1)` with a mechanized Rocq proof linking directly to `CollectiveMultiPrecBounds.fp16_native_allreduce_envelope`.
 
 ---
 
-## 7. Independent Adversarial Review Resolution (`c0847e3`)
+## 7. Hardware Benchmarks Summary
 
-| ID | Issue Identified | Fix Applied |
-|---|---|---|
-| **C1** | `ci/floating_foundation_policy.json` `strict_audit_sha256` mismatch | Re-synced digest with `test/check_statement_assumptions.v` and re-locked core snapshot + protected manifest. |
-| **C2** | `W >= 3` mixed push+pull data-race gap | Added `ps_mixed_push_pull_drf_ra`, `ps_cross_gpu_conflict_ordered`, and `neg_w3_mixed_push_pull_race_rejected`; re-proved all 6 protocol families. |
-| **C3** | Circular Seam-3 hypothesis & 2-event `CRemoteAdd` lowering | Fixed 3-event `CRemoteAdd` lowering and genuinely derived `cross_gpu_payload_handoff_discipline` in `CollectiveScopedBridge.v`. |
-| **M1** | Missing `P_M1`–`P_M4` rows in `docs/TRUST_BOUNDARY.md` | Added all Phase 5 hardware premise rows to `docs/TRUST_BOUNDARY.md`. |
-| **M2** | Co-residency deadlock risk on `cooperative=false` spin-wait kernels | Decoupled `requires_coresidency` from `cooperative` across OCaml CLI, receipt builder, UVA runtime, and IPC runtime. |
-| **M3 / Min #2,#5** | 4 dead SSA constants; undocumented TF32 finite-normal / emitter / RMSNorm preconditions | Removed dead constants; explicitly documented `a100_mma_tf32_operand_bits_conformance`, Layer 2 correspondence boundary, and `eps > 0`. |
-| **M4** | CUDA IPC teardown stream race & asymmetric exception hang risk | Added `_sync_local_gpu` before unmap/barrier/free, closed-state guards, and `RuntimeWarning` on asymmetric exception skip. |
-| **M5** | Section 4 fused TF32 kernels not wired into reproducible benchmark script | Integrated all 3 Section 4 kernels into `bench/parallelkernelbench/run_tp_bench.py` and regenerated live 2× A100 NV12 results. |
-| **M6 / Min #1,#4,#6** | Export/build list gaps, context restore, cubin cache key, `LocalComputeStage` validation, stale plan doc | Fixed `__all__`, `dep_v`, `cuCtxGetCurrent` save/restore, `(mtime_ns, size)` cache key, `LocalComputeStage` bounds check, and plan doc. |
+### 7.1 Live 2× A100 80GB NV12 — 5-Family ParallelKernelBench & CUDA Graphs
+From `bench/parallelkernelbench/REPORT.md` and `test/runtime/test_multigpu_graphs.py`:
 
----
-
-## 8. Benchmark Summary (Live 2× A100 80GB NV12)
-
-From `bench/parallelkernelbench/REPORT.md` and `bench/parallelkernelbench/results_2xa100_nv12.json` (vs. PyTorch/cuBLAS TF32 + NCCL baseline):
-
-| Kernel Family | Representative Shape | KCert Latency | Throughput / BusBW | Speedup vs. PyTorch+NCCL | SASS & Numerics |
+| Kernel / Workflow | Representative Shape | KCert Latency | Throughput / BusBW | Speedup vs. Baseline | SASS & Numerics |
 |---|---|---|---|---|---|
-| **Two-Shot AllReduce** (`ar_64KB / 1MB / 16MB`) | `16 MB` (`f32`) | `130.5 μs` (`26.8 μs` @ 1MB) | `128.5 GB/s` busbw | **`1.25×`** (**`1.99×`** @ 1MB) | `0` stack; within proved bound |
-| **Push Ring AllGather** (`ag_64KB / 1MB / 16MB`) | `16 MB` (`f32`) | `68.5 μs` (`24.8 μs` @ 1MB) | `122.5 GB/s` busbw | **`1.57×`** (**`1.38×`** @ 1MB) | `0` stack; bit-exact |
-| **Fused GEMM + ReduceScatter (`BK=32` TF32)** | `2048×4096×2048` / `×4096` | `461.2 μs` / `842.8 μs` | `74.51` / `81.54 TFLOPS` | **`1.11×`** / **`1.01×`** | `MEMBAR.GPU = 0`, `stack = 0`, `0.21–0.29%` of bound |
-| **Fused AllGather + GEMM (TF32)** | `1024×2048×2048` / `2048×4096×4096` | `175.2 μs` / `836.9 μs` | `49.04` / `82.11 TFLOPS` | **`1.14×`** / **`1.04×`** | `MEMBAR.GPU = 0`, `stack = 0` |
-| **Fused GEMM + AllReduce + RMSNorm (TF32)** | `512×2048×1024` / `2048×4096×4096` | `98.0 μs` / `1002.4 μs` | `68.55 TFLOPS` (`2048³`) | **`1.27×`** / **`1.02×`** | Bit-identical across ranks |
+| **Two-Shot AllReduce** (`f32`) | `1 MB` / `16 MB` | `26.8 μs` / `130.5 μs` | `128.5 GB/s` busbw | **`1.99×`** / **`1.25×`** vs. NCCL | `stack = 0`; within proved bound |
+| **Push Ring AllGather** (`f32`) | `1 MB` / `16 MB` | `24.8 μs` / `68.5 μs` | `122.5 GB/s` busbw | **`1.38×`** / **`1.57×`** vs. NCCL | `stack = 0`; bit-exact |
+| **Fused GEMM + ReduceScatter (`BK=32` TF32)** | `2048×4096×2048` / `×4096` | `461.2 μs` / `842.8 μs` | `74.51` / `81.54 TFLOPS` | **`1.11×`** / **`1.01×`** vs. cuBLAS+NCCL | `MEMBAR.GPU = 0`, `stack = 0`, `0.21–0.29%` of bound |
+| **Fused AllGather + GEMM (TF32)** | `1024×2048×2048` / `2048×4096×4096` | `175.2 μs` / `836.9 μs` | `49.04` / `82.11 TFLOPS` | **`1.14×`** / **`1.04×`** vs. NCCL+cuBLAS | `MEMBAR.GPU = 0`, `stack = 0` |
+| **Fused GEMM + AllReduce + RMSNorm (TF32)** | `512×2048×1024` / `2048×4096×4096` | `98.0 μs` / `1002.4 μs` | `68.55 TFLOPS` (`2048³`) | **`1.27×`** / **`1.02×`** vs. PyTorch+NCCL | Bit-identical across ranks |
+| **Composite PyTorch + Cooperative AllReduce (`MultiGpuCapturedGraph`)** | `N = 8192` (`pre_op + AR + post_op`) | `32.57 μs` (vs. `327.63 μs` eager) | — | **`10.06×`** vs. eager | Bit-exact across 16 replays; zero ABA |
+
+### 7.2 Live 4× TACC Vista GH200 (`sm_90a`, 400Gb/s NDR InfiniBand)
+From `docs/validation/phase6_vista_ibgda/README.md`:
+
+| Benchmark / Litmus (4× GH200 Nodes) | Transport / Target | KCert / NVSHMEM Result | NCCL 12.4 / cuBLAS Baseline | Accuracy / Notes |
+|---|---|---|---|---|
+| **`P_M4` Clean Litmus (`put_nbi → quiet → signal → ld.acquire.sys`)** | `IBGDA=1` & `IBRC` | **`0 / 4,096` stale** (16K/64K), **`0 / 1,024`** (2MB) | — | `0` timeouts |
+| **`P_M4` Negative (`neg_missing_quiet_cross_cta_sysfence_2mb`)** | `IBGDA=1` (`MEMBAR.ALL.SYS`, no `quiet`) | **`1,024 / 1,024` (100%) stale (`20.96M` words)** | — | Proves `ProxyRdma <> ProxyGeneric` on live silicon |
+| **Hypercube Tree AllReduce (`1 MB` `f32`)** | `IBRC` / `IBGDA=1 (RC=1,DCI=1)` | `180.31 μs` / `187.13 μs` (`8.72` / `8.40 GB/s`) | `272.55 μs` (`1.51×` / `1.46×` speedup) | `max_abs_err = 0.0e+00` |
+| **Hypercube Tree AllReduce (`4 KB` `f32`)** | `IBRC` / `IBGDA=1 (RC=1,DCI=1)` | `27.36 μs` / `49.66 μs` | `29.34 μs` (`1.07×` speedup) | `max_abs_err = 0.0e+00` |
+| **MoE All-to-All (`4 tok × 4096 f32`)** | `IBRC` / `IBGDA=1 (RC=1,DCI=1)` | `21.98 μs` / `34.05 μs` | `25.98 μs` (`1.18×` speedup) | `max_abs_err = 0.0e+00` |
+| **2D TMA + WGMMA + `ClauseTmaAsyncSys` (`4096³`)** | GH200 `sm_90a` BF16 / TF32 | **`501.72` / `274.89 TFLOPS`** | `774.68` / `434.09 TFLOPS` (cuBLAS) | `max_abs_err = 0.0e+00`; verified `UTMALDG.2D` / `HGMMA` / `FENCE.VIEW.ASYNC.G` / `MEMBAR.ALL.SYS` |
 
 ---
 
-## 9. Roadmap: Phase 6 Follow-On Multi-GPU Work
+## 8. Independent Adversarial Review History
 
-1. **CI Policy & Main-Compiler Integration:** Register `P_M1`–`P_M4` in `ci/hardware_hypothesis_policy.json` and `test/check_floating_assumptions.v`; expose `neg_w3_mixed_push_pull_race_rejected` and `ShardedPipelineProgram` verification in `multigpu_core`; integrate into main `kcert_core`.
-2. **Hopper (`sm_90a`) WGMMA+TMA, Multi-Precision (BF16/FP16/FP8), & NVSwitch `multimem` (`P_M3`):** Emit verified `sm_90a` WGMMA+TMA fused collective kernels, BF16/FP16/FP8 collective emitters backed by `CollectiveMultiPrecBounds.v`, and validate `P_M3` on multi-GPU NVSwitch hardware.
-3. **Multi-Node RDMA / IBGDA (`P_M4`) & 4/8-GPU Scaling:** Build and validate live `P_M4` (`ProxyRdma` / NVSHMEM IBGDA) litmus tests and 4-GPU / 8-GPU Tree AllReduce, Ring AllGather, MoE All-to-All, and Ring Attention kernels across multi-node TACC Vista GH200 (`gh-dev` up to 8 nodes, `gh` up to 64 nodes) over 400Gb/s NDR InfiniBand.
-4. **Formal Seam Tightening:** Mechanize emitter-to-protocol correspondence (MLIR/PTX instructions refining `cprog`), full end-to-end sharded functional value preservation, and verified/extracted host launch-contract checking.
-5. **Production Runtime Integration:** Add CUDA Graphs capture/replay support (device-side epoch counter / multi-slot signal ring), `torch.library` custom ops, and NVSHMEM symmetric heap support.
+Both PR #18 (Phase 5) and Phase 6 underwent multi-pass independent read-only adversarial audits:
+- **Phase 5 Audit (`c0847e3`):** 15 findings (C1–C3, M1–M6, Minor #1–#6) — closed `W >= 3` mixed push+pull races, removed circular Seam-3 hypothesis, decoupled `requires_coresidency` from `cooperative`, fixed CUDA IPC teardown sync, and integrated Section 4 benchmarks.
+- **Phase 6 Pass 1 (`42a571c`):** 15 findings (#1–#15) — fixed `ring_allgather` `W >= 3` ABA stride and zero-sync WAR race (2-bank ping-pong), Hopper WGMMA core-matrix SMEM layout/descriptors/accumulator unpack/row-major `C_out`/`%ep2` exit bracket, FP16 rounding-overflow gate + proof, SASS `FENCE.VIEW.ASYNC` audit & `disassemble=False` enforcement, graph `U32_MAX` & handle/workspace leaks, parametric `nvlink_sys_conformance_clause`, and `__threadfence_system()` in Vista harnesses.
+- **Phase 6 Pass 2 (`761fd38`):** 3 findings — fixed cold-start init event recording in `KCertMultiGpuOpCache.get_or_build()`, upgraded `kcert_mgpu::tp_gemm_reducescatter_tf32` to 2-bank ping-pong with cross-stream event sync, and handled OCaml `min_int` in `z_of_int`.
+- **Phase 6 Pass 3 (`0cd10fd`):** 3 findings — preserved `torch.cuda.current_device()` across `get_context()`/`get_or_build()`/`clear()`, normalized negative `arg_index` in `MultiGpuGraphHandle.update_arg()`, and guaranteed remaining `bank_events` recording on mid-loop `.clone()` OOM.
+
+---
+
+## 9. Remaining Future Work (Post-Phase 6)
+
+1. **Multi-GPU NVSwitch SHARP Validation (`P_M3`):** Validate `multimem.ld_reduce` / `multimem.st` on an 8× H100/H200/B200 NVSwitch node where `CU_DEVICE_ATTRIBUTE_MULTICAST_SUPPORTED = 1`.
+2. **8-GPU+ Multi-Node Scaling & Pipelined Large-Payload NVSHMEM:** Benchmark 8–64 GH200 nodes with chunk-pipelined Tree/Ring collectives and NVSHMEM symmetric-heap integration into `runtime/launch/`.
+3. **Unified `kcert_core` Integration & Direct String-Printer Refinement:** Integrate `ShardedPipelineProgram` + `MultiGpuProtocolChecker` directly into the main `kcert_core` binary and connect `CollectiveEmitterRefinement.v`'s `emitted_sync_op` IR directly to Layer 2 MLIR string printing.
+4. **Verified Host Launch-Contract Extractor:** Extract `MultiGpuLaunchContract` / `SignalEpochManager` validation logic directly from Rocq.
