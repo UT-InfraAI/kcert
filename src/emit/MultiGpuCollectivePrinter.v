@@ -50,6 +50,7 @@ Inductive mgpu_ptx_instr : Type :=
 | MgpuCpAsyncBulkCommitGroup
 | MgpuCpAsyncBulkWaitGroup (n : nat)
 | MgpuFenceProxyAsync
+| MgpuFenceProxyAsyncShared
 | MgpuBarSync (id : nat)
 | MgpuLdGlobalU32 (dst : mgpu_u32_reg) (ptr_op : string)
 | MgpuStGlobalU32 (ptr_op : string) (src : mgpu_u32_reg)
@@ -106,7 +107,9 @@ Definition mgpu_instr_text (i : mgpu_ptx_instr) : string :=
   | MgpuCpAsyncBulkWaitGroup n =>
       "cp.async.bulk.wait_group " ++ mgpu_nat_text n
   | MgpuFenceProxyAsync =>
-      "fence.proxy.async"
+      "fence.proxy.async.global"
+  | MgpuFenceProxyAsyncShared =>
+      "fence.proxy.async.shared::cta"
   | MgpuBarSync id =>
       "bar.sync " ++ mgpu_nat_text id
   | MgpuLdGlobalU32 dst ptr_op =>
@@ -202,6 +205,17 @@ Definition mgpu_tma_async_drain_asm : string :=
 
 Definition mgpu_tma_async_drain_text : string :=
   "      llvm.inline_asm has_side_effects """ ++ mgpu_tma_async_drain_asm ++
+  """, ""~{memory}"" : () -> ()" ++
+  normalized_newline.
+
+Definition mgpu_tma_smem_proxy_fence_prog : list mgpu_ptx_line :=
+  [(None, MgpuFenceProxyAsyncShared)].
+
+Definition mgpu_tma_smem_proxy_fence_asm : string :=
+  mgpu_join_lines mgpu_tma_smem_proxy_fence_prog.
+
+Definition mgpu_tma_smem_proxy_fence_text : string :=
+  "      llvm.inline_asm has_side_effects """ ++ mgpu_tma_smem_proxy_fence_asm ++
   """, ""~{memory}"" : () -> ()" ++
   normalized_newline.
 
@@ -415,7 +429,13 @@ Qed.
 
 Theorem tma_async_drain_exact :
   mgpu_tma_async_drain_asm =
-  "cp.async.bulk.commit_group; cp.async.bulk.wait_group 0; fence.proxy.async;".
+  "cp.async.bulk.commit_group; cp.async.bulk.wait_group 0; fence.proxy.async.global;".
+Proof.
+  reflexivity.
+Qed.
+
+Theorem tma_smem_proxy_fence_exact :
+  mgpu_tma_smem_proxy_fence_asm = "fence.proxy.async.shared::cta;".
 Proof.
   reflexivity.
 Qed.
@@ -427,7 +447,7 @@ Theorem tma_async_drain_contains_commit_wait_fence :
       "cp.async.bulk.wait_group 0" ++ p3 ++
       "fence.proxy.async" ++ p4.
 Proof.
-  exists "", "; ", "; ", ";".
+  exists "", "; ", "; ", ".global;".
   reflexivity.
 Qed.
 

@@ -1,44 +1,83 @@
 (** * KCert Multi-GPU Collectives: OCaml Extraction Export (Layer 8 — Kcert.Extract)
 
-    Extracts the decidable multi-GPU protocol checker [mgpu_protocol_ok],
-    the sharded pipeline verifier [sharded_pipeline_ok], all thirteen certified
-    MLIR 22 kernel emitters (Ampere sm_80, Hopper sm_90a TMA/WGMMA, BF16/FP16,
-    Hypercube Tree AllReduce, and MoE All-to-All), and all twelve
-    negative-control protocols into [outputs/multigpu/kcert_multigpu_core.ml].
+    Extracts:
+    - Decidable protocol checker [mgpu_protocol_ok] and structured IR validator
+      [ckir_ok]
+    - Sharded pipeline verifier [sharded_pipeline_ok] and verified fusion pass
+      [fuse_sharded_stages] / [fuse_sharded_pipeline]
+    - All 13 Phase 5/6 certified MLIR 22 emitters plus their Rocq-exported
+      [sync_manifest] JSON descriptors
+    - All 9 Phase 7 generic [CollectiveIrPrinter] emitters (dtype-agnostic
+      byte-copy collectives + typed reductions across f32/bf16/f16/i32/i64 and
+      sum/max/min) + [compile_ckir_program]
+    - All 12 negative-control protocols
 
     Uses [Kcert.Extract.Extraction] directly with ZERO new [Extract] directives
     (strict [ci/check_extraction.py] compliance). *)
 
 From Stdlib Require Extraction.
 From Kcert.Spec.ir Require Import ShardedPipelineProgram.
-From Kcert.Analyses.collective Require Import MultiGpuProtocolChecker.
-From Kcert.Emit Require Import MultiGpuKernelEmitter MultiGpuFusedKernels MultiGpuHopperKernels.
+From Kcert.Analyses.collective Require Import
+  MultiGpuProtocolChecker
+  CollectiveKernelIR
+  ShardedFusionPass.
+From Kcert.Emit Require Import
+  MultiGpuKernelEmitter
+  MultiGpuFusedKernels
+  MultiGpuHopperKernels
+  CollectiveIrPrinter.
 From Kcert.Extract Require Import Extraction.
 
 Set Extraction Output Directory ".".
 
 Extraction "outputs/multigpu/kcert_multigpu_core.ml"
   mgpu_protocol_ok
+  ckir_ok
   sharded_pipeline_ok
   gemm_allreduce_rmsnorm_sharded_pipeline
+  fuse_sharded_stages
+  fuse_sharded_pipeline
+  compile_ckir_program
+  ckir_allgather_bytes_labelled
+  ckir_alltoall_bytes_labelled
+  ckir_broadcast_bytes_labelled
+  ckir_scatter_bytes_labelled
+  ckir_gather_bytes_labelled
+  ckir_p2p_exchange_bytes_labelled
+  ckir_allreduce_typed_labelled
+  ckir_reducescatter_typed_labelled
+  ckir_reduce_typed_labelled
   twoshot_allreduce_labelled_text
+  twoshot_allreduce_sync_manifest_json
   tp_gemm_reducescatter_labelled_text
+  tp_gemm_reducescatter_sync_manifest_json
   tp_gemm_reducescatter_tf32_labelled_text
+  tp_gemm_reducescatter_tf32_sync_manifest_json
   tp_gemm_rs_tf32_bk32_labelled_text
+  tp_gemm_rs_tf32_bk32_sync_manifest_json
   tp_allgather_gemm_tf32_labelled_text
+  tp_allgather_gemm_tf32_sync_manifest_json
   tp_gemm_allreduce_rmsnorm_tf32_labelled_text
+  tp_gemm_allreduce_rmsnorm_tf32_sync_manifest_json
   hopper_tma_twoshot_allreduce_f32_labelled_text
+  hopper_tma_twoshot_allreduce_f32_sync_manifest_json
   hopper_wgmma_gemm_reducescatter_bf16_labelled_text
+  hopper_wgmma_gemm_reducescatter_bf16_sync_manifest_json
   twoshot_allreduce_bf16_labelled_text
+  twoshot_allreduce_bf16_sync_manifest_json
   twoshot_allreduce_f16_labelled_text
+  twoshot_allreduce_f16_sync_manifest_json
   tree_allreduce_f32_labelled_text
+  tree_allreduce_f32_sync_manifest_json
   moe_alltoall_f32_labelled_text
+  moe_alltoall_f32_sync_manifest_json
   bk32_smem_bytes
   bk32_threads
   rmsnorm_bm
   rmsnorm_bn
   rmsnorm_smem_bytes
   ring_allgather_labelled_text
+  ring_allgather_sync_manifest_json
   bad_gpu_scope_proto
   bad_unsettled_proto
   bad_unfenced_async_proto

@@ -31,7 +31,7 @@ From Kcert.Spec.machine Require Import ScopedAcquireRelease CollectiveSyncModel.
 From Kcert.Spec.target Require Import PtxMultiGpuPremises.
 From Kcert.Analyses.collective Require Import
   MultiGpuProtocolChecker TwoShotAllReduceProtocol TilePipelinedProtocol RingCollectiveProtocol.
-From Kcert.Emit Require Import NormalizedPrinter GridBarrierPrinter MultiGpuCollectivePrinter.
+From Kcert.Emit Require Import NormalizedPrinter GridBarrierPrinter MultiGpuCollectivePrinter CollectiveSyncAtoms.
 Import ListNotations.
 Open Scope string_scope.
 
@@ -67,33 +67,36 @@ Definition kmgpu_wrap_module (func_header body : string) : string :=
   "  }" ++ kmgpu_nl ++
   "}" ++ kmgpu_nl.
 
-(** Emit an inline PTX [SettleGrid] using a pre-extracted [%kgrid_p : !llvm.ptr<1>]. *)
+(** Emit an inline PTX [SettleGrid] using a pre-extracted [%kgrid_p : !llvm.ptr<1>]
+    via [CollectiveSyncAtoms]. *)
 Definition kmgpu_emit_grid_settle (indent : string) : string :=
-  kmgpu_line indent
-    ("llvm.inline_asm has_side_effects """ ++ mgpu_settle_asm SettleGrid ++
-     """, ""l,~{memory}"" %kgrid_p : (!llvm.ptr<1>) -> ()").
+  render_sync_atom_line indent (SaGpuSettle SettleGrid).
 
-(** Emit an inline PTX [SettleCta] ([bar.sync 0;]). *)
+(** Emit an inline PTX [SettleCta] ([bar.sync 0;]) via [CollectiveSyncAtoms]. *)
 Definition kmgpu_emit_cta_settle (indent : string) : string :=
-  kmgpu_line indent
-    ("llvm.inline_asm has_side_effects """ ++ mgpu_settle_asm SettleCta ++
-     """, ""~{memory}"" : () -> ()").
+  render_sync_atom_line indent (SaGpuSettle SettleCta).
 
-(** Emit [SettleCta] when [blocks = 1] else [SettleGrid]. *)
+(** Emit [SettleCta] when [blocks = 1] else [SettleGrid] via [CollectiveSyncAtoms]. *)
 Definition kmgpu_emit_settle_for_blocks (blocks : nat) (indent : string) : string :=
-  if Nat.eqb blocks 1 then kmgpu_emit_cta_settle indent else kmgpu_emit_grid_settle indent.
+  render_sync_atom_line indent (SaGpuSettle (if Nat.eqb blocks 1 then SettleCta else SettleGrid)).
 
-(** Emit an inline PTX [.sys] signal release on [ptr_ssa] with epoch [ep_ssa]. *)
+(** Emit an inline PTX [.sys] signal release on [ptr_ssa] with epoch [ep_ssa]
+    via [CollectiveSyncAtoms]. *)
 Definition kmgpu_emit_sys_release (indent ptr_ssa ep_ssa : string) : string :=
-  kmgpu_line indent
-    ("llvm.inline_asm has_side_effects """ ++ mgpu_sys_release_asm ++
-     """, ""l,r,~{memory}"" " ++ ptr_ssa ++ ", " ++ ep_ssa ++ " : (!llvm.ptr<1>, i32) -> ()").
+  render_sync_atom_line indent (SaSysRelease ptr_ssa ep_ssa).
 
-(** Emit an inline PTX [.sys] signal acquire spin-wait on [ptr_ssa] waiting for [>= ep_ssa]. *)
+(** Emit an inline PTX [.sys] signal acquire spin-wait on [ptr_ssa] waiting for [>= ep_ssa]
+    via [CollectiveSyncAtoms]. *)
 Definition kmgpu_emit_sys_acquire (indent ptr_ssa ep_ssa : string) : string :=
-  kmgpu_line indent
-    ("llvm.inline_asm has_side_effects """ ++ mgpu_sys_acquire_asm ++
-     """, ""l,r,~{memory}"" " ++ ptr_ssa ++ ", " ++ ep_ssa ++ " : (!llvm.ptr<1>, i32) -> ()").
+  render_sync_atom_line indent (SaSysAcquire ptr_ssa ep_ssa).
+
+(** Emit a collective exit-bracket [.sys] release via [CollectiveSyncAtoms]. *)
+Definition kmgpu_emit_exit_release (indent ptr_ssa ep_ssa : string) : string :=
+  render_sync_atom_line indent (SaExitRelease ptr_ssa ep_ssa).
+
+(** Emit a collective exit-bracket [.sys] acquire spin-wait via [CollectiveSyncAtoms]. *)
+Definition kmgpu_emit_exit_acquire (indent ptr_ssa ep_ssa : string) : string :=
+  render_sync_atom_line indent (SaExitAcquire ptr_ssa ep_ssa).
 
 (** Preload static peer table pointers [%prefix_0 .. %prefix_{count-1}] from [table_ssa : memref<table_len xi64>]
     starting at offset [base_off]. *)
@@ -118,36 +121,52 @@ Definition twoshot_allreduce_gateb (W N blocks threads : nat) : bool :=
   let kind := if Nat.eqb blocks 1 then SettleCta else SettleGrid in
   mgpu_protocol_ok ts_rank (twoshot_push_protocol_with_settle kind W (fun _ _ => 0)).
 
-(** Sync boundary for general [W >= 3]: settle, leader release, every CTA tid0 acquires all [p != rank], bar.sync. *)
-Definition twoshot_emit_sync_gen (W blocks : nat) (tag ep_ssa : string) : string :=
-  kmgpu_emit_settle_for_blocks blocks "      " ++
-  kmgpu_l6 "scf.if %is_leader {" ++
-  kmgpu_emit_sys_release "        " "%self_sig_ptr" ep_ssa ++
-  kmgpu_l6 "}" ++
-  kmgpu_l6 "scf.if %is_tid0 {" ++
-  kmgpu_concat
-    (map (fun p =>
-       let ps := kmgpu_nat p in
-       kmgpu_l8 ("%" ++ tag ++ "_cp_" ++ ps ++ " = arith.constant " ++ ps ++ " : i32") ++
-       kmgpu_l8 ("%" ++ tag ++ "_ne_" ++ ps ++ " = arith.cmpi ne, %" ++ tag ++ "_cp_" ++ ps ++ ", %rank : i32") ++
-       kmgpu_l8 ("scf.if %" ++ tag ++ "_ne_" ++ ps ++ " {") ++
-       kmgpu_emit_sys_acquire "          " ("%sig_ptr_" ++ ps) ep_ssa ++
-       kmgpu_l8 "}")
-     (seq 0 W)) ++
-  kmgpu_l6 "}" ++
-  kmgpu_emit_cta_settle "      ".
+(** Structured sync boundary AST for general [W >= 3]: settle, leader release,
+    every CTA tid0 acquires all [p != rank], bar.sync. *)
+Definition twoshot_sync_gen_stmts (W blocks : nat) (is_exit : bool) (tag ep_ssa : string)
+    : list mlir_stmt :=
+  let sc := if Nat.eqb blocks 1 then SettleCta else SettleGrid in
+  let rel_atom := if is_exit then SaExitRelease "%self_sig_ptr" ep_ssa else SaSysRelease "%self_sig_ptr" ep_ssa in
+  let peer_acqs :=
+    List.concat
+      (map (fun p =>
+         let ps := kmgpu_nat p in
+         let acq_atom :=
+           if is_exit then SaExitAcquire ("%sig_ptr_" ++ ps) ep_ssa
+           else SaSysAcquire ("%sig_ptr_" ++ ps) ep_ssa in
+         [MsRawLocal
+            (kmgpu_l8 ("%" ++ tag ++ "_cp_" ++ ps ++ " = arith.constant " ++ ps ++ " : i32") ++
+             kmgpu_l8 ("%" ++ tag ++ "_ne_" ++ ps ++ " = arith.cmpi ne, %" ++ tag ++ "_cp_" ++ ps ++ ", %rank : i32"));
+          MsIf ("scf.if %" ++ tag ++ "_ne_" ++ ps) [MsSyncAtom acq_atom] []])
+       (seq 0 W)) in
+  [MsSyncAtom (SaGpuSettle sc);
+   MsIf "scf.if %is_leader" [MsSyncAtom rel_atom] [];
+   MsIf "scf.if %is_tid0" peer_acqs [];
+   MsSyncAtom (SaGpuSettle SettleCta)].
 
-(** Sync boundary for [W = 2]: settle, leader P2P-pushes release to [%other_sig_ptr],
-    every CTA tid0 spins 100% locally on [%self_sig_ptr] (ZERO NVLink polling!), bar.sync. *)
+Definition twoshot_emit_sync_gen (W blocks : nat) (tag ep_ssa : string) : string :=
+  render_mlir_stmts (twoshot_sync_gen_stmts W blocks false tag ep_ssa).
+
+Definition twoshot_emit_exit_sync_gen (W blocks : nat) (tag ep_ssa : string) : string :=
+  render_mlir_stmts (twoshot_sync_gen_stmts W blocks true tag ep_ssa).
+
+(** Structured sync boundary AST for [W = 2]: settle, leader P2P-pushes release
+    to [%other_sig_ptr], every CTA tid0 spins 100% locally on [%self_sig_ptr], bar.sync. *)
+Definition twoshot_sync_w2_stmts (blocks : nat) (is_exit : bool) (ep_ssa : string)
+    : list mlir_stmt :=
+  let sc := if Nat.eqb blocks 1 then SettleCta else SettleGrid in
+  let rel_atom := if is_exit then SaExitRelease "%other_sig_ptr" ep_ssa else SaSysRelease "%other_sig_ptr" ep_ssa in
+  let acq_atom := if is_exit then SaExitAcquire "%self_sig_ptr" ep_ssa else SaSysAcquire "%self_sig_ptr" ep_ssa in
+  [MsSyncAtom (SaGpuSettle sc);
+   MsIf "scf.if %is_leader" [MsSyncAtom rel_atom] [];
+   MsIf "scf.if %is_tid0" [MsSyncAtom acq_atom] [];
+   MsSyncAtom (SaGpuSettle SettleCta)].
+
 Definition twoshot_emit_sync_w2 (blocks : nat) (ep_ssa : string) : string :=
-  kmgpu_emit_settle_for_blocks blocks "      " ++
-  kmgpu_l6 "scf.if %is_leader {" ++
-  kmgpu_emit_sys_release "        " "%other_sig_ptr" ep_ssa ++
-  kmgpu_l6 "}" ++
-  kmgpu_l6 "scf.if %is_tid0 {" ++
-  kmgpu_emit_sys_acquire "        " "%self_sig_ptr" ep_ssa ++
-  kmgpu_l6 "}" ++
-  kmgpu_emit_cta_settle "      ".
+  render_mlir_stmts (twoshot_sync_w2_stmts blocks false ep_ssa).
+
+Definition twoshot_emit_exit_sync_w2 (blocks : nat) (ep_ssa : string) : string :=
+  render_mlir_stmts (twoshot_sync_w2_stmts blocks true ep_ssa).
 
 (** Phase 0 for general [W >= 3]: direct P2P push of non-owned shards with 4x ILP + tail loop. *)
 Definition twoshot_phase0_gen (W shard_vec : nat) : string :=
@@ -490,7 +509,7 @@ Definition twoshot_allreduce_print_module (W N blocks : nat) : string :=
         kmgpu_l6 "}" in
       let sync2_w2 :=
         kmgpu_l6 "// Sync 2: Completion + Exit bracket combined (epoch_base + 2)" ++
-        twoshot_emit_sync_w2 blocks "%ep2" in
+        twoshot_emit_exit_sync_w2 blocks "%ep2" in
       w2_ptrs ++ phase0_w2 ++ sync1_w2 ++ phase1_w2 ++ sync2_w2
     else
       kmgpu_preload_ptrs_off (2 * W) 0 W "%peer_bufs" "peer_stg" ++
@@ -503,7 +522,7 @@ Definition twoshot_allreduce_print_module (W N blocks : nat) : string :=
       kmgpu_l6 "// Phase 1: 100% local reduce + dual-write to %out and peers' %out (4x ILP)" ++
       twoshot_phase1_gen W shard_vec ++
       kmgpu_l6 "// Sync 2: Completion + Exit bracket combined (epoch_base + 2)" ++
-      twoshot_emit_sync_gen W blocks "s2" "%ep2" in
+      twoshot_emit_exit_sync_gen W blocks "s2" "%ep2" in
   kmgpu_wrap_module header (prologue ++ body).
 
 Definition twoshot_allreduce_labelled_text (W N blocks threads : nat)
@@ -1004,10 +1023,10 @@ Definition tp_gemm_reducescatter_print_module (W M N K BN blocks : nat) : string
     kmgpu_l12 "%exit_sig_off = arith.muli %exit_slot, %c32_i64 : i64" ++
     (if is_w2 then
        kmgpu_l12 "%peer_exit_sig = llvm.getelementptr inbounds %other_sig_ptr[%exit_sig_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i32" ++
-       kmgpu_emit_sys_release "            " "%peer_exit_sig" "%ep2"
+       kmgpu_emit_exit_release "            " "%peer_exit_sig" "%ep2"
      else
        kmgpu_l12 "%self_exit_sig = llvm.getelementptr inbounds %self_sig_ptr[%exit_sig_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i32" ++
-       kmgpu_emit_sys_release "            " "%self_exit_sig" "%ep2") ++
+       kmgpu_emit_exit_release "            " "%self_exit_sig" "%ep2") ++
     kmgpu_l10 "}" ++
     kmgpu_l8 "} else {" ++
     kmgpu_l10 ("%owner_buf_raw = memref.load %peer_bufs[%owner_idx] : memref<" ++ w_s ++ "xi64>") ++
@@ -1044,12 +1063,12 @@ Definition tp_gemm_reducescatter_print_module (W M N K BN blocks : nat) : string
     kmgpu_l10 "%e_sig_off = arith.muli %e_slot, %c32_i64 : i64" ++
     (if is_w2 then
        kmgpu_l10 "%e_sig = llvm.getelementptr inbounds %self_sig_ptr[%e_sig_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i32" ++
-       kmgpu_emit_sys_acquire "          " "%e_sig" "%ep2"
+       kmgpu_emit_exit_acquire "          " "%e_sig" "%ep2"
      else
        kmgpu_l10 ("%eowner_sig_raw = memref.load %sig_bufs[%eowner_idx] : memref<" ++ w_s ++ "xi64>") ++
        kmgpu_l10 "%eowner_sig_ptr = llvm.inttoptr %eowner_sig_raw : i64 to !llvm.ptr<1>" ++
        kmgpu_l10 "%e_sig = llvm.getelementptr inbounds %eowner_sig_ptr[%e_sig_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i32" ++
-       kmgpu_emit_sys_acquire "          " "%e_sig" "%ep2") ++
+       kmgpu_emit_exit_acquire "          " "%e_sig" "%ep2") ++
     kmgpu_l8 "}" ++
     kmgpu_emit_cta_settle "        " ++
     kmgpu_l6 "}" in
@@ -1660,10 +1679,10 @@ Definition tp_gemm_reducescatter_tf32_print_module (W M N K BM BN blocks : nat) 
     kmgpu_l12 "%exit_sig_off = arith.muli %exit_slot, %c32_i64 : i64" ++
     (if is_w2 then
        kmgpu_l12 "%peer_exit_sig = llvm.getelementptr inbounds %other_sig_ptr[%exit_sig_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i32" ++
-       kmgpu_emit_sys_release "            " "%peer_exit_sig" "%ep2"
+       kmgpu_emit_exit_release "            " "%peer_exit_sig" "%ep2"
      else
        kmgpu_l12 "%self_exit_sig = llvm.getelementptr inbounds %self_sig_ptr[%exit_sig_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i32" ++
-       kmgpu_emit_sys_release "            " "%self_exit_sig" "%ep2") ++
+       kmgpu_emit_exit_release "            " "%self_exit_sig" "%ep2") ++
     kmgpu_l10 "}" ++
     kmgpu_l8 "} else {" ++
     kmgpu_l10 ("%owner_buf_raw = memref.load %peer_bufs[%owner_idx] : memref<" ++ w_s ++ "xi64>") ++
@@ -1700,12 +1719,12 @@ Definition tp_gemm_reducescatter_tf32_print_module (W M N K BM BN blocks : nat) 
     kmgpu_l10 "%e_sig_off = arith.muli %e_slot, %c32_i64 : i64" ++
     (if is_w2 then
        kmgpu_l10 "%e_sig = llvm.getelementptr inbounds %self_sig_ptr[%e_sig_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i32" ++
-       kmgpu_emit_sys_acquire "          " "%e_sig" "%ep2"
+       kmgpu_emit_exit_acquire "          " "%e_sig" "%ep2"
      else
        kmgpu_l10 ("%eowner_sig_raw = memref.load %sig_bufs[%eowner_idx] : memref<" ++ w_s ++ "xi64>") ++
        kmgpu_l10 "%eowner_sig_ptr = llvm.inttoptr %eowner_sig_raw : i64 to !llvm.ptr<1>" ++
        kmgpu_l10 "%e_sig = llvm.getelementptr inbounds %eowner_sig_ptr[%e_sig_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i32" ++
-       kmgpu_emit_sys_acquire "          " "%e_sig" "%ep2") ++
+       kmgpu_emit_exit_acquire "          " "%e_sig" "%ep2") ++
     kmgpu_l8 "}" ++
     kmgpu_emit_cta_settle "        " ++
     kmgpu_l6 "}" in
@@ -1923,11 +1942,11 @@ Definition ring_allgather_print_module (W N blocks : nat) : string :=
       kmgpu_emit_settle_for_blocks blocks "      " ++
       kmgpu_l6 "%ep_exit = arith.addi %epoch_base, %cW_i32 : i32" ++
       kmgpu_l6 "scf.if %is_leader {" ++
-      kmgpu_emit_sys_release "        " "%self_sig_ptr" "%ep_exit" ++
+      kmgpu_emit_exit_release "        " "%self_sig_ptr" "%ep_exit" ++
       kmgpu_l6 "}" ++
       kmgpu_l6 "scf.if %is_tid0 {" ++
-      kmgpu_emit_sys_acquire "        " "%next_sig_ptr" "%ep_exit" ++
-      kmgpu_emit_sys_acquire "        " "%prev_sig_ptr" "%ep_exit" ++
+      kmgpu_emit_exit_acquire "        " "%next_sig_ptr" "%ep_exit" ++
+      kmgpu_emit_exit_acquire "        " "%prev_sig_ptr" "%ep_exit" ++
       kmgpu_l6 "}" ++
       kmgpu_emit_cta_settle "      " in
   kmgpu_wrap_module header (prologue ++ step0 ++ rest_steps).
@@ -1938,6 +1957,70 @@ Definition ring_allgather_labelled_text (W N blocks threads : nat)
     (MgpuProtocolCertified, ring_allgather_print_module W N blocks)
   else
     (MgpuRejected, "").
+
+(** ** 5b. Sync-Manifest JSON Helpers for Translation Validation of Existing Kernels *)
+
+Definition twoshot_allreduce_sync_manifest_json (W blocks : nat) : string :=
+  let stmts :=
+    if Nat.eqb W 2 then
+      app (twoshot_sync_w2_stmts blocks false "%ep1")
+          (twoshot_sync_w2_stmts blocks true "%ep2")
+    else
+      app (twoshot_sync_gen_stmts W blocks false "s1" "%ep1")
+          (twoshot_sync_gen_stmts W blocks true "s2" "%ep2") in
+  sync_manifest_to_json (extract_sync_manifest stmts).
+
+Definition tp_gemm_rs_sync_stmts (W : nat) : list mlir_stmt :=
+  let acqs :=
+    if Nat.eqb W 2 then
+      [MsIf "scf.if %is_tid0" [MsSyncAtom (SaSysAcquire "%lsig" "%ep1")] []]
+    else
+      [MsIf "scf.if %is_tid0"
+         (map (fun p =>
+            MsIf ("scf.if %ne_" ++ kmgpu_nat p)
+              [MsSyncAtom (SaSysAcquire ("%psig_" ++ kmgpu_nat p) "%ep1")] [])
+          (seq 0 W)) []] in
+  let owner_branch :=
+    app acqs
+        [MsSyncAtom (SaGpuSettle SettleCta);
+         MsSyncAtom (SaGpuSettle SettleCta);
+         MsIf "scf.if %is_tid0" [MsSyncAtom (SaExitRelease "%exit_sig" "%ep2")] []] in
+  let non_owner_branch :=
+    [MsSyncAtom (SaGpuSettle SettleCta);
+     MsIf "scf.if %is_tid0" [MsSyncAtom (SaSysRelease "%tile_sig" "%ep1")] []] in
+  [MsFor "scf.for %t" [MsIf "scf.if %is_owner" owner_branch non_owner_branch];
+   MsFor "scf.for %et"
+     [MsIf "scf.if %do_wait" [MsSyncAtom (SaExitAcquire "%e_sig" "%ep2")] [];
+      MsSyncAtom (SaGpuSettle SettleCta)]].
+
+Definition tp_gemm_reducescatter_sync_manifest_json (W : nat) : string :=
+  sync_manifest_to_json (extract_sync_manifest (tp_gemm_rs_sync_stmts W)).
+
+Definition tp_gemm_reducescatter_tf32_sync_manifest_json (W : nat) : string :=
+  sync_manifest_to_json (extract_sync_manifest (tp_gemm_rs_sync_stmts W)).
+
+Definition ring_allgather_sync_manifest_json (W blocks : nat) : string :=
+  let sc := if Nat.eqb blocks 1 then SettleCta else SettleGrid in
+  let step_sync (is_exit : bool) : list mlir_stmt :=
+    let rel := if is_exit then SaExitRelease "%sig" "%ep" else SaSysRelease "%sig" "%ep" in
+    let acq := if is_exit then SaExitAcquire "%psig" "%ep" else SaSysAcquire "%psig" "%ep" in
+    [MsSyncAtom (SaGpuSettle sc);
+     MsIf "scf.if %is_leader" [MsSyncAtom rel] [];
+     MsIf "scf.if %is_tid0" [MsSyncAtom acq] [];
+     MsSyncAtom (SaGpuSettle SettleCta)] in
+  let stmts :=
+    if Nat.eqb W 2 then
+      step_sync true
+    else
+      app (step_sync false)
+          (app (List.concat (map (fun _ => step_sync false) (seq 1 (W - 2))))
+               [MsSyncAtom (SaGpuSettle sc);
+                MsIf "scf.if %is_leader" [MsSyncAtom (SaExitRelease "%self_sig_ptr" "%ep_exit")] [];
+                MsIf "scf.if %is_tid0"
+                  [MsSyncAtom (SaExitAcquire "%next_sig_ptr" "%ep_exit");
+                   MsSyncAtom (SaExitAcquire "%prev_sig_ptr" "%ep_exit")] [];
+                MsSyncAtom (SaGpuSettle SettleCta)]) in
+  sync_manifest_to_json (extract_sync_manifest stmts).
 
 (** ** 6. Zero-Axiom Certification & Negative-Control Theorems *)
 
