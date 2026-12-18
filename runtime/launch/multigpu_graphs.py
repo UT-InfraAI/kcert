@@ -823,12 +823,17 @@ class MultiGpuGraphHandle:
         """Update a non-epoch kernel parameter in-place on ``rank`` for subsequent replays."""
         if self._closed:
             raise RuntimeError("Cannot update_arg on a closed MultiGpuGraphHandle")
-        if self._epoch_arg_index is not None and arg_index == self._epoch_arg_index:
+        rank_scalars = self._packed_scalars[rank]
+        n_args = len(rank_scalars)
+        norm_idx = arg_index + n_args if arg_index < 0 else arg_index
+        if not (0 <= norm_idx < n_args):
+            raise IndexError(f"arg_index={arg_index} out of range for {n_args} args")
+        if self._epoch_arg_index is not None and norm_idx == self._epoch_arg_index:
             raise ValueError(
                 "Do not mutate epoch_base via update_arg(); pass epoch_base to replay() "
                 "or let SignalEpochManager manage it automatically"
             )
-        scalar = self._packed_scalars[rank][arg_index]
+        scalar = rank_scalars[norm_idx]
         scalar.value = int(value) if not isinstance(scalar, (ctypes.c_float, ctypes.c_double)) else float(value)
         self._params_dirty = True
 
@@ -2241,7 +2246,12 @@ class KCertMultiGpuOpCache:
     def get_context(self, device_ids: tuple[int, ...]) -> MultiGpuTorchContext:
         ctx = self._contexts.get(device_ids)
         if ctx is None:
-            ctx = MultiGpuTorchContext(device_ids, require_native_atomics=True, enable_p2p=True)
+            th = _require_torch()
+            orig_dev = th.cuda.current_device()
+            try:
+                ctx = MultiGpuTorchContext(device_ids, require_native_atomics=True, enable_p2p=True)
+            finally:
+                th.cuda.set_device(orig_dev)
             self._contexts[device_ids] = ctx
         return ctx
 
@@ -2260,63 +2270,63 @@ class KCertMultiGpuOpCache:
     ) -> tuple[MultiGpuTorchContext, _CachedOpState]:
         if int(num_banks) < 1:
             raise MultiGpuPlanRejected(f"kcert_mgpu: num_banks must be >= 1, got {num_banks}")
-        ctx = self.get_context(device_ids)
-        cached = self._ops.get(key)
-        if (
-            cached is not None
-            and not cached.loaded.unloaded
-            and all(not ws.closed for ws in cached.workspaces)
-        ):
-            self._cache_hits += 1
-            return ctx, cached
-        if cached is not None:
-            for ws in cached.workspaces:
-                if not ws.closed:
-                    try:
-                        ws.close()
-                    except Exception:
-                        pass
-
         th = _require_torch()
-        core_path = _resolve_multigpu_core_path()
-        build_dir = self._ensure_build_root() / f"op_{self._compile_count}_{kernel_args[1]}"
-        receipt = compile_certified_multigpu_kernel(
-            core_path,
-            kernel_args,
-            build_dir,
-            profile=profile,
-            disassemble=False,
-        )
-        self._compile_count += 1
-
-        binding = receipt["binding"]
-        dynamic_smem = int(binding.get("dynamic_smem_bytes", 0))
-        loaded = ctx.load_cubin(
-            Path(receipt["cubin_path"]),
-            binding["entry_point"],
-            expected_sha256=receipt["files"]["cubin"]["sha256"],
-            dynamic_smem_bytes=dynamic_smem,
-        )
-
-        n_banks = int(num_banks)
-        workspaces: list[MultiGpuWorkspace] = []
-        out_bufs_banks: list[list[Any] | None] = []
-        combined_tables_banks: list[dict[int, Any] | None] = []
-        bank_events: list[list[Any]] = []
+        orig_dev = th.cuda.current_device()
         try:
-            for _ in range(n_banks):
-                ws = ctx.allocate_workspace(
-                    buf_bytes=buf_bytes,
-                    num_signal_channels=num_signal_channels,
-                    max_ep_per_launch=max_ep_per_launch,
-                    cooperative=bool(binding.get("cooperative", False)),
-                )
-                workspaces.append(ws)
+            ctx = self.get_context(device_ids)
+            cached = self._ops.get(key)
+            if (
+                cached is not None
+                and not cached.loaded.unloaded
+                and all(not ws.closed for ws in cached.workspaces)
+            ):
+                self._cache_hits += 1
+                return ctx, cached
+            if cached is not None:
+                for ws in cached.workspaces:
+                    if not ws.closed:
+                        try:
+                            ws.close()
+                        except Exception:
+                            pass
 
-                out_bufs: list[Any] | None = None
-                combined_tables: dict[int, Any] | None = None
-                orig_dev = th.cuda.current_device()
-                try:
+            core_path = _resolve_multigpu_core_path()
+            build_dir = self._ensure_build_root() / f"op_{self._compile_count}_{kernel_args[1]}"
+            receipt = compile_certified_multigpu_kernel(
+                core_path,
+                kernel_args,
+                build_dir,
+                profile=profile,
+                disassemble=False,
+            )
+            self._compile_count += 1
+
+            binding = receipt["binding"]
+            dynamic_smem = int(binding.get("dynamic_smem_bytes", 0))
+            loaded = ctx.load_cubin(
+                Path(receipt["cubin_path"]),
+                binding["entry_point"],
+                expected_sha256=receipt["files"]["cubin"]["sha256"],
+                dynamic_smem_bytes=dynamic_smem,
+            )
+
+            n_banks = int(num_banks)
+            workspaces: list[MultiGpuWorkspace] = []
+            out_bufs_banks: list[list[Any] | None] = []
+            combined_tables_banks: list[dict[int, Any] | None] = []
+            bank_events: list[list[Any]] = []
+            try:
+                for _ in range(n_banks):
+                    ws = ctx.allocate_workspace(
+                        buf_bytes=buf_bytes,
+                        num_signal_channels=num_signal_channels,
+                        max_ep_per_launch=max_ep_per_launch,
+                        cooperative=bool(binding.get("cooperative", False)),
+                    )
+                    workspaces.append(ws)
+
+                    out_bufs: list[Any] | None = None
+                    combined_tables: dict[int, Any] | None = None
                     if extra_out_bytes is not None:
                         out_bufs = []
                         for dev in device_ids:
@@ -2341,46 +2351,59 @@ class KCertMultiGpuOpCache:
                         ev = th.cuda.Event()
                         ev.record(th.cuda.current_stream(dev))
                         evs.append(ev)
-                finally:
-                    th.cuda.set_device(orig_dev)
 
-                out_bufs_banks.append(out_bufs)
-                combined_tables_banks.append(combined_tables)
-                bank_events.append(evs)
-        except Exception:
-            for ws in workspaces:
-                try:
-                    ws.close()
-                except Exception:
-                    pass
-            raise
+                    out_bufs_banks.append(out_bufs)
+                    combined_tables_banks.append(combined_tables)
+                    bank_events.append(evs)
+            except Exception:
+                for ws in workspaces:
+                    try:
+                        ws.close()
+                    except Exception:
+                        pass
+                raise
 
-        state = _CachedOpState(
-            receipt=receipt,
-            loaded=loaded,
-            workspaces=workspaces,
-            out_bufs_banks=out_bufs_banks,
-            combined_peer_tables_banks=combined_tables_banks,
-            bank_events=bank_events,
-            bank_event_recorded=[True] * n_banks,
-            next_bank=0,
-        )
-        self._ops[key] = state
-        return ctx, state
+            state = _CachedOpState(
+                receipt=receipt,
+                loaded=loaded,
+                workspaces=workspaces,
+                out_bufs_banks=out_bufs_banks,
+                combined_peer_tables_banks=combined_tables_banks,
+                bank_events=bank_events,
+                bank_event_recorded=[True] * n_banks,
+                next_bank=0,
+            )
+            self._ops[key] = state
+            return ctx, state
+        finally:
+            th.cuda.set_device(orig_dev)
 
     def clear(self) -> None:
         """Close all cached workspaces and unload all cached cubins."""
-        for state in self._ops.values():
-            for ws in state.workspaces:
-                ws.close()
-        self._ops.clear()
-        for ctx in self._contexts.values():
-            ctx.close()
-        self._contexts.clear()
-        if self._tmp_root is not None and self._owns_tmp_root:
-            shutil.rmtree(self._tmp_root, ignore_errors=True)
-        self._tmp_root = None
-        self._owns_tmp_root = False
+        orig_dev: int | None = None
+        if torch is not None and torch.cuda.is_available():
+            try:
+                orig_dev = int(torch.cuda.current_device())
+            except Exception:
+                orig_dev = None
+        try:
+            for state in self._ops.values():
+                for ws in state.workspaces:
+                    ws.close()
+            self._ops.clear()
+            for ctx in self._contexts.values():
+                ctx.close()
+            self._contexts.clear()
+            if self._tmp_root is not None and self._owns_tmp_root:
+                shutil.rmtree(self._tmp_root, ignore_errors=True)
+            self._tmp_root = None
+            self._owns_tmp_root = False
+        finally:
+            if orig_dev is not None and torch is not None:
+                try:
+                    torch.cuda.set_device(orig_dev)
+                except Exception:
+                    pass
 
 
 _OP_CACHE = KCertMultiGpuOpCache()
@@ -2563,16 +2586,22 @@ def register_kcert_multigpu_ops() -> Any:
         ws.commit_epoch()
 
         orig_dev = torch.cuda.current_device()
+        recorded_ranks = 0
         try:
             outputs = []
             for r, dev in enumerate(device_ids):
                 torch.cuda.set_device(dev)
                 outputs.append(out_bufs[r].view(shape).clone())
                 state.bank_events[bank][r].record(torch.cuda.current_stream(dev))
-            state.bank_event_recorded[bank] = True
-            state.next_bank = (bank + 1) % len(state.workspaces)
+                recorded_ranks = r + 1
             return outputs
         finally:
+            for r_rem in range(recorded_ranks, len(device_ids)):
+                dev_rem = device_ids[r_rem]
+                torch.cuda.set_device(dev_rem)
+                state.bank_events[bank][r_rem].record(torch.cuda.current_stream(dev_rem))
+            state.bank_event_recorded[bank] = True
+            state.next_bank = (bank + 1) % len(state.workspaces)
             torch.cuda.set_device(orig_dev)
 
     @torch.library.impl(lib, "twoshot_allreduce", "CPU")
@@ -2659,6 +2688,7 @@ def register_kcert_multigpu_ops() -> Any:
         ws.commit_epoch()
 
         orig_dev = torch.cuda.current_device()
+        recorded_ranks = 0
         try:
             outputs = []
             for r, dev in enumerate(device_ids):
@@ -2666,10 +2696,15 @@ def register_kcert_multigpu_ops() -> Any:
                 out_view = ws.payload_bufs[r].view(torch.float32)[:n_total].view(out_shape)
                 outputs.append(out_view.clone())
                 state.bank_events[bank][r].record(torch.cuda.current_stream(dev))
-            state.bank_event_recorded[bank] = True
-            state.next_bank = (bank + 1) % len(state.workspaces)
+                recorded_ranks = r + 1
             return outputs
         finally:
+            for r_rem in range(recorded_ranks, len(device_ids)):
+                dev_rem = device_ids[r_rem]
+                torch.cuda.set_device(dev_rem)
+                state.bank_events[bank][r_rem].record(torch.cuda.current_stream(dev_rem))
+            state.bank_event_recorded[bank] = True
+            state.next_bank = (bank + 1) % len(state.workspaces)
             torch.cuda.set_device(orig_dev)
 
     @torch.library.impl(lib, "ring_allgather", "CPU")
@@ -2987,16 +3022,22 @@ def register_kcert_multigpu_ops() -> Any:
         ws.commit_epoch()
 
         orig_dev = torch.cuda.current_device()
+        recorded_ranks = 0
         try:
             outputs = []
             for r, dev in enumerate(a_devs):
                 torch.cuda.set_device(dev)
                 outputs.append(out_bufs[r].view((m, n)).clone())
                 state.bank_events[bank][r].record(torch.cuda.current_stream(dev))
-            state.bank_event_recorded[bank] = True
-            state.next_bank = (bank + 1) % len(state.workspaces)
+                recorded_ranks = r + 1
             return outputs
         finally:
+            for r_rem in range(recorded_ranks, len(a_devs)):
+                dev_rem = a_devs[r_rem]
+                torch.cuda.set_device(dev_rem)
+                state.bank_events[bank][r_rem].record(torch.cuda.current_stream(dev_rem))
+            state.bank_event_recorded[bank] = True
+            state.next_bank = (bank + 1) % len(state.workspaces)
             torch.cuda.set_device(orig_dev)
 
     @torch.library.impl(lib, "tp_gemm_allreduce_rmsnorm_tf32", "CPU")

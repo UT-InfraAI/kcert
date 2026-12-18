@@ -1854,3 +1854,123 @@ def test_regression_second_pass_live_2x_a100_tp_gemm_rs_2bank_cross_stream():
             assert err1 < 1e-2, f"step {step} GPU 1 err={err1}"
     finally:
         clear_kcert_multigpu_op_cache()
+
+
+def test_regression_third_pass_current_device_preserved_on_cold_start_and_clear():
+    """Third-pass Bug #1: Cold-start custom op invocation (get_context/load_cubin/allocate_workspace)
+    and clear_kcert_multigpu_op_cache() must preserve torch.cuda.current_device() == 0.
+    """
+    _require_2_gpus()
+    import torch
+
+    clear_kcert_multigpu_op_cache()
+    register_kcert_multigpu_ops()
+    torch.cuda.set_device(0)
+    assert torch.cuda.current_device() == 0
+    try:
+        x0 = _make_deterministic_f32(16000, (16, 64)).to("cuda:0")
+        x1 = _make_deterministic_f32(16100, (16, 64)).to("cuda:1")
+        outs = torch.ops.kcert_mgpu.twoshot_allreduce([x0, x1], 8, 128)
+        assert torch.cuda.current_device() == 0
+        torch.cuda.synchronize(0)
+        torch.cuda.synchronize(1)
+        assert torch.equal(outs[0].cpu().view(torch.int32), (x0.cpu() + x1.cpu()).view(torch.int32))
+    finally:
+        clear_kcert_multigpu_op_cache()
+        assert torch.cuda.current_device() == 0
+
+
+def test_regression_third_pass_update_arg_rejects_negative_epoch_index():
+    """Third-pass Bug #2: MultiGpuGraphHandle.update_arg() must normalize negative arg_index
+    before checking epoch_arg_index so -1 / -2 cannot bypass the anti-ABA guard.
+    """
+    fake_cuda = _FakeCudaGraphDriver()
+    fake_ctx = _FakeContext(fake_cuda)
+    loaded = _FakeLoadedKernel((0, 1))
+    binding = {
+        "entry_point": "fake_k",
+        "grid_dim": [1, 1, 1],
+        "block_dim": [128, 1, 1],
+        "cooperative": False,
+        "requires_coresidency": True,
+        "dynamic_smem_bytes": 0,
+    }
+    args = [[("pointer", 0x1000), ("i32", r), ("i32", 0)] for r in range(2)]
+    with MultiGpuGraphExecutor(fake_ctx) as ex:
+        h = ex.build_graph(loaded, binding, args, epoch_arg_index=2)
+        with pytest.raises(ValueError, match="epoch_base"):
+            h.update_arg(0, -1, 999)
+        with pytest.raises(IndexError, match="out of range"):
+            h.update_arg(0, -4, 0)
+        with pytest.raises(IndexError, match="out of range"):
+            h.update_arg(0, 3, 0)
+        # Non-epoch negative index (-2 -> index 1) is still allowed
+        h.update_arg(0, -2, 7)
+        assert h._packed_scalars[0][1].value == 7
+
+
+def test_regression_third_pass_clone_oom_still_records_bank_events(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Third-pass Bug #3: If .clone() raises OOM mid-loop after ctx.launch_kernel(),
+    the remaining ranks' bank_events must still be recorded and next_bank rotated.
+    """
+    _require_2_gpus()
+    import torch
+
+    clear_kcert_multigpu_op_cache()
+    register_kcert_multigpu_ops()
+    cache = get_kcert_multigpu_op_cache()
+    try:
+        x0 = _make_deterministic_f32(17000, (16, 64)).to("cuda:0")
+        x1 = _make_deterministic_f32(17100, (16, 64)).to("cuda:1")
+        # Prime cache on call 0 (bank 0)
+        torch.ops.kcert_mgpu.ring_allgather([x0, x1], 8, 128)
+        torch.cuda.synchronize(0)
+        torch.cuda.synchronize(1)
+
+        key = ("ring_allgather", (0, 1), 2 * 16 * 64, 8, 128)
+        state = cache._ops[key]
+        assert state.next_bank == 1
+        bank = state.next_bank
+
+        # Replace bank 1's events with tracking wrappers and fail .clone() on rank 1
+        recorded: list[int] = []
+        orig_events = state.bank_events[bank]
+
+        class _TrackEvent:
+            def __init__(self, r: int, real: Any) -> None:
+                self._r = r
+                self._real = real
+
+            def record(self, stream: Any) -> None:
+                recorded.append(self._r)
+                self._real.record(stream)
+
+            def __getattr__(self, name: str) -> Any:
+                return getattr(self._real, name)
+
+        state.bank_events[bank] = [_TrackEvent(r, ev) for r, ev in enumerate(orig_events)]
+        orig_clone = torch.Tensor.clone
+        clone_calls = 0
+
+        def _failing_clone(self: torch.Tensor, *a: Any, **kw: Any) -> torch.Tensor:
+            nonlocal clone_calls
+            clone_calls += 1
+            if clone_calls == 2:
+                raise RuntimeError("Simulated CUDA OOM on rank 1 clone")
+            return orig_clone(self, *a, **kw)
+
+        monkeypatch.setattr(torch.Tensor, "clone", _failing_clone)
+        with pytest.raises(RuntimeError, match="Simulated CUDA OOM"):
+            torch.ops.kcert_mgpu.ring_allgather([x0, x1], 8, 128)
+        monkeypatch.undo()
+
+        # Both rank 0 and rank 1 events MUST have been recorded, and next_bank rotated to 0
+        assert recorded == [0, 1]
+        assert state.bank_event_recorded[bank] is True
+        assert state.next_bank == 0
+        torch.cuda.synchronize(0)
+        torch.cuda.synchronize(1)
+    finally:
+        clear_kcert_multigpu_op_cache()
