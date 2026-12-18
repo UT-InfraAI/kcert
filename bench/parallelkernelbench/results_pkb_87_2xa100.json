@@ -18,34 +18,43 @@
     "trials": 1,
     "atol": 0.01,
     "rtol": 0.01,
-    "measure_perf": false,
-    "elapsed_total_sec": 178.12,
-    "sync_validation_scope": "PTX-only (disassemble=False)"
+    "measure_perf": true,
+    "disassemble": false,
+    "sync_validation_scope": "PTX-only",
+    "elapsed_total_sec": 385.14
   },
   "summary": {
     "total_problems": 87,
-    "reference_runnable": 81,
-    "total_passed": 81,
-    "pass_rate_of_runnable_pct": 100.0,
+    "reference_runnable": 86,
+    "total_passed": 85,
+    "pass_rate_of_runnable_pct": 98.84,
     "counts_by_bucket": {
-      "passed_kcert_certified": 79,
-      "reference_failed_on_gpu": 6,
+      "passed_kcert_certified": 82,
+      "reference_failed_on_gpu": 1,
+      "kcert_timeout": 1,
       "passed_kcert_noop_only": 1,
-      "passed_kcert_mixed_fallback": 1
+      "passed_kcert_mixed_fallback": 2
     },
-    "total_kcert_certified_calls": 205,
+    "total_kcert_certified_calls": 220,
     "total_kcert_fused_calls": 0,
-    "total_nccl_fallback_calls": 2,
+    "total_nccl_fallback_calls": 4,
     "fallback_reasons": {
       "all_reduce:unsupported_dtype:torch.float64": 1,
-      "all_gather_object:host_python_object": 1
+      "all_gather_object:host_python_object": 3
     },
-    "total_compiled_kernels": 148,
-    "total_sync_verified_kernels": 148,
-    "perf_summary": null,
-    "total_compiled_kernel_instances": 148,
-    "distinct_cubin_sha256_count": 54,
-    "distinct_sync_verified_cubin_sha256_count": 54
+    "total_compiled_kernel_instances": 160,
+    "total_compiled_kernels": 160,
+    "total_sync_verified_kernels": 160,
+    "distinct_cubin_sha256_count": 56,
+    "distinct_sync_verified_cubin_sha256_count": 56,
+    "sync_validation_scope": "PTX-only",
+    "perf_summary": {
+      "measured_count": 85,
+      "geomean_speedup": 0.761,
+      "median_speedup": 0.835,
+      "max_speedup": 1.241,
+      "max_speedup_problem": "22_clip_grad_norm_ep"
+    }
   },
   "problems": [
     {
@@ -61,7 +70,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 13.0,
+      "elapsed_sec": 11.68,
       "provenance_stats": {
         "kcert_certified_calls": 1,
         "kcert_fused_calls": 0,
@@ -75,25 +84,22 @@
           {
             "kernel_args": [
               "compile",
-              "allreduce_typed",
+              "twoshot_allreduce_bf16",
               "2",
               "1048576",
-              "16",
-              "128",
-              "bf16",
-              "sum",
-              "32768"
+              "64",
+              "256"
             ],
-            "entry_point": "kcert_allreduce_typed",
-            "cubin_sha256": "cde8458fc6d2cbf150dc2f10932ce77bc15c2c576046d8745e364ee430bd53ce",
+            "entry_point": "kcert_twoshot_allreduce_bf16",
+            "cubin_sha256": "b25436cc89d42b3b90346e5a0d43d07b07a1a21dc1914e972cedd37a06193c56",
             "sync_verified": true,
             "sass_has_sys_ops": null
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.09387007713317871,
+      "sol_ms": 0.13530112266540528,
+      "speedup": 0.694,
       "note": ""
     },
     {
@@ -109,7 +115,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 13.25,
+      "elapsed_sec": 11.9,
       "provenance_stats": {
         "kcert_certified_calls": 1,
         "kcert_fused_calls": 0,
@@ -126,8 +132,8 @@
               "allgather_bytes",
               "2",
               "4194304",
-              "16",
-              "128"
+              "64",
+              "256"
             ],
             "entry_point": "kcert_allgather_bytes",
             "cubin_sha256": "605bd269d8d3f630da1bc7c20ea7bb3ac6f6a22d549f00615e7140329745ec9e",
@@ -136,9 +142,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.0830361557006836,
+      "sol_ms": 0.1237606430053711,
+      "speedup": 0.671,
       "note": ""
     },
     {
@@ -154,7 +160,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 13.21,
+      "elapsed_sec": 11.96,
       "provenance_stats": {
         "kcert_certified_calls": 1,
         "kcert_fused_calls": 0,
@@ -172,8 +178,8 @@
               "2",
               "2097152",
               "0",
-              "16",
-              "128"
+              "64",
+              "256"
             ],
             "entry_point": "kcert_broadcast_bytes",
             "cubin_sha256": "72293f1e2b28bd263e3d74e58a84f469cd71b8ce309b07a3206cb372c446a4be",
@@ -182,9 +188,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.09262080192565918,
+      "sol_ms": 0.12604415893554688,
+      "speedup": 0.735,
       "note": ""
     },
     {
@@ -200,7 +206,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 13.22,
+      "elapsed_sec": 12.68,
       "provenance_stats": {
         "kcert_certified_calls": 1,
         "kcert_fused_calls": 0,
@@ -218,8 +224,8 @@
               "2",
               "1048576",
               "0",
-              "16",
-              "128",
+              "64",
+              "256",
               "bf16",
               "sum",
               "32768"
@@ -231,9 +237,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.0910643196105957,
+      "sol_ms": 0.1273344039916992,
+      "speedup": 0.715,
       "note": ""
     },
     {
@@ -249,7 +255,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 13.32,
+      "elapsed_sec": 12.55,
       "provenance_stats": {
         "kcert_certified_calls": 1,
         "kcert_fused_calls": 0,
@@ -267,8 +273,8 @@
               "2",
               "2097152",
               "0",
-              "16",
-              "128"
+              "64",
+              "256"
             ],
             "entry_point": "kcert_scatter_bytes",
             "cubin_sha256": "58193060d19151f2dc95511866a96229f93bc33a103480c6ef1221cc93def1b4",
@@ -277,9 +283,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.18788351058959962,
+      "sol_ms": 0.20077568054199219,
+      "speedup": 0.936,
       "note": ""
     },
     {
@@ -295,7 +301,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 13.32,
+      "elapsed_sec": 12.39,
       "provenance_stats": {
         "kcert_certified_calls": 1,
         "kcert_fused_calls": 0,
@@ -313,8 +319,8 @@
               "2",
               "2097152",
               "0",
-              "16",
-              "128"
+              "64",
+              "256"
             ],
             "entry_point": "kcert_gather_bytes",
             "cubin_sha256": "9ba9f423bcc04c8ee5122d36eef2772d195e5e40edc15a2fab6ac2ba522869c3",
@@ -323,9 +329,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.13751296043395997,
+      "sol_ms": 0.21602304458618163,
+      "speedup": 0.637,
       "note": ""
     },
     {
@@ -341,7 +347,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 13.39,
+      "elapsed_sec": 11.87,
       "provenance_stats": {
         "kcert_certified_calls": 1,
         "kcert_fused_calls": 0,
@@ -358,8 +364,8 @@
               "reducescatter_typed",
               "2",
               "2097152",
-              "16",
-              "128",
+              "64",
+              "256",
               "bf16",
               "sum",
               "32768"
@@ -371,9 +377,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.08774656295776367,
+      "sol_ms": 0.13017087936401367,
+      "speedup": 0.674,
       "note": ""
     },
     {
@@ -389,7 +395,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 13.48,
+      "elapsed_sec": 12.0,
       "provenance_stats": {
         "kcert_certified_calls": 1,
         "kcert_fused_calls": 0,
@@ -405,9 +411,9 @@
               "compile",
               "alltoall_bytes",
               "2",
-              "4194304",
               "16",
-              "128"
+              "64",
+              "256"
             ],
             "entry_point": "kcert_alltoall_bytes",
             "cubin_sha256": "4caa4b554a3e5a882f7578fcfbd359642347396f9333a515733a7b538e751223",
@@ -416,9 +422,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.07998464107513428,
+      "sol_ms": 0.12217344284057617,
+      "speedup": 0.655,
       "note": ""
     },
     {
@@ -434,7 +440,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 13.44,
+      "elapsed_sec": 12.54,
       "provenance_stats": {
         "kcert_certified_calls": 2,
         "kcert_fused_calls": 0,
@@ -464,9 +470,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.21497856140136717,
+      "sol_ms": 0.25332735061645506,
+      "speedup": 0.849,
       "note": ""
     },
     {
@@ -482,7 +488,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 14.2,
+      "elapsed_sec": 13.75,
       "provenance_stats": {
         "kcert_certified_calls": 3,
         "kcert_fused_calls": 0,
@@ -498,7 +504,7 @@
               "compile",
               "alltoall_bytes",
               "2",
-              "4096",
+              "16",
               "4",
               "128"
             ],
@@ -526,23 +532,9 @@
               "compile",
               "alltoall_bytes",
               "2",
-              "16384",
-              "4",
-              "128"
-            ],
-            "entry_point": "kcert_alltoall_bytes",
-            "cubin_sha256": "4caa4b554a3e5a882f7578fcfbd359642347396f9333a515733a7b538e751223",
-            "sync_verified": true,
-            "sass_has_sys_ops": null
-          },
-          {
-            "kernel_args": [
-              "compile",
-              "alltoall_bytes",
-              "2",
-              "2097152",
               "16",
-              "128"
+              "64",
+              "256"
             ],
             "entry_point": "kcert_alltoall_bytes",
             "cubin_sha256": "4caa4b554a3e5a882f7578fcfbd359642347396f9333a515733a7b538e751223",
@@ -551,9 +543,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.8206336212158203,
+      "sol_ms": 1.2221132659912108,
+      "speedup": 0.671,
       "note": ""
     },
     {
@@ -569,7 +561,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 13.42,
+      "elapsed_sec": 12.73,
       "provenance_stats": {
         "kcert_certified_calls": 1,
         "kcert_fused_calls": 0,
@@ -586,8 +578,8 @@
               "allgather_bytes",
               "2",
               "1048576",
-              "8",
-              "128"
+              "32",
+              "256"
             ],
             "entry_point": "kcert_allgather_bytes",
             "cubin_sha256": "0361d3896d1e05bf1e8686f0c3bb275bcd2784a7b1903122720d9fb767dd9510",
@@ -596,9 +588,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.24016895294189453,
+      "sol_ms": 0.19553279876708984,
+      "speedup": 1.228,
       "note": ""
     },
     {
@@ -614,7 +606,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 12.92,
+      "elapsed_sec": 11.8,
       "provenance_stats": {
         "kcert_certified_calls": 1,
         "kcert_fused_calls": 0,
@@ -631,8 +623,8 @@
               "allgather_bytes",
               "2",
               "1048576",
-              "8",
-              "128"
+              "32",
+              "256"
             ],
             "entry_point": "kcert_allgather_bytes",
             "cubin_sha256": "0361d3896d1e05bf1e8686f0c3bb275bcd2784a7b1903122720d9fb767dd9510",
@@ -641,9 +633,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.23373823165893554,
+      "sol_ms": 0.2352025604248047,
+      "speedup": 0.994,
       "note": ""
     },
     {
@@ -659,7 +651,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 12.9,
+      "elapsed_sec": 11.85,
       "provenance_stats": {
         "kcert_certified_calls": 1,
         "kcert_fused_calls": 0,
@@ -673,25 +665,22 @@
           {
             "kernel_args": [
               "compile",
-              "allreduce_typed",
+              "twoshot_allreduce_bf16",
               "2",
               "1048576",
-              "16",
-              "128",
-              "bf16",
-              "sum",
-              "32768"
+              "64",
+              "256"
             ],
-            "entry_point": "kcert_allreduce_typed",
-            "cubin_sha256": "cde8458fc6d2cbf150dc2f10932ce77bc15c2c576046d8745e364ee430bd53ce",
+            "entry_point": "kcert_twoshot_allreduce_bf16",
+            "cubin_sha256": "b25436cc89d42b3b90346e5a0d43d07b07a1a21dc1914e972cedd37a06193c56",
             "sync_verified": true,
             "sass_has_sys_ops": null
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.13963264465332031,
+      "sol_ms": 0.18254848480224609,
+      "speedup": 0.765,
       "note": ""
     },
     {
@@ -707,7 +696,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 13.68,
+      "elapsed_sec": 12.6,
       "provenance_stats": {
         "kcert_certified_calls": 1,
         "kcert_fused_calls": 0,
@@ -724,8 +713,8 @@
               "allgather_bytes",
               "2",
               "2097152",
-              "16",
-              "128"
+              "64",
+              "256"
             ],
             "entry_point": "kcert_allgather_bytes",
             "cubin_sha256": "66e322146865298cfc81a0e562e5f5b58bbcbecc3d70f2fe5f049fa4cbb3b833",
@@ -734,9 +723,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.2150604820251465,
+      "sol_ms": 0.2612838363647461,
+      "speedup": 0.823,
       "note": ""
     },
     {
@@ -753,7 +742,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 13.78,
+      "elapsed_sec": 12.6,
       "provenance_stats": {
         "kcert_certified_calls": 2,
         "kcert_fused_calls": 0,
@@ -771,8 +760,8 @@
               "allgather_bytes",
               "2",
               "524288",
-              "8",
-              "128"
+              "32",
+              "256"
             ],
             "entry_point": "kcert_allgather_bytes",
             "cubin_sha256": "a77b5db29fc99fad2de682d1f399cc36e4730965ec56fc07591dcda8936a7d79",
@@ -785,8 +774,8 @@
               "reducescatter_typed",
               "2",
               "262144",
-              "8",
-              "128",
+              "32",
+              "256",
               "bf16",
               "sum",
               "32768"
@@ -798,9 +787,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.35294208526611326,
+      "sol_ms": 0.3973836898803711,
+      "speedup": 0.888,
       "note": ""
     },
     {
@@ -816,7 +805,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 13.58,
+      "elapsed_sec": 12.58,
       "provenance_stats": {
         "kcert_certified_calls": 1,
         "kcert_fused_calls": 0,
@@ -833,8 +822,8 @@
               "reducescatter_typed",
               "2",
               "1048576",
-              "16",
-              "128",
+              "64",
+              "256",
               "bf16",
               "sum",
               "32768"
@@ -846,9 +835,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.12223487854003906,
+      "sol_ms": 0.16873472213745117,
+      "speedup": 0.724,
       "note": ""
     },
     {
@@ -864,7 +853,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 13.4,
+      "elapsed_sec": 12.56,
       "provenance_stats": {
         "kcert_certified_calls": 2,
         "kcert_fused_calls": 0,
@@ -881,8 +870,8 @@
               "allgather_bytes",
               "2",
               "262144",
-              "8",
-              "128"
+              "16",
+              "256"
             ],
             "entry_point": "kcert_allgather_bytes",
             "cubin_sha256": "bc56933f22d4d36839ca10175800157d7065194c278acea590a5f2ff1be2548b",
@@ -891,9 +880,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.48648193359375,
+      "sol_ms": 0.5018521499633789,
+      "speedup": 0.969,
       "note": ""
     },
     {
@@ -909,7 +898,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 13.2,
+      "elapsed_sec": 12.28,
       "provenance_stats": {
         "kcert_certified_calls": 1,
         "kcert_fused_calls": 0,
@@ -939,9 +928,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.2720153617858887,
+      "sol_ms": 0.2831769561767578,
+      "speedup": 0.961,
       "note": ""
     },
     {
@@ -957,12 +946,12 @@
       "reference_returncode": 1,
       "solution_returncode": 1,
       "returncode": 1,
-      "elapsed_sec": 12.24,
+      "elapsed_sec": 10.86,
       "provenance_stats": null,
       "ref_ms": null,
       "sol_ms": null,
       "speedup": null,
-      "note": "[Rank 0/2] Backend=cuda GPU 0[Rank 1/2] Backend=cuda GPU 1"
+      "note": "[Rank 0/2] Backend=cuda GPU 0"
     },
     {
       "id": 20,
@@ -977,7 +966,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 14.96,
+      "elapsed_sec": 13.26,
       "provenance_stats": {
         "kcert_certified_calls": 1,
         "kcert_fused_calls": 0,
@@ -993,9 +982,9 @@
               "compile",
               "alltoall_bytes",
               "2",
-              "8388608",
               "16",
-              "128"
+              "64",
+              "256"
             ],
             "entry_point": "kcert_alltoall_bytes",
             "cubin_sha256": "4caa4b554a3e5a882f7578fcfbd359642347396f9333a515733a7b538e751223",
@@ -1004,9 +993,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.19727359771728514,
+      "sol_ms": 0.18126848220825195,
+      "speedup": 1.088,
       "note": ""
     },
     {
@@ -1022,7 +1011,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 13.24,
+      "elapsed_sec": 12.2,
       "provenance_stats": {
         "kcert_certified_calls": 1,
         "kcert_fused_calls": 0,
@@ -1052,9 +1041,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.41413089752197263,
+      "sol_ms": 0.39780609130859373,
+      "speedup": 1.041,
       "note": ""
     },
     {
@@ -1070,7 +1059,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 12.98,
+      "elapsed_sec": 11.67,
       "provenance_stats": {
         "kcert_certified_calls": 2,
         "kcert_fused_calls": 0,
@@ -1100,9 +1089,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.6533631896972656,
+      "sol_ms": 0.5266739273071289,
+      "speedup": 1.241,
       "note": ""
     },
     {
@@ -1118,7 +1107,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 13.04,
+      "elapsed_sec": 12.17,
       "provenance_stats": {
         "kcert_certified_calls": 1,
         "kcert_fused_calls": 0,
@@ -1148,9 +1137,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.15472640037536622,
+      "sol_ms": 0.18534400939941406,
+      "speedup": 0.835,
       "note": ""
     },
     {
@@ -1166,7 +1155,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 13.11,
+      "elapsed_sec": 11.88,
       "provenance_stats": {
         "kcert_certified_calls": 1,
         "kcert_fused_calls": 0,
@@ -1196,9 +1185,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.2749337577819824,
+      "sol_ms": 0.2984140777587891,
+      "speedup": 0.921,
       "note": ""
     },
     {
@@ -1214,7 +1203,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 14.17,
+      "elapsed_sec": 14.89,
       "provenance_stats": {
         "kcert_certified_calls": 7,
         "kcert_fused_calls": 0,
@@ -1295,9 +1284,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 1.5012966918945312,
+      "sol_ms": 1.5111270141601563,
+      "speedup": 0.993,
       "note": ""
     },
     {
@@ -1313,7 +1302,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 13.46,
+      "elapsed_sec": 12.25,
       "provenance_stats": {
         "kcert_certified_calls": 1,
         "kcert_fused_calls": 0,
@@ -1340,9 +1329,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.37026592254638674,
+      "sol_ms": 0.3029916763305664,
+      "speedup": 1.222,
       "note": ""
     },
     {
@@ -1358,7 +1347,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 12.8,
+      "elapsed_sec": 11.92,
       "provenance_stats": {
         "kcert_certified_calls": 1,
         "kcert_fused_calls": 0,
@@ -1388,9 +1377,9 @@
               "compile",
               "alltoall_bytes",
               "2",
-              "2097152",
               "16",
-              "128"
+              "64",
+              "256"
             ],
             "entry_point": "kcert_alltoall_bytes",
             "cubin_sha256": "4caa4b554a3e5a882f7578fcfbd359642347396f9333a515733a7b538e751223",
@@ -1399,9 +1388,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.0800767993927002,
+      "sol_ms": 0.3601408004760742,
+      "speedup": 0.222,
       "note": ""
     },
     {
@@ -1417,7 +1406,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 25.08,
+      "elapsed_sec": 12.31,
       "provenance_stats": {
         "kcert_certified_calls": 1,
         "kcert_fused_calls": 0,
@@ -1447,9 +1436,9 @@
               "compile",
               "alltoall_bytes",
               "2",
-              "4194304",
               "16",
-              "128"
+              "64",
+              "256"
             ],
             "entry_point": "kcert_alltoall_bytes",
             "cubin_sha256": "4caa4b554a3e5a882f7578fcfbd359642347396f9333a515733a7b538e751223",
@@ -1458,9 +1447,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.38172672271728514,
+      "sol_ms": 0.6265343856811524,
+      "speedup": 0.609,
       "note": ""
     },
     {
@@ -1476,7 +1465,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 33.28,
+      "elapsed_sec": 12.84,
       "provenance_stats": {
         "kcert_certified_calls": 1,
         "kcert_fused_calls": 0,
@@ -1506,9 +1495,9 @@
               "compile",
               "alltoall_bytes",
               "2",
-              "4194304",
               "16",
-              "128"
+              "64",
+              "256"
             ],
             "entry_point": "kcert_alltoall_bytes",
             "cubin_sha256": "4caa4b554a3e5a882f7578fcfbd359642347396f9333a515733a7b538e751223",
@@ -1517,9 +1506,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.4542464065551758,
+      "sol_ms": 0.684933090209961,
+      "speedup": 0.663,
       "note": ""
     },
     {
@@ -1535,7 +1524,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 13.22,
+      "elapsed_sec": 12.25,
       "provenance_stats": {
         "kcert_certified_calls": 3,
         "kcert_fused_calls": 0,
@@ -1549,25 +1538,22 @@
           {
             "kernel_args": [
               "compile",
-              "allreduce_typed",
+              "twoshot_allreduce_bf16",
               "2",
               "8192",
               "4",
-              "128",
-              "bf16",
-              "sum",
-              "32768"
+              "128"
             ],
-            "entry_point": "kcert_allreduce_typed",
-            "cubin_sha256": "a47c54a194aba0f625cf082c8eeb116abce0473438d759a0b4df7e56e7c76f50",
+            "entry_point": "kcert_twoshot_allreduce_bf16",
+            "cubin_sha256": "aad8e3a22fd4400abf6b90c7106f9bd0eb07593b8a19662985a0b5bd76c3acfa",
             "sync_verified": true,
             "sass_has_sys_ops": null
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.13697024345397948,
+      "sol_ms": 0.270694408416748,
+      "speedup": 0.506,
       "note": ""
     },
     {
@@ -1584,7 +1570,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 14.47,
+      "elapsed_sec": 15.14,
       "provenance_stats": {
         "kcert_certified_calls": 3,
         "kcert_fused_calls": 0,
@@ -1629,23 +1615,9 @@
               "compile",
               "alltoall_bytes",
               "2",
-              "8388608",
               "16",
-              "128"
-            ],
-            "entry_point": "kcert_alltoall_bytes",
-            "cubin_sha256": "4caa4b554a3e5a882f7578fcfbd359642347396f9333a515733a7b538e751223",
-            "sync_verified": true,
-            "sass_has_sys_ops": null
-          },
-          {
-            "kernel_args": [
-              "compile",
-              "alltoall_bytes",
-              "2",
-              "4194304",
-              "16",
-              "128"
+              "64",
+              "256"
             ],
             "entry_point": "kcert_alltoall_bytes",
             "cubin_sha256": "4caa4b554a3e5a882f7578fcfbd359642347396f9333a515733a7b538e751223",
@@ -1654,9 +1626,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 1.5156121826171876,
+      "sol_ms": 1.9645440673828125,
+      "speedup": 0.771,
       "note": ""
     },
     {
@@ -1673,7 +1645,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 13.31,
+      "elapsed_sec": 14.32,
       "provenance_stats": {
         "kcert_certified_calls": 3,
         "kcert_fused_calls": 0,
@@ -1718,23 +1690,9 @@
               "compile",
               "alltoall_bytes",
               "2",
-              "8388608",
               "16",
-              "128"
-            ],
-            "entry_point": "kcert_alltoall_bytes",
-            "cubin_sha256": "4caa4b554a3e5a882f7578fcfbd359642347396f9333a515733a7b538e751223",
-            "sync_verified": true,
-            "sass_has_sys_ops": null
-          },
-          {
-            "kernel_args": [
-              "compile",
-              "alltoall_bytes",
-              "2",
-              "4194304",
-              "16",
-              "128"
+              "64",
+              "256"
             ],
             "entry_point": "kcert_alltoall_bytes",
             "cubin_sha256": "4caa4b554a3e5a882f7578fcfbd359642347396f9333a515733a7b538e751223",
@@ -1743,9 +1701,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 1.6315391540527344,
+      "sol_ms": 2.1088461303710937,
+      "speedup": 0.774,
       "note": ""
     },
     {
@@ -1761,7 +1719,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 12.85,
+      "elapsed_sec": 12.1,
       "provenance_stats": {
         "kcert_certified_calls": 1,
         "kcert_fused_calls": 0,
@@ -1769,7 +1727,7 @@
         "nccl_fallback_calls": 0,
         "fallback_reasons": {},
         "ops_by_kind": {
-          "all_to_all_single": 1
+          "all_to_all": 1
         },
         "compiled_kernels": [
           {
@@ -1791,9 +1749,9 @@
               "compile",
               "alltoall_bytes",
               "2",
-              "2097152",
               "16",
-              "128"
+              "64",
+              "256"
             ],
             "entry_point": "kcert_alltoall_bytes",
             "cubin_sha256": "4caa4b554a3e5a882f7578fcfbd359642347396f9333a515733a7b538e751223",
@@ -1802,9 +1760,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.12514304161071776,
+      "sol_ms": 0.4762521743774414,
+      "speedup": 0.263,
       "note": ""
     },
     {
@@ -1820,7 +1778,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 12.66,
+      "elapsed_sec": 12.03,
       "provenance_stats": {
         "kcert_certified_calls": 1,
         "kcert_fused_calls": 0,
@@ -1837,8 +1795,8 @@
               "allgather_bytes",
               "2",
               "4194304",
-              "16",
-              "128"
+              "64",
+              "256"
             ],
             "entry_point": "kcert_allgather_bytes",
             "cubin_sha256": "605bd269d8d3f630da1bc7c20ea7bb3ac6f6a22d549f00615e7140329745ec9e",
@@ -1847,9 +1805,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.08633343696594238,
+      "sol_ms": 0.12063743591308594,
+      "speedup": 0.716,
       "note": ""
     },
     {
@@ -1865,7 +1823,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 13.2,
+      "elapsed_sec": 13.18,
       "provenance_stats": {
         "kcert_certified_calls": 2,
         "kcert_fused_calls": 0,
@@ -1896,8 +1854,8 @@
               "allgather_bytes",
               "2",
               "4194304",
-              "16",
-              "128"
+              "64",
+              "256"
             ],
             "entry_point": "kcert_allgather_bytes",
             "cubin_sha256": "605bd269d8d3f630da1bc7c20ea7bb3ac6f6a22d549f00615e7140329745ec9e",
@@ -1906,9 +1864,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.3768832015991211,
+      "sol_ms": 1.005670394897461,
+      "speedup": 0.375,
       "note": ""
     },
     {
@@ -1925,7 +1883,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 13.38,
+      "elapsed_sec": 13.11,
       "provenance_stats": {
         "kcert_certified_calls": 1,
         "kcert_fused_calls": 0,
@@ -1933,7 +1891,7 @@
         "nccl_fallback_calls": 0,
         "fallback_reasons": {},
         "ops_by_kind": {
-          "all_to_all_single": 1
+          "all_to_all": 1
         },
         "compiled_kernels": [
           {
@@ -1955,9 +1913,9 @@
               "compile",
               "alltoall_bytes",
               "2",
-              "262144",
-              "8",
-              "128"
+              "16",
+              "16",
+              "256"
             ],
             "entry_point": "kcert_alltoall_bytes",
             "cubin_sha256": "4caa4b554a3e5a882f7578fcfbd359642347396f9333a515733a7b538e751223",
@@ -1966,9 +1924,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.19131391525268554,
+      "sol_ms": 0.5578854370117188,
+      "speedup": 0.343,
       "note": ""
     },
     {
@@ -1985,7 +1943,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 12.88,
+      "elapsed_sec": 12.24,
       "provenance_stats": {
         "kcert_certified_calls": 1,
         "kcert_fused_calls": 0,
@@ -1993,7 +1951,7 @@
         "nccl_fallback_calls": 0,
         "fallback_reasons": {},
         "ops_by_kind": {
-          "all_to_all_single": 1
+          "all_to_all": 1
         },
         "compiled_kernels": [
           {
@@ -2015,9 +1973,9 @@
               "compile",
               "alltoall_bytes",
               "2",
-              "262144",
-              "8",
-              "128"
+              "16",
+              "16",
+              "256"
             ],
             "entry_point": "kcert_alltoall_bytes",
             "cubin_sha256": "4caa4b554a3e5a882f7578fcfbd359642347396f9333a515733a7b538e751223",
@@ -2026,9 +1984,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.22942720413208006,
+      "sol_ms": 0.5132287979125977,
+      "speedup": 0.447,
       "note": ""
     },
     {
@@ -2045,7 +2003,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 13.3,
+      "elapsed_sec": 13.24,
       "provenance_stats": {
         "kcert_certified_calls": 1,
         "kcert_fused_calls": 0,
@@ -2053,7 +2011,7 @@
         "nccl_fallback_calls": 0,
         "fallback_reasons": {},
         "ops_by_kind": {
-          "all_to_all_single": 1
+          "all_to_all": 1
         },
         "compiled_kernels": [
           {
@@ -2075,9 +2033,9 @@
               "compile",
               "alltoall_bytes",
               "2",
-              "1048576",
-              "8",
-              "128"
+              "16",
+              "32",
+              "256"
             ],
             "entry_point": "kcert_alltoall_bytes",
             "cubin_sha256": "4caa4b554a3e5a882f7578fcfbd359642347396f9333a515733a7b538e751223",
@@ -2086,9 +2044,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.20977664947509767,
+      "sol_ms": 0.570071029663086,
+      "speedup": 0.368,
       "note": ""
     },
     {
@@ -2105,7 +2063,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 13.94,
+      "elapsed_sec": 13.9,
       "provenance_stats": {
         "kcert_certified_calls": 3,
         "kcert_fused_calls": 0,
@@ -2113,7 +2071,7 @@
         "nccl_fallback_calls": 0,
         "fallback_reasons": {},
         "ops_by_kind": {
-          "all_to_all_single": 3
+          "all_to_all": 3
         },
         "compiled_kernels": [
           {
@@ -2135,23 +2093,9 @@
               "compile",
               "alltoall_bytes",
               "2",
-              "131072",
-              "8",
-              "128"
-            ],
-            "entry_point": "kcert_alltoall_bytes",
-            "cubin_sha256": "4caa4b554a3e5a882f7578fcfbd359642347396f9333a515733a7b538e751223",
-            "sync_verified": true,
-            "sass_has_sys_ops": null
-          },
-          {
-            "kernel_args": [
-              "compile",
-              "alltoall_bytes",
-              "2",
-              "262144",
-              "8",
-              "128"
+              "16",
+              "16",
+              "256"
             ],
             "entry_point": "kcert_alltoall_bytes",
             "cubin_sha256": "4caa4b554a3e5a882f7578fcfbd359642347396f9333a515733a7b538e751223",
@@ -2160,9 +2104,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.8356249237060547,
+      "sol_ms": 1.8280551147460937,
+      "speedup": 0.457,
       "note": ""
     },
     {
@@ -2179,7 +2123,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 13.85,
+      "elapsed_sec": 14.95,
       "provenance_stats": {
         "kcert_certified_calls": 4,
         "kcert_fused_calls": 0,
@@ -2198,8 +2142,8 @@
               "2",
               "525824",
               "0",
-              "8",
-              "128"
+              "32",
+              "256"
             ],
             "entry_point": "kcert_broadcast_bytes",
             "cubin_sha256": "0ff1fc8d7e364e17583b04ae56edaeae8d2467ae8b26f707dc6f5ffeecf9af3e",
@@ -2209,25 +2153,22 @@
           {
             "kernel_args": [
               "compile",
-              "allreduce_typed",
+              "twoshot_allreduce_bf16",
               "2",
               "262912",
-              "8",
-              "128",
-              "bf16",
-              "sum",
-              "32768"
+              "32",
+              "256"
             ],
-            "entry_point": "kcert_allreduce_typed",
-            "cubin_sha256": "b7fb612998233b737a2ca87c0323a71c5c2274303cd4c45606f4abb6a225ec49",
+            "entry_point": "kcert_twoshot_allreduce_bf16",
+            "cubin_sha256": "88ed551ae9194314b73aecd106ad8ea103702d8f0a570cf5b5c3ace4fbe58709",
             "sync_verified": true,
             "sass_has_sys_ops": null
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 1.7836953735351562,
+      "sol_ms": 1.7522688293457032,
+      "speedup": 1.018,
       "note": ""
     },
     {
@@ -2245,7 +2186,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 13.39,
+      "elapsed_sec": 14.36,
       "provenance_stats": {
         "kcert_certified_calls": 3,
         "kcert_fused_calls": 0,
@@ -2265,8 +2206,8 @@
               "2",
               "525824",
               "0",
-              "8",
-              "128"
+              "32",
+              "256"
             ],
             "entry_point": "kcert_broadcast_bytes",
             "cubin_sha256": "0ff1fc8d7e364e17583b04ae56edaeae8d2467ae8b26f707dc6f5ffeecf9af3e",
@@ -2276,17 +2217,14 @@
           {
             "kernel_args": [
               "compile",
-              "allreduce_typed",
+              "twoshot_allreduce_bf16",
               "2",
               "262912",
-              "8",
-              "128",
-              "bf16",
-              "sum",
-              "32768"
+              "32",
+              "256"
             ],
-            "entry_point": "kcert_allreduce_typed",
-            "cubin_sha256": "b7fb612998233b737a2ca87c0323a71c5c2274303cd4c45606f4abb6a225ec49",
+            "entry_point": "kcert_twoshot_allreduce_bf16",
+            "cubin_sha256": "88ed551ae9194314b73aecd106ad8ea103702d8f0a570cf5b5c3ace4fbe58709",
             "sync_verified": true,
             "sass_has_sys_ops": null
           },
@@ -2296,8 +2234,8 @@
               "allgather_bytes",
               "2",
               "525824",
-              "8",
-              "128"
+              "32",
+              "256"
             ],
             "entry_point": "kcert_allgather_bytes",
             "cubin_sha256": "d9e2ef80aa5a90eaae208312d9a6fcc2ba56d9d62eca7f7a420d37443445a8e1",
@@ -2306,9 +2244,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 1.8657688903808594,
+      "sol_ms": 1.5219815063476563,
+      "speedup": 1.226,
       "note": ""
     },
     {
@@ -2326,7 +2264,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 13.85,
+      "elapsed_sec": 14.34,
       "provenance_stats": {
         "kcert_certified_calls": 3,
         "kcert_fused_calls": 0,
@@ -2346,8 +2284,8 @@
               "2",
               "525824",
               "0",
-              "8",
-              "128"
+              "32",
+              "256"
             ],
             "entry_point": "kcert_broadcast_bytes",
             "cubin_sha256": "0ff1fc8d7e364e17583b04ae56edaeae8d2467ae8b26f707dc6f5ffeecf9af3e",
@@ -2360,8 +2298,8 @@
               "reducescatter_typed",
               "2",
               "262912",
-              "8",
-              "128",
+              "32",
+              "256",
               "bf16",
               "sum",
               "32768"
@@ -2377,8 +2315,8 @@
               "allgather_bytes",
               "2",
               "525824",
-              "8",
-              "128"
+              "32",
+              "256"
             ],
             "entry_point": "kcert_allgather_bytes",
             "cubin_sha256": "d9e2ef80aa5a90eaae208312d9a6fcc2ba56d9d62eca7f7a420d37443445a8e1",
@@ -2387,9 +2325,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 1.8478591918945313,
+      "sol_ms": 1.517250518798828,
+      "speedup": 1.218,
       "note": ""
     },
     {
@@ -2405,7 +2343,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 13.35,
+      "elapsed_sec": 12.37,
       "provenance_stats": {
         "kcert_certified_calls": 1,
         "kcert_fused_calls": 0,
@@ -2432,9 +2370,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.309800968170166,
+      "sol_ms": 0.2667519950866699,
+      "speedup": 1.161,
       "note": ""
     },
     {
@@ -2450,7 +2388,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 13.6,
+      "elapsed_sec": 12.33,
       "provenance_stats": {
         "kcert_certified_calls": 1,
         "kcert_fused_calls": 0,
@@ -2464,25 +2402,22 @@
           {
             "kernel_args": [
               "compile",
-              "allreduce_typed",
+              "twoshot_allreduce",
               "2",
               "1048576",
-              "16",
-              "128",
-              "f32",
-              "sum",
-              "32768"
+              "64",
+              "256"
             ],
-            "entry_point": "kcert_allreduce_typed",
-            "cubin_sha256": "c66ba111ba7abbffb138adc21a92083ca8bd245f6ea923ad6e8c6aa016912f45",
+            "entry_point": "kcert_twoshot_allreduce_f32",
+            "cubin_sha256": "6382efe598275056700e22e0e57e5eb0efaa4ccbf1b0490cb3d9cd14b18b571d",
             "sync_verified": true,
             "sass_has_sys_ops": null
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.33404926300048826,
+      "sol_ms": 0.36691967010498044,
+      "speedup": 0.91,
       "note": ""
     },
     {
@@ -2498,7 +2433,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 13.05,
+      "elapsed_sec": 12.31,
       "provenance_stats": {
         "kcert_certified_calls": 1,
         "kcert_fused_calls": 0,
@@ -2515,8 +2450,8 @@
               "reducescatter_typed",
               "2",
               "65536",
-              "8",
-              "128",
+              "16",
+              "256",
               "bf16",
               "sum",
               "32768"
@@ -2528,9 +2463,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.24245248794555663,
+      "sol_ms": 0.27453439712524413,
+      "speedup": 0.883,
       "note": ""
     },
     {
@@ -2546,7 +2481,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 13.96,
+      "elapsed_sec": 12.82,
       "provenance_stats": {
         "kcert_certified_calls": 1,
         "kcert_fused_calls": 0,
@@ -2573,9 +2508,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.28045312881469725,
+      "sol_ms": 0.28825599670410157,
+      "speedup": 0.973,
       "note": ""
     },
     {
@@ -2592,7 +2527,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 12.84,
+      "elapsed_sec": 13.94,
       "provenance_stats": {
         "kcert_certified_calls": 2,
         "kcert_fused_calls": 0,
@@ -2610,8 +2545,8 @@
               "allgather_bytes",
               "2",
               "525824",
-              "8",
-              "128"
+              "32",
+              "256"
             ],
             "entry_point": "kcert_allgather_bytes",
             "cubin_sha256": "d9e2ef80aa5a90eaae208312d9a6fcc2ba56d9d62eca7f7a420d37443445a8e1",
@@ -2624,8 +2559,8 @@
               "reducescatter_typed",
               "2",
               "262912",
-              "8",
-              "128",
+              "32",
+              "256",
               "bf16",
               "sum",
               "32768"
@@ -2637,9 +2572,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 1.7747763061523438,
+      "sol_ms": 1.7110733032226562,
+      "speedup": 1.037,
       "note": ""
     },
     {
@@ -2650,13 +2585,13 @@
         "all_gather",
         "all_reduce"
       ],
-      "bucket": "passed_kcert_certified",
-      "all_ok": true,
-      "trial_result": "match",
-      "reference_returncode": 0,
-      "solution_returncode": 0,
-      "returncode": 0,
-      "elapsed_sec": 14.52,
+      "bucket": "kcert_timeout",
+      "all_ok": false,
+      "trial_result": "timeout",
+      "reference_returncode": null,
+      "solution_returncode": null,
+      "returncode": 124,
+      "elapsed_sec": 385.13,
       "provenance_stats": {
         "kcert_certified_calls": 3,
         "kcert_fused_calls": 0,
@@ -2674,8 +2609,8 @@
               "allgather_bytes",
               "2",
               "524288",
-              "8",
-              "128"
+              "32",
+              "256"
             ],
             "entry_point": "kcert_allgather_bytes",
             "cubin_sha256": "a77b5db29fc99fad2de682d1f399cc36e4730965ec56fc07591dcda8936a7d79",
@@ -2687,7 +2622,7 @@
       "ref_ms": null,
       "sol_ms": null,
       "speedup": null,
-      "note": ""
+      "note": "Interrupted; stopping torchrun..."
     },
     {
       "id": 49,
@@ -2703,7 +2638,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 13.49,
+      "elapsed_sec": 14.63,
       "provenance_stats": {
         "kcert_certified_calls": 3,
         "kcert_fused_calls": 0,
@@ -2748,9 +2683,9 @@
               "compile",
               "alltoall_bytes",
               "2",
-              "4194304",
               "16",
-              "128"
+              "64",
+              "256"
             ],
             "entry_point": "kcert_alltoall_bytes",
             "cubin_sha256": "4caa4b554a3e5a882f7578fcfbd359642347396f9333a515733a7b538e751223",
@@ -2759,9 +2694,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 1.4494720458984376,
+      "sol_ms": 1.854976043701172,
+      "speedup": 0.781,
       "note": ""
     },
     {
@@ -2778,7 +2713,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 13.31,
+      "elapsed_sec": 13.97,
       "provenance_stats": {
         "kcert_certified_calls": 3,
         "kcert_fused_calls": 0,
@@ -2823,23 +2758,9 @@
               "compile",
               "alltoall_bytes",
               "2",
-              "8388608",
               "16",
-              "128"
-            ],
-            "entry_point": "kcert_alltoall_bytes",
-            "cubin_sha256": "4caa4b554a3e5a882f7578fcfbd359642347396f9333a515733a7b538e751223",
-            "sync_verified": true,
-            "sass_has_sys_ops": null
-          },
-          {
-            "kernel_args": [
-              "compile",
-              "alltoall_bytes",
-              "2",
-              "4194304",
-              "16",
-              "128"
+              "64",
+              "256"
             ],
             "entry_point": "kcert_alltoall_bytes",
             "cubin_sha256": "4caa4b554a3e5a882f7578fcfbd359642347396f9333a515733a7b538e751223",
@@ -2848,9 +2769,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 1.5975935363769531,
+      "sol_ms": 1.8791014099121093,
+      "speedup": 0.85,
       "note": ""
     },
     {
@@ -2867,7 +2788,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 13.52,
+      "elapsed_sec": 14.61,
       "provenance_stats": {
         "kcert_certified_calls": 0,
         "kcert_fused_calls": 0,
@@ -2879,9 +2800,9 @@
         },
         "compiled_kernels": []
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 1.1155251312255858,
+      "sol_ms": 1.0264166259765626,
+      "speedup": 1.087,
       "note": ""
     },
     {
@@ -2897,7 +2818,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 12.77,
+      "elapsed_sec": 12.34,
       "provenance_stats": {
         "kcert_certified_calls": 1,
         "kcert_fused_calls": 0,
@@ -2927,9 +2848,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.35187713623046873,
+      "sol_ms": 0.3778559875488281,
+      "speedup": 0.931,
       "note": ""
     },
     {
@@ -2945,7 +2866,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 12.89,
+      "elapsed_sec": 11.82,
       "provenance_stats": {
         "kcert_certified_calls": 1,
         "kcert_fused_calls": 0,
@@ -2972,9 +2893,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.3850137710571289,
+      "sol_ms": 0.3439513778686523,
+      "speedup": 1.119,
       "note": ""
     },
     {
@@ -2990,7 +2911,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 14.02,
+      "elapsed_sec": 14.26,
       "provenance_stats": {
         "kcert_certified_calls": 1,
         "kcert_fused_calls": 0,
@@ -3006,9 +2927,9 @@
               "compile",
               "p2p_exchange_bytes",
               "2",
-              "262144",
-              "8",
-              "128"
+              "16",
+              "16",
+              "256"
             ],
             "entry_point": "kcert_p2p_exchange_bytes",
             "cubin_sha256": "54a0693884590479aa95e12a85be2b3da70792ad6c0f6695d61082562a7624aa",
@@ -3017,9 +2938,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.9317581176757812,
+      "sol_ms": 1.241907196044922,
+      "speedup": 0.75,
       "note": ""
     },
     {
@@ -3036,7 +2957,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 14.97,
+      "elapsed_sec": 15.23,
       "provenance_stats": {
         "kcert_certified_calls": 1,
         "kcert_fused_calls": 0,
@@ -3050,25 +2971,22 @@
           {
             "kernel_args": [
               "compile",
-              "allreduce_typed",
+              "twoshot_allreduce_bf16",
               "2",
               "131072",
-              "8",
-              "128",
-              "bf16",
-              "sum",
-              "32768"
+              "16",
+              "256"
             ],
-            "entry_point": "kcert_allreduce_typed",
-            "cubin_sha256": "9bdc40676fbb249c5cc43c110e50c387e67e5bd1cb4e75e126e5b98b2375b75f",
+            "entry_point": "kcert_twoshot_allreduce_bf16",
+            "cubin_sha256": "fde342875c7465fd478d9db2340b62cff0119d94079763273a297a93dd9f0b01",
             "sync_verified": true,
             "sass_has_sys_ops": null
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.6104268646240234,
+      "sol_ms": 0.593141746520996,
+      "speedup": 1.029,
       "note": ""
     },
     {
@@ -3084,7 +3002,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 15.19,
+      "elapsed_sec": 16.43,
       "provenance_stats": {
         "kcert_certified_calls": 1,
         "kcert_fused_calls": 0,
@@ -3100,9 +3018,9 @@
               "compile",
               "p2p_exchange_bytes",
               "2",
-              "262144",
-              "8",
-              "128"
+              "16",
+              "16",
+              "256"
             ],
             "entry_point": "kcert_p2p_exchange_bytes",
             "cubin_sha256": "54a0693884590479aa95e12a85be2b3da70792ad6c0f6695d61082562a7624aa",
@@ -3111,9 +3029,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.6830796813964843,
+      "sol_ms": 0.9704755401611328,
+      "speedup": 0.704,
       "note": ""
     },
     {
@@ -3130,7 +3048,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 14.01,
+      "elapsed_sec": 14.5,
       "provenance_stats": {
         "kcert_certified_calls": 3,
         "kcert_fused_calls": 0,
@@ -3144,25 +3062,22 @@
           {
             "kernel_args": [
               "compile",
-              "allreduce_typed",
+              "twoshot_allreduce_bf16",
               "2",
               "131072",
-              "8",
-              "128",
-              "bf16",
-              "sum",
-              "32768"
+              "16",
+              "256"
             ],
-            "entry_point": "kcert_allreduce_typed",
-            "cubin_sha256": "9bdc40676fbb249c5cc43c110e50c387e67e5bd1cb4e75e126e5b98b2375b75f",
+            "entry_point": "kcert_twoshot_allreduce_bf16",
+            "cubin_sha256": "fde342875c7465fd478d9db2340b62cff0119d94079763273a297a93dd9f0b01",
             "sync_verified": true,
             "sass_has_sys_ops": null
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.7343103790283203,
+      "sol_ms": 0.8190566253662109,
+      "speedup": 0.897,
       "note": ""
     },
     {
@@ -3178,7 +3093,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 13.95,
+      "elapsed_sec": 13.55,
       "provenance_stats": {
         "kcert_certified_calls": 1,
         "kcert_fused_calls": 0,
@@ -3194,9 +3109,9 @@
               "compile",
               "p2p_exchange_bytes",
               "2",
-              "1048576",
-              "8",
-              "128"
+              "16",
+              "32",
+              "256"
             ],
             "entry_point": "kcert_p2p_exchange_bytes",
             "cubin_sha256": "54a0693884590479aa95e12a85be2b3da70792ad6c0f6695d61082562a7624aa",
@@ -3205,9 +3120,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.49986560821533205,
+      "sol_ms": 0.7854080200195312,
+      "speedup": 0.636,
       "note": ""
     },
     {
@@ -3217,18 +3132,57 @@
       "intake_ops": [
         "all_to_all"
       ],
-      "bucket": "reference_failed_on_gpu",
-      "all_ok": false,
-      "trial_result": "timeout",
-      "reference_returncode": null,
-      "solution_returncode": null,
-      "returncode": 124,
-      "elapsed_sec": 115.06,
-      "provenance_stats": null,
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
-      "note": "Interrupted; stopping torchrun..."
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 14.35,
+      "provenance_stats": {
+        "kcert_certified_calls": 1,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_to_all": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "allgather_bytes",
+              "2",
+              "16",
+              "4",
+              "128"
+            ],
+            "entry_point": "kcert_allgather_bytes",
+            "cubin_sha256": "b0f2faa3715cb6a7af31d2e7a3ea5df0d4418460aaeea47967293c33571329ea",
+            "sync_verified": true,
+            "sass_has_sys_ops": null
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "alltoall_bytes",
+              "2",
+              "16",
+              "64",
+              "256"
+            ],
+            "entry_point": "kcert_alltoall_bytes",
+            "cubin_sha256": "4caa4b554a3e5a882f7578fcfbd359642347396f9333a515733a7b538e751223",
+            "sync_verified": true,
+            "sass_has_sys_ops": null
+          }
+        ]
+      },
+      "ref_ms": 1.05206787109375,
+      "sol_ms": 3.317811279296875,
+      "speedup": 0.317,
+      "note": ""
     },
     {
       "id": 60,
@@ -3238,18 +3192,86 @@
         "all_gather",
         "all_to_all"
       ],
-      "bucket": "reference_failed_on_gpu",
-      "all_ok": false,
-      "trial_result": "interrupted",
-      "reference_returncode": 1,
-      "solution_returncode": 130,
-      "returncode": 124,
-      "elapsed_sec": 121.01,
-      "provenance_stats": null,
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
-      "note": "[Rank 1/2] Backend=cuda GPU 1[Rank 0/2] Backend=cuda GPU 0"
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 18.63,
+      "provenance_stats": {
+        "kcert_certified_calls": 2,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_gather": 1,
+          "all_to_all": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "allgather_bytes",
+              "2",
+              "8388608",
+              "64",
+              "256"
+            ],
+            "entry_point": "kcert_allgather_bytes",
+            "cubin_sha256": "f83630c6215df9992eab7ad787bff114400373adeabc53a5544dc5fd7d2159c7",
+            "sync_verified": true,
+            "sass_has_sys_ops": null
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "allgather_bytes",
+              "2",
+              "6504448",
+              "64",
+              "256"
+            ],
+            "entry_point": "kcert_allgather_bytes",
+            "cubin_sha256": "148b8a69e119022b74ff7b3292fc9b3bbc38b0164635725de51ca1fbcecc07d6",
+            "sync_verified": true,
+            "sass_has_sys_ops": null
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "allgather_bytes",
+              "2",
+              "16",
+              "4",
+              "128"
+            ],
+            "entry_point": "kcert_allgather_bytes",
+            "cubin_sha256": "b0f2faa3715cb6a7af31d2e7a3ea5df0d4418460aaeea47967293c33571329ea",
+            "sync_verified": true,
+            "sass_has_sys_ops": null
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "alltoall_bytes",
+              "2",
+              "16",
+              "64",
+              "256"
+            ],
+            "entry_point": "kcert_alltoall_bytes",
+            "cubin_sha256": "4caa4b554a3e5a882f7578fcfbd359642347396f9333a515733a7b538e751223",
+            "sync_verified": true,
+            "sass_has_sys_ops": null
+          }
+        ]
+      },
+      "ref_ms": 3.1448574829101563,
+      "sol_ms": 6.913106079101563,
+      "speedup": 0.455,
+      "note": ""
     },
     {
       "id": 61,
@@ -3266,7 +3288,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 15.05,
+      "elapsed_sec": 19.47,
       "provenance_stats": {
         "kcert_certified_calls": 6,
         "kcert_fused_calls": 0,
@@ -3276,7 +3298,7 @@
         "ops_by_kind": {
           "all_gather_into_tensor": 1,
           "all_gather": 1,
-          "all_to_all_single": 4
+          "all_to_all": 4
         },
         "compiled_kernels": [
           {
@@ -3334,12 +3356,26 @@
             "cubin_sha256": "4caa4b554a3e5a882f7578fcfbd359642347396f9333a515733a7b538e751223",
             "sync_verified": true,
             "sass_has_sys_ops": null
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "alltoall_bytes",
+              "2",
+              "16",
+              "16",
+              "256"
+            ],
+            "entry_point": "kcert_alltoall_bytes",
+            "cubin_sha256": "4caa4b554a3e5a882f7578fcfbd359642347396f9333a515733a7b538e751223",
+            "sync_verified": true,
+            "sass_has_sys_ops": null
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 4.4241201782226565,
+      "sol_ms": 5.69169921875,
+      "speedup": 0.777,
       "note": ""
     },
     {
@@ -3356,7 +3392,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 33.39,
+      "elapsed_sec": 82.21,
       "provenance_stats": {
         "kcert_certified_calls": 2,
         "kcert_fused_calls": 0,
@@ -3364,7 +3400,7 @@
         "nccl_fallback_calls": 0,
         "fallback_reasons": {},
         "ops_by_kind": {
-          "all_to_all_single": 2
+          "all_to_all": 2
         },
         "compiled_kernels": [
           {
@@ -3387,8 +3423,8 @@
               "alltoall_bytes",
               "2",
               "16",
-              "16",
-              "128"
+              "64",
+              "256"
             ],
             "entry_point": "kcert_alltoall_bytes",
             "cubin_sha256": "4caa4b554a3e5a882f7578fcfbd359642347396f9333a515733a7b538e751223",
@@ -3397,9 +3433,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 55.700244140625,
+      "sol_ms": 57.723525390625,
+      "speedup": 0.965,
       "note": ""
     },
     {
@@ -3417,7 +3453,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 14.98,
+      "elapsed_sec": 16.43,
       "provenance_stats": {
         "kcert_certified_calls": 1,
         "kcert_fused_calls": 0,
@@ -3437,8 +3473,8 @@
               "allgather_bytes",
               "2",
               "131072",
-              "8",
-              "128"
+              "16",
+              "256"
             ],
             "entry_point": "kcert_allgather_bytes",
             "cubin_sha256": "63c63a827b0f1f6e35bb73854799cbd5ade06692a4c143018802e78f2e4776c4",
@@ -3447,9 +3483,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 2.5363763427734374,
+      "sol_ms": 2.5341952514648436,
+      "speedup": 1.001,
       "note": "fallbacks: all_gather_object:host_python_object=1, all_reduce:unsupported_dtype:torch.float64=1"
     },
     {
@@ -3465,7 +3501,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 19.31,
+      "elapsed_sec": 100.42,
       "provenance_stats": {
         "kcert_certified_calls": 14,
         "kcert_fused_calls": 0,
@@ -3503,12 +3539,26 @@
             "cubin_sha256": "b0f2faa3715cb6a7af31d2e7a3ea5df0d4418460aaeea47967293c33571329ea",
             "sync_verified": true,
             "sass_has_sys_ops": null
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "alltoall_bytes",
+              "2",
+              "16",
+              "16",
+              "256"
+            ],
+            "entry_point": "kcert_alltoall_bytes",
+            "cubin_sha256": "4caa4b554a3e5a882f7578fcfbd359642347396f9333a515733a7b538e751223",
+            "sync_verified": true,
+            "sass_has_sys_ops": null
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 71.5925927734375,
+      "sol_ms": 74.724677734375,
+      "speedup": 0.958,
       "note": ""
     },
     {
@@ -3525,7 +3575,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 13.34,
+      "elapsed_sec": 11.65,
       "provenance_stats": {
         "kcert_certified_calls": 1,
         "kcert_fused_calls": 0,
@@ -3533,7 +3583,7 @@
         "nccl_fallback_calls": 0,
         "fallback_reasons": {},
         "ops_by_kind": {
-          "all_to_all_single": 1
+          "all_to_all": 1
         },
         "compiled_kernels": [
           {
@@ -3556,8 +3606,8 @@
               "alltoall_bytes",
               "2",
               "16",
-              "8",
-              "128"
+              "16",
+              "256"
             ],
             "entry_point": "kcert_alltoall_bytes",
             "cubin_sha256": "4caa4b554a3e5a882f7578fcfbd359642347396f9333a515733a7b538e751223",
@@ -3566,9 +3616,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.1531289577484131,
+      "sol_ms": 0.5130854415893554,
+      "speedup": 0.298,
       "note": ""
     },
     {
@@ -3585,7 +3635,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 13.1,
+      "elapsed_sec": 12.42,
       "provenance_stats": {
         "kcert_certified_calls": 1,
         "kcert_fused_calls": 0,
@@ -3593,7 +3643,7 @@
         "nccl_fallback_calls": 0,
         "fallback_reasons": {},
         "ops_by_kind": {
-          "all_to_all_single": 1
+          "all_to_all": 1
         },
         "compiled_kernels": [
           {
@@ -3616,8 +3666,8 @@
               "alltoall_bytes",
               "2",
               "16",
-              "8",
-              "128"
+              "32",
+              "256"
             ],
             "entry_point": "kcert_alltoall_bytes",
             "cubin_sha256": "4caa4b554a3e5a882f7578fcfbd359642347396f9333a515733a7b538e751223",
@@ -3626,9 +3676,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.5267558288574219,
+      "sol_ms": 0.8561663818359375,
+      "speedup": 0.615,
       "note": ""
     },
     {
@@ -3644,7 +3694,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 12.92,
+      "elapsed_sec": 12.39,
       "provenance_stats": {
         "kcert_certified_calls": 3,
         "kcert_fused_calls": 0,
@@ -3689,8 +3739,8 @@
               "alltoall_bytes",
               "2",
               "16",
-              "8",
-              "128"
+              "32",
+              "256"
             ],
             "entry_point": "kcert_alltoall_bytes",
             "cubin_sha256": "4caa4b554a3e5a882f7578fcfbd359642347396f9333a515733a7b538e751223",
@@ -3699,9 +3749,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.6438604736328125,
+      "sol_ms": 1.0478591918945312,
+      "speedup": 0.614,
       "note": ""
     },
     {
@@ -3711,18 +3761,85 @@
       "intake_ops": [
         "all_to_all_single"
       ],
-      "bucket": "reference_failed_on_gpu",
-      "all_ok": false,
-      "trial_result": "no_artifacts",
-      "reference_returncode": 1,
-      "solution_returncode": 1,
-      "returncode": 1,
-      "elapsed_sec": 10.79,
-      "provenance_stats": null,
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
-      "note": "[Rank 1/2] Backend=cuda GPU 1[Rank 0/2] Backend=cuda GPU 0"
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 14.22,
+      "provenance_stats": {
+        "kcert_certified_calls": 3,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_to_all_single": 3
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "alltoall_bytes",
+              "2",
+              "16",
+              "4",
+              "128"
+            ],
+            "entry_point": "kcert_alltoall_bytes",
+            "cubin_sha256": "4caa4b554a3e5a882f7578fcfbd359642347396f9333a515733a7b538e751223",
+            "sync_verified": true,
+            "sass_has_sys_ops": null
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "allgather_bytes",
+              "2",
+              "16",
+              "4",
+              "128"
+            ],
+            "entry_point": "kcert_allgather_bytes",
+            "cubin_sha256": "b0f2faa3715cb6a7af31d2e7a3ea5df0d4418460aaeea47967293c33571329ea",
+            "sync_verified": true,
+            "sass_has_sys_ops": null
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "alltoall_bytes",
+              "2",
+              "16",
+              "16",
+              "256"
+            ],
+            "entry_point": "kcert_alltoall_bytes",
+            "cubin_sha256": "4caa4b554a3e5a882f7578fcfbd359642347396f9333a515733a7b538e751223",
+            "sync_verified": true,
+            "sass_has_sys_ops": null
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "alltoall_bytes",
+              "2",
+              "16",
+              "64",
+              "256"
+            ],
+            "entry_point": "kcert_alltoall_bytes",
+            "cubin_sha256": "4caa4b554a3e5a882f7578fcfbd359642347396f9333a515733a7b538e751223",
+            "sync_verified": true,
+            "sass_has_sys_ops": null
+          }
+        ]
+      },
+      "ref_ms": 0.813465576171875,
+      "sol_ms": 2.1712486267089846,
+      "speedup": 0.375,
+      "note": ""
     },
     {
       "id": 69,
@@ -3738,7 +3855,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 13.72,
+      "elapsed_sec": 14.06,
       "provenance_stats": {
         "kcert_certified_calls": 4,
         "kcert_fused_calls": 0,
@@ -3801,8 +3918,8 @@
               "alltoall_bytes",
               "2",
               "16",
-              "16",
-              "128"
+              "64",
+              "256"
             ],
             "entry_point": "kcert_alltoall_bytes",
             "cubin_sha256": "4caa4b554a3e5a882f7578fcfbd359642347396f9333a515733a7b538e751223",
@@ -3811,9 +3928,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 1.0018406677246094,
+      "sol_ms": 1.443819580078125,
+      "speedup": 0.694,
       "note": ""
     },
     {
@@ -3829,7 +3946,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 12.69,
+      "elapsed_sec": 13.3,
       "provenance_stats": {
         "kcert_certified_calls": 3,
         "kcert_fused_calls": 0,
@@ -3874,8 +3991,8 @@
               "alltoall_bytes",
               "2",
               "16",
-              "8",
-              "128"
+              "16",
+              "256"
             ],
             "entry_point": "kcert_alltoall_bytes",
             "cubin_sha256": "4caa4b554a3e5a882f7578fcfbd359642347396f9333a515733a7b538e751223",
@@ -3884,9 +4001,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.9285734558105468,
+      "sol_ms": 1.4116659545898438,
+      "speedup": 0.658,
       "note": ""
     },
     {
@@ -3902,7 +4019,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 13.43,
+      "elapsed_sec": 13.1,
       "provenance_stats": {
         "kcert_certified_calls": 1,
         "kcert_fused_calls": 0,
@@ -3929,9 +4046,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.36315135955810546,
+      "sol_ms": 0.636569595336914,
+      "speedup": 0.57,
       "note": ""
     },
     {
@@ -3947,7 +4064,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 12.92,
+      "elapsed_sec": 12.9,
       "provenance_stats": {
         "kcert_certified_calls": 4,
         "kcert_fused_calls": 0,
@@ -3964,8 +4081,8 @@
               "alltoall_bytes",
               "2",
               "16",
-              "16",
-              "128"
+              "64",
+              "256"
             ],
             "entry_point": "kcert_alltoall_bytes",
             "cubin_sha256": "4caa4b554a3e5a882f7578fcfbd359642347396f9333a515733a7b538e751223",
@@ -3974,9 +4091,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 1.3472665405273438,
+      "sol_ms": 1.3182464599609376,
+      "speedup": 1.022,
       "note": ""
     },
     {
@@ -3992,7 +4109,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 13.13,
+      "elapsed_sec": 12.33,
       "provenance_stats": {
         "kcert_certified_calls": 3,
         "kcert_fused_calls": 0,
@@ -4023,25 +4140,22 @@
           {
             "kernel_args": [
               "compile",
-              "allreduce_typed",
+              "twoshot_allreduce_bf16",
               "2",
               "8192",
               "4",
-              "128",
-              "bf16",
-              "sum",
-              "32768"
+              "128"
             ],
-            "entry_point": "kcert_allreduce_typed",
-            "cubin_sha256": "a47c54a194aba0f625cf082c8eeb116abce0473438d759a0b4df7e56e7c76f50",
+            "entry_point": "kcert_twoshot_allreduce_bf16",
+            "cubin_sha256": "aad8e3a22fd4400abf6b90c7106f9bd0eb07593b8a19662985a0b5bd76c3acfa",
             "sync_verified": true,
             "sass_has_sys_ops": null
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.5395046234130859,
+      "sol_ms": 0.5803007888793945,
+      "speedup": 0.93,
       "note": ""
     },
     {
@@ -4058,7 +4172,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 12.74,
+      "elapsed_sec": 32.41,
       "provenance_stats": {
         "kcert_certified_calls": 5,
         "kcert_fused_calls": 0,
@@ -4075,8 +4189,8 @@
               "allgather_bytes",
               "2",
               "524288",
-              "8",
-              "128"
+              "32",
+              "256"
             ],
             "entry_point": "kcert_allgather_bytes",
             "cubin_sha256": "a77b5db29fc99fad2de682d1f399cc36e4730965ec56fc07591dcda8936a7d79",
@@ -4099,9 +4213,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 17.201162109375,
+      "sol_ms": 17.004246826171876,
+      "speedup": 1.012,
       "note": ""
     },
     {
@@ -4117,7 +4231,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 13.08,
+      "elapsed_sec": 32.8,
       "provenance_stats": {
         "kcert_certified_calls": 6,
         "kcert_fused_calls": 0,
@@ -4134,8 +4248,22 @@
               "alltoall_bytes",
               "2",
               "16",
-              "8",
-              "128"
+              "16",
+              "256"
+            ],
+            "entry_point": "kcert_alltoall_bytes",
+            "cubin_sha256": "4caa4b554a3e5a882f7578fcfbd359642347396f9333a515733a7b538e751223",
+            "sync_verified": true,
+            "sass_has_sys_ops": null
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "alltoall_bytes",
+              "2",
+              "16",
+              "32",
+              "256"
             ],
             "entry_point": "kcert_alltoall_bytes",
             "cubin_sha256": "4caa4b554a3e5a882f7578fcfbd359642347396f9333a515733a7b538e751223",
@@ -4158,9 +4286,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 17.4571923828125,
+      "sol_ms": 17.01687255859375,
+      "speedup": 1.026,
       "note": ""
     },
     {
@@ -4176,7 +4304,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 14.54,
+      "elapsed_sec": 18.0,
       "provenance_stats": {
         "kcert_certified_calls": 9,
         "kcert_fused_calls": 0,
@@ -4190,42 +4318,36 @@
           {
             "kernel_args": [
               "compile",
-              "allreduce_typed",
+              "twoshot_allreduce_bf16",
               "2",
               "4194304",
-              "16",
-              "128",
-              "bf16",
-              "sum",
-              "32768"
+              "64",
+              "256"
             ],
-            "entry_point": "kcert_allreduce_typed",
-            "cubin_sha256": "054c69d14e1182f4533b43a43edd75df72eae2dde27e1ec51f6eae6ce26b1011",
+            "entry_point": "kcert_twoshot_allreduce_bf16",
+            "cubin_sha256": "08af52cd7f68cc455070a48112fae8bd33583efe17d4623f28b3600b8f66ff39",
             "sync_verified": true,
             "sass_has_sys_ops": null
           },
           {
             "kernel_args": [
               "compile",
-              "allreduce_typed",
+              "twoshot_allreduce_bf16",
               "2",
               "2097152",
-              "16",
-              "128",
-              "bf16",
-              "sum",
-              "32768"
+              "64",
+              "256"
             ],
-            "entry_point": "kcert_allreduce_typed",
-            "cubin_sha256": "c3023beade0a0c4e1903c39723b8cd9a1f1f475b9fea3baea8dd7b4b2cb7451c",
+            "entry_point": "kcert_twoshot_allreduce_bf16",
+            "cubin_sha256": "ddabdcaae5eecd37321c86c3ef113b52a593dd836bde1a748ebfbecf486ba5f1",
             "sync_verified": true,
             "sass_has_sys_ops": null
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 3.1552920532226563,
+      "sol_ms": 3.4325299072265625,
+      "speedup": 0.919,
       "note": ""
     },
     {
@@ -4235,18 +4357,57 @@
       "intake_ops": [
         "all_to_all_single"
       ],
-      "bucket": "reference_failed_on_gpu",
-      "all_ok": false,
-      "trial_result": "timeout",
-      "reference_returncode": null,
-      "solution_returncode": null,
-      "returncode": 124,
-      "elapsed_sec": 85.09,
-      "provenance_stats": null,
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
-      "note": "Interrupted; stopping torchrun..."
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 53.86,
+      "provenance_stats": {
+        "kcert_certified_calls": 7,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_to_all_single": 7
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "allgather_bytes",
+              "2",
+              "16",
+              "4",
+              "128"
+            ],
+            "entry_point": "kcert_allgather_bytes",
+            "cubin_sha256": "b0f2faa3715cb6a7af31d2e7a3ea5df0d4418460aaeea47967293c33571329ea",
+            "sync_verified": true,
+            "sass_has_sys_ops": null
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "alltoall_bytes",
+              "2",
+              "16",
+              "64",
+              "256"
+            ],
+            "entry_point": "kcert_alltoall_bytes",
+            "cubin_sha256": "4caa4b554a3e5a882f7578fcfbd359642347396f9333a515733a7b538e751223",
+            "sync_verified": true,
+            "sass_has_sys_ops": null
+          }
+        ]
+      },
+      "ref_ms": 28.083681640625,
+      "sol_ms": 39.887001953125,
+      "speedup": 0.704,
+      "note": ""
     },
     {
       "id": 78,
@@ -4256,18 +4417,59 @@
         "all_gather_object",
         "all_to_all_single"
       ],
-      "bucket": "reference_failed_on_gpu",
-      "all_ok": false,
-      "trial_result": "timeout",
-      "reference_returncode": null,
-      "solution_returncode": null,
-      "returncode": 124,
-      "elapsed_sec": 85.03,
-      "provenance_stats": null,
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
-      "note": "Interrupted; stopping torchrun..."
+      "bucket": "passed_kcert_mixed_fallback",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 116.67,
+      "provenance_stats": {
+        "kcert_certified_calls": 2,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 2,
+        "fallback_reasons": {
+          "all_gather_object:host_python_object": 2
+        },
+        "ops_by_kind": {
+          "all_to_all_single": 2
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "allgather_bytes",
+              "2",
+              "16",
+              "4",
+              "128"
+            ],
+            "entry_point": "kcert_allgather_bytes",
+            "cubin_sha256": "b0f2faa3715cb6a7af31d2e7a3ea5df0d4418460aaeea47967293c33571329ea",
+            "sync_verified": true,
+            "sass_has_sys_ops": null
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "alltoall_bytes",
+              "2",
+              "16",
+              "64",
+              "256"
+            ],
+            "entry_point": "kcert_alltoall_bytes",
+            "cubin_sha256": "4caa4b554a3e5a882f7578fcfbd359642347396f9333a515733a7b538e751223",
+            "sync_verified": true,
+            "sass_has_sys_ops": null
+          }
+        ]
+      },
+      "ref_ms": 86.34939453125,
+      "sol_ms": 86.553037109375,
+      "speedup": 0.998,
+      "note": "fallbacks: all_gather_object:host_python_object=2"
     },
     {
       "id": 79,
@@ -4283,7 +4485,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 15.39,
+      "elapsed_sec": 15.65,
       "provenance_stats": {
         "kcert_certified_calls": 8,
         "kcert_fused_calls": 0,
@@ -4317,8 +4519,8 @@
               "2",
               "24576",
               "0",
-              "4",
-              "128"
+              "16",
+              "256"
             ],
             "entry_point": "kcert_broadcast_bytes",
             "cubin_sha256": "298ffef800721777545ba596a0a89f77ffdbac50c9c8f8e9c56b23ce29ca34e3",
@@ -4332,8 +4534,8 @@
               "2",
               "12800",
               "0",
-              "4",
-              "128"
+              "16",
+              "256"
             ],
             "entry_point": "kcert_gather_bytes",
             "cubin_sha256": "89b475b05174eef7a5e7dd06dc94ea6462c5bae82efb0021c877ea86a946ee20",
@@ -4347,8 +4549,8 @@
               "2",
               "51200",
               "0",
-              "8",
-              "128"
+              "16",
+              "256"
             ],
             "entry_point": "kcert_gather_bytes",
             "cubin_sha256": "0faa8bac429e5036d872f478918e5b05bddf8a9d0152bc04f68ff666ad118f22",
@@ -4377,8 +4579,8 @@
               "2",
               "24576",
               "1",
-              "4",
-              "128"
+              "16",
+              "256"
             ],
             "entry_point": "kcert_broadcast_bytes",
             "cubin_sha256": "3d4d12c01395e98a497b04eb5198f6d022fd867ac69189b262aa9aa540f2de27",
@@ -4392,8 +4594,8 @@
               "2",
               "12800",
               "1",
-              "4",
-              "128"
+              "16",
+              "256"
             ],
             "entry_point": "kcert_gather_bytes",
             "cubin_sha256": "6c5c487b22d65e8bd93f0b3bfdd1b5c8e58ee7e16fe2b74961af2855829912c8",
@@ -4407,8 +4609,8 @@
               "2",
               "51200",
               "1",
-              "8",
-              "128"
+              "16",
+              "256"
             ],
             "entry_point": "kcert_gather_bytes",
             "cubin_sha256": "5407448e71aa9885cdc86aee8f8272ef5893fecc0c1038a40620c7e680a34fa5",
@@ -4417,9 +4619,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 1.1138150024414062,
+      "sol_ms": 1.088194580078125,
+      "speedup": 1.024,
       "note": ""
     },
     {
@@ -4435,7 +4637,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 14.04,
+      "elapsed_sec": 15.58,
       "provenance_stats": {
         "kcert_certified_calls": 5,
         "kcert_fused_calls": 0,
@@ -4466,25 +4668,22 @@
           {
             "kernel_args": [
               "compile",
-              "allreduce_typed",
+              "twoshot_allreduce",
               "2",
               "16384",
-              "4",
-              "128",
-              "f32",
-              "sum",
-              "32768"
+              "16",
+              "256"
             ],
-            "entry_point": "kcert_allreduce_typed",
-            "cubin_sha256": "4c100bc2daac5f0c54c8d279aed08f91193e8836638c0d55213a751f963119b0",
+            "entry_point": "kcert_twoshot_allreduce_f32",
+            "cubin_sha256": "2ce821ceb5878b81f23c04b666e90f6af63ba432b8b8a4f1557e0a42c2293b6b",
             "sync_verified": true,
             "sass_has_sys_ops": null
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 2.128414764404297,
+      "sol_ms": 2.1620428466796877,
+      "speedup": 0.984,
       "note": ""
     },
     {
@@ -4500,7 +4699,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 12.88,
+      "elapsed_sec": 13.43,
       "provenance_stats": {
         "kcert_certified_calls": 2,
         "kcert_fused_calls": 0,
@@ -4508,7 +4707,7 @@
         "nccl_fallback_calls": 0,
         "fallback_reasons": {},
         "ops_by_kind": {
-          "all_to_all_single": 2
+          "all_gather": 2
         },
         "compiled_kernels": [
           {
@@ -4531,8 +4730,8 @@
               "alltoall_bytes",
               "2",
               "16",
-              "8",
-              "128"
+              "32",
+              "256"
             ],
             "entry_point": "kcert_alltoall_bytes",
             "cubin_sha256": "4caa4b554a3e5a882f7578fcfbd359642347396f9333a515733a7b538e751223",
@@ -4555,9 +4754,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.6729625701904297,
+      "sol_ms": 1.4546124267578124,
+      "speedup": 0.463,
       "note": ""
     },
     {
@@ -4574,7 +4773,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 12.94,
+      "elapsed_sec": 12.61,
       "provenance_stats": {
         "kcert_certified_calls": 2,
         "kcert_fused_calls": 0,
@@ -4616,9 +4815,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 0.690882568359375,
+      "sol_ms": 0.6791680145263672,
+      "speedup": 1.017,
       "note": ""
     },
     {
@@ -4635,7 +4834,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 12.86,
+      "elapsed_sec": 14.7,
       "provenance_stats": {
         "kcert_certified_calls": 8,
         "kcert_fused_calls": 0,
@@ -4677,9 +4876,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 2.27810302734375,
+      "sol_ms": 2.9886770629882813,
+      "speedup": 0.762,
       "note": ""
     },
     {
@@ -4695,7 +4894,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 13.0,
+      "elapsed_sec": 15.15,
       "provenance_stats": {
         "kcert_certified_calls": 8,
         "kcert_fused_calls": 0,
@@ -4722,9 +4921,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 2.7035546875,
+      "sol_ms": 2.7336907958984376,
+      "speedup": 0.989,
       "note": ""
     },
     {
@@ -4741,7 +4940,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 12.88,
+      "elapsed_sec": 14.55,
       "provenance_stats": {
         "kcert_certified_calls": 9,
         "kcert_fused_calls": 0,
@@ -4811,9 +5010,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 2.060042266845703,
+      "sol_ms": 2.5634100341796877,
+      "speedup": 0.804,
       "note": ""
     },
     {
@@ -4829,7 +5028,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 13.66,
+      "elapsed_sec": 13.9,
       "provenance_stats": {
         "kcert_certified_calls": 6,
         "kcert_fused_calls": 0,
@@ -4860,25 +5059,22 @@
           {
             "kernel_args": [
               "compile",
-              "allreduce_typed",
+              "twoshot_allreduce",
               "2",
               "262144",
-              "8",
-              "128",
-              "f32",
-              "sum",
-              "32768"
+              "32",
+              "256"
             ],
-            "entry_point": "kcert_allreduce_typed",
-            "cubin_sha256": "466119b8d90c5dff1384050940a2480a42e63811d2999777d98f5d9c110379e4",
+            "entry_point": "kcert_twoshot_allreduce_f32",
+            "cubin_sha256": "0d7e93fe10ba28ff2b5a0bbb78ba475dea32664a716a5d5d0f86acc56bac719e",
             "sync_verified": true,
             "sass_has_sys_ops": null
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 1.1449651336669922,
+      "sol_ms": 1.0956902313232422,
+      "speedup": 1.045,
       "note": ""
     },
     {
@@ -4894,7 +5090,7 @@
       "reference_returncode": 0,
       "solution_returncode": 0,
       "returncode": 0,
-      "elapsed_sec": 13.61,
+      "elapsed_sec": 15.86,
       "provenance_stats": {
         "kcert_certified_calls": 1,
         "kcert_fused_calls": 0,
@@ -4911,8 +5107,8 @@
               "allgather_bytes",
               "2",
               "1310720",
-              "16",
-              "128"
+              "64",
+              "256"
             ],
             "entry_point": "kcert_allgather_bytes",
             "cubin_sha256": "0f1bc5064c291d584f0633ef5d4dd7999138d39f94da1351d97ea68dbb3ce19a",
@@ -4921,9 +5117,9 @@
           }
         ]
       },
-      "ref_ms": null,
-      "sol_ms": null,
-      "speedup": null,
+      "ref_ms": 2.7421490478515627,
+      "sol_ms": 2.7057049560546873,
+      "speedup": 1.013,
       "note": ""
     }
   ]

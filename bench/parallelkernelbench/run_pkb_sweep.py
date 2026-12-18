@@ -67,10 +67,25 @@ _spec.loader.exec_module(_ref_mod)
 _BACKEND = KCertDistributedBackend(
     disassemble=bool(os.environ.get("KCERT_PKB_DISASSEMBLE", "0") == "1"),
 )
+_PATCH_CM = None
 _PROVENANCE_WRITTEN = False
 
 
+def _ensure_patched() -> None:
+    global _PATCH_CM
+    if _PATCH_CM is None:
+        _PATCH_CM = _BACKEND.patch_torch_distributed()
+        _PATCH_CM.__enter__()
+
+
 def _cleanup_backend() -> None:
+    global _PATCH_CM
+    try:
+        if _PATCH_CM is not None:
+            _PATCH_CM.__exit__(None, None, None)
+            _PATCH_CM = None
+    except Exception:
+        pass
     try:
         _BACKEND.close(barrier=False)
     except Exception:
@@ -130,8 +145,8 @@ def solution(*args, **kwargs):
     if fused is not None:
         _dump_provenance_once()
         return fused
-    with _BACKEND.patch_torch_distributed():
-        out = _ref_mod.solution(*args, **kwargs)
+    _ensure_patched()
+    out = _ref_mod.solution(*args, **kwargs)
     _dump_provenance_once()
     return out
 '''
@@ -199,17 +214,17 @@ def _parse_eval_json(stdout: str) -> dict[str, Any] | None:
 
 
 def _extract_perf_ms(trial: dict[str, Any], key_prefix: str) -> float | None:
-    """Extract median/mean latency (ms) from PKB trial report if present."""
+    """Extract mean wall-clock latency (ms) from PKB trial report if present."""
     perf = trial.get(f"{key_prefix}_perf") or trial.get("perf", {}).get(key_prefix)
+    keys = ("wall_time_ms", "mean_ms", "median_ms", "avg_ms", "latency_ms", "time_ms")
     if isinstance(perf, dict):
-        for k in ("mean_ms", "median_ms", "avg_ms", "time_ms"):
+        for k in keys:
             if isinstance(perf.get(k), (int, float)):
                 return float(perf[k])
-        # Nested per-rank dicts (e.g., {"rank_0": {"mean_ms": ...}})
         vals: list[float] = []
         for v in perf.values():
             if isinstance(v, dict):
-                for k in ("mean_ms", "median_ms", "avg_ms", "time_ms"):
+                for k in keys:
                     if isinstance(v.get(k), (int, float)):
                         vals.append(float(v[k]))
                         break
@@ -222,17 +237,19 @@ def _read_downloaded_perf_ms(logs_dir: Path, stem: str, backend: str) -> float |
     bdir = logs_dir / f"problem_{stem}" / backend
     if not bdir.is_dir():
         return None
+    keys = ("wall_time_ms", "mean_ms", "median_ms", "avg_ms", "latency_ms", "time_ms")
     vals: list[float] = []
-    for pf in sorted(bdir.glob("rank_*_perf.json")):
+    for pf in sorted(bdir.rglob("rank_*_perf.json")):
         try:
             d = json.loads(pf.read_text(encoding="utf-8"))
-            for k in ("mean_ms", "median_ms", "avg_ms", "latency_ms", "time_ms"):
+            for k in keys:
                 if isinstance(d.get(k), (int, float)):
                     vals.append(float(d[k]))
                     break
         except Exception:
             continue
-    return (sum(vals) / len(vals)) if vals else None
+    # Match PKB's official wall_time_ms_max (slowest/bottleneck rank across GPUs)
+    return max(vals) if vals else None
 
 
 def _classify_outcome(
@@ -624,9 +641,14 @@ def main() -> int:
                 + int((prov_stats or {}).get("kcert_fused_calls", 0))
             )
             fb_calls = int((prov_stats or {}).get("nccl_fallback_calls", 0))
+            perf_str = (
+                f", ref={ref_ms:.3f}ms sol={sol_ms:.3f}ms ({speedup:.2f}x)"
+                if isinstance(ref_ms, (int, float)) and isinstance(sol_ms, (int, float)) and isinstance(speedup, (int, float))
+                else ""
+            )
             print(
                 f"[{idx:02d}/{len(targets):02d}] #{pid:02d} {stem:<42s} -> {bucket:<28s} "
-                f"(kcert={kc_calls}, fb={fb_calls}, {elapsed_s:.1f}s)"
+                f"(kcert={kc_calls}, fb={fb_calls}, {elapsed_s:.1f}s{perf_str})"
                 + (f"  | {note[:80]}" if note else ""),
                 flush=True,
             )

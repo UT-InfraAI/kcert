@@ -122,14 +122,13 @@ def _align_up(value: int, alignment: int) -> int:
 
 def _choose_grid(total_bytes: int, world_size: int) -> tuple[int, int]:
     """Choose cooperative (blocks, threads) staying safely within SM co-residency."""
-    threads = 128
-    if total_bytes <= 65536:
-        blocks = 4
-    elif total_bytes <= 1048576:
-        blocks = 8
-    else:
-        blocks = 16
-    return blocks, threads
+    if total_bytes <= 16384:
+        return 4, 128
+    if total_bytes <= 262144:
+        return 16, 256
+    if total_bytes <= 1048576:
+        return 32, 256
+    return 64, 256
 
 
 def _reduce_op_name(op: Any) -> str | None:
@@ -441,6 +440,7 @@ class _SymmetricStagingPool:
         self._banks: dict[int, _SymmetricBankPair] = {}
         self._stg_banks: dict[int, _StgOnlyBankPair] = {}
         self._local_scratch: dict[int, Any] = {}
+        self._eq_a2a_meta_cache: dict[int, tuple[Any, Any, Any]] = {}
         self._bank_seq: int = 0
         self._closed = False
 
@@ -680,9 +680,12 @@ class KCertDistributedBackend:
         self.disassemble = bool(disassemble)
         self.fp16_max_abs_sum = int(fp16_max_abs_sum)
         self._capabilities: frozenset[str] = probe_multigpu_core_subcommands(self.core_path)
-        self._pools: dict[int, _SymmetricStagingPool] = {}
+        self._pools: dict[tuple[int, ...], _SymmetricStagingPool] = {}
         self._compiled: dict[tuple[str, ...], _CompiledCollectiveArtifact] = {}
         self._loaded: dict[tuple[int, str], IpcLoadedKernel] = {}
+        self._prepared_launches: dict[tuple[int, str], Any] = {}
+        self._alloc_u8_cache: dict[int, Any] = {}
+        self._group_cache: dict[int, tuple[Any, int, int, tuple[int, ...]]] = {}
         self._stats = ProvenanceStats()
         self._active_patches: int = 0
         self._patch_lock = threading.RLock()
@@ -700,23 +703,57 @@ class KCertDistributedBackend:
 
     def close(self, *, barrier: bool = True) -> None:
         """Cleanly release all cached IPC pools and loaded cubins."""
+        self._prepared_launches.clear()
+        self._alloc_u8_cache.clear()
+        self._group_cache.clear()
         self._loaded.clear()
         for pool in list(self._pools.values()):
             pool.close(barrier=barrier)
         self._pools.clear()
 
+    def _alloc_u8_view(self, alloc: IpcSymmetricAllocation) -> Any:
+        key = id(alloc)
+        buf = self._alloc_u8_cache.get(key)
+        if buf is None:
+            buf = alloc.local_tensor(torch.uint8, (alloc.nbytes,))
+            self._alloc_u8_cache[key] = buf
+        return buf
+
     # ------------------------------------------------------------------
     # Group & pool resolution
     # ------------------------------------------------------------------
 
-    def _resolve_group(self, group: Any) -> tuple[Any, int, int, int]:
-        """Return ``(pg, group_rank, world_size, group_key)``."""
+    def _resolve_group(self, group: Any) -> tuple[Any, int, int, tuple[int, ...]]:
+        """Return ``(pg, group_rank, world_size, canonical_ranks_key)``.
+
+        Keying persistent IPC pools by the canonical global rank tuple (rather than
+        ``id(pg)``) lets programs that create transient ``dist.new_group(ranks)``
+        handles inside loops (e.g., PKB #48 ``48_fsdp_and_tp``) reuse the same
+        symmetric IPC pool across all iterations with zero IPC handle leaks.
+        """
+        if group is None:
+            cached = self._group_cache.get(0)
+            if cached is not None:
+                return cached
+        else:
+            cached = self._group_cache.get(id(group))
+            if cached is not None and cached[0] is group:
+                return cached
         if dist is None or not dist.is_initialized():
-            return group, 0, 1, 0
+            return group, 0, 1, (0,)
         pg = group if group is not None else dist.group.WORLD
         ws = int(dist.get_world_size(group=pg))
         rk = int(dist.get_rank(group=pg))
-        return pg, rk, ws, id(pg)
+        if pg is dist.group.WORLD:
+            rkey = tuple(range(ws))
+        else:
+            rkey = tuple(int(r) for r in dist.get_process_group_ranks(pg))
+        res = (pg, rk, ws, rkey)
+        if group is None:
+            self._group_cache[0] = res
+        elif len(self._group_cache) < 64:
+            self._group_cache[id(group)] = res
+        return res
 
     def _to_group_rank(self, group: Any, global_rank: int) -> int:
         if dist is None or not dist.is_initialized():
@@ -1007,13 +1044,42 @@ class KCertDistributedBackend:
     ) -> None:
         dev = pool.device_id
         stream = torch.cuda.current_stream(dev)
-        pool.ctx.launch(
-            loaded,
-            art.binding,
-            kernel_args,
-            stream=stream,
-            synchronize=False,
-        )
+        stream_ptr = int(stream.cuda_stream)
+        pkey = (dev, art.key)
+        prepared = self._prepared_launches.get(pkey)
+        if prepared is None or prepared._loaded is not loaded or loaded.unloaded:
+            prepared = pool.ctx.prepare_launch(
+                loaded,
+                art.binding,
+                kernel_args,
+                stream=stream,
+            )
+            self._prepared_launches[pkey] = prepared
+        else:
+            c_vals = prepared._packed_scalars
+            for idx, (_abi, val) in enumerate(kernel_args):
+                c_vals[idx].value = int(val)
+            prepared._stream_ptr = stream_ptr
+
+        cuda = prepared._cuda
+        if prepared._uses_grid_barrier and prepared._counter_ptr is not None:
+            res = cuda.cuMemsetD32Async(prepared._counter_ptr, 0, 1, stream_ptr)
+            if res != 0:
+                raise RuntimeError(f"kcert.distributed: cuMemsetD32Async failed (code={res})")
+        gx, gy, gz = prepared._grid_dim
+        bx, by, bz = prepared._block_dim
+        if prepared._needs_coresidency:
+            res = cuda.cuLaunchCooperativeKernel(
+                prepared._fn, gx, gy, gz, bx, by, bz, prepared._dynamic_smem, stream_ptr, prepared._packed_array
+            )
+            if res != 0:
+                raise RuntimeError(f"kcert.distributed: cuLaunchCooperativeKernel failed (code={res})")
+        else:
+            res = cuda.cuLaunchKernel(
+                prepared._fn, gx, gy, gz, bx, by, bz, prepared._dynamic_smem, stream_ptr, prepared._packed_array, None
+            )
+            if res != 0:
+                raise RuntimeError(f"kcert.distributed: cuLaunchKernel failed (code={res})")
         ep_mgr.commit_launch()
 
     def _wrap_async(self, async_op: bool, device_id: int, on_wait: Any = None) -> Any:
@@ -1094,7 +1160,7 @@ class KCertDistributedBackend:
                 ],
                 ep_mgr,
             )
-            out_view = stg.local_tensor(torch.uint8, (total_bytes,))
+            out_view = self._alloc_u8_view(stg)[:total_bytes]
             dst_u8[:total_bytes].copy_(out_view, non_blocking=True)
             return
 
@@ -1231,7 +1297,7 @@ class KCertDistributedBackend:
             )
             if max_bytes > 0 and dst_u8.numel() > 0:
                 recv_n = min(int(dst_u8.numel()), bucket)
-                out_view = stg.local_tensor(torch.uint8, (recv_n,))
+                out_view = self._alloc_u8_view(stg)[:recv_n]
                 dst_u8[:recv_n].copy_(out_view, non_blocking=True)
             return
 
@@ -1344,7 +1410,7 @@ class KCertDistributedBackend:
             ],
             ep_mgr,
         )
-        return out_alloc.local_tensor(dtype, (n_pad,))
+        return self._alloc_u8_view(out_alloc)[:pad_bytes].view(dtype)
 
     # ------------------------------------------------------------------
     # Public torch.distributed collective implementations
@@ -1377,6 +1443,26 @@ class KCertDistributedBackend:
         n_elems = int(tensor.numel())
         dev = int(tensor.device.index)
         pool = self._get_pool(pg, dev)
+
+        # Fast vectorized 128-bit path: already-certified twoshot_allreduce* for aligned SUM
+        if op_str == "sum" and tensor.dtype in (torch.float32, torch.bfloat16, torch.float16):
+            vec_elems = 4 if tensor.dtype == torch.float32 else 8
+            subcmd = (
+                "twoshot_allreduce"
+                if tensor.dtype == torch.float32
+                else ("twoshot_allreduce_bf16" if tensor.dtype == torch.bfloat16 else "twoshot_allreduce_f16")
+            )
+            if (
+                subcmd in self._capabilities
+                and n_elems >= 4096
+                and n_elems <= 4 * 1024 * 1024
+                and n_elems % (ws * vec_elems) == 0
+            ):
+                flat_in = tensor.contiguous().view(-1)
+                out_pad = self._exec_twoshot_allreduce_legacy(pool, pg, flat_in, n_elems, tensor.dtype)
+                tensor.copy_(out_pad[:n_elems].view(tensor.shape), non_blocking=True)
+                self._stats.record_certified("all_reduce")
+                return self._wrap_async(async_op, dev)
 
         # Prefer new unified allreduce_typed subcommand when available
         if "allreduce_typed" in self._capabilities:
@@ -1432,7 +1518,7 @@ class KCertDistributedBackend:
                 ],
                 ep_mgr,
             )
-            out_view = out_alloc.local_tensor(tensor.dtype, (n_elems,)).view(tensor.shape)
+            out_view = self._alloc_u8_view(out_alloc)[: n_elems * elem_size].view(tensor.dtype).view(tensor.shape)
             tensor.copy_(out_view, non_blocking=True)
             self._stats.record_certified("all_reduce")
             return self._wrap_async(async_op, dev)
@@ -1698,7 +1784,7 @@ class KCertDistributedBackend:
                 ],
                 ep_mgr,
             )
-            out_view = out_alloc.local_tensor(output.dtype, (out_elems,)).view(output.shape)
+            out_view = self._alloc_u8_view(out_alloc)[: out_elems * elem_size].view(output.dtype).view(output.shape)
             output.copy_(out_view, non_blocking=True)
             self._stats.record_certified("reduce_scatter_tensor")
             return self._wrap_async(async_op, dev)
@@ -1837,19 +1923,26 @@ class KCertDistributedBackend:
 
         if use_direct:
             # Direct zero-padding path!
-            in_cnt_t = torch.tensor(in_bytes_list, dtype=torch.int32, device=f"cuda:{dev}")
-            in_off_list: list[int] = []
-            acc = 0
-            for b in in_bytes_list:
-                in_off_list.append(acc)
-                acc += b
-            in_off_t = torch.tensor(in_off_list, dtype=torch.int32, device=f"cuda:{dev}")
-
             if input_split_sizes is None and output_split_sizes is None:
                 chunk_b = in_bytes_list[0]
-                dst_off_t = torch.full((ws,), rk * chunk_b, dtype=torch.int32, device=f"cuda:{dev}")
+                cached_meta = pool._eq_a2a_meta_cache.get(chunk_b)
+                if cached_meta is None:
+                    in_cnt_t = torch.tensor(in_bytes_list, dtype=torch.int32, device=f"cuda:{dev}")
+                    in_off_t = torch.tensor([p * chunk_b for p in range(ws)], dtype=torch.int32, device=f"cuda:{dev}")
+                    dst_off_t = torch.full((ws,), rk * chunk_b, dtype=torch.int32, device=f"cuda:{dev}")
+                    cached_meta = (in_cnt_t, in_off_t, dst_off_t)
+                    pool._eq_a2a_meta_cache[chunk_b] = cached_meta
+                else:
+                    in_cnt_t, in_off_t, dst_off_t = cached_meta
                 max_bytes = max(total_in_bytes, total_out_bytes, 16)
             else:
+                in_cnt_t = torch.tensor(in_bytes_list, dtype=torch.int32, device=f"cuda:{dev}")
+                in_off_list: list[int] = []
+                acc = 0
+                for b in in_bytes_list:
+                    in_off_list.append(acc)
+                    acc += b
+                in_off_t = torch.tensor(in_off_list, dtype=torch.int32, device=f"cuda:{dev}")
                 mat_u8 = torch.empty((ws * ws * 4,), dtype=torch.uint8, device=f"cuda:{dev}")
                 self._exec_allgather_bytes(
                     pool, pg, in_cnt_t.view(torch.uint8), mat_u8, ws * 4
@@ -2042,7 +2135,7 @@ class KCertDistributedBackend:
                 ep_mgr,
             )
             if rk != root:
-                out_view = stg.local_tensor(torch.uint8, (total_bytes,)).view(tensor.dtype).view(tensor.shape)
+                out_view = self._alloc_u8_view(stg)[:total_bytes].view(tensor.dtype).view(tensor.shape)
                 tensor.copy_(out_view, non_blocking=True)
             self._stats.record_certified("broadcast")
             return self._wrap_async(async_op, dev)
