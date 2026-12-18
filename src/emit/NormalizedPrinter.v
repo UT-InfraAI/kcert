@@ -283,9 +283,9 @@ Definition normalized_print_fp32_sqrt input result :=
 Definition normalized_print_plain_operation_with_names (ssa:nat->string) operation :=
   if Nat.eqb (primitive_region_count operation) 0 &&
     existsb (String.eqb (primitive_name operation))
-      ["gpu.block_id";"gpu.thread_id";"gpu.block_dim";"gpu.grid_dim";"arith.constant";"arith.addi";"arith.subi";"arith.muli";"arith.divui";"arith.remui";
+      ["gpu.block_id";"gpu.thread_id";"gpu.block_dim";"gpu.grid_dim";"arith.constant";"arith.addi";"arith.subi";"arith.muli";"arith.divsi";"arith.divui";"arith.remsi";"arith.remui";
        "arith.andi";"arith.ori";"arith.xori";"arith.shli";"arith.shrsi";"arith.shrui";"arith.cmpi";"arith.extsi";"arith.extui";
-       "arith.trunci";"arith.index_cast";"arith.index_castui";"arith.bitcast";"arith.sitofp";"arith.uitofp";"arith.extf";"arith.truncf";
+       "arith.trunci";"arith.index_cast";"arith.index_castui";"arith.bitcast";"arith.sitofp";"arith.uitofp";"arith.fptosi";"arith.fptoui";"arith.extf";"arith.truncf";
        "memref.load";"memref.store";"arith.addf";"arith.subf";"arith.mulf";"arith.divf";"math.fma";"arith.cmpf";"arith.select";"gpu.barrier";"gpu.return";"scf.yield"] then
     match normalized_print_types (primitive_operands operation),normalized_print_types (primitive_results operation),
       normalized_options (map normalized_print_attribute (primitive_attributes operation)) with
@@ -1672,9 +1672,9 @@ Qed.
 Definition normalized_readonly_primitiveb operation :=
   Nat.eqb (primitive_region_count operation) 0 &&
   existsb (String.eqb (primitive_name operation))
-    ["arith.constant";"arith.addi";"arith.subi";"arith.muli";"arith.divui";"arith.remui";
+    ["arith.constant";"arith.addi";"arith.subi";"arith.muli";"arith.divsi";"arith.divui";"arith.remsi";"arith.remui";
      "arith.andi";"arith.ori";"arith.xori";"arith.shli";"arith.shrsi";"arith.shrui";"arith.cmpi";"arith.extsi";"arith.extui";
-     "arith.trunci";"arith.index_cast";"arith.index_castui";"arith.bitcast";"arith.sitofp";"arith.uitofp";"arith.extf";"arith.truncf";
+     "arith.trunci";"arith.index_cast";"arith.index_castui";"arith.bitcast";"arith.sitofp";"arith.uitofp";"arith.fptosi";"arith.fptoui";"arith.extf";"arith.truncf";
      "memref.load";"arith.addf";"arith.subf";"arith.mulf";"arith.divf";"math.fma";"math.sqrt";"math.exp";"math.log";"math.log1p";"math.erf";
      "arith.cmpf";"arith.select";"gpu.thread_id";"gpu.block_id";"gpu.block_dim";"gpu.grid_dim"].
 Definition normalized_no_block_argumentsb region := match region with

@@ -31,7 +31,7 @@ Definition initialized_fma_context {target session bound policy} (initialized:co
 Definition fma_policy_profileb (policy:source_numerical_policy) :=
   match policy with SourceDotPolicy DotFP32Reassociated=>true | _=>false end.
 Theorem fma_policy_profileb_sound : forall policy,fma_policy_profileb policy=true -> policy=SourceDotPolicy DotFP32Reassociated.
-Proof. intros [|[| | |]|];cbn;intros H;try discriminate;reflexivity. Qed.
+Proof. intros [|[| | |]| |];cbn;intros H;try discriminate;reflexivity. Qed.
 Definition certify_fma_context_initialization target (session:source_session target) bound (premises:list value_premise) (name:string)
   : option {policy:bound_source_numerical_policy target (session_original _ session) (session_selector _ session)
       (session_schema _ session) (session_admission _ session) & compiled_fma_initialization target session bound policy}.

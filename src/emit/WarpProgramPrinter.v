@@ -4,6 +4,7 @@
     constants and one [nvvm.shfl.sync bfly] with mask -1 and clamp 31. *)
 From Stdlib Require Import Lists.List Strings.String ZArith.ZArith Bool.Bool Arith.PeanoNat.
 From Kcert.Spec.ir Require Import Scalar NormalizedTypes NormalizedStructured NormalizedDeclarations WarpProgram.
+From Kcert.Spec.target Require Import PtxReduxSync.
 From Kcert.Analyses.int4 Require Import NormalizedInt4Validation.
 From Kcert.Emit Require Import NormalizedPrinter.
 Import ListNotations.
@@ -38,5 +39,33 @@ Definition wp_print_module bits capabilities enabled flags prefix program : opti
     if normalized_distinct_naturalsb (normalized_macro_module_bases typed) && normalized_int4_module_checkedb Index64 typed then
       print_normalized_module_scoped_packets_using_function
         (normalized_print_function_with_renderer (fun _=>wp_body_text bits capabilities enabled program) flags prefix) typed
+    else None
+  | None=>None end else None.
+
+Definition wp_redux_op_text (op : redux_op) : string :=
+  match op with
+  | ReduxAdd    => "add"
+  | ReduxMinS32 => "min"
+  | ReduxMaxS32 => "max"
+  | ReduxMinU32 => "umin"
+  | ReduxMaxU32 => "umax"
+  end.
+Definition wp_redux_text (r : wp_redux) : string :=
+  let mask := "%kwx"++normalized_natural (wpr_result r)++"_mask" in
+  wp_line (mask++" = arith.constant -1 : i32")++
+  wp_line (normalized_ssa (wpr_result r)++" = nvvm.redux.sync "++wp_redux_op_text (wpr_op r)++" "++
+    normalized_ssa (wpr_word r)++", "++mask++" : i32 -> i32").
+Definition wrp_body_text bits capabilities enabled program : option string :=
+  match normalized_options (map (fun '(segment,r)=>
+      option_map (fun text=>text++wp_redux_text r) (wp_items_text bits capabilities enabled segment)) (wrp_segments program)),
+    wp_items_text bits capabilities enabled (wrp_tail program) with
+  | Some segments,Some tail=>Some (normalized_join "" segments++tail++wp_line "gpu.return")
+  | _,_=>None end.
+Definition wrp_print_module bits capabilities enabled flags prefix program : option string :=
+  if wrp_checkb program then match wrp_typing_module program with
+  | Some typed=>
+    if normalized_distinct_naturalsb (normalized_macro_module_bases typed) && normalized_int4_module_checkedb Index64 typed then
+      print_normalized_module_scoped_packets_using_function
+        (normalized_print_function_with_renderer (fun _=>wrp_body_text bits capabilities enabled program) flags prefix) typed
     else None
   | None=>None end else None.

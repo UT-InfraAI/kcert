@@ -1,0 +1,19 @@
+{
+  "schema": "kcert.wave1c_gh200_emitted_cubin/v1",
+  "device": {
+    "name": "NVIDIA GH200 120GB",
+    "compute_capability": "9.0",
+    "arch": "sm_90a"
+  },
+  "shape": [128, 64, 48],
+  "ref_abs_sum": 29366.50,
+  "all_passed": true,
+  "variants": [
+    {"variant": "fp16-ss", "grid": [8, 1, 1], "block": [128, 1, 1], "cluster": [1, 1, 1], "dynamic_smem_bytes": 16384, "elements_checked": 8192, "max_err": 0.0, "rms_err": 0.0, "mismatches": 0, "nonfinite": 0, "passed": true},
+    {"variant": "fp16-rs", "grid": [8, 1, 1], "block": [128, 1, 1], "cluster": [1, 1, 1], "dynamic_smem_bytes": 16384, "elements_checked": 8192, "max_err": 0.0, "rms_err": 0.0, "mismatches": 0, "nonfinite": 0, "passed": true},
+    {"variant": "fp16-rs-f16acc", "grid": [8, 1, 1], "block": [128, 1, 1], "cluster": [1, 1, 1], "dynamic_smem_bytes": 16384, "elements_checked": 8192, "max_err": 0.0, "rms_err": 0.0, "mismatches": 0, "nonfinite": 0, "passed": true},
+    {"variant": "pingpong-stmatrix", "grid": [4, 1, 1], "block": [384, 1, 1], "cluster": [1, 1, 1], "dynamic_smem_bytes": 49152, "elements_checked": 8192, "max_err": 0.0, "rms_err": 0.0, "mismatches": 0, "nonfinite": 0, "passed": true},
+    {"variant": "multicast-2x2", "grid": [4, 2, 1], "block": [128, 1, 1], "cluster": [2, 2, 1], "dynamic_smem_bytes": 24576, "elements_checked": 8192, "max_err": 0.0, "rms_err": 0.0, "mismatches": 0, "nonfinite": 0, "passed": true},
+    {"variant": "multicast-4x2", "grid": [4, 2, 1], "block": [128, 1, 1], "cluster": [4, 2, 1], "dynamic_smem_bytes": 24576, "elements_checked": 8192, "max_err": 0.0, "rms_err": 0.0, "mismatches": 0, "nonfinite": 0, "passed": true}
+  ]
+}

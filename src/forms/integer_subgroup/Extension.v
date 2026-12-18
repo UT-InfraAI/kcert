@@ -11,7 +11,9 @@ Import ListNotations.
 Open Scope string_scope.
 Open Scope Z_scope.
 Definition subgroup_requestb parameters:=match parameter_sites parameters,parameter_integers parameters,parameter_strings parameters with
- |[],[width],[]=>Z.eqb width 32|_,_,_=>false end.
+ |[],[width],[]=>Z.eqb width 32
+ |[],[width],[mode]=>Z.eqb width 32 && String.eqb mode "redux"
+ |_,_,_=>false end.
 Definition subgroup_caller_gate signature schema plan:=
  native_argument_noaliasb signature schema 3&&
  match native_index_upper Index64 signature schema 4 with

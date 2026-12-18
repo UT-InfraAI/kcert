@@ -1,0 +1,59 @@
+{
+  "schema": "kcert.track-a-packed-alu-hints-litmus/v1",
+  "device": {
+    "name": "NVIDIA GH200 120GB",
+    "compute_capability": "9.0",
+    "sm_count": 132,
+    "cuda_driver_version": 13040,
+    "cuda_runtime_version": 12050,
+    "target_arch": "sm_90a"
+  },
+  "packed_alu_vs_scalar": {
+    "special_combinations_per_op": 8000,
+    "random_pairs_per_op": 65536,
+    "packed_trials_per_op": 73536,
+    "lane_evaluations_per_op": 147072,
+    "cross_lane_sweep_checks_per_op": 131072,
+    "results": [
+      {"packed_op": "add.rn.f16x2", "scalar_op": "add.rn.f16", "mismatches": 0, "cross_lane_sweep_mismatches": 0, "pass": true},
+      {"packed_op": "sub.rn.f16x2", "scalar_op": "sub.rn.f16", "mismatches": 0, "cross_lane_sweep_mismatches": 0, "pass": true},
+      {"packed_op": "mul.rn.f16x2", "scalar_op": "mul.rn.f16", "mismatches": 0, "cross_lane_sweep_mismatches": 0, "pass": true},
+      {"packed_op": "fma.rn.f16x2", "scalar_op": "fma.rn.f16", "mismatches": 0, "cross_lane_sweep_mismatches": 0, "pass": true},
+      {"packed_op": "max.f16x2", "scalar_op": "max.f16", "mismatches": 0, "cross_lane_sweep_mismatches": 0, "pass": true},
+      {"packed_op": "min.f16x2", "scalar_op": "min.f16", "mismatches": 0, "cross_lane_sweep_mismatches": 0, "pass": true},
+      {"packed_op": "tanh.approx.f16x2", "scalar_op": "tanh.approx.f16", "mismatches": 0, "cross_lane_sweep_mismatches": 0, "pass": true},
+      {"packed_op": "add.rn.bf16x2", "scalar_op": "add.rn.bf16", "mismatches": 0, "cross_lane_sweep_mismatches": 0, "pass": true},
+      {"packed_op": "sub.rn.bf16x2", "scalar_op": "sub.rn.bf16", "mismatches": 0, "cross_lane_sweep_mismatches": 0, "pass": true},
+      {"packed_op": "mul.rn.bf16x2", "scalar_op": "mul.rn.bf16", "mismatches": 0, "cross_lane_sweep_mismatches": 0, "pass": true},
+      {"packed_op": "fma.rn.bf16x2", "scalar_op": "fma.rn.bf16", "mismatches": 0, "cross_lane_sweep_mismatches": 0, "pass": true},
+      {"packed_op": "max.bf16x2", "scalar_op": "max.bf16", "mismatches": 0, "cross_lane_sweep_mismatches": 0, "pass": true},
+      {"packed_op": "min.bf16x2", "scalar_op": "min.bf16", "mismatches": 0, "cross_lane_sweep_mismatches": 0, "pass": true},
+      {"packed_op": "tanh.approx.bf16x2", "scalar_op": "tanh.approx.bf16", "mismatches": 0, "cross_lane_sweep_mismatches": 0, "pass": true}
+    ]
+  },
+  "cache_hints_erasure": {
+    "words_per_mode": 262144,
+    "bytes_per_mode": 1048576,
+    "results": [
+      {"mode": "plain_ld_global_u32", "mismatches_vs_plain": 0, "src_mutations": 0, "pass": true},
+      {"mode": "ld.global.L2::64B.u32", "mismatches_vs_plain": 0, "src_mutations": 0, "pass": true},
+      {"mode": "ld.global.L2::128B.u32", "mismatches_vs_plain": 0, "src_mutations": 0, "pass": true},
+      {"mode": "ld.global.L2::256B.u32", "mismatches_vs_plain": 0, "src_mutations": 0, "pass": true},
+      {"mode": "prefetch.global.L1 + ld.global.u32", "mismatches_vs_plain": 0, "src_mutations": 0, "pass": true},
+      {"mode": "prefetch.global.L2 + ld.global.u32", "mismatches_vs_plain": 0, "src_mutations": 0, "pass": true},
+      {"mode": "createpolicy.L2::evict_first + ld.global.L2::cache_hint.u32", "mismatches_vs_plain": 0, "src_mutations": 0, "pass": true},
+      {"mode": "createpolicy.L2::evict_last + ld.global.L2::cache_hint.L2::128B.u32", "mismatches_vs_plain": 0, "src_mutations": 0, "pass": true},
+      {"mode": "createpolicy.L2::evict_normal + ld.global.L2::cache_hint.u32", "mismatches_vs_plain": 0, "src_mutations": 0, "pass": true},
+      {"mode": "createpolicy.L2::evict_unchanged + ld.global.L2::cache_hint.L2::256B.u32", "mismatches_vs_plain": 0, "src_mutations": 0, "pass": true},
+      {"mode": "cp.async.ca.shared.global.L2::128B (16B)", "mismatches_vs_plain": 0, "src_mutations": 0, "pass": true},
+      {"mode": "cp.async.cg.shared.global.L2::256B (16B)", "mismatches_vs_plain": 0, "src_mutations": 0, "pass": true}
+    ]
+  },
+  "negative_controls": {
+    "lane_swap_corruption_bf16x2_add": {
+      "trials": 65536,
+      "mismatches_detected": 65536,
+      "expected_failure_observed": true
+    }
+  }
+}

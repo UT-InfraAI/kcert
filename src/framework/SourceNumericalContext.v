@@ -33,12 +33,13 @@ Definition source_context_meaning relations original input slot context : Prop :
   (forall path flag,recipe_lookup path (recipe_context_guards context)=Some flag ->
     context_guard_fact relations original input slot path flag).
 Definition source_context_policy_supportedb policy := match policy with
-  | SourceExactPolicy | SourceDotPolicy _=>true | SourceMmaDotPolicy=>false end.
+  | SourceExactPolicy | SourceDotPolicy _=>true
+  | SourceMmaDotPolicy | SourceH100MmaDotPolicy=>false end.
 Definition source_context_limit_recipe policy descriptor := match policy with
   | SourceExactPolicy=>RecipeZero
   | SourceDotPolicy profile=>RecipeGuarded (context_descriptor_finite_path descriptor)
       (RecipeRoundedDot profile (context_descriptor_dot_path descriptor)) RecipeZero
-  | SourceMmaDotPolicy=>RecipeZero end.
+  | SourceMmaDotPolicy | SourceH100MmaDotPolicy=>RecipeZero end.
 Definition source_context_policy_readyb policy descriptor context := match policy with
   | SourceExactPolicy=>true
   | SourceDotPolicy _=>match recipe_lookup (context_descriptor_finite_path descriptor) (recipe_context_guards context) with
@@ -46,7 +47,7 @@ Definition source_context_policy_readyb policy descriptor context := match polic
       | Some true=>match recipe_lookup (context_descriptor_dot_path descriptor) (recipe_context_dots context) with
           | Some (_,norm)=>0<=?norm | None=>false end
       | None=>false end
-  | SourceMmaDotPolicy=>false end.
+  | SourceMmaDotPolicy | SourceH100MmaDotPolicy=>false end.
 Definition source_context_policy_meaning relations original policy descriptor input slot budget : Prop := match policy with
   | SourceExactPolicy=>budget=0
   | SourceDotPolicy profile=>exists flag,
@@ -56,7 +57,7 @@ Definition source_context_policy_meaning relations original policy descriptor in
       | true=>exists count norm,
           context_dot_fact relations original input slot (context_descriptor_dot_path descriptor) count norm /\
           0<=norm /\ budget=profile_output_budget profile count norm end
-  | SourceMmaDotPolicy=>False end.
+  | SourceMmaDotPolicy | SourceH100MmaDotPolicy=>False end.
 
 Theorem source_context_ready_limit : forall relations original policy descriptor input slot context,
   source_context_meaning relations original input slot context ->
@@ -64,7 +65,7 @@ Theorem source_context_ready_limit : forall relations original policy descriptor
   exists budget,evaluate_numerical_recipe (source_context_limit_recipe policy descriptor) context=Some budget /\
     source_context_policy_meaning relations original policy descriptor input slot budget.
 Proof.
-  intros relations original [|profile|] descriptor input slot context [Output [Dots Guards]] Ready.
+  intros relations original [|profile| |] descriptor input slot context [Output [Dots Guards]] Ready.
   - exists 0;split;reflexivity.
   - cbn [source_context_policy_readyb] in Ready.
     destruct (recipe_lookup (context_descriptor_finite_path descriptor) (recipe_context_guards context)) as [flag|] eqn:Guard;[|discriminate].
@@ -77,6 +78,7 @@ Proof.
     + exists 0;split.
       * cbn [source_context_limit_recipe evaluate_numerical_recipe];rewrite Guard;reflexivity.
       * cbn [source_context_policy_meaning];exists false;split;[apply Guards;exact Guard|reflexivity].
+  - discriminate.
   - discriminate.
 Qed.
 
@@ -131,6 +133,14 @@ Proof. intros;eapply evaluated_numerical_recipe_nonnegative;eassumption. Qed.
 Theorem source_context_rejects_mma : forall target session policy relations
   (context:source_numerical_context target session policy relations),
   bound_numerical_policy _ _ _ _ _ policy<>SourceMmaDotPolicy.
+Proof.
+  intros target session policy relations context Equal.
+  pose proof (source_context_policy_supported context) as Supported.
+  rewrite Equal in Supported;discriminate.
+Qed.
+Theorem source_context_rejects_h100_mma : forall target session policy relations
+  (context:source_numerical_context target session policy relations),
+  bound_numerical_policy _ _ _ _ _ policy<>SourceH100MmaDotPolicy.
 Proof.
   intros target session policy relations context Equal.
   pose proof (source_context_policy_supported context) as Supported.

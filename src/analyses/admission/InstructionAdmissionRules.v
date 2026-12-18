@@ -4,7 +4,7 @@
 From Stdlib Require Import Lists.List Strings.String.
 From Kcert.Spec.ir Require Import Scalar ScalarOps ExecutionOutcome RuntimeBinding StructuredIR SequenceAdmission.
 From Kcert.Spec.machine Require Import ByteMemory MemoryTotality LaunchContext.
-From Kcert.Analyses Require Import admission.IndexBranchRange admission.ScalarShiftAdmission admission.IntegerToFloatAdmission admission.FloatingFormatAdmission admission.IntegerRangeAdmission affine.UnsignedIntegerRanges.
+From Kcert.Analyses Require Import admission.IndexBranchRange admission.ScalarShiftAdmission admission.ConstantDivRemAdmission admission.IntegerToFloatAdmission admission.FloatingFormatAdmission admission.IntegerRangeAdmission affine.UnsignedIntegerRanges.
 Import ListNotations.
 
 Record admission_rule := {
@@ -54,6 +54,10 @@ Definition constant_shift_admission_rule : admission_rule :=
   {|admission_rule_name:="integer.constant-shift";admission_rule_version:=1;
     admission_rule_capability:="Integer shifts with a source-derived constant amount below the bit width";
     admission_rule_check:=check_constant_shift_instruction;admission_rule_sound:=constant_shift_instruction_total|}.
+Definition constant_divrem_admission_rule : admission_rule :=
+  {|admission_rule_name:="integer.constant-divrem";admission_rule_version:=1;
+    admission_rule_capability:="Signed and unsigned integer division and remainder with a checked nonzero non-overflow constant divisor";
+    admission_rule_check:=check_constant_divrem_instruction;admission_rule_sound:=constant_divrem_instruction_total|}.
 Definition integer_to_float_admission_rule : admission_rule :=
   {|admission_rule_name:="integer.to-float";admission_rule_version:=1;
     admission_rule_capability:="Signed and unsigned integer-to-floating conversion from defined typed operands";
@@ -83,7 +87,7 @@ Definition index_branch_admission_rule : admission_rule :=
     admission_rule_capability:="Nonwrapping index subtraction and interval bounds for a selected index";
     admission_rule_check:=check_index_branch_instruction;admission_rule_sound:=index_branch_instruction_total|}.
 Definition common_instruction_rules :=
-  [index_branch_admission_rule;constant_shift_admission_rule;bounded_shift_admission_rule;integer_range_admission_rule;
+  [index_branch_admission_rule;constant_shift_admission_rule;constant_divrem_admission_rule;bounded_shift_admission_rule;integer_range_admission_rule;
    unsigned_integer_binary_admission_rule;unsigned_index_widen_admission_rule;
    integer_to_float_admission_rule;floating_format_admission_rule;primitive_admission_rule].
 Fixpoint check_instruction_rules (rules:list admission_rule) iw facts instruction : option admission_facts :=

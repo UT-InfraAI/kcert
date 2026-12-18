@@ -1,0 +1,14 @@
+{
+  "schema": "kcert.track-d-gh200-litmus/v1",
+  "device": {
+    "name": "NVIDIA GH200 120GB",
+    "compute_capability": "9.0",
+    "sm_count": 132,
+    "concurrent_managed_access": 1,
+    "direct_managed_mem_access_from_host": 1,
+    "pageable_memory_access": 1
+  },
+  "dmma_m8n8k4_f64": {"k": 16, "mismatches": 0, "neg_ctrl_mismatches": 63},
+  "ats_sys_pingpong": {"ats_supported": true, "rounds": 4096, "cpu_stale_reads": 0, "gpu_stale_reads": 0},
+  "passed": true
+}

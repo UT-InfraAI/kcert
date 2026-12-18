@@ -8,13 +8,9 @@ From Stdlib Require Import ZArith.ZArith.
     No printer selects the Hopper families yet. The MMA numerical policies
     bind under the H100 scalar floating-point profile only.
 
-    One A100 capability is not declared: [capability_f16_mma_m16n8k16]. The
-    instruction exists on sm_90a, but the capability only gates the FP16 MMA
-    policy [a100-mma-fp16/v1], whose output budget
-    (spec/problem/MmaNumericalProfiles.v) is stated with the A100 FP16
-    envelope only. Declaring it would bind an A100 budget on H100, so the
-    conservative value is chosen until that budget takes profile
-    parameters.
+    [capability_f16_mma_m16n8k16] is declared on [sm_90a], backed by the
+    profile-parameterized 19-allowance H100 FP16 MMA budget
+    ([h100_mma_complete_output_budget] in [spec/problem/MmaNumericalProfiles.v]).
 
     The native per-block opt-in budget (#599) is [max_smem_per_block], the
     227 KB per thread block of the Hopper tuning guide, section 1.4.2.4, as
@@ -30,7 +26,7 @@ Definition h100_architecture : string := "sm_90a".
 Definition h100_scalar_fp_profile : string := "h100-core-scalar-fp/v1".
 Definition h100_target_capabilities : target_capabilities :=
   {|capability_architecture:=h100_architecture;capability_dp4a:=true;capability_readonly_cache:=true;
-    capability_ordered_shared_tree:=true;capability_tf32_mma_m16n8k8:=true;capability_f16_mma_m16n8k16:=false;
+    capability_ordered_shared_tree:=true;capability_tf32_mma_m16n8k8:=true;capability_f16_mma_m16n8k16:=true;
     capability_bf16_mma_m16n8k16:=false;capability_bf16_wgmma:=true;capability_fp8_wgmma:=true;
     capability_stmatrix:=true;capability_redux_sync:=true;capability_fp16_wgmma:=true;
     capability_mma_policy_profiles:=[h100_scalar_fp_profile];capability_wgmma:=true;capability_tma_bulk_tensor:=true;
@@ -55,8 +51,8 @@ Proof. reflexivity. Qed.
 Theorem h100_redux_sync_selected : forall architecture,
   capability_selectedb capability_redux_sync h100_target_capabilities architecture=String.eqb architecture "sm_90a".
 Proof. reflexivity. Qed.
-Theorem h100_f16_mma_not_declared : forall architecture,
-  capability_selectedb capability_f16_mma_m16n8k16 h100_target_capabilities architecture=false.
+Theorem h100_f16_mma_selected : forall architecture,
+  capability_selectedb capability_f16_mma_m16n8k16 h100_target_capabilities architecture=String.eqb architecture "sm_90a".
 Proof. reflexivity. Qed.
 Theorem h100_mma_policy_profile : forall profile,
   mma_policy_profileb h100_target_capabilities profile=String.eqb profile "h100-core-scalar-fp/v1".

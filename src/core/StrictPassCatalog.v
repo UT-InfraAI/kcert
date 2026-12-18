@@ -65,7 +65,7 @@ From Kcert.Forms.tf32_row_conv_epilogue Require Import Extension.
 From Kcert.Forms.tf32_row_conv_interleave Require Import Extension.
 From Kcert.Forms.ordered_conv_tail Require Import Extension.
 From Kcert.Forms.loop_map_group_pipeline Require Import GroupPipelineClosed.
-From Kcert.Core Require Import OwnedUnrollRule OwnedOperandRule OwnedScheduleRule OwnedHalf2Rule OwnedInt4PairRule OwnedRawInt4Rule OwnedFp16VectorLoadRule OwnedTernaryDotRule OwnedConstantLookupRule OwnedPackedDot4Rule OwnedOrderedSharedTreeRule OwnedReadonlyCacheRule.
+From Kcert.Core Require Import OwnedUnrollRule OwnedOperandRule OwnedScheduleRule OwnedHalf2Rule OwnedInt4PairRule OwnedRawInt4Rule OwnedFp16VectorLoadRule OwnedTernaryDotRule OwnedConstantLookupRule OwnedPackedDot4Rule OwnedOrderedSharedTreeRule OwnedReadonlyCacheRule CacheHintEmission.
 Import ListNotations.
 Open Scope string_scope.
 
@@ -150,7 +150,9 @@ Definition kdsl_strict_base_passes:list kdsl_pass:=[
   exact_pass "contraction.tf32_row_conv_epilogue" tf32_row_conv_epilogue_extension None;
   exact_pass "contraction.tf32_row_conv_interleave" tf32_row_conv_interleave_extension None;
   exact_pass "contraction.ordered_fp32_conv_tail" ordered_conv_tail_extension None;
-  exact_pass "conv.depthwise_nhwc" depthwise_nhwc_extension None].
+  exact_pass "conv.depthwise_nhwc" depthwise_nhwc_extension None;
+  exact_pass "memory.cache_hint" cache_hint_extension
+    (Some(fun _ _ _ _ context=>owned_cache_hint_rule context))].
 
 (** A transform sequence composes passes of the base list in one step. *)
 Definition source_extension_base_registry target selector schema:=exact_pass_extensions kdsl_strict_base_passes target selector schema.

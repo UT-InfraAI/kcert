@@ -28,7 +28,7 @@ session.lower(
 )
 ```
 
-Lowers a three-pass row softmax or log-softmax, or a two-pass logsumexp, to one warp-shuffle `native_launch` kernel under `fp32-online-softmax/v1`. One extracted function, `online_softmax_kernel` ([OnlineSoftmaxKernel.v](../../src/numerics/registry/OnlineSoftmaxKernel.v)), makes the whole decision: it validates the tree, decodes the stage bodies and matches them against the accepted formulas, checks scratch liveness and the launch, and prints the kernel.
+Lowers a three-pass row softmax or log-softmax, or a two-pass logsumexp, to one warp-shuffle `native_launch` kernel under `fp32-online-softmax/v1`. One extracted function, `online_softmax_kernel` (`src/numerics/registry/OnlineSoftmaxKernel.v`), makes the whole decision: it validates the tree, decodes the stage bodies and matches them against the accepted formulas, checks scratch liveness and the launch, and prints the kernel.
 
 **Parameters**
 - **`stages`** (`Sequence[str]`): contiguous unlowered stages in `@pipeline` order.

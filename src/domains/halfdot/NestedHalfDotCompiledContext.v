@@ -107,7 +107,7 @@ Theorem compiled_nested_context_ready:forall target source selector schema bound
  source_context_policy_supportedb policy=true->
  source_context_policy_readyb policy(nested_source_context_descriptor site)(compiled_nested_context_of target source selector schema bound checked site input slot)=true.
 Proof.
- intros target source selector schema bound checked site input slot[|profile|]Supported;[reflexivity| |discriminate].
+ intros target source selector schema bound checked site input slot[|profile| |]Supported;[reflexivity| |discriminate|discriminate].
  unfold compiled_nested_context_of.
  destruct(observe_admitted_nested_source target source selector schema bound checked site input)as[observations|reason| |reason|reason];
    try apply project_original_half_dot_policy_ready.

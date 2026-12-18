@@ -131,6 +131,15 @@ def _map_pass_params(pass_name: str, params: dict[str, Any]) -> tuple[list[int],
             ints.append(int(remaining.pop("k_unroll")))
         if "variant" in remaining:
             strs.append(str(remaining.pop("variant")))
+    elif pass_name == "memory.cache_hint":
+        hints = remaining.pop("hints", None)
+        if hints is None:
+            raise Rejected(
+                "memory.cache_hint requires hints= or strings= parameter",
+                code="invalid_params",
+                diagnostic={"code": "invalid_params", "detail": "Missing hints"},
+            )
+        strs = [str(x) for x in hints] if isinstance(hints, (list, tuple)) else [str(hints)]
     elif pass_name.startswith("contraction."):
         tile = remaining.pop("tile", None)
         if tile is not None:
@@ -483,8 +492,28 @@ class Session:
         self._compiler_sha256 = cached_file_sha256(self._executable)
         self._pins_sha256 = cached_file_sha256(self._pins)
 
-        program_ir, norm_receipt = parse_program_mlir(mlir, pins_path=self._pins)
-        norm_contract = normalize_program_contract(contract, program_ir["public_params"])
+        raw_contract = load_json_or_dict(contract)
+        scalar_bounds: dict[int, tuple[int, int]] = {}
+        seen_scalars: set[int] = set()
+        for entry in raw_contract.get("scalars", []) if isinstance(raw_contract, dict) else []:
+            if isinstance(entry, dict) and {"argument", "lower", "upper"} <= entry.keys():
+                try:
+                    arg_i = int(entry["argument"])
+                    lo_i = int(entry["lower"])
+                    hi_i = int(entry["upper"])
+                except (TypeError, ValueError):
+                    continue
+                if arg_i in seen_scalars:
+                    scalar_bounds.pop(arg_i, None)
+                else:
+                    seen_scalars.add(arg_i)
+                    if lo_i <= hi_i:
+                        scalar_bounds[arg_i] = (lo_i, hi_i)
+
+        program_ir, norm_receipt = parse_program_mlir(
+            mlir, pins_path=self._pins, scalar_bounds=scalar_bounds
+        )
+        norm_contract = normalize_program_contract(raw_contract, program_ir["public_params"])
         prog_witness = load_json_or_dict(witness) if witness is not None else None
 
         self._initial_program = copy.deepcopy(program_ir)
@@ -2103,6 +2132,18 @@ class Session:
             },
         )
 
+    def emit_proved(self, emitter: str, **params: Any):
+        """Emit a proved kernel on this session's target profile via the extracted core."""
+        from kcert.emitters import emit_proved as _emit_proved
+
+        return _emit_proved(
+            emitter,
+            target=self._target,
+            executable=self._executable,
+            timeout=self._request_timeout,
+            **params,
+        )
+
     # ------------------------------------------------------------------
     # Read-Only Views
     # ------------------------------------------------------------------
@@ -2129,6 +2170,10 @@ class Session:
     @property
     def generation(self) -> int:
         return self._generation
+
+    @property
+    def normalization_receipt(self) -> dict[str, Any]:
+        return copy.deepcopy(self._norm_receipt)
 
     def mlir(self, stage: str | None = None) -> str:
         stage_emissions: dict[str, str] = {}

@@ -46,7 +46,7 @@ Qed.
 Definition original_parallel_fp16_policyb policy:=match policy with SourceDotPolicy DotFP16=>true|_=>false end.
 Theorem original_parallel_fp16_policyb_sound:forall policy,
  original_parallel_fp16_policyb policy=true->policy=SourceDotPolicy DotFP16.
-Proof. intros[|[]|];discriminate||reflexivity. Qed.
+Proof. intros[|[]| |];discriminate||reflexivity. Qed.
 Section FixedProposal.
 Context{target:baseline_target}{session:source_session target}{bound:nat}
  (initialized:compiled_halfdot_initialization target session bound)

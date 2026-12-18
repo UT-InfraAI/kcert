@@ -3,7 +3,7 @@
     add a rule to the registry. Diagnostics identify a zero-based source path. *)
 From Stdlib Require Import Lists.List Strings.String NArith.NArith ZArith.ZArith.
 From Kcert.Spec.ir Require Import Scalar StructuredIR SequenceAdmission.
-From Kcert.Analyses Require Import admission.ProgramAdmission admission.LoopAdmission admission.AdmissionCertificate execution.LoopComposition admission.ValueRegionAdmission admission.MappedLoopAdmission admission.DynamicValueRegionAdmission admission.ConditionalAdmission.
+From Kcert.Analyses Require Import admission.ProgramAdmission admission.LoopAdmission admission.AdmissionCertificate execution.LoopComposition admission.ValueRegionAdmission admission.MappedLoopAdmission admission.DynamicValueRegionAdmission admission.ConditionalAdmission admission.FloatGuardedRegionAdmission.
 Import ListNotations.
 Open Scope string_scope.
 Close Scope Z_scope.
@@ -156,7 +156,16 @@ Proof.
   - exact (AdmissionAccepted (empty_value_region_admission iw expected facts region checked)).
   - exact (AdmissionRejected failure).
 Defined.
-Definition source_admission_extensions := [typed_serial_admission_extension;bounded_serial_admission_extension].
+Definition float_guarded_serial_admission_extension : admission_extension.
+Proof.
+  refine {|admission_extension_name:="region.float-guarded-serial";admission_extension_version:=1;
+    admission_extension_capability:="Sequences, bounded loops, and typed conditionals with range-checked float-to-integer conversions"|}.
+  intros iw expected facts region.
+  destruct (certify_fg_value_region default_admission_rules iw expected facts [] [] region) as [checked|].
+  - exact (AdmissionAccepted (fg_empty_region_admission iw expected facts region checked)).
+  - exact (reject_admission [] 0 "float-guarded-region-rejected").
+Defined.
+Definition source_admission_extensions := [typed_serial_admission_extension;float_guarded_serial_admission_extension;bounded_serial_admission_extension].
 Fixpoint certify_region_extensions extensions iw expected facts region :
   admission_result (region_admission iw expected facts region) :=
   match extensions with

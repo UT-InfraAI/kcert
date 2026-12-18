@@ -197,6 +197,14 @@ Certified subgraph lowerings replace a contiguous slice of 1–8 verified serial
 | [`cta.stable_row`](../passes/subgraph.cta.stable_row.md) | `h100@v0` | Numerically stable CTA row softmax / log-softmax |
 | [`reduction.cta_row_reduce`](../passes/subgraph.reduction.cta_row_reduce.md) | `a100@v0`, `h100@v0` | Wide-row reductions, norms, and elementwise+reduction chains (1–8 contiguous stages) |
 
+## Memory, cache hints, and proved emitters
+
+| Pass / API | Targets | What it does |
+| --- | --- | --- |
+| [`memory.cache_hint`](../passes/memory.cache_hint.md) | `a100@v0`, `h100@v0` | Attach proved L1/L2 eviction and cache hints (`L1::evict_*`, `L2::*`) to global loads and `cp.async` without changing semantics |
+| `kcert.hopper.emit_hopper_wgmma` | `h100@v0` | Direct proved `sm_90a` emitters for `fp16-ss`, `fp16-rs`, `fp16-rs-f16acc`, 3-WG `pingpong-stmatrix`, and `multicast-2x2`/`4x2`/`4x4` |
+| `kcert.emitters` / `Session.emit_proved` | `a100@v0`, `h100@v0` | Direct proved emitters for cache-hinted loads/`cp.async`, A100 scalar approx, packed `f16x2`/`bf16x2` ALU, `S >= 2` `cp.async` rings, warp vote/compaction, INT8 `mma`/`wgmma`, INT4 `mma`, 2:4 sparse `mma.sp`, FP64 DMMA, atomics/TMA-reduce, 2–16 CTA cluster DSMEM, and DRF-RA scoped sync |
+
 ## Combine passes
 
 - Make each proposal from the current candidate immediately before you apply it.

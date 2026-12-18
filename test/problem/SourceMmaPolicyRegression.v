@@ -3,9 +3,10 @@
     checked independently. Tests over checked sources need no new admission. *)
 From Stdlib Require Import Strings.String Bool.Bool.
 From Stdlib Require Import Lists.List.
-From Kcert.Spec.target Require Import Capabilities Baseline.
+From Kcert.Spec.target Require Import Capabilities Baseline MmaNumerics.
 From Kcert.Spec.profiles.a100_v0 Require Import Capabilities Baseline.
-From Kcert.Spec.problem Require Import NumericalProfiles.
+From Kcert.Spec.profiles.h100_v0 Require Import Capabilities Baseline MmaNumerics.
+From Kcert.Spec.problem Require Import NumericalProfiles MmaNumericalProfiles.
 From Kcert.Framework Require Import SourceNumericalPolicy.
 Open Scope string_scope.
 
@@ -77,6 +78,7 @@ Example mma_policy_target_guard_requires_profile_and_architecture : forall targe
   selection_architecture (selected_identity target)="sm_80".
 Proof.
   intros target Capabilities Checked;unfold source_mma_policy_targetb in Checked.
+  apply Bool.andb_true_iff in Checked as [Checked _].
   rewrite (a100_target_mma_policy_profile _ Capabilities),
     (a100_target_capability_gate _ capability_f16_mma_m16n8k16 Capabilities ltac:(do 4 right;left;reflexivity)) in Checked.
   apply Bool.andb_true_iff in Checked as [Profile Architecture].
@@ -88,6 +90,7 @@ Example mma_policy_target_guard_declared : forall target,
   selection_architecture (selected_identity target)=capability_architecture (target_capabilities_of target).
 Proof.
   intros target Checked;unfold source_mma_policy_targetb in Checked.
+  apply Bool.andb_true_iff in Checked as [Checked _].
   apply Bool.andb_true_iff in Checked as [Profile Capable].
   apply mma_policy_profileb_spec in Profile;apply target_capableb_spec in Capable;tauto.
 Qed.
@@ -183,3 +186,59 @@ Print Assumptions exact_policy_support_unchanged.
 Print Assumptions mma_policy_rejected_target_cannot_bind.
 Print Assumptions mma_policy_missing_scope_cannot_bind.
 Print Assumptions bound_mma_policy_is_source_and_target_checked.
+
+(** ** H100 FP16 MMA policy ([h100-mma-fp16/v1]) *)
+Definition h100_mma_policy_test_target := h100_floating_default_target "h100-mma-policy-test-device".
+
+Example h100_mma_policy_canonical_decode : forall target,
+  decode_source_numerical_policy target "h100-mma-fp16/v1"=Some SourceH100MmaDotPolicy.
+Proof.
+  intros;unfold decode_source_numerical_policy,source_exact_policy_name.
+  destruct (String.eqb (selection_fragment (selected_identity target)) "gpu-core-scalar-fp/v1");reflexivity.
+Qed.
+Example h100_mma_policy_canonical_name : forall target,
+  source_numerical_policy_name target SourceH100MmaDotPolicy="h100-mma-fp16/v1".
+Proof. reflexivity. Qed.
+Example h100_mma_policy_target_gating :
+  source_h100_mma_policy_targetb h100_mma_policy_test_target=true /\
+  source_h100_mma_policy_targetb mma_policy_test_target=false /\
+  source_h100_mma_policy_targetb (h100_default_target "h100-mma-policy-test-device")=false /\
+  source_h100_mma_policy_targetb (a100_default_target "mma-policy-test-device")=false /\
+  source_mma_policy_targetb h100_mma_policy_test_target=false /\
+  source_mma_policy_targetb mma_policy_test_target=true.
+Proof. repeat split;reflexivity. Qed.
+Example h100_mma_policy_19_allowance_budget : forall count norm,
+  source_mma_policy_complete_output_budget SourceH100MmaDotPolicy count norm=
+    Some (h100_mma_complete_output_budget count norm) /\
+  mma_half_rounding_allowances h100_mma_half_envelope_parameters=19%nat.
+Proof. exact source_h100_mma_policy_budget_is_19_allowance. Qed.
+Example h100_mma_policy_rejected_on_a100_cannot_bind : forall source selector schema initial,
+  bind_source_numerical_policy mma_policy_test_target source selector schema initial "h100-mma-fp16/v1"=None.
+Proof.
+  intros source selector schema initial;unfold bind_source_numerical_policy.
+  rewrite h100_mma_policy_canonical_decode.
+  destruct (Bool.bool_dec (source_numerical_policy_check mma_policy_test_target source selector schema initial SourceH100MmaDotPolicy) true)
+    as [Checked|Unchecked];[|reflexivity].
+  exfalso;pose proof (unsupported_source_h100_mma_target_rejected mma_policy_test_target source selector schema initial eq_refl).
+  congruence.
+Qed.
+Example bound_h100_mma_policy_is_source_and_target_checked : forall target source selector schema initial bound,
+  bind_source_numerical_policy target source selector schema initial "h100-mma-fp16/v1"=Some bound ->
+  bound_numerical_policy _ _ _ _ _ bound=SourceH100MmaDotPolicy /\
+  source_h100_mma_policy_targetb target=true /\
+  exists plan,source_policy_output_plan target source selector schema initial=Some plan.
+Proof.
+  intros target source selector schema initial bound Bound.
+  pose proof (bound_source_policy_decoded _ _ _ _ _ _ _ Bound) as Decoded.
+  rewrite h100_mma_policy_canonical_decode in Decoded;inversion Decoded as [Policy].
+  split;[reflexivity|].
+  apply source_h100_mma_policy_has_output_scope.
+  rewrite Policy;exact (bound_source_policy_supported _ _ _ _ _ _ _ Bound).
+Qed.
+
+Print Assumptions h100_mma_policy_canonical_decode.
+Print Assumptions h100_mma_policy_canonical_name.
+Print Assumptions h100_mma_policy_target_gating.
+Print Assumptions h100_mma_policy_19_allowance_budget.
+Print Assumptions h100_mma_policy_rejected_on_a100_cannot_bind.
+Print Assumptions bound_h100_mma_policy_is_source_and_target_checked.
