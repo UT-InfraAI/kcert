@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 from kcert.diagnostics import Rejected
 from kcert.recipe import BUILD_RECEIPT_SCHEMA, BUILD_RECEIPT_SCHEMA_VERSION
 from runtime.backend.mlir_nvvm import source_cooperative_launch, source_dynamic_shared_memory, validate_launch
+from runtime.backend.neuron_nki import compile_nki_source
 
 if TYPE_CHECKING:
     from kcert.session import Session
@@ -210,15 +211,18 @@ def build_session(
     mb_tag = "default" if min_blocks_per_sm is None else str(int(min_blocks_per_sm))
     with inspection_context():
         for st in stage_infos:
+            raw_st = stage_by_id.get(st.id, {})
+            is_nki = raw_st.get("backend") == "neuron-nki"
+            artifact_ext = str(raw_st.get("artifact_ext", ".nki.py")) if is_nki else ".mlir"
             key_digest = hashlib.sha256(
                 (
                     f"{session.compiler_sha256}:{session.pins_sha256}:"
                     f"{session._device}:{st.stage_identity}:{argument_metadata}:{mb_tag}"
                 ).encode("utf-8")
             ).hexdigest()[:24]
-            cache_key = f"{st.stage_identity}_{key_digest}.mlir"
+            cache_key = f"{st.stage_identity}_{key_digest}{artifact_ext}"
             cached_file = (cache_path / cache_key) if cache_path is not None else None
-            stage_out = out_path / f"{st.id}.mlir"
+            stage_out = out_path / f"{st.id}{artifact_ext}"
 
             cached = None if cached_file is None else _read_cached_emission(cached_file)
             if cached is not None:
@@ -232,7 +236,7 @@ def build_session(
                     argument_metadata=argument_metadata,
                     min_blocks_per_sm=min_blocks_per_sm,
                 )
-                mlir_bytes = answer["emission"].encode("ascii")
+                mlir_bytes = answer["emission"].encode("utf-8" if is_nki else "ascii")
                 labels = {"emission_assurance": answer["emission_assurance"],
                           "stage0_assurance": answer.get("stage0_assurance")}
                 if cached_file is not None:
@@ -241,7 +245,6 @@ def build_session(
                 from_cache = False
 
             _atomic_write_bytes(stage_out, mlir_bytes)
-            raw_st = stage_by_id.get(st.id, {})
             ws_st = ws_by_id.get(st.id, {})
             ws_desc = ws_st.get("description", {}) if isinstance(ws_st, dict) else {}
             sym_ast = session._program.get("symbols", {}).get(st.symbol)
@@ -252,7 +255,7 @@ def build_session(
                 and sym_ast.get("kernel_symbol")
                 else st.symbol
             )
-            entry_symbol = _emitted_entry_symbol(mlir_bytes, fallback_symbol)
+            entry_symbol = str(raw_st.get("symbol", st.symbol)) if is_nki else _emitted_entry_symbol(mlir_bytes, fallback_symbol)
             rec: dict[str, Any] = {
                 "id": st.id,
                 "symbol": entry_symbol,
@@ -285,7 +288,17 @@ def build_session(
             execution = ws_desc.get("numerical_evidence", {}).get("execution", {})
             if "operand_domain" in execution:
                 rec["native_value_precondition"] = execution["operand_domain"]
-            if st.launch is not None:
+            if is_nki:
+                nki_text = mlir_bytes.decode("utf-8")
+                compile_receipt = compile_nki_source(nki_text, profile=session.target, out_dir=out_path)
+                rec["backend"] = "neuron-nki"
+                rec["artifact_ext"] = artifact_ext
+                rec["nki_source"] = nki_text
+                rec["nki_sha256"] = compile_receipt["source_sha256"]
+                rec["validation"] = compile_receipt["validation"]
+                rec["compile_status"] = compile_receipt["status"]
+                rec["neuron_compile"] = compile_receipt
+            elif st.launch is not None:
                 rec["launch"]["dynamic_smem"] = resolve_launch_shared_memory(
                     rec["launch"], mlir_bytes, session.target, native=raw_st.get("kind") == "native_launch")
             if raw_st.get("kind") == "native_launch":

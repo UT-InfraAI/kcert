@@ -1992,3 +1992,31 @@ def format_program_mlir(
 
     lines.append("}")
     return "\n".join(lines) + "\n"
+
+
+def parse_extended_program_mlir(
+    source: bytes | str,
+    *,
+    pins_path: Path = PINS,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Parse real MLIR text into an ExtendedSourceIR descriptor + normalization receipt.
+
+    Uses the pinned `mlir-opt --mlir-print-op-generic --mlir-print-local-scope`
+    and `kcert._mlir_parser.extract_extended_descriptor`.
+    """
+    from kcert._mlir_parser import ConversionError, extract_extended_descriptor
+
+    raw = source.encode("utf-8") if isinstance(source, str) else bytes(source)
+    canonical, receipt = _run_mlir_opt(raw, pins_path=pins_path)
+    try:
+        descriptor = extract_extended_descriptor(canonical.decode("ascii"))
+    except (ConversionError, UnicodeDecodeError) as exc:
+        msg = str(exc)
+        code = "missing_variant_bound" if "missing_variant_bound" in msg else "extended_parse_rejected"
+        raise Rejected(msg, code=code, diagnostic={"code": code, "detail": msg}) from exc
+    receipt["extended_family"] = descriptor["family"]
+    receipt["descriptor_sha256"] = sha256_bytes(
+        json.dumps(descriptor, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    )
+    return descriptor, receipt
+

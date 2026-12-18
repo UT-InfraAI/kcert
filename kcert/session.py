@@ -2010,6 +2010,45 @@ class Session:
             },
         )
 
+    def lower_subgraph(
+        self,
+        family_or_stages: str | Sequence[str],
+        family: str | None = None,
+        *,
+        stages: str | Sequence[str] | None = None,
+        names: Sequence[str] | None = None,
+        policy: str | None = None,
+        **params: Any,
+    ) -> Session:
+        """Lower a stage or contiguous slice via a registered subgraph family (e.g. `trn.bf16_gemm`).
+
+        Accepts either ``lower_subgraph("trn.bf16_gemm", stages=..., m=...)`` (defaulting to the
+        sole stage when the session has 1 stage) or ``lower_subgraph(stage_id, "trn.bf16_gemm", ...)``.
+        """
+        if family is not None:
+            target_list = [family_or_stages] if isinstance(family_or_stages, str) else list(family_or_stages)
+            fam = str(family)
+        else:
+            fam = str(family_or_stages)
+            if stages is not None:
+                target_list = [stages] if isinstance(stages, str) else list(stages)
+            elif len(self._stage_infos) == 1:
+                target_list = [self._stage_infos[0].id]
+            else:
+                raise Rejected(
+                    f"lower_subgraph({fam!r}) requires stages=... when session has {len(self._stage_infos)} stages",
+                    code="invalid_params",
+                    diagnostic={"code": "invalid_params", "family": fam},
+                )
+        return self._lower_subgraph(
+            target_list,
+            fam,
+            at=None,
+            names=names,
+            policy=policy,
+            params=params,
+        )
+
     def lower(
         self,
         target: str | Sequence[str],
