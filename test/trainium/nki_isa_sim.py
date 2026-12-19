@@ -103,7 +103,7 @@ def fp8_e4m3fn_u8_to_fp32(u8: np.ndarray) -> np.ndarray:
 
 def fp32_to_fp8_e4m3fn_u8(arr: np.ndarray) -> np.ndarray:
     """Exact RNE conversion from FP32 to OCP float8_e4m3fn stored as uint8."""
-    f32 = np.asarray(arr, dtype=np.float32)
+    f32 = np.ascontiguousarray(arr, dtype=np.float32)
     flat = f32.ravel()
     out = np.empty(flat.size, dtype=np.uint8)
     sign_bits = (flat.view(np.uint32) >> np.uint32(24)) & np.uint32(0x80)
@@ -134,7 +134,7 @@ def round_to_fp8_e4m3fn_fp32(arr: np.ndarray) -> np.ndarray:
 
 def fp32_to_bf16_u16(arr: np.ndarray) -> np.ndarray:
     """Bit-exact IEEE-754 RNE conversion from FP32 to BF16 stored as uint16."""
-    f32 = np.asarray(arr, dtype=np.float32)
+    f32 = np.ascontiguousarray(arr, dtype=np.float32)
     u32 = f32.view(np.uint32)
     is_nan = (u32 & np.uint32(0x7FFFFFFF)) > np.uint32(0x7F800000)
     lsb = (u32 >> np.uint32(16)) & np.uint32(1)
@@ -146,7 +146,7 @@ def fp32_to_bf16_u16(arr: np.ndarray) -> np.ndarray:
 
 def bf16_u16_to_fp32(u16: np.ndarray) -> np.ndarray:
     """Exact widening from BF16 uint16 bit pattern to FP32."""
-    u32 = np.asarray(u16, dtype=np.uint16).astype(np.uint32) << np.uint32(16)
+    u32 = np.ascontiguousarray(u16, dtype=np.uint16).astype(np.uint32) << np.uint32(16)
     return u32.view(np.float32)
 
 
@@ -301,22 +301,66 @@ class SimTensor:
     def __getitem__(self, key: Any) -> "SimTensor":
         if self.buffer == "hbm":
             assert self._hbm_data is not None
-            sliced = self._hbm_data[key]
+            key_tuple = key if isinstance(key, tuple) else (key,)
+            if len(key_tuple) > len(self.shape):
+                raise TrnHardwareViolation(
+                    f"HBM index rank {len(key_tuple)} exceeds tensor rank {len(self.shape)} for shape {self.shape}"
+                )
+            for axis, k in enumerate(key_tuple):
+                dim = self.shape[axis]
+                if isinstance(k, (int, np.integer)):
+                    idx = int(k)
+                    if not (0 <= idx < dim):
+                        raise TrnHardwareViolation(
+                            f"HBM index {idx} out of bounds for axis {axis} with dim {dim} in shape {self.shape}"
+                        )
+                elif isinstance(k, slice):
+                    if k.step not in (None, 1):
+                        raise TrnHardwareViolation("non-unit slice stride not supported on HBM views")
+                else:
+                    raise TrnHardwareViolation(f"unsupported HBM index type on axis {axis}: {type(k).__name__}")
+            try:
+                sliced = self._hbm_data[key]
+            except IndexError as exc:
+                raise TrnHardwareViolation(f"invalid HBM slice {key!r} for shape {self.shape}: {exc}") from exc
+            if not isinstance(sliced, np.ndarray) or sliced.ndim == 0:
+                raise TrnHardwareViolation(
+                    f"HBM slice {key!r} on shape {self.shape} produced a scalar; expected tensor view (ndim >= 1)"
+                )
+            if any(d <= 0 for d in sliced.shape):
+                raise TrnHardwareViolation(
+                    f"HBM slice {key!r} on shape {self.shape} produced empty shape {sliced.shape}"
+                )
             return SimTensor(sliced.shape, self.dtype, "hbm", hbm_data=sliced, sim=self._sim)
 
         assert self._sim is not None and self.address is not None
         if not isinstance(key, tuple):
             key = (key,)
-        if len(key) == 3 and len(self.shape) == 3 and isinstance(key[1], int):
-            p_slice, mid_idx, f_slice = key
+        if len(key) == 3 and len(self.shape) == 3 and isinstance(key[1], (int, np.integer)):
+            p_slice, mid_idx_raw, f_slice = key
+            mid_idx = int(mid_idx_raw)
             if not (0 <= mid_idx < self.shape[1]):
                 raise TrnHardwareViolation(f"3D SBUF slice index {mid_idx} out of bounds for dim {self.shape[1]}")
-            p_start, p_stop, p_step = p_slice.indices(self.shape[0]) if isinstance(p_slice, slice) else (int(p_slice), int(p_slice) + 1, 1)
-            f_start, f_stop, f_step = f_slice.indices(self.shape[2]) if isinstance(f_slice, slice) else (int(f_slice), int(f_slice) + 1, 1)
+            if isinstance(p_slice, slice):
+                p_start, p_stop, p_step = p_slice.indices(self.shape[0])
+            else:
+                p_idx = int(p_slice)
+                if not (0 <= p_idx < self.shape[0]):
+                    raise TrnHardwareViolation(f"SBUF partition index {p_idx} out of bounds for dim {self.shape[0]}")
+                p_start, p_stop, p_step = p_idx, p_idx + 1, 1
+            if isinstance(f_slice, slice):
+                f_start, f_stop, f_step = f_slice.indices(self.shape[2])
+            else:
+                f_idx = int(f_slice)
+                if not (0 <= f_idx < self.shape[2]):
+                    raise TrnHardwareViolation(f"SBUF free index {f_idx} out of bounds for dim {self.shape[2]}")
+                f_start, f_stop, f_step = f_idx, f_idx + 1, 1
             if p_step != 1 or f_step != 1:
                 raise TrnHardwareViolation("non-unit slice stride not supported on SBUF/PSUM views")
             p_len = max(0, p_stop - p_start)
             f_len = max(0, f_stop - f_start)
+            if p_len == 0 or f_len == 0:
+                raise TrnHardwareViolation(f"3D {self.buffer} slice produced empty shape ({p_len}, {f_len})")
             new_addr = (
                 self.address[0] + p_start,
                 self.address[1] + (mid_idx * self.shape[2] + f_start) * self.dtype.itemsize,
@@ -325,12 +369,26 @@ class SimTensor:
         if len(key) != 2 or len(self.shape) != 2:
             raise TrnHardwareViolation("SBUF/PSUM slicing in simulator requires 2D (p_slice, f_slice)")
         p_slice, f_slice = key
-        p_start, p_stop, p_step = p_slice.indices(self.shape[0]) if isinstance(p_slice, slice) else (int(p_slice), int(p_slice) + 1, 1)
-        f_start, f_stop, f_step = f_slice.indices(self.shape[1]) if isinstance(f_slice, slice) else (int(f_slice), int(f_slice) + 1, 1)
+        if isinstance(p_slice, slice):
+            p_start, p_stop, p_step = p_slice.indices(self.shape[0])
+        else:
+            p_idx = int(p_slice)
+            if not (0 <= p_idx < self.shape[0]):
+                raise TrnHardwareViolation(f"{self.buffer} partition index {p_idx} out of bounds for dim {self.shape[0]}")
+            p_start, p_stop, p_step = p_idx, p_idx + 1, 1
+        if isinstance(f_slice, slice):
+            f_start, f_stop, f_step = f_slice.indices(self.shape[1])
+        else:
+            f_idx = int(f_slice)
+            if not (0 <= f_idx < self.shape[1]):
+                raise TrnHardwareViolation(f"{self.buffer} free index {f_idx} out of bounds for dim {self.shape[1]}")
+            f_start, f_stop, f_step = f_idx, f_idx + 1, 1
         if p_step != 1 or f_step != 1:
             raise TrnHardwareViolation("non-unit slice stride not supported on SBUF/PSUM views")
         p_len = max(0, p_stop - p_start)
         f_len = max(0, f_stop - f_start)
+        if p_len == 0 or f_len == 0:
+            raise TrnHardwareViolation(f"{self.buffer} slice produced empty shape ({p_len}, {f_len})")
         new_addr = (self.address[0] + p_start, self.address[1] + f_start * self.dtype.itemsize)
         return SimTensor((p_len, f_len), self.dtype, self.buffer, address=new_addr, sim=self._sim)
 
@@ -850,9 +908,25 @@ class NeuronCoreSim:
                 res = (np.float32(1.0) / x).astype(np.float32)
             elif op == "sqrt":
                 res = np.sqrt(x).astype(np.float32)
+            elif op == "square":
+                res = (x * x).astype(np.float32)
             else:
                 raise TrnHardwareViolation(f"unsupported activation op: {op!r}")
         dst.write_fp32(res)
+
+    def activation_reduce(
+        self,
+        dst: SimTensor,
+        op: str,
+        data: SimTensor,
+        reduce_op: str,
+        reduce_res: SimTensor,
+        *,
+        bias: float | SimTensor | None = None,
+        scale: float | SimTensor = 1.0,
+    ) -> None:
+        self.activation(dst, op, data, bias=bias, scale=scale, engine="scalar")
+        self.tensor_reduce(reduce_res, reduce_op, dst, axis=1, keepdims=True, engine="scalar")
 
     def reciprocal(self, dst: SimTensor, data: SimTensor, *, engine: str = "vector") -> None:
         self._bump("reciprocal")
@@ -964,9 +1038,11 @@ nl = SimpleNamespace(
     rsqrt="rsqrt",
     reciprocal="reciprocal",
     sqrt="sqrt",
+    square="square",
     # Constructors / loops / SPMD
     ndarray=_ndarray,
     affine_range=_affine_range,
+    static_range=_affine_range,
     sequential_range=_affine_range,
     program_id=lambda axis=0: _get_sim().program_id(axis),
 )
@@ -1014,6 +1090,9 @@ nisa = SimpleNamespace(
     ),
     activation=lambda dst, op, data, *, bias=None, scale=1.0, engine="scalar": _get_sim().activation(
         dst, op, data, bias=bias, scale=scale, engine=engine
+    ),
+    activation_reduce=lambda dst, op, data, reduce_op, reduce_res, *, bias=None, scale=1.0: _get_sim().activation_reduce(
+        dst, op, data, reduce_op, reduce_res, bias=bias, scale=scale
     ),
     reciprocal=lambda dst, data, *, engine="vector": _get_sim().reciprocal(dst, data, engine=engine),
 )

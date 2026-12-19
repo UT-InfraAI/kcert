@@ -872,5 +872,689 @@ def k(eng):
         self.assertEqual(len(res["source_sha256"]), 64)
 
 
+# ---------------------------------------------------------------------------
+# NKIBench / Track P2 Kernels (2x2 Ping-Pong GEMM, 512-Wide SDPA,
+# Fused Add+RMSNorm+Matmul, Fused BatchMatmul+Online Softmax)
+# ---------------------------------------------------------------------------
+
+@nki.jit
+def bf16_gemm_2x2_pingpong_kernel(a_hbm, b_hbm, out_bf16=False):
+    """2x2 blocked (256x1024 macro-tile) BF16 GEMM with 2-stage SBUF ping-pong and FP32/BF16 output."""
+    m_total, k_total = a_hbm.shape
+    k_total2, n_total = b_hbm.shape
+    assert k_total == k_total2
+    out_dtype = nl.bfloat16 if out_bf16 else nl.float32
+    c_hbm = nl.ndarray((m_total, n_total), dtype=out_dtype, buffer=nl.shared_hbm)
+
+    tile_m = 128
+    tile_k = 128
+    tile_n = 512
+    macro_m = 256
+    macro_n = 1024
+
+    # 2-stage SBUF ping-pong buffers (stage stride 4096 B)
+    a_raw_s = [
+        [
+            nl.ndarray((tile_m, tile_k), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, s * 4096 + 0)),
+            nl.ndarray((tile_m, tile_k), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, s * 4096 + 256)),
+        ]
+        for s in range(2)
+    ]
+    a_t_s = [
+        [
+            nl.ndarray((tile_k, tile_m), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, s * 4096 + 512)),
+            nl.ndarray((tile_k, tile_m), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, s * 4096 + 768)),
+        ]
+        for s in range(2)
+    ]
+    b_s = [
+        [
+            nl.ndarray((tile_k, tile_n), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, s * 4096 + 1024)),
+            nl.ndarray((tile_k, tile_n), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, s * 4096 + 2048)),
+        ]
+        for s in range(2)
+    ]
+    c_sbuf_fp32 = nl.ndarray((tile_m, tile_n), dtype=nl.float32, buffer=nl.sbuf, address=(0, 8192))
+    c_sbuf_bf16 = nl.ndarray((tile_m, tile_n), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 10240))
+
+    # 4 PSUM banks for 2x2 output sub-tiles + bank 7 for Tensor Engine float32 transpose
+    c_psums = [
+        [
+            nl.ndarray((tile_m, tile_n), dtype=nl.float32, buffer=nl.psum, address=(0, 0)),
+            nl.ndarray((tile_m, tile_n), dtype=nl.float32, buffer=nl.psum, address=(0, 2048)),
+        ],
+        [
+            nl.ndarray((tile_m, tile_n), dtype=nl.float32, buffer=nl.psum, address=(0, 4096)),
+            nl.ndarray((tile_m, tile_n), dtype=nl.float32, buffer=nl.psum, address=(0, 6144)),
+        ],
+    ]
+    t_psum = nl.ndarray((tile_k, tile_m), dtype=nl.float32, buffer=nl.psum, address=(0, 14336))
+
+    m_blocks = (m_total + macro_m - 1) // macro_m
+    n_blocks = (n_total + macro_n - 1) // macro_n
+    k_tiles = (k_total + tile_k - 1) // tile_k
+
+    for mb in nl.affine_range(m_blocks):
+        m_base = mb * macro_m
+        for nb in nl.affine_range(n_blocks):
+            n_base = nb * macro_n
+            for ki in nl.affine_range(k_tiles):
+                k0 = ki * tile_k
+                k_cur = min(tile_k, k_total - k0)
+                stage = ki % 2
+
+                for ms in range(2):
+                    m0 = m_base + ms * tile_m
+                    if m0 < m_total:
+                        m_cur = min(tile_m, m_total - m0)
+                        a_raw = a_raw_s[stage][ms]
+                        a_t = a_t_s[stage][ms]
+                        if m_cur < tile_m or k_cur < tile_k:
+                            nisa.memset(a_raw, value=0.0)
+                            nisa.dma_copy(a_raw[0:m_cur, 0:k_cur], a_hbm[m0 : m0 + m_cur, k0 : k0 + k_cur])
+                        else:
+                            nisa.dma_copy(a_raw, a_hbm[m0 : m0 + tile_m, k0 : k0 + tile_k])
+                        nisa.nc_transpose(dst=t_psum, data=a_raw, engine=nisa.engine.tensor)  # non-bit-exact
+                        nisa.tensor_copy(dst=a_t, src=t_psum, engine=nisa.engine.vector)
+
+                for ns in range(2):
+                    n0 = n_base + ns * tile_n
+                    if n0 < n_total:
+                        n_cur = min(tile_n, n_total - n0)
+                        b_tile = b_s[stage][ns]
+                        if k_cur < tile_k or n_cur < tile_n:
+                            nisa.memset(b_tile, value=0.0)
+                            nisa.dma_copy(b_tile[0:k_cur, 0:n_cur], b_hbm[k0 : k0 + k_cur, n0 : n0 + n_cur])
+                        else:
+                            nisa.dma_copy(b_tile, b_hbm[k0 : k0 + tile_k, n0 : n0 + tile_n])
+
+                for ms in range(2):
+                    m0 = m_base + ms * tile_m
+                    if m0 < m_total:
+                        for ns in range(2):
+                            n0 = n_base + ns * tile_n
+                            if n0 < n_total:
+                                nisa.nc_matmul(
+                                    c_psums[ms][ns],
+                                    a_t_s[stage][ms],
+                                    b_s[stage][ns],
+                                    accumulate=(ki > 0),
+                                )
+
+            for ms in range(2):
+                m0 = m_base + ms * tile_m
+                if m0 < m_total:
+                    m_cur = min(tile_m, m_total - m0)
+                    for ns in range(2):
+                        n0 = n_base + ns * tile_n
+                        if n0 < n_total:
+                            n_cur = min(tile_n, n_total - n0)
+                            if out_bf16:
+                                nisa.tensor_copy(c_sbuf_bf16, c_psums[ms][ns], engine=nisa.engine.vector)
+                                nisa.dma_copy(
+                                    c_hbm[m0 : m0 + m_cur, n0 : n0 + n_cur],
+                                    c_sbuf_bf16[0:m_cur, 0:n_cur],
+                                )
+                            else:
+                                nisa.tensor_copy(c_sbuf_fp32, c_psums[ms][ns], engine=nisa.engine.vector)
+                                nisa.dma_copy(
+                                    c_hbm[m0 : m0 + m_cur, n0 : n0 + n_cur],
+                                    c_sbuf_fp32[0:m_cur, 0:n_cur],
+                                )
+    return c_hbm
+
+
+@nki.jit
+def sdpa_512_tile_kernel(q_hbm, k_hbm, v_hbm, out_bf16=False):
+    """512-wide K/V tile Online SDPA (FlashAttention) with 4x128 PV sub-block accumulation."""
+    m_total, d_head = q_hbm.shape
+    n_total, d_head2 = k_hbm.shape
+    assert d_head == d_head2 and d_head <= 128
+    out_dtype = nl.bfloat16 if out_bf16 else nl.float32
+    o_hbm = nl.ndarray((m_total, d_head), dtype=out_dtype, buffer=nl.shared_hbm)
+    scale = 1.0 / math.sqrt(float(d_head))
+
+    tile_m = 128
+    tile_n = 512
+    sub_n = 128
+    tile_d = 128
+
+    q_sbuf = nl.ndarray((tile_m, tile_d), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 0))
+    q_t_sbuf = nl.ndarray((tile_d, tile_m), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 512))
+    k_sub = nl.ndarray((sub_n, tile_d), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 1024))
+    k_t_sbuf = nl.ndarray((tile_d, tile_n), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 2048))
+    v_sub = nl.ndarray((sub_n, tile_d), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 4096))
+
+    s_sbuf = nl.ndarray((tile_m, tile_n), dtype=nl.float32, buffer=nl.sbuf, address=(0, 6144))
+    p_bf = nl.ndarray((tile_m, tile_n), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 8192))
+    p_t_sub = nl.ndarray((sub_n, tile_m), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 10240))
+    pv_sbuf = nl.ndarray((tile_m, tile_d), dtype=nl.float32, buffer=nl.sbuf, address=(0, 12288))
+    o_acc = nl.ndarray((tile_m, tile_d), dtype=nl.float32, buffer=nl.sbuf, address=(0, 14336))
+    o_bf = nl.ndarray((tile_m, tile_d), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 16384))
+
+    m_run = nl.ndarray((tile_m, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 18432))
+    m_cur = nl.ndarray((tile_m, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 18496))
+    m_new = nl.ndarray((tile_m, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 18560))
+    m_diff = nl.ndarray((tile_m, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 18624))
+    alpha = nl.ndarray((tile_m, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 18688))
+    l_tile = nl.ndarray((tile_m, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 18752))
+    l_run = nl.ndarray((tile_m, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 18816))
+    inv_l = nl.ndarray((tile_m, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 18880))
+    neg_m = nl.ndarray((tile_m, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 18944))
+
+    s_psum = nl.ndarray((tile_m, tile_n), dtype=nl.float32, buffer=nl.psum, address=(0, 0))
+    pv_psum = nl.ndarray((tile_m, tile_d), dtype=nl.float32, buffer=nl.psum, address=(0, 2048))
+    t_psum = nl.ndarray((sub_n, tile_m), dtype=nl.float32, buffer=nl.psum, address=(0, 4096))
+
+    m_tiles = (m_total + tile_m - 1) // tile_m
+    n_tiles = (n_total + tile_n - 1) // tile_n
+
+    for mi in nl.affine_range(m_tiles):
+        m0 = mi * tile_m
+        m_len = min(tile_m, m_total - m0)
+
+        if m_len < tile_m or d_head < tile_d:
+            nisa.memset(q_sbuf, value=0.0)
+        nisa.dma_copy(q_sbuf[0:m_len, 0:d_head], q_hbm[m0 : m0 + m_len, 0:d_head])
+        nisa.nc_transpose(dst=t_psum, data=q_sbuf, engine=nisa.engine.tensor)  # non-bit-exact
+        nisa.tensor_copy(dst=q_t_sbuf, src=t_psum, engine=nisa.engine.vector)
+
+        nisa.memset(m_run, value=-1e30)
+        nisa.memset(l_run, value=0.0)
+        nisa.memset(o_acc, value=0.0)
+
+        for ni in nl.affine_range(n_tiles):
+            n0 = ni * tile_n
+            n_len = min(tile_n, n_total - n0)
+
+            for j in range(4):
+                sub_n0 = n0 + j * sub_n
+                if sub_n0 < n_total:
+                    sub_len = min(sub_n, n_total - sub_n0)
+                    if sub_len < sub_n or d_head < tile_d:
+                        nisa.memset(k_sub, value=0.0)
+                    nisa.dma_copy(k_sub[0:sub_len, 0:d_head], k_hbm[sub_n0 : sub_n0 + sub_len, 0:d_head])
+                    nisa.nc_transpose(dst=t_psum, data=k_sub, engine=nisa.engine.tensor)  # non-bit-exact
+                    nisa.tensor_copy(
+                        dst=k_t_sbuf[0:tile_d, j * sub_n : (j + 1) * sub_n],
+                        src=t_psum,
+                        engine=nisa.engine.vector,
+                    )
+                else:
+                    nisa.memset(k_t_sbuf[0:tile_d, j * sub_n : (j + 1) * sub_n], value=0.0)
+
+            # Single 128x512 systolic Q @ K^T
+            nisa.nc_matmul(s_psum, q_t_sbuf, k_t_sbuf, accumulate=False)
+            nisa.tensor_copy(s_sbuf, s_psum, engine=nisa.engine.vector)
+            nisa.tensor_scalar(s_sbuf, s_sbuf, op0=nl.multiply, operand0=scale)
+            if n_len < tile_n:
+                nisa.memset(s_sbuf[0:tile_m, n_len:tile_n], value=-1e30)
+
+            nisa.tensor_reduce(m_cur, op=nl.max, data=s_sbuf, axis=1, keepdims=True)
+            nisa.tensor_tensor(m_new, m_run, m_cur, op=nl.maximum)
+            nisa.tensor_tensor(m_diff, m_run, m_new, op=nl.subtract)
+            nisa.activation(alpha, op=nl.exp, data=m_diff, engine=nisa.engine.scalar)
+
+            nisa.tensor_scalar(dst=neg_m, data=m_new, op0=nl.multiply, operand0=-1.0)
+            nisa.activation(dst=s_sbuf, op=nl.exp, data=s_sbuf, bias=neg_m, engine=nisa.engine.scalar)
+            if n_len < tile_n:
+                nisa.memset(s_sbuf[0:tile_m, n_len:tile_n], value=0.0)
+
+            nisa.tensor_reduce(l_tile, op=nl.add, data=s_sbuf, axis=1, keepdims=True)
+            nisa.tensor_tensor(l_run, l_run, alpha, op=nl.multiply)
+            nisa.tensor_tensor(l_run, l_run, l_tile, op=nl.add)
+            nisa.tensor_copy(m_run, m_new, engine=nisa.engine.vector)
+
+            # Cast 128x512 P -> BF16, then slice 4x 128x128 sub-blocks for PV PSUM accumulation
+            nisa.tensor_copy(p_bf, s_sbuf, engine=nisa.engine.vector)
+            for j in range(4):
+                p_sub = p_bf[0:tile_m, j * sub_n : (j + 1) * sub_n]
+                nisa.nc_transpose(dst=t_psum, data=p_sub, engine=nisa.engine.tensor)  # non-bit-exact
+                nisa.tensor_copy(dst=p_t_sub, src=t_psum, engine=nisa.engine.vector)
+                sub_n0 = n0 + j * sub_n
+                if sub_n0 < n_total:
+                    sub_len = min(sub_n, n_total - sub_n0)
+                    if sub_len < sub_n or d_head < tile_d:
+                        nisa.memset(v_sub, value=0.0)
+                    nisa.dma_copy(v_sub[0:sub_len, 0:d_head], v_hbm[sub_n0 : sub_n0 + sub_len, 0:d_head])
+                else:
+                    nisa.memset(v_sub, value=0.0)
+                nisa.nc_matmul(pv_psum, p_t_sub, v_sub, accumulate=(j > 0))
+
+            nisa.tensor_copy(pv_sbuf, pv_psum, engine=nisa.engine.vector)
+            nisa.tensor_scalar(o_acc, o_acc, op0=nl.multiply, operand0=alpha)
+            nisa.tensor_tensor(o_acc, o_acc, pv_sbuf, op=nl.add)
+
+        nisa.reciprocal(inv_l, l_run, engine=nisa.engine.vector)
+        nisa.tensor_scalar(o_acc, o_acc, op0=nl.multiply, operand0=inv_l)
+        if out_bf16:
+            nisa.tensor_copy(o_bf, o_acc, engine=nisa.engine.vector)
+            nisa.dma_copy(o_hbm[m0 : m0 + m_len, 0:d_head], o_bf[0:m_len, 0:d_head])
+        else:
+            nisa.dma_copy(o_hbm[m0 : m0 + m_len, 0:d_head], o_acc[0:m_len, 0:d_head])
+    return o_hbm
+
+
+@nki.jit
+def fused_add_rmsnorm_matmul_kernel(a_hbm, b_hbm, gamma_hbm, w_hbm, eps=1e-6, out_bf16=True):
+    """Fused Residual Add + RMSNorm + BF16 Matmul: Out = RMSNorm(A + B, gamma) @ W."""
+    m_total, k_total = a_hbm.shape
+    k_total2, n_total = w_hbm.shape
+    assert k_total == k_total2
+    out_dtype = nl.bfloat16 if out_bf16 else nl.float32
+    out_hbm = nl.ndarray((m_total, n_total), dtype=out_dtype, buffer=nl.shared_hbm)
+
+    tile_m = 128
+    tile_k = 128
+    tile_n = 512
+
+    a_bf = nl.ndarray((tile_m, tile_k), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 0))
+    b_bf = nl.ndarray((tile_m, tile_k), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 512))
+    h_fp32 = nl.ndarray((tile_m, tile_k), dtype=nl.float32, buffer=nl.sbuf, address=(0, 1024))
+    sq_fp32 = nl.ndarray((tile_m, tile_k), dtype=nl.float32, buffer=nl.sbuf, address=(0, 2048))
+    x_norm_bf = nl.ndarray((tile_m, tile_k), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 3072))
+    x_t_bf = nl.ndarray((tile_k, tile_m), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 3584))
+    g_bf = nl.ndarray((1, tile_k), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 4096))
+    g_bcast = nl.ndarray((tile_m, tile_k), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 4608))
+    w_bf = nl.ndarray((tile_k, tile_n), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 5120))
+    c_sbuf_fp32 = nl.ndarray((tile_m, tile_n), dtype=nl.float32, buffer=nl.sbuf, address=(0, 8192))
+    c_sbuf_bf16 = nl.ndarray((tile_m, tile_n), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 10240))
+
+    part_sum = nl.ndarray((tile_m, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 12288))
+    tot_sum = nl.ndarray((tile_m, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 12352))
+    rms_sbuf = nl.ndarray((tile_m, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 12416))
+    inv_rms = nl.ndarray((tile_m, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 12480))
+
+    c_psums = [
+        nl.ndarray((tile_m, tile_n), dtype=nl.float32, buffer=nl.psum, address=(0, b * 2048))
+        for b in range(7)
+    ]
+    t_psum = nl.ndarray((tile_k, tile_m), dtype=nl.float32, buffer=nl.psum, address=(0, 14336))
+
+    m_tiles = (m_total + tile_m - 1) // tile_m
+    k_tiles = (k_total + tile_k - 1) // tile_k
+    n_tiles = (n_total + tile_n - 1) // tile_n
+
+    tile_idx = 0
+    for mi in nl.affine_range(m_tiles):
+        m0 = mi * tile_m
+        m_cur = min(tile_m, m_total - m0)
+        nisa.memset(tot_sum, value=0.0)
+
+        for ki in nl.affine_range(k_tiles):
+            k0 = ki * tile_k
+            k_cur = min(tile_k, k_total - k0)
+            if m_cur < tile_m or k_cur < tile_k:
+                nisa.memset(a_bf, value=0.0)
+                nisa.memset(b_bf, value=0.0)
+                nisa.dma_copy(a_bf[0:m_cur, 0:k_cur], a_hbm[m0 : m0 + m_cur, k0 : k0 + k_cur])
+                nisa.dma_copy(b_bf[0:m_cur, 0:k_cur], b_hbm[m0 : m0 + m_cur, k0 : k0 + k_cur])
+            else:
+                nisa.dma_copy(a_bf, a_hbm[m0 : m0 + tile_m, k0 : k0 + tile_k])
+                nisa.dma_copy(b_bf, b_hbm[m0 : m0 + tile_m, k0 : k0 + tile_k])
+            nisa.tensor_tensor(h_fp32, a_bf, b_bf, op=nl.add)
+            nisa.tensor_tensor(sq_fp32, h_fp32, h_fp32, op=nl.multiply)
+            nisa.tensor_reduce(part_sum, op=nl.add, data=sq_fp32, axis=1, keepdims=True)
+            nisa.tensor_tensor(tot_sum, tot_sum, part_sum, op=nl.add)
+
+        nisa.tensor_scalar(
+            rms_sbuf,
+            tot_sum,
+            op0=nl.multiply,
+            operand0=(1.0 / float(k_total)),
+            op1=nl.add,
+            operand1=float(eps),
+        )
+        nisa.activation(rms_sbuf, op=nl.sqrt, data=rms_sbuf, engine=nisa.engine.scalar)
+        nisa.reciprocal(inv_rms, rms_sbuf, engine=nisa.engine.vector)
+
+        for ni in nl.affine_range(n_tiles):
+            n0 = ni * tile_n
+            n_cur = min(tile_n, n_total - n0)
+            c_psum = c_psums[tile_idx % 7]
+            tile_idx += 1
+
+            for ki in nl.affine_range(k_tiles):
+                k0 = ki * tile_k
+                k_cur = min(tile_k, k_total - k0)
+                if m_cur < tile_m or k_cur < tile_k:
+                    nisa.memset(a_bf, value=0.0)
+                    nisa.memset(b_bf, value=0.0)
+                    nisa.dma_copy(a_bf[0:m_cur, 0:k_cur], a_hbm[m0 : m0 + m_cur, k0 : k0 + k_cur])
+                    nisa.dma_copy(b_bf[0:m_cur, 0:k_cur], b_hbm[m0 : m0 + m_cur, k0 : k0 + k_cur])
+                else:
+                    nisa.dma_copy(a_bf, a_hbm[m0 : m0 + tile_m, k0 : k0 + tile_k])
+                    nisa.dma_copy(b_bf, b_hbm[m0 : m0 + tile_m, k0 : k0 + tile_k])
+                if k_cur < tile_k:
+                    nisa.memset(g_bf, value=0.0)
+                    nisa.dma_copy(g_bf[0:1, 0:k_cur], gamma_hbm[0:1, k0 : k0 + k_cur])
+                else:
+                    nisa.dma_copy(g_bf, gamma_hbm[0:1, k0 : k0 + tile_k])
+                nisa.nc_stream_shuffle(dst=g_bcast[0:32, 0:tile_k], src=g_bf, shuffle_mask=[0] * 32)
+                nisa.nc_stream_shuffle(dst=g_bcast[32:64, 0:tile_k], src=g_bf, shuffle_mask=[0] * 32)
+                nisa.nc_stream_shuffle(dst=g_bcast[64:96, 0:tile_k], src=g_bf, shuffle_mask=[0] * 32)
+                nisa.nc_stream_shuffle(dst=g_bcast[96:128, 0:tile_k], src=g_bf, shuffle_mask=[0] * 32)
+
+                nisa.tensor_tensor(h_fp32, a_bf, b_bf, op=nl.add)
+                nisa.tensor_scalar(h_fp32, h_fp32, op0=nl.multiply, operand0=inv_rms)
+                nisa.tensor_tensor(h_fp32, h_fp32, g_bcast, op=nl.multiply)
+                nisa.tensor_copy(x_norm_bf, h_fp32, engine=nisa.engine.vector)
+
+                nisa.nc_transpose(dst=t_psum, data=x_norm_bf, engine=nisa.engine.tensor)  # non-bit-exact
+                nisa.tensor_copy(dst=x_t_bf, src=t_psum, engine=nisa.engine.vector)
+
+                if k_cur < tile_k or n_cur < tile_n:
+                    nisa.memset(w_bf, value=0.0)
+                    nisa.dma_copy(w_bf[0:k_cur, 0:n_cur], w_hbm[k0 : k0 + k_cur, n0 : n0 + n_cur])
+                else:
+                    nisa.dma_copy(w_bf, w_hbm[k0 : k0 + tile_k, n0 : n0 + tile_n])
+
+                nisa.nc_matmul(c_psum, x_t_bf, w_bf, accumulate=(ki > 0))
+
+            if out_bf16:
+                nisa.tensor_copy(c_sbuf_bf16, c_psum, engine=nisa.engine.vector)
+                nisa.dma_copy(out_hbm[m0 : m0 + m_cur, n0 : n0 + n_cur], c_sbuf_bf16[0:m_cur, 0:n_cur])
+            else:
+                nisa.tensor_copy(c_sbuf_fp32, c_psum, engine=nisa.engine.vector)
+                nisa.dma_copy(out_hbm[m0 : m0 + m_cur, n0 : n0 + n_cur], c_sbuf_fp32[0:m_cur, 0:n_cur])
+    return out_hbm
+
+
+@nki.jit
+def fused_bmm_softmax_kernel(a_hbm, b_hbm, out_bf16=False):
+    """Fused 3D BatchMatmul + Online Softmax: Out[B, M, N] = softmax(A[B, M, K] @ B[B, K, N], axis=-1)."""
+    batch_size, m_total, k_total = a_hbm.shape
+    batch_size2, k_total2, n_total = b_hbm.shape
+    assert batch_size == batch_size2 and k_total == k_total2
+    out_dtype = nl.bfloat16 if out_bf16 else nl.float32
+    out_hbm = nl.ndarray((batch_size, m_total, n_total), dtype=out_dtype, buffer=nl.shared_hbm)
+
+    tile_m = 128
+    tile_k = 128
+    tile_n = 512
+
+    a_raw = nl.ndarray((tile_m, tile_k), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 0))
+    a_t = nl.ndarray((tile_k, tile_m), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 512))
+    b_tile = nl.ndarray((tile_k, tile_n), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 1024))
+    s_sbuf = nl.ndarray((tile_m, tile_n), dtype=nl.float32, buffer=nl.sbuf, address=(0, 4096))
+    exp_sbuf = nl.ndarray((tile_m, tile_n), dtype=nl.float32, buffer=nl.sbuf, address=(0, 6144))
+    out_bf = nl.ndarray((tile_m, tile_n), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 8192))
+
+    m_run = nl.ndarray((tile_m, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 10240))
+    m_cur_buf = nl.ndarray((tile_m, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 10304))
+    m_new = nl.ndarray((tile_m, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 10368))
+    m_diff = nl.ndarray((tile_m, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 10432))
+    alpha = nl.ndarray((tile_m, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 10496))
+    l_tile = nl.ndarray((tile_m, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 10560))
+    l_run = nl.ndarray((tile_m, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 10624))
+    inv_l = nl.ndarray((tile_m, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 10688))
+    neg_m = nl.ndarray((tile_m, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 10752))
+
+    s_psum = nl.ndarray((tile_m, tile_n), dtype=nl.float32, buffer=nl.psum, address=(0, 0))
+    t_psum = nl.ndarray((tile_k, tile_m), dtype=nl.float32, buffer=nl.psum, address=(0, 2048))
+
+    m_tiles = (m_total + tile_m - 1) // tile_m
+    k_tiles = (k_total + tile_k - 1) // tile_k
+    n_tiles = (n_total + tile_n - 1) // tile_n
+
+    for bi in nl.affine_range(batch_size):
+        for mi in nl.affine_range(m_tiles):
+            m0 = mi * tile_m
+            m_cur = min(tile_m, m_total - m0)
+            nisa.memset(m_run, value=-1e30)
+            nisa.memset(l_run, value=0.0)
+
+            for ni in nl.affine_range(n_tiles):
+                n0 = ni * tile_n
+                n_cur = min(tile_n, n_total - n0)
+                for ki in nl.affine_range(k_tiles):
+                    k0 = ki * tile_k
+                    k_cur = min(tile_k, k_total - k0)
+                    if m_cur < tile_m or k_cur < tile_k:
+                        nisa.memset(a_raw, value=0.0)
+                        nisa.dma_copy(a_raw[0:m_cur, 0:k_cur], a_hbm[bi, m0 : m0 + m_cur, k0 : k0 + k_cur])
+                    else:
+                        nisa.dma_copy(a_raw, a_hbm[bi, m0 : m0 + tile_m, k0 : k0 + tile_k])
+                    if k_cur < tile_k or n_cur < tile_n:
+                        nisa.memset(b_tile, value=0.0)
+                        nisa.dma_copy(b_tile[0:k_cur, 0:n_cur], b_hbm[bi, k0 : k0 + k_cur, n0 : n0 + n_cur])
+                    else:
+                        nisa.dma_copy(b_tile, b_hbm[bi, k0 : k0 + tile_k, n0 : n0 + tile_n])
+                    nisa.nc_transpose(dst=t_psum, data=a_raw, engine=nisa.engine.tensor)  # non-bit-exact
+                    nisa.tensor_copy(dst=a_t, src=t_psum, engine=nisa.engine.vector)
+                    nisa.nc_matmul(s_psum, a_t, b_tile, accumulate=(ki > 0))
+
+                nisa.tensor_copy(s_sbuf, s_psum, engine=nisa.engine.vector)
+                if n_cur < tile_n:
+                    nisa.memset(s_sbuf[0:tile_m, n_cur:tile_n], value=-1e30)
+                nisa.tensor_reduce(m_cur_buf, op=nl.max, data=s_sbuf, axis=1, keepdims=True)
+                nisa.tensor_tensor(m_new, m_run, m_cur_buf, op=nl.maximum)
+                nisa.tensor_tensor(m_diff, m_run, m_new, op=nl.subtract)
+                nisa.activation(alpha, op=nl.exp, data=m_diff, engine=nisa.engine.scalar)
+                nisa.tensor_scalar(dst=neg_m, data=m_new, op0=nl.multiply, operand0=-1.0)
+                nisa.activation(dst=exp_sbuf, op=nl.exp, data=s_sbuf, bias=neg_m, engine=nisa.engine.scalar)
+                if n_cur < tile_n:
+                    nisa.memset(exp_sbuf[0:tile_m, n_cur:tile_n], value=0.0)
+                nisa.tensor_reduce(l_tile, op=nl.add, data=exp_sbuf, axis=1, keepdims=True)
+                nisa.tensor_tensor(l_run, l_run, alpha, op=nl.multiply)
+                nisa.tensor_tensor(l_run, l_run, l_tile, op=nl.add)
+                nisa.tensor_copy(m_run, m_new, engine=nisa.engine.vector)
+
+            nisa.reciprocal(inv_l, l_run, engine=nisa.engine.vector)
+
+            if n_tiles == 1:
+                n_cur = min(tile_n, n_total)
+                nisa.tensor_scalar(exp_sbuf, exp_sbuf, op0=nl.multiply, operand0=inv_l)
+                if out_bf16:
+                    nisa.tensor_copy(out_bf, exp_sbuf, engine=nisa.engine.vector)
+                    nisa.dma_copy(out_hbm[bi, m0 : m0 + m_cur, 0:n_cur], out_bf[0:m_cur, 0:n_cur])
+                else:
+                    nisa.dma_copy(out_hbm[bi, m0 : m0 + m_cur, 0:n_cur], exp_sbuf[0:m_cur, 0:n_cur])
+            else:
+                for ni in nl.affine_range(n_tiles):
+                    n0 = ni * tile_n
+                    n_cur = min(tile_n, n_total - n0)
+                    for ki in nl.affine_range(k_tiles):
+                        k0 = ki * tile_k
+                        k_cur = min(tile_k, k_total - k0)
+                        if m_cur < tile_m or k_cur < tile_k:
+                            nisa.memset(a_raw, value=0.0)
+                            nisa.dma_copy(a_raw[0:m_cur, 0:k_cur], a_hbm[bi, m0 : m0 + m_cur, k0 : k0 + k_cur])
+                        else:
+                            nisa.dma_copy(a_raw, a_hbm[bi, m0 : m0 + tile_m, k0 : k0 + tile_k])
+                        if k_cur < tile_k or n_cur < tile_n:
+                            nisa.memset(b_tile, value=0.0)
+                            nisa.dma_copy(b_tile[0:k_cur, 0:n_cur], b_hbm[bi, k0 : k0 + k_cur, n0 : n0 + n_cur])
+                        else:
+                            nisa.dma_copy(b_tile, b_hbm[bi, k0 : k0 + tile_k, n0 : n0 + tile_n])
+                        nisa.nc_transpose(dst=t_psum, data=a_raw, engine=nisa.engine.tensor)  # non-bit-exact
+                        nisa.tensor_copy(dst=a_t, src=t_psum, engine=nisa.engine.vector)
+                        nisa.nc_matmul(s_psum, a_t, b_tile, accumulate=(ki > 0))
+                    nisa.tensor_copy(s_sbuf, s_psum, engine=nisa.engine.vector)
+                    if n_cur < tile_n:
+                        nisa.memset(s_sbuf[0:tile_m, n_cur:tile_n], value=-1e30)
+                    nisa.tensor_scalar(dst=neg_m, data=m_run, op0=nl.multiply, operand0=-1.0)
+                    nisa.activation(dst=exp_sbuf, op=nl.exp, data=s_sbuf, bias=neg_m, engine=nisa.engine.scalar)
+                    nisa.tensor_scalar(exp_sbuf, exp_sbuf, op0=nl.multiply, operand0=inv_l)
+                    if out_bf16:
+                        nisa.tensor_copy(out_bf, exp_sbuf, engine=nisa.engine.vector)
+                        nisa.dma_copy(out_hbm[bi, m0 : m0 + m_cur, n0 : n0 + n_cur], out_bf[0:m_cur, 0:n_cur])
+                    else:
+                        nisa.dma_copy(out_hbm[bi, m0 : m0 + m_cur, n0 : n0 + n_cur], exp_sbuf[0:m_cur, 0:n_cur])
+    return out_hbm
+
+
+class TrackP2SimulatorUpgradeTests(unittest.TestCase):
+    def setUp(self):
+        self.rng = np.random.default_rng(1234)
+
+    def test_bf16_gemm_2x2_pingpong_fp32_and_bf16_output(self):
+        for shape in ((256, 1024, 256), (130, 530, 140)):
+            m, n, k = shape
+            a_np = self.rng.standard_normal((m, k), dtype=np.float32) * 0.5
+            b_np = self.rng.standard_normal((k, n), dtype=np.float32) * 0.5
+            ref_fp64 = round_to_bf16_fp32(a_np).astype(np.float64) @ round_to_bf16_fp32(b_np).astype(np.float64)
+
+            for out_bf16 in (False, True):
+                with self.subTest(shape=shape, out_bf16=out_bf16):
+                    a_hbm = as_hbm_tensor(a_np, nl.bfloat16)
+                    b_hbm = as_hbm_tensor(b_np, nl.bfloat16)
+                    sim = NeuronCoreSim()
+                    with sim.activate():
+                        c_hbm = bf16_gemm_2x2_pingpong_kernel(a_hbm, b_hbm, out_bf16=out_bf16)
+                    self.assertIs(c_hbm.dtype, nl.bfloat16 if out_bf16 else nl.float32)
+                    got = to_numpy_fp32(c_hbm)
+                    self.assertFalse(np.any(np.isnan(got)))
+                    if out_bf16:
+                        ref_bf16 = round_to_bf16_fp32(ref_fp64.astype(np.float32)).astype(np.float64)
+                        max_err = float(np.max(np.abs(got.astype(np.float64) - ref_bf16)))
+                        self.assertLess(max_err, 5e-2)
+                    else:
+                        max_err = float(np.max(np.abs(got.astype(np.float64) - ref_fp64)))
+                        self.assertLess(max_err, 1e-4)
+
+    def test_sdpa_512_tile_aligned_and_ragged_fp32_and_bf16(self):
+        for seq_len in (512, 600):
+            d = 128
+            q_np = self.rng.standard_normal((seq_len, d), dtype=np.float32) * 0.5
+            k_np = self.rng.standard_normal((seq_len, d), dtype=np.float32) * 0.5
+            v_np = self.rng.standard_normal((seq_len, d), dtype=np.float32) * 0.5
+            q64 = round_to_bf16_fp32(q_np).astype(np.float64)
+            k64 = round_to_bf16_fp32(k_np).astype(np.float64)
+            v64 = round_to_bf16_fp32(v_np).astype(np.float64)
+            scores = (q64 @ k64.T) / math.sqrt(float(d))
+            scores -= np.max(scores, axis=1, keepdims=True)
+            probs = np.exp(scores) / np.sum(np.exp(scores), axis=1, keepdims=True)
+            ref = probs @ v64
+
+            for out_bf16 in (False, True):
+                with self.subTest(seq_len=seq_len, d=d, out_bf16=out_bf16):
+                    sim = NeuronCoreSim()
+                    with sim.activate():
+                        o_hbm = sdpa_512_tile_kernel(
+                            as_hbm_tensor(q_np, nl.bfloat16),
+                            as_hbm_tensor(k_np, nl.bfloat16),
+                            as_hbm_tensor(v_np, nl.bfloat16),
+                            out_bf16=out_bf16,
+                        )
+                    self.assertIs(o_hbm.dtype, nl.bfloat16 if out_bf16 else nl.float32)
+                    got = to_numpy_fp32(o_hbm)
+                    self.assertFalse(np.any(np.isnan(got)))
+                    max_err = float(np.max(np.abs(got.astype(np.float64) - ref)))
+                    self.assertLess(max_err, 1e-2 if out_bf16 else 5e-3)
+
+    def test_fused_add_rmsnorm_matmul_aligned_and_ragged(self):
+        for shape in ((128, 128, 512), (130, 140, 200)):
+            m, k, n = shape
+            with self.subTest(shape=shape):
+                a_np = self.rng.standard_normal((m, k), dtype=np.float32) * 0.5
+                b_np = self.rng.standard_normal((m, k), dtype=np.float32) * 0.5
+                g_np = self.rng.uniform(0.5, 1.5, size=(1, k)).astype(np.float32)
+                w_np = self.rng.standard_normal((k, n), dtype=np.float32) * 0.25
+
+                sim = NeuronCoreSim()
+                with sim.activate():
+                    out_hbm = fused_add_rmsnorm_matmul_kernel(
+                        as_hbm_tensor(a_np, nl.bfloat16),
+                        as_hbm_tensor(b_np, nl.bfloat16),
+                        as_hbm_tensor(g_np, nl.bfloat16),
+                        as_hbm_tensor(w_np, nl.bfloat16),
+                        eps=1e-6,
+                        out_bf16=False,
+                    )
+                got = to_numpy_fp32(out_hbm)
+                self.assertFalse(np.any(np.isnan(got)))
+
+                a64 = round_to_bf16_fp32(a_np).astype(np.float64)
+                b64 = round_to_bf16_fp32(b_np).astype(np.float64)
+                g64 = round_to_bf16_fp32(g_np).astype(np.float64)
+                w64 = round_to_bf16_fp32(w_np).astype(np.float64)
+                h64 = a64 + b64
+                x_norm = h64 / np.sqrt(np.mean(h64 * h64, axis=1, keepdims=True) + 1e-6) * g64
+                ref = round_to_bf16_fp32(x_norm.astype(np.float32)).astype(np.float64) @ w64
+                max_err = float(np.max(np.abs(got.astype(np.float64) - ref)))
+                self.assertLess(max_err, 5e-3)
+
+    def test_fused_bmm_softmax_3d_hbm_indexing(self):
+        for shape in ((2, 128, 512, 64), (2, 130, 600, 70)):
+            bsz, m, n, k = shape
+            with self.subTest(shape=shape):
+                a_np = self.rng.standard_normal((bsz, m, k), dtype=np.float32) * 0.4
+                b_np = self.rng.standard_normal((bsz, k, n), dtype=np.float32) * 0.4
+                sim = NeuronCoreSim()
+                with sim.activate():
+                    out_hbm = fused_bmm_softmax_kernel(
+                        as_hbm_tensor(a_np, nl.bfloat16),
+                        as_hbm_tensor(b_np, nl.bfloat16),
+                        out_bf16=False,
+                    )
+                got = to_numpy_fp32(out_hbm)
+                self.assertEqual(got.shape, (bsz, m, n))
+                self.assertFalse(np.any(np.isnan(got)))
+
+                a64 = round_to_bf16_fp32(a_np).astype(np.float64)
+                b64 = round_to_bf16_fp32(b_np).astype(np.float64)
+                scores = np.matmul(a64, b64)
+                scores -= np.max(scores, axis=-1, keepdims=True)
+                ref = np.exp(scores) / np.sum(np.exp(scores), axis=-1, keepdims=True)
+                max_err = float(np.max(np.abs(got.astype(np.float64) - ref)))
+                self.assertLess(max_err, 1e-5)
+
+    def test_bf16_output_rounding_bound_and_invalid_3d_slice_fail_closed(self):
+        # 1. BF16 output rounding error stays strictly within u_bf16 = 2^-8
+        u_bf16 = 2.0 ** -8
+        m, n, k = 128, 512, 128
+        a_np = self.rng.standard_normal((m, k), dtype=np.float32) * 0.5
+        b_np = self.rng.standard_normal((k, n), dtype=np.float32) * 0.5
+        sim = NeuronCoreSim()
+        with sim.activate():
+            c_fp32 = bf16_gemm_2x2_pingpong_kernel(
+                as_hbm_tensor(a_np, nl.bfloat16),
+                as_hbm_tensor(b_np, nl.bfloat16),
+                out_bf16=False,
+            )
+            c_bf16 = bf16_gemm_2x2_pingpong_kernel(
+                as_hbm_tensor(a_np, nl.bfloat16),
+                as_hbm_tensor(b_np, nl.bfloat16),
+                out_bf16=True,
+            )
+        y_fp32 = to_numpy_fp32(c_fp32)
+        y_bf16 = to_numpy_fp32(c_bf16)
+        np.testing.assert_array_equal(y_bf16, round_to_bf16_fp32(y_fp32))
+        mask = np.abs(y_fp32) > 1e-6
+        rel_err = np.max(np.abs(y_bf16[mask] - y_fp32[mask]) / np.abs(y_fp32[mask]))
+        self.assertLessEqual(float(rel_err), u_bf16 + 1e-7)
+
+        # 2. nc_stream_shuffle works cleanly on bfloat16 tiles
+        with sim.activate():
+            g_bf = nl.ndarray((1, 64), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 0))
+            g_bc = nl.ndarray((32, 64), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 256))
+            vals = self.rng.uniform(0.5, 1.5, size=(1, 64)).astype(np.float32)
+            nisa.dma_copy(g_bf, as_hbm_tensor(vals, nl.bfloat16))
+            nisa.nc_stream_shuffle(dst=g_bc, src=g_bf, shuffle_mask=[0] * 32)
+            expected = np.broadcast_to(round_to_bf16_fp32(vals), (32, 64))
+            np.testing.assert_array_equal(to_numpy_fp32(g_bc), expected)
+
+        # 3. Invalid 3D HBM slice shapes fail closed with TrnHardwareViolation
+        with sim.activate():
+            hbm_3d = as_hbm_tensor(np.ones((2, 128, 64), dtype=np.float32), nl.bfloat16)
+            sbuf_2d = nl.ndarray((128, 64), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 0))
+            with self.assertRaisesRegex(TrnHardwareViolation, "out of bounds"):
+                _ = hbm_3d[2, 0:128, 0:64]
+            with self.assertRaisesRegex(TrnHardwareViolation, "out of bounds"):
+                _ = hbm_3d[-1, 0:128, 0:64]
+            with self.assertRaisesRegex(TrnHardwareViolation, "empty shape"):
+                _ = hbm_3d[0, 128:128, 0:64]
+            with self.assertRaisesRegex(TrnHardwareViolation, "scalar"):
+                _ = hbm_3d[0, 0, 0]
+            with self.assertRaisesRegex(TrnHardwareViolation, "rank"):
+                _ = hbm_3d[0, 0:128, 0:64, 0]
+            # 3D slice into 2D SBUF tile must fail closed under both error and skip oob_mode
+            with self.assertRaisesRegex(TrnHardwareViolation, "shape mismatch"):
+                nisa.dma_copy(sbuf_2d, hbm_3d[0:2, 0:128, 0:64])
+            with self.assertRaisesRegex(TrnHardwareViolation, "2D tensors"):
+                nisa.dma_copy(sbuf_2d, hbm_3d[0:2, 0:128, 0:64], oob_mode=nisa.oob_mode.skip)
+
+
 if __name__ == "__main__":
     unittest.main()

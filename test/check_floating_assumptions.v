@@ -7778,3 +7778,7 @@ Print Assumptions Kcert.Numerics.output.TpuNativeRefinement.tpu_v6e_bf16_gemm_em
 Print Assumptions Kcert.Numerics.output.TpuNativeRefinement.tpu_v6e_fused_online_sdpa_emit_refined.
 Print Assumptions Kcert.Numerics.output.TpuNativeRefinement.tpu_v6e_online_softmax_emit_refined.
 Print Assumptions Kcert.Numerics.output.TpuNativeRefinement.tpu_v6e_rmsnorm_emit_refined.
+Print Assumptions Kcert.Numerics.output.TrnNativeRefinement.trn1_add_rmsnorm_gemm_emit_refined.
+Print Assumptions Kcert.Numerics.output.TrnNativeRefinement.trn1_bf16_io_output_refined.
+Print Assumptions Kcert.Numerics.output.TrnNativeRefinement.trn1_bmm_softmax_emit_refined.
+Print Assumptions Kcert.Numerics.output.TrnNativeRefinement.trn1_sdpa_512_emit_refined.

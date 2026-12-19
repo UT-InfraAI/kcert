@@ -24262,7 +24262,11 @@
     "Kcert.Numerics.output.TpuNativeRefinement.tpu_v6e_bf16_gemm_emit_refined": [],
     "Kcert.Numerics.output.TpuNativeRefinement.tpu_v6e_fused_online_sdpa_emit_refined": [],
     "Kcert.Numerics.output.TpuNativeRefinement.tpu_v6e_online_softmax_emit_refined": [],
-    "Kcert.Numerics.output.TpuNativeRefinement.tpu_v6e_rmsnorm_emit_refined": []
+    "Kcert.Numerics.output.TpuNativeRefinement.tpu_v6e_rmsnorm_emit_refined": [],
+    "Kcert.Numerics.output.TrnNativeRefinement.trn1_add_rmsnorm_gemm_emit_refined": [],
+    "Kcert.Numerics.output.TrnNativeRefinement.trn1_bf16_io_output_refined": [],
+    "Kcert.Numerics.output.TrnNativeRefinement.trn1_bmm_softmax_emit_refined": [],
+    "Kcert.Numerics.output.TrnNativeRefinement.trn1_sdpa_512_emit_refined": []
   },
   "roots": [
     "src/spec/numerics",
@@ -24319,5 +24323,5 @@
     "src/numerics/row_reduce"
   ],
   "schema": "kcert.floating-foundations/v1",
-  "strict_audit_sha256": "1a34b5a6bcc46add946de98668583b8e98de404cb1dcdbf8ebde9304764ced34"
+  "strict_audit_sha256": "c0b70de5a5ea88a2a2b3855e2599339d5650c5a91e78c16785c02e11f3973c38"
 }
