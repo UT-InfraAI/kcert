@@ -28,6 +28,20 @@ import ctypes
 from dataclasses import dataclass, replace
 from typing import Any, Sequence
 
+from runtime.launch._cuda_driver import (
+    CU_DEVICE_ATTRIBUTE_MULTICAST_SUPPORTED,
+    CU_DEVICE_P2P_ATTRIBUTE_ACCESS_SUPPORTED,
+    CU_DEVICE_P2P_ATTRIBUTE_NATIVE_ATOMIC_SUPPORTED,
+    CU_DEVICE_P2P_ATTRIBUTE_PERFORMANCE_RANK,
+    bind_cuda_driver as _bind,
+    check_cuda as _check_cuda,
+    load_cuda_driver,
+    query_device_attribute,
+    query_device_count,
+    query_p2p_attribute,
+    restore_current_context as _restore_current_context,
+    save_current_context as _save_current_context,
+)
 from runtime.launch.cooperative import (
     CUDA_ERROR_COOPERATIVE_LAUNCH_TOO_LARGE,
     CU_DEVICE_ATTRIBUTE_COOPERATIVE_LAUNCH,
@@ -39,12 +53,6 @@ from runtime.launch.cooperative import (
     grid_blocks,
 )
 
-# CUDA Driver API P2P & device attributes (cuda.h)
-CU_DEVICE_P2P_ATTRIBUTE_PERFORMANCE_RANK = 1
-CU_DEVICE_P2P_ATTRIBUTE_ACCESS_SUPPORTED = 2
-CU_DEVICE_P2P_ATTRIBUTE_NATIVE_ATOMIC_SUPPORTED = 3
-CU_DEVICE_ATTRIBUTE_MULTICAST_SUPPORTED = 134
-
 SIGNAL_ALIGNMENT = 128
 U32_MAX = (1 << 32) - 1
 
@@ -54,120 +62,7 @@ class MultiGpuPlanRejected(ValueError):
 
 
 def _check(result: int, what: str) -> None:
-    if result != 0:
-        raise RuntimeError(f"multigpu: {what}: CUDA error code {result}")
-
-
-def _bind(cuda: Any) -> None:
-    """Bind required CUDA Driver API entry points (idempotent; skipped on mocks)."""
-    if getattr(cuda, "_kdsl_multigpu_bound", False):
-        return
-    cuda.cuInit.argtypes = [ctypes.c_uint]
-    cuda.cuInit.restype = ctypes.c_int
-    cuda.cuDeviceGetCount.argtypes = [ctypes.POINTER(ctypes.c_int)]
-    cuda.cuDeviceGetCount.restype = ctypes.c_int
-    cuda.cuDeviceGetAttribute.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.c_int, ctypes.c_int]
-    cuda.cuDeviceGetAttribute.restype = ctypes.c_int
-    cuda.cuDeviceGetP2PAttribute.argtypes = [
-        ctypes.POINTER(ctypes.c_int),
-        ctypes.c_int,
-        ctypes.c_int,
-        ctypes.c_int,
-    ]
-    cuda.cuDeviceGetP2PAttribute.restype = ctypes.c_int
-    cuda.cuCtxSetCurrent.argtypes = [ctypes.c_void_p]
-    cuda.cuCtxSetCurrent.restype = ctypes.c_int
-    if hasattr(cuda, "cuCtxGetCurrent"):
-        cuda.cuCtxGetCurrent.argtypes = [ctypes.POINTER(ctypes.c_void_p)]
-        cuda.cuCtxGetCurrent.restype = ctypes.c_int
-    cuda.cuCtxGetDevice.argtypes = [ctypes.POINTER(ctypes.c_int)]
-    cuda.cuCtxGetDevice.restype = ctypes.c_int
-    cuda.cuOccupancyMaxActiveBlocksPerMultiprocessor.argtypes = [
-        ctypes.POINTER(ctypes.c_int),
-        ctypes.c_void_p,
-        ctypes.c_int,
-        ctypes.c_size_t,
-    ]
-    cuda.cuOccupancyMaxActiveBlocksPerMultiprocessor.restype = ctypes.c_int
-    cuda.cuLaunchCooperativeKernel.argtypes = [
-        ctypes.c_void_p,
-        ctypes.c_uint,
-        ctypes.c_uint,
-        ctypes.c_uint,
-        ctypes.c_uint,
-        ctypes.c_uint,
-        ctypes.c_uint,
-        ctypes.c_uint,
-        ctypes.c_void_p,
-        ctypes.POINTER(ctypes.c_void_p),
-    ]
-    cuda.cuLaunchCooperativeKernel.restype = ctypes.c_int
-    cuda.cuStreamSynchronize.argtypes = [ctypes.c_void_p]
-    cuda.cuStreamSynchronize.restype = ctypes.c_int
-    cuda.cuMemsetD32Async.argtypes = [
-        ctypes.c_uint64,
-        ctypes.c_uint,
-        ctypes.c_size_t,
-        ctypes.c_void_p,
-    ]
-    cuda.cuMemsetD32Async.restype = ctypes.c_int
-    cuda._kdsl_multigpu_bound = True
-
-
-def _save_current_context(cuda: Any) -> tuple[bool, ctypes.c_void_p | None]:
-    """Capture the caller's active CUcontext if ``cuCtxGetCurrent`` is available."""
-    if not hasattr(cuda, "cuCtxGetCurrent"):
-        return False, None
-    prev = ctypes.c_void_p()
-    res = cuda.cuCtxGetCurrent(ctypes.byref(prev))
-    if res != 0:
-        return False, None
-    return True, prev
-
-
-def _restore_current_context(
-    cuda: Any, has_saved: bool, saved_ctx: ctypes.c_void_p | None
-) -> None:
-    """Restore a previously saved CUcontext (no-op if none was captured)."""
-    if has_saved and saved_ctx is not None:
-        cuda.cuCtxSetCurrent(saved_ctx)
-
-
-def load_cuda_driver(library_name: str = "libcuda.so.1") -> ctypes.CDLL:
-    """Load the CUDA Driver shared library, initialize it, and bind entry points."""
-    cuda = ctypes.CDLL(library_name)
-    _bind(cuda)
-    _check(cuda.cuInit(0), "cuInit")
-    return cuda
-
-
-def query_device_count(cuda: Any) -> int:
-    _bind(cuda)
-    count = ctypes.c_int()
-    _check(cuda.cuDeviceGetCount(ctypes.byref(count)), "cuDeviceGetCount")
-    return int(count.value)
-
-
-def query_device_attribute(cuda: Any, attrib: int, device: int) -> int:
-    _bind(cuda)
-    val = ctypes.c_int()
-    _check(
-        cuda.cuDeviceGetAttribute(ctypes.byref(val), int(attrib), int(device)),
-        f"cuDeviceGetAttribute(attrib={attrib}, device={device})",
-    )
-    return int(val.value)
-
-
-def query_p2p_attribute(cuda: Any, attrib: int, src_device: int, dst_device: int) -> int:
-    _bind(cuda)
-    val = ctypes.c_int()
-    _check(
-        cuda.cuDeviceGetP2PAttribute(
-            ctypes.byref(val), int(attrib), int(src_device), int(dst_device)
-        ),
-        f"cuDeviceGetP2PAttribute(attrib={attrib}, src={src_device}, dst={dst_device})",
-    )
-    return int(val.value)
+    _check_cuda(result, what, prefix="multigpu")
 
 
 def check_p2p_topology(

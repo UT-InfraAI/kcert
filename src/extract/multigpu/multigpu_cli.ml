@@ -164,9 +164,6 @@ let emit_compile_json_for_target
     manifest_out
     (json_escape mlir)
 
-let emit_compile_json =
-  emit_compile_json_for_target ~target_arch:"sm_80" ~target_profile:"a100@v0"
-
 let usage_text =
   "Usage:\n"
   ^ "  multigpu_core compile twoshot_allreduce <W> <N> <blocks> <threads>\n"
@@ -200,583 +197,262 @@ let usage_text =
   ^ "  multigpu_core check-negatives\n"
   ^ "  multigpu_core verify-pipelines\n"
 
+let abi_p3_i2 = [ "pointer"; "pointer"; "pointer"; "i32"; "i32" ]
+let abi_p4_i2 = [ "pointer"; "pointer"; "pointer"; "pointer"; "i32"; "i32" ]
+let abi_p5_i2 = [ "pointer"; "pointer"; "pointer"; "pointer"; "pointer"; "i32"; "i32" ]
+let abi_p6_i2 = [ "pointer"; "pointer"; "pointer"; "pointer"; "pointer"; "pointer"; "i32"; "i32" ]
+let abi_p3_i5 = [ "pointer"; "pointer"; "pointer"; "i32"; "i32"; "i32"; "i32"; "i32" ]
+let abi_rmsnorm = [ "pointer"; "pointer"; "pointer"; "pointer"; "pointer"; "pointer"; "f32"; "i32"; "i32" ]
+let abi_ibgda = [ "pointer"; "pointer"; "pointer"; "pointer"; "i64"; "i32"; "i32"; "i64" ]
+
+let run_timed_emit
+    ?(target_arch = "sm_80")
+    ?(target_profile = "a100@v0")
+    ?(cooperative : bool option)
+    ?(requires_coresidency = true)
+    ?(dynamic_smem_bytes = 0)
+    ?(num_channels = 1)
+    ~entry_point
+    ~argument_abi
+    ~blocks
+    ~threads
+    ~max_ep_per_launch
+    (compile_fn : unit -> K.mgpu_compile_label * K.string * string) =
+  let coop = match cooperative with Some b -> b | None -> blocks > 1 in
+  let t0 = Unix.gettimeofday () in
+  let label, mlir_coq, manifest_json = compile_fn () in
+  let t1 = Unix.gettimeofday () in
+  emit_compile_json_for_target
+    ~target_arch
+    ~target_profile
+    ~entry_point
+    ~argument_abi
+    ~grid_dim:[ blocks; 1; 1 ]
+    ~block_dim:[ threads; 1; 1 ]
+    ~cooperative:coop
+    ~requires_coresidency
+    ~dynamic_smem_bytes
+    ~max_ep_per_launch
+    ~num_channels
+    ~elapsed_ms:((t1 -. t0) *. 1000.0)
+    ~label
+    ~mlir_coq
+    ~manifest_json
+
+let of_pair (label, mlir_coq) manifest_coq =
+  (label, mlir_coq, native_string manifest_coq)
+
+let of_ckir ((label, mlir_coq), manifest_coq) =
+  (label, mlir_coq, native_string manifest_coq)
+
+let check_nonneg (name : string) (v : int) : int =
+  if v < 0 then begin
+    Printf.eprintf "Error: negative integer for %s: %d\n" name v;
+    exit 2
+  end;
+  v
+
+(* Typed internal compile helpers shared directly by [run_compile] and [run_compile_ir] *)
+let compile_tree_allreduce_f32 w n blocks threads =
+  let rounds = if w <= 2 then 1 else if w <= 4 then 2 else 3 in
+  run_timed_emit
+    ~entry_point:"kcert_tree_allreduce_f32" ~argument_abi:abi_p4_i2
+    ~blocks ~threads ~max_ep_per_launch:(rounds + 1)
+    (fun () -> of_pair (K.tree_allreduce_f32_labelled_text w n blocks threads)
+                       (K.tree_allreduce_f32_sync_manifest_json w blocks))
+
+let compile_hopper_tma_twoshot_allreduce_f32 w n blocks threads =
+  run_timed_emit
+    ~target_arch:"sm_90a" ~target_profile:"h100@v0"
+    ~entry_point:"kcert_hopper_tma_twoshot_allreduce_f32" ~argument_abi:abi_p4_i2
+    ~blocks ~threads ~max_ep_per_launch:2
+    (fun () -> of_pair (K.hopper_tma_twoshot_allreduce_f32_labelled_text w n blocks threads)
+                       (K.hopper_tma_twoshot_allreduce_f32_sync_manifest_json w blocks))
+
+let compile_ckir_4 ~entry_point ~argument_abi ~max_ep fn w sz blocks threads =
+  run_timed_emit ~entry_point ~argument_abi ~blocks ~threads ~max_ep_per_launch:max_ep
+    (fun () -> of_ckir (fn w sz blocks threads))
+
+let compile_ckir_rooted ~entry_point fn w sz root blocks threads =
+  run_timed_emit ~entry_point ~argument_abi:abi_p3_i2 ~blocks ~threads ~max_ep_per_launch:1
+    (fun () -> of_ckir (fn w sz root blocks threads))
+
+let compile_ckir_typed ~entry_point fn w n blocks threads dt rop fp16_max =
+  run_timed_emit ~entry_point ~argument_abi:abi_p4_i2 ~blocks ~threads ~max_ep_per_launch:2
+    (fun () -> of_ckir (fn w n blocks threads dt rop (z_of_int fp16_max)))
+
+let compile_reduce_typed w n root blocks threads dt rop fp16_max =
+  run_timed_emit ~entry_point:"kcert_reduce_typed" ~argument_abi:abi_p4_i2
+    ~blocks ~threads ~max_ep_per_launch:2
+    (fun () -> of_ckir (K.ckir_reduce_typed_labelled w n root blocks threads dt rop (z_of_int fp16_max)))
+
+let compile_usage_exit () =
+  Printf.eprintf "%s" usage_text;
+  exit 2
+
+let parse_4 n1 n2 n3 n4 = function
+  | [ a1; a2; a3; a4 ] ->
+    (parse_nonneg n1 a1, parse_nonneg n2 a2, parse_nonneg n3 a3, parse_nonneg n4 a4)
+  | _ -> compile_usage_exit ()
+
+let parse_5 n1 n2 n3 n4 n5 = function
+  | [ a1; a2; a3; a4; a5 ] ->
+    (parse_nonneg n1 a1, parse_nonneg n2 a2, parse_nonneg n3 a3, parse_nonneg n4 a4, parse_nonneg n5 a5)
+  | _ -> compile_usage_exit ()
+
+let parse_typed7 = function
+  | [ w_s; n_s; b_s; t_s; dt_s; op_s; f_s ] ->
+    (parse_nonneg "W" w_s, parse_nonneg "N" n_s, parse_nonneg "blocks" b_s,
+     parse_nonneg "threads" t_s, parse_ckir_dtype dt_s, parse_ckir_reduce_op op_s,
+     parse_int "fp16_max_abs" f_s)
+  | _ -> compile_usage_exit ()
+
+let parse_gemm8 = function
+  | [ w_s; m_s; n_s; k_s; bm_s; bn_s; bk_s; b_s ] ->
+    (parse_nonneg "W" w_s, parse_nonneg "M" m_s, parse_nonneg "N" n_s, parse_nonneg "K" k_s,
+     parse_nonneg "BM" bm_s, parse_nonneg "BN" bn_s, parse_nonneg "BK" bk_s, parse_nonneg "blocks" b_s)
+  | _ -> compile_usage_exit ()
+
+let gemm_rs_ch m n bm bn = if bm > 0 && bn > 0 then 2 * (m / bm) * (n / bn) else 1
+
+(* Declarative descriptor table for all [multigpu_core compile <subcmd> ...] subcommands *)
+let compile_dispatch : (string * (string list -> unit)) list =
+  [ ( "twoshot_allreduce", fun xs ->
+      let w, n, b, t = parse_4 "W" "N" "blocks" "threads" xs in
+      run_timed_emit ~entry_point:"kcert_twoshot_allreduce_f32" ~argument_abi:abi_p4_i2
+        ~blocks:b ~threads:t ~max_ep_per_launch:2
+        (fun () -> of_pair (K.twoshot_allreduce_labelled_text w n b t)
+                           (K.twoshot_allreduce_sync_manifest_json w b)) );
+    ( "tp_gemm_reducescatter", fun xs ->
+      let w, m, n, k, bm, bn, bk, b = parse_gemm8 xs in
+      run_timed_emit ~entry_point:"kcert_tp_gemm_reducescatter_f32" ~argument_abi:abi_p5_i2
+        ~blocks:b ~threads:128 ~cooperative:false ~max_ep_per_launch:2 ~num_channels:(gemm_rs_ch m n bm bn)
+        (fun () -> of_pair (K.tp_gemm_reducescatter_labelled_text w m n k bm bn bk b)
+                           (K.tp_gemm_reducescatter_sync_manifest_json w)) );
+    ( "tp_gemm_reducescatter_tf32", fun xs ->
+      let w, m, n, k, bm, bn, bk, b = parse_gemm8 xs in
+      let threads = if bm = 128 then 256 else 128 in
+      run_timed_emit ~entry_point:"kcert_tp_gemm_reducescatter_tf32" ~argument_abi:abi_p5_i2
+        ~blocks:b ~threads ~cooperative:false ~max_ep_per_launch:2 ~num_channels:(gemm_rs_ch m n bm bn)
+        (fun () -> of_pair (K.tp_gemm_reducescatter_tf32_labelled_text w m n k bm bn bk b)
+                           (K.tp_gemm_reducescatter_tf32_sync_manifest_json w)) );
+    ( "tp_gemm_rs_tf32_bk32", fun xs ->
+      match xs with
+      | [ w_s; m_s; n_s; k_s; bm_s; bn_s; b_s ] ->
+        let w, m, n, k = parse_nonneg "W" w_s, parse_nonneg "M" m_s, parse_nonneg "N" n_s, parse_nonneg "K" k_s in
+        let bm, bn, b = parse_nonneg "BM" bm_s, parse_nonneg "BN" bn_s, parse_nonneg "blocks" b_s in
+        run_timed_emit ~entry_point:"kcert_tp_gemm_reducescatter_tf32_bk32" ~argument_abi:abi_p5_i2
+          ~blocks:b ~threads:(K.bk32_threads bm bn) ~cooperative:false
+          ~dynamic_smem_bytes:(K.bk32_smem_bytes bm bn) ~max_ep_per_launch:2 ~num_channels:(gemm_rs_ch m n bm bn)
+          (fun () -> of_pair (K.tp_gemm_rs_tf32_bk32_labelled_text w m n k bm bn b)
+                             (K.tp_gemm_rs_tf32_bk32_sync_manifest_json w))
+      | _ -> compile_usage_exit () );
+    ( "tp_allgather_gemm_tf32", fun xs ->
+      let w, m, n, k, bm, bn, bk, b = parse_gemm8 xs in
+      run_timed_emit ~entry_point:"kcert_tp_allgather_gemm_tf32" ~argument_abi:abi_p5_i2
+        ~blocks:b ~threads:(K.bk32_threads bm bn) ~cooperative:false
+        ~dynamic_smem_bytes:(K.bk32_smem_bytes bm bn) ~max_ep_per_launch:2
+        ~num_channels:(if bm > 0 then 2 * (m / bm) else 1)
+        (fun () -> of_pair (K.tp_allgather_gemm_tf32_labelled_text w m n k bm bn bk b)
+                           (K.tp_allgather_gemm_tf32_sync_manifest_json w)) );
+    ( "tp_gemm_allreduce_rmsnorm_tf32", fun xs ->
+      let w, m, n, k, b = parse_5 "W" "M" "N" "K" "blocks" xs in
+      let bm, bn = K.rmsnorm_bm w m n, K.rmsnorm_bn w m n in
+      run_timed_emit ~entry_point:"kcert_tp_gemm_allreduce_rmsnorm_tf32" ~argument_abi:abi_rmsnorm
+        ~blocks:b ~threads:(K.bk32_threads bm bn)
+        ~dynamic_smem_bytes:(K.rmsnorm_smem_bytes w m n) ~max_ep_per_launch:2
+        (fun () -> of_pair (K.tp_gemm_allreduce_rmsnorm_tf32_labelled_text w m n k b)
+                           (K.tp_gemm_allreduce_rmsnorm_tf32_sync_manifest_json w b)) );
+    ( "ring_allgather", fun xs ->
+      let w, n, b, t = parse_4 "W" "N" "blocks" "threads" xs in
+      run_timed_emit ~entry_point:"kcert_ring_allgather_f32" ~argument_abi:abi_p3_i2
+        ~blocks:b ~threads:t ~max_ep_per_launch:(if w = 2 then 1 else w)
+        (fun () -> of_pair (K.ring_allgather_labelled_text w n b t)
+                           (K.ring_allgather_sync_manifest_json w b)) );
+    ( "hopper_tma_twoshot_allreduce_f32", fun xs ->
+      let w, n, b, t = parse_4 "W" "N" "blocks" "threads" xs in
+      compile_hopper_tma_twoshot_allreduce_f32 w n b t );
+    ( "hopper_wgmma_gemm_reducescatter_bf16", fun xs ->
+      let w, m, n, k, b = parse_5 "W" "M" "N" "K" "blocks" xs in
+      run_timed_emit ~target_arch:"sm_90a" ~target_profile:"h100@v0"
+        ~entry_point:"kcert_hopper_wgmma_gemm_reducescatter_bf16" ~argument_abi:abi_p5_i2
+        ~blocks:b ~threads:128 ~cooperative:false ~dynamic_smem_bytes:8192
+        ~max_ep_per_launch:2 ~num_channels:(2 * (m / 64) * (n / 64))
+        (fun () -> of_pair (K.hopper_wgmma_gemm_reducescatter_bf16_labelled_text w m n k b)
+                           (K.hopper_wgmma_gemm_reducescatter_bf16_sync_manifest_json w)) );
+    ( "twoshot_allreduce_bf16", fun xs ->
+      let w, n, b, t = parse_4 "W" "N" "blocks" "threads" xs in
+      run_timed_emit ~entry_point:"kcert_twoshot_allreduce_bf16" ~argument_abi:abi_p4_i2
+        ~blocks:b ~threads:t ~max_ep_per_launch:2
+        (fun () -> of_pair (K.twoshot_allreduce_bf16_labelled_text w n b t)
+                           (K.twoshot_allreduce_bf16_sync_manifest_json w b)) );
+    ( "twoshot_allreduce_f16", fun xs ->
+      match xs with
+      | [ w_s; n_s; b_s; t_s; m_s ] ->
+        let w, n, b, t = parse_nonneg "W" w_s, parse_nonneg "N" n_s, parse_nonneg "blocks" b_s, parse_nonneg "threads" t_s in
+        let max_abs = parse_int "max_abs_sum" m_s in
+        run_timed_emit ~entry_point:"kcert_twoshot_allreduce_f16" ~argument_abi:abi_p4_i2
+          ~blocks:b ~threads:t ~max_ep_per_launch:2
+          (fun () -> of_pair (K.twoshot_allreduce_f16_labelled_text w n b t (z_of_int max_abs))
+                             (K.twoshot_allreduce_f16_sync_manifest_json w b))
+      | _ -> compile_usage_exit () );
+    ( "tree_allreduce_f32", fun xs ->
+      let w, n, b, t = parse_4 "W" "N" "blocks" "threads" xs in
+      compile_tree_allreduce_f32 w n b t );
+    ( "moe_alltoall_f32", fun xs ->
+      let w, mt, hd, b, t = parse_5 "W" "max_tokens" "hidden_dim" "blocks" "threads" xs in
+      run_timed_emit ~entry_point:"kcert_moe_alltoall_f32" ~argument_abi:abi_p6_i2
+        ~blocks:b ~threads:t ~max_ep_per_launch:1
+        (fun () -> of_pair (K.moe_alltoall_f32_labelled_text w mt hd b t)
+                           (K.moe_alltoall_f32_sync_manifest_json w b)) );
+    (* Phase 7 Generic CollectiveIrPrinter subcommands *)
+    ( "allgather_bytes", fun xs ->
+      let w, sz, b, t = parse_4 "W" "total_bytes" "blocks" "threads" xs in
+      compile_ckir_4 ~entry_point:"kcert_allgather_bytes" ~argument_abi:abi_p3_i2 ~max_ep:1
+        K.ckir_allgather_bytes_labelled w sz b t );
+    ( "alltoall_bytes", fun xs ->
+      let w, sz, b, t = parse_4 "W" "max_bytes" "blocks" "threads" xs in
+      compile_ckir_4 ~entry_point:"kcert_alltoall_bytes" ~argument_abi:abi_p6_i2 ~max_ep:1
+        K.ckir_alltoall_bytes_labelled w sz b t );
+    ( "alltoall_varlen_bytes", fun xs ->
+      let w, sz, b, t = parse_4 "W" "max_bytes" "blocks" "threads" xs in
+      compile_ckir_4 ~entry_point:"kcert_alltoall_varlen_bytes" ~argument_abi:abi_p5_i2 ~max_ep:2
+        K.ckir_alltoall_varlen_bytes_labelled w sz b t );
+    ( "broadcast_bytes", fun xs ->
+      let w, sz, r, b, t = parse_5 "W" "total_bytes" "root" "blocks" "threads" xs in
+      compile_ckir_rooted ~entry_point:"kcert_broadcast_bytes" K.ckir_broadcast_bytes_labelled w sz r b t );
+    ( "scatter_bytes", fun xs ->
+      let w, sz, r, b, t = parse_5 "W" "shard_bytes" "root" "blocks" "threads" xs in
+      compile_ckir_rooted ~entry_point:"kcert_scatter_bytes" K.ckir_scatter_bytes_labelled w sz r b t );
+    ( "gather_bytes", fun xs ->
+      let w, sz, r, b, t = parse_5 "W" "shard_bytes" "root" "blocks" "threads" xs in
+      compile_ckir_rooted ~entry_point:"kcert_gather_bytes" K.ckir_gather_bytes_labelled w sz r b t );
+    ( "p2p_exchange_bytes", fun xs ->
+      let w, sz, b, t = parse_4 "W" "max_bytes" "blocks" "threads" xs in
+      compile_ckir_4 ~entry_point:"kcert_p2p_exchange_bytes" ~argument_abi:abi_p3_i5 ~max_ep:1
+        K.ckir_p2p_exchange_bytes_labelled w sz b t );
+    ( "allreduce_typed", fun xs ->
+      let w, n, b, t, dt, rop, fp16 = parse_typed7 xs in
+      compile_ckir_typed ~entry_point:"kcert_allreduce_typed" K.ckir_allreduce_typed_labelled w n b t dt rop fp16 );
+    ( "reducescatter_typed", fun xs ->
+      let w, n, b, t, dt, rop, fp16 = parse_typed7 xs in
+      compile_ckir_typed ~entry_point:"kcert_reducescatter_typed" K.ckir_reducescatter_typed_labelled w n b t dt rop fp16 );
+    ( "reduce_typed", fun xs ->
+      match xs with
+      | [ w_s; n_s; r_s; b_s; t_s; dt_s; op_s; f_s ] ->
+        compile_reduce_typed
+          (parse_nonneg "W" w_s) (parse_nonneg "N" n_s) (parse_nonneg "root" r_s)
+          (parse_nonneg "blocks" b_s) (parse_nonneg "threads" t_s)
+          (parse_ckir_dtype dt_s) (parse_ckir_reduce_op op_s) (parse_int "fp16_max_abs" f_s)
+      | _ -> compile_usage_exit () ) ]
+
 let run_compile (args : string list) =
   match args with
-  | [ "twoshot_allreduce"; w_s; n_s; blocks_s; threads_s ] ->
-    let w = parse_nonneg "W" w_s in
-    let n = parse_nonneg "N" n_s in
-    let blocks = parse_nonneg "blocks" blocks_s in
-    let threads = parse_nonneg "threads" threads_s in
-    let t0 = Unix.gettimeofday () in
-    let label, mlir_coq = K.twoshot_allreduce_labelled_text w n blocks threads in
-    let manifest_json = native_string (K.twoshot_allreduce_sync_manifest_json w blocks) in
-    let t1 = Unix.gettimeofday () in
-    emit_compile_json
-      ~entry_point:"kcert_twoshot_allreduce_f32"
-      ~argument_abi:[ "pointer"; "pointer"; "pointer"; "pointer"; "i32"; "i32" ]
-      ~grid_dim:[ blocks; 1; 1 ]
-      ~block_dim:[ threads; 1; 1 ]
-      ~cooperative:(blocks > 1)
-      ~requires_coresidency:true
-      ~dynamic_smem_bytes:0
-      ~max_ep_per_launch:2
-      ~num_channels:1
-      ~elapsed_ms:((t1 -. t0) *. 1000.0)
-      ~label
-      ~mlir_coq
-      ~manifest_json
-  | [ "tp_gemm_reducescatter"; w_s; m_s; n_s; k_s; bm_s; bn_s; bk_s; blocks_s ] ->
-    let w = parse_nonneg "W" w_s in
-    let m = parse_nonneg "M" m_s in
-    let n = parse_nonneg "N" n_s in
-    let k = parse_nonneg "K" k_s in
-    let bm = parse_nonneg "BM" bm_s in
-    let bn = parse_nonneg "BN" bn_s in
-    let bk = parse_nonneg "BK" bk_s in
-    let blocks = parse_nonneg "blocks" blocks_s in
-    let t0 = Unix.gettimeofday () in
-    let label, mlir_coq = K.tp_gemm_reducescatter_labelled_text w m n k bm bn bk blocks in
-    let manifest_json = native_string (K.tp_gemm_reducescatter_sync_manifest_json w) in
-    let t1 = Unix.gettimeofday () in
-    emit_compile_json
-      ~entry_point:"kcert_tp_gemm_reducescatter_f32"
-      ~argument_abi:[ "pointer"; "pointer"; "pointer"; "pointer"; "pointer"; "i32"; "i32" ]
-      ~grid_dim:[ blocks; 1; 1 ]
-      ~block_dim:[ 128; 1; 1 ]
-      ~cooperative:false
-      ~requires_coresidency:true
-      ~dynamic_smem_bytes:0
-      ~max_ep_per_launch:2
-      ~num_channels:(if bm > 0 && bn > 0 then 2 * (m / bm) * (n / bn) else 1)
-      ~elapsed_ms:((t1 -. t0) *. 1000.0)
-      ~label
-      ~mlir_coq
-      ~manifest_json
-  | [ "tp_gemm_reducescatter_tf32"; w_s; m_s; n_s; k_s; bm_s; bn_s; bk_s; blocks_s ] ->
-    let w = parse_nonneg "W" w_s in
-    let m = parse_nonneg "M" m_s in
-    let n = parse_nonneg "N" n_s in
-    let k = parse_nonneg "K" k_s in
-    let bm = parse_nonneg "BM" bm_s in
-    let bn = parse_nonneg "BN" bn_s in
-    let bk = parse_nonneg "BK" bk_s in
-    let blocks = parse_nonneg "blocks" blocks_s in
-    let threads = if bm = 128 then 256 else 128 in
-    let t0 = Unix.gettimeofday () in
-    let label, mlir_coq = K.tp_gemm_reducescatter_tf32_labelled_text w m n k bm bn bk blocks in
-    let manifest_json = native_string (K.tp_gemm_reducescatter_tf32_sync_manifest_json w) in
-    let t1 = Unix.gettimeofday () in
-    emit_compile_json
-      ~entry_point:"kcert_tp_gemm_reducescatter_tf32"
-      ~argument_abi:[ "pointer"; "pointer"; "pointer"; "pointer"; "pointer"; "i32"; "i32" ]
-      ~grid_dim:[ blocks; 1; 1 ]
-      ~block_dim:[ threads; 1; 1 ]
-      ~cooperative:false
-      ~requires_coresidency:true
-      ~dynamic_smem_bytes:0
-      ~max_ep_per_launch:2
-      ~num_channels:(if bm > 0 && bn > 0 then 2 * (m / bm) * (n / bn) else 1)
-      ~elapsed_ms:((t1 -. t0) *. 1000.0)
-      ~label
-      ~mlir_coq
-      ~manifest_json
-  | [ "tp_gemm_rs_tf32_bk32"; w_s; m_s; n_s; k_s; bm_s; bn_s; blocks_s ] ->
-    let w = parse_nonneg "W" w_s in
-    let m = parse_nonneg "M" m_s in
-    let n = parse_nonneg "N" n_s in
-    let k = parse_nonneg "K" k_s in
-    let bm = parse_nonneg "BM" bm_s in
-    let bn = parse_nonneg "BN" bn_s in
-    let blocks = parse_nonneg "blocks" blocks_s in
-    let threads = K.bk32_threads bm bn in
-    let smem_bytes = K.bk32_smem_bytes bm bn in
-    let t0 = Unix.gettimeofday () in
-    let label, mlir_coq = K.tp_gemm_rs_tf32_bk32_labelled_text w m n k bm bn blocks in
-    let manifest_json = native_string (K.tp_gemm_rs_tf32_bk32_sync_manifest_json w) in
-    let t1 = Unix.gettimeofday () in
-    emit_compile_json
-      ~entry_point:"kcert_tp_gemm_reducescatter_tf32_bk32"
-      ~argument_abi:[ "pointer"; "pointer"; "pointer"; "pointer"; "pointer"; "i32"; "i32" ]
-      ~grid_dim:[ blocks; 1; 1 ]
-      ~block_dim:[ threads; 1; 1 ]
-      ~cooperative:false
-      ~requires_coresidency:true
-      ~dynamic_smem_bytes:smem_bytes
-      ~max_ep_per_launch:2
-      ~num_channels:(if bm > 0 && bn > 0 then 2 * (m / bm) * (n / bn) else 1)
-      ~elapsed_ms:((t1 -. t0) *. 1000.0)
-      ~label
-      ~mlir_coq
-      ~manifest_json
-  | [ "tp_allgather_gemm_tf32"; w_s; m_s; n_s; k_s; bm_s; bn_s; bk_s; blocks_s ] ->
-    let w = parse_nonneg "W" w_s in
-    let m = parse_nonneg "M" m_s in
-    let n = parse_nonneg "N" n_s in
-    let k = parse_nonneg "K" k_s in
-    let bm = parse_nonneg "BM" bm_s in
-    let bn = parse_nonneg "BN" bn_s in
-    let bk = parse_nonneg "BK" bk_s in
-    let blocks = parse_nonneg "blocks" blocks_s in
-    let threads = K.bk32_threads bm bn in
-    let smem_bytes = K.bk32_smem_bytes bm bn in
-    let t0 = Unix.gettimeofday () in
-    let label, mlir_coq = K.tp_allgather_gemm_tf32_labelled_text w m n k bm bn bk blocks in
-    let manifest_json = native_string (K.tp_allgather_gemm_tf32_sync_manifest_json w) in
-    let t1 = Unix.gettimeofday () in
-    emit_compile_json
-      ~entry_point:"kcert_tp_allgather_gemm_tf32"
-      ~argument_abi:[ "pointer"; "pointer"; "pointer"; "pointer"; "pointer"; "i32"; "i32" ]
-      ~grid_dim:[ blocks; 1; 1 ]
-      ~block_dim:[ threads; 1; 1 ]
-      ~cooperative:false
-      ~requires_coresidency:true
-      ~dynamic_smem_bytes:smem_bytes
-      ~max_ep_per_launch:2
-      ~num_channels:(if bm > 0 then 2 * (m / bm) else 1)
-      ~elapsed_ms:((t1 -. t0) *. 1000.0)
-      ~label
-      ~mlir_coq
-      ~manifest_json
-  | [ "tp_gemm_allreduce_rmsnorm_tf32"; w_s; m_s; n_s; k_s; blocks_s ] ->
-    let w = parse_nonneg "W" w_s in
-    let m = parse_nonneg "M" m_s in
-    let n = parse_nonneg "N" n_s in
-    let k = parse_nonneg "K" k_s in
-    let blocks = parse_nonneg "blocks" blocks_s in
-    let bm = K.rmsnorm_bm w m n in
-    let bn = K.rmsnorm_bn w m n in
-    let threads = K.bk32_threads bm bn in
-    let smem_bytes = K.rmsnorm_smem_bytes w m n in
-    let t0 = Unix.gettimeofday () in
-    let label, mlir_coq = K.tp_gemm_allreduce_rmsnorm_tf32_labelled_text w m n k blocks in
-    let manifest_json = native_string (K.tp_gemm_allreduce_rmsnorm_tf32_sync_manifest_json w blocks) in
-    let t1 = Unix.gettimeofday () in
-    emit_compile_json
-      ~entry_point:"kcert_tp_gemm_allreduce_rmsnorm_tf32"
-      ~argument_abi:[ "pointer"; "pointer"; "pointer"; "pointer"; "pointer"; "pointer"; "f32"; "i32"; "i32" ]
-      ~grid_dim:[ blocks; 1; 1 ]
-      ~block_dim:[ threads; 1; 1 ]
-      ~cooperative:(blocks > 1)
-      ~requires_coresidency:true
-      ~dynamic_smem_bytes:smem_bytes
-      ~max_ep_per_launch:2
-      ~num_channels:1
-      ~elapsed_ms:((t1 -. t0) *. 1000.0)
-      ~label
-      ~mlir_coq
-      ~manifest_json
-  | [ "ring_allgather"; w_s; n_s; blocks_s; threads_s ] ->
-    let w = parse_nonneg "W" w_s in
-    let n = parse_nonneg "N" n_s in
-    let blocks = parse_nonneg "blocks" blocks_s in
-    let threads = parse_nonneg "threads" threads_s in
-    let t0 = Unix.gettimeofday () in
-    let label, mlir_coq = K.ring_allgather_labelled_text w n blocks threads in
-    let manifest_json = native_string (K.ring_allgather_sync_manifest_json w blocks) in
-    let t1 = Unix.gettimeofday () in
-    emit_compile_json
-      ~entry_point:"kcert_ring_allgather_f32"
-      ~argument_abi:[ "pointer"; "pointer"; "pointer"; "i32"; "i32" ]
-      ~grid_dim:[ blocks; 1; 1 ]
-      ~block_dim:[ threads; 1; 1 ]
-      ~cooperative:(blocks > 1)
-      ~requires_coresidency:true
-      ~dynamic_smem_bytes:0
-      ~max_ep_per_launch:(if w = 2 then 1 else w)
-      ~num_channels:1
-      ~elapsed_ms:((t1 -. t0) *. 1000.0)
-      ~label
-      ~mlir_coq
-      ~manifest_json
-  | [ "hopper_tma_twoshot_allreduce_f32"; w_s; n_s; blocks_s; threads_s ] ->
-    let w = parse_nonneg "W" w_s in
-    let n = parse_nonneg "N" n_s in
-    let blocks = parse_nonneg "blocks" blocks_s in
-    let threads = parse_nonneg "threads" threads_s in
-    let t0 = Unix.gettimeofday () in
-    let label, mlir_coq = K.hopper_tma_twoshot_allreduce_f32_labelled_text w n blocks threads in
-    let manifest_json = native_string (K.hopper_tma_twoshot_allreduce_f32_sync_manifest_json w blocks) in
-    let t1 = Unix.gettimeofday () in
-    emit_compile_json_for_target
-      ~target_arch:"sm_90a"
-      ~target_profile:"h100@v0"
-      ~entry_point:"kcert_hopper_tma_twoshot_allreduce_f32"
-      ~argument_abi:[ "pointer"; "pointer"; "pointer"; "pointer"; "i32"; "i32" ]
-      ~grid_dim:[ blocks; 1; 1 ]
-      ~block_dim:[ threads; 1; 1 ]
-      ~cooperative:(blocks > 1)
-      ~requires_coresidency:true
-      ~dynamic_smem_bytes:0
-      ~max_ep_per_launch:2
-      ~num_channels:1
-      ~elapsed_ms:((t1 -. t0) *. 1000.0)
-      ~label
-      ~mlir_coq
-      ~manifest_json
-  | [ "hopper_wgmma_gemm_reducescatter_bf16"; w_s; m_s; n_s; k_s; blocks_s ] ->
-    let w = parse_nonneg "W" w_s in
-    let m = parse_nonneg "M" m_s in
-    let n = parse_nonneg "N" n_s in
-    let k = parse_nonneg "K" k_s in
-    let blocks = parse_nonneg "blocks" blocks_s in
-    let t0 = Unix.gettimeofday () in
-    let label, mlir_coq = K.hopper_wgmma_gemm_reducescatter_bf16_labelled_text w m n k blocks in
-    let manifest_json = native_string (K.hopper_wgmma_gemm_reducescatter_bf16_sync_manifest_json w) in
-    let t1 = Unix.gettimeofday () in
-    emit_compile_json_for_target
-      ~target_arch:"sm_90a"
-      ~target_profile:"h100@v0"
-      ~entry_point:"kcert_hopper_wgmma_gemm_reducescatter_bf16"
-      ~argument_abi:[ "pointer"; "pointer"; "pointer"; "pointer"; "pointer"; "i32"; "i32" ]
-      ~grid_dim:[ blocks; 1; 1 ]
-      ~block_dim:[ 128; 1; 1 ]
-      ~cooperative:false
-      ~requires_coresidency:true
-      ~dynamic_smem_bytes:8192
-      ~max_ep_per_launch:2
-      ~num_channels:(2 * (m / 64) * (n / 64))
-      ~elapsed_ms:((t1 -. t0) *. 1000.0)
-      ~label
-      ~mlir_coq
-      ~manifest_json
-  | [ "twoshot_allreduce_bf16"; w_s; n_s; blocks_s; threads_s ] ->
-    let w = parse_nonneg "W" w_s in
-    let n = parse_nonneg "N" n_s in
-    let blocks = parse_nonneg "blocks" blocks_s in
-    let threads = parse_nonneg "threads" threads_s in
-    let t0 = Unix.gettimeofday () in
-    let label, mlir_coq = K.twoshot_allreduce_bf16_labelled_text w n blocks threads in
-    let manifest_json = native_string (K.twoshot_allreduce_bf16_sync_manifest_json w blocks) in
-    let t1 = Unix.gettimeofday () in
-    emit_compile_json
-      ~entry_point:"kcert_twoshot_allreduce_bf16"
-      ~argument_abi:[ "pointer"; "pointer"; "pointer"; "pointer"; "i32"; "i32" ]
-      ~grid_dim:[ blocks; 1; 1 ]
-      ~block_dim:[ threads; 1; 1 ]
-      ~cooperative:(blocks > 1)
-      ~requires_coresidency:true
-      ~dynamic_smem_bytes:0
-      ~max_ep_per_launch:2
-      ~num_channels:1
-      ~elapsed_ms:((t1 -. t0) *. 1000.0)
-      ~label
-      ~mlir_coq
-      ~manifest_json
-  | [ "twoshot_allreduce_f16"; w_s; n_s; blocks_s; threads_s; max_abs_s ] ->
-    let w = parse_nonneg "W" w_s in
-    let n = parse_nonneg "N" n_s in
-    let blocks = parse_nonneg "blocks" blocks_s in
-    let threads = parse_nonneg "threads" threads_s in
-    let max_abs = parse_int "max_abs_sum" max_abs_s in
-    let t0 = Unix.gettimeofday () in
-    let label, mlir_coq = K.twoshot_allreduce_f16_labelled_text w n blocks threads (z_of_int max_abs) in
-    let manifest_json = native_string (K.twoshot_allreduce_f16_sync_manifest_json w blocks) in
-    let t1 = Unix.gettimeofday () in
-    emit_compile_json
-      ~entry_point:"kcert_twoshot_allreduce_f16"
-      ~argument_abi:[ "pointer"; "pointer"; "pointer"; "pointer"; "i32"; "i32" ]
-      ~grid_dim:[ blocks; 1; 1 ]
-      ~block_dim:[ threads; 1; 1 ]
-      ~cooperative:(blocks > 1)
-      ~requires_coresidency:true
-      ~dynamic_smem_bytes:0
-      ~max_ep_per_launch:2
-      ~num_channels:1
-      ~elapsed_ms:((t1 -. t0) *. 1000.0)
-      ~label
-      ~mlir_coq
-      ~manifest_json
-  | [ "tree_allreduce_f32"; w_s; n_s; blocks_s; threads_s ] ->
-    let w = parse_nonneg "W" w_s in
-    let n = parse_nonneg "N" n_s in
-    let blocks = parse_nonneg "blocks" blocks_s in
-    let threads = parse_nonneg "threads" threads_s in
-    let rounds = if w <= 2 then 1 else if w <= 4 then 2 else 3 in
-    let t0 = Unix.gettimeofday () in
-    let label, mlir_coq = K.tree_allreduce_f32_labelled_text w n blocks threads in
-    let manifest_json = native_string (K.tree_allreduce_f32_sync_manifest_json w blocks) in
-    let t1 = Unix.gettimeofday () in
-    emit_compile_json
-      ~entry_point:"kcert_tree_allreduce_f32"
-      ~argument_abi:[ "pointer"; "pointer"; "pointer"; "pointer"; "i32"; "i32" ]
-      ~grid_dim:[ blocks; 1; 1 ]
-      ~block_dim:[ threads; 1; 1 ]
-      ~cooperative:(blocks > 1)
-      ~requires_coresidency:true
-      ~dynamic_smem_bytes:0
-      ~max_ep_per_launch:(rounds + 1)
-      ~num_channels:1
-      ~elapsed_ms:((t1 -. t0) *. 1000.0)
-      ~label
-      ~mlir_coq
-      ~manifest_json
-  | [ "moe_alltoall_f32"; w_s; max_tok_s; hidden_s; blocks_s; threads_s ] ->
-    let w = parse_nonneg "W" w_s in
-    let max_tok = parse_nonneg "max_tokens" max_tok_s in
-    let hidden = parse_nonneg "hidden_dim" hidden_s in
-    let blocks = parse_nonneg "blocks" blocks_s in
-    let threads = parse_nonneg "threads" threads_s in
-    let t0 = Unix.gettimeofday () in
-    let label, mlir_coq = K.moe_alltoall_f32_labelled_text w max_tok hidden blocks threads in
-    let manifest_json = native_string (K.moe_alltoall_f32_sync_manifest_json w blocks) in
-    let t1 = Unix.gettimeofday () in
-    emit_compile_json
-      ~entry_point:"kcert_moe_alltoall_f32"
-      ~argument_abi:[ "pointer"; "pointer"; "pointer"; "pointer"; "pointer"; "pointer"; "i32"; "i32" ]
-      ~grid_dim:[ blocks; 1; 1 ]
-      ~block_dim:[ threads; 1; 1 ]
-      ~cooperative:(blocks > 1)
-      ~requires_coresidency:true
-      ~dynamic_smem_bytes:0
-      ~max_ep_per_launch:1
-      ~num_channels:1
-      ~elapsed_ms:((t1 -. t0) *. 1000.0)
-      ~label
-      ~mlir_coq
-      ~manifest_json
-  (* Phase 7 Generic CollectiveIrPrinter subcommands *)
-  | [ "allgather_bytes"; w_s; total_b_s; blocks_s; threads_s ] ->
-    let w = parse_nonneg "W" w_s in
-    let total_b = parse_nonneg "total_bytes" total_b_s in
-    let blocks = parse_nonneg "blocks" blocks_s in
-    let threads = parse_nonneg "threads" threads_s in
-    let t0 = Unix.gettimeofday () in
-    let (label, mlir_coq), manifest_coq = K.ckir_allgather_bytes_labelled w total_b blocks threads in
-    let t1 = Unix.gettimeofday () in
-    emit_compile_json
-      ~entry_point:"kcert_allgather_bytes"
-      ~argument_abi:[ "pointer"; "pointer"; "pointer"; "i32"; "i32" ]
-      ~grid_dim:[ blocks; 1; 1 ]
-      ~block_dim:[ threads; 1; 1 ]
-      ~cooperative:(blocks > 1)
-      ~requires_coresidency:true
-      ~dynamic_smem_bytes:0
-      ~max_ep_per_launch:1
-      ~num_channels:1
-      ~elapsed_ms:((t1 -. t0) *. 1000.0)
-      ~label
-      ~mlir_coq
-      ~manifest_json:(native_string manifest_coq)
-  | [ "alltoall_bytes"; w_s; max_b_s; blocks_s; threads_s ] ->
-    let w = parse_nonneg "W" w_s in
-    let max_b = parse_nonneg "max_bytes" max_b_s in
-    let blocks = parse_nonneg "blocks" blocks_s in
-    let threads = parse_nonneg "threads" threads_s in
-    let t0 = Unix.gettimeofday () in
-    let (label, mlir_coq), manifest_coq = K.ckir_alltoall_bytes_labelled w max_b blocks threads in
-    let t1 = Unix.gettimeofday () in
-    emit_compile_json
-      ~entry_point:"kcert_alltoall_bytes"
-      ~argument_abi:[ "pointer"; "pointer"; "pointer"; "pointer"; "pointer"; "pointer"; "i32"; "i32" ]
-      ~grid_dim:[ blocks; 1; 1 ]
-      ~block_dim:[ threads; 1; 1 ]
-      ~cooperative:(blocks > 1)
-      ~requires_coresidency:true
-      ~dynamic_smem_bytes:0
-      ~max_ep_per_launch:1
-      ~num_channels:1
-      ~elapsed_ms:((t1 -. t0) *. 1000.0)
-      ~label
-      ~mlir_coq
-      ~manifest_json:(native_string manifest_coq)
-  | [ "alltoall_varlen_bytes"; w_s; max_b_s; blocks_s; threads_s ] ->
-    let w = parse_nonneg "W" w_s in
-    let max_b = parse_nonneg "max_bytes" max_b_s in
-    let blocks = parse_nonneg "blocks" blocks_s in
-    let threads = parse_nonneg "threads" threads_s in
-    let t0 = Unix.gettimeofday () in
-    let (label, mlir_coq), manifest_coq = K.ckir_alltoall_varlen_bytes_labelled w max_b blocks threads in
-    let t1 = Unix.gettimeofday () in
-    emit_compile_json
-      ~entry_point:"kcert_alltoall_varlen_bytes"
-      ~argument_abi:[ "pointer"; "pointer"; "pointer"; "pointer"; "pointer"; "i32"; "i32" ]
-      ~grid_dim:[ blocks; 1; 1 ]
-      ~block_dim:[ threads; 1; 1 ]
-      ~cooperative:(blocks > 1)
-      ~requires_coresidency:true
-      ~dynamic_smem_bytes:0
-      ~max_ep_per_launch:2
-      ~num_channels:1
-      ~elapsed_ms:((t1 -. t0) *. 1000.0)
-      ~label
-      ~mlir_coq
-      ~manifest_json:(native_string manifest_coq)
-  | [ "broadcast_bytes"; w_s; total_b_s; root_s; blocks_s; threads_s ] ->
-    let w = parse_nonneg "W" w_s in
-    let total_b = parse_nonneg "total_bytes" total_b_s in
-    let root = parse_nonneg "root" root_s in
-    let blocks = parse_nonneg "blocks" blocks_s in
-    let threads = parse_nonneg "threads" threads_s in
-    let t0 = Unix.gettimeofday () in
-    let (label, mlir_coq), manifest_coq = K.ckir_broadcast_bytes_labelled w total_b root blocks threads in
-    let t1 = Unix.gettimeofday () in
-    emit_compile_json
-      ~entry_point:"kcert_broadcast_bytes"
-      ~argument_abi:[ "pointer"; "pointer"; "pointer"; "i32"; "i32" ]
-      ~grid_dim:[ blocks; 1; 1 ]
-      ~block_dim:[ threads; 1; 1 ]
-      ~cooperative:(blocks > 1)
-      ~requires_coresidency:true
-      ~dynamic_smem_bytes:0
-      ~max_ep_per_launch:1
-      ~num_channels:1
-      ~elapsed_ms:((t1 -. t0) *. 1000.0)
-      ~label
-      ~mlir_coq
-      ~manifest_json:(native_string manifest_coq)
-  | [ "scatter_bytes"; w_s; shard_b_s; root_s; blocks_s; threads_s ] ->
-    let w = parse_nonneg "W" w_s in
-    let shard_b = parse_nonneg "shard_bytes" shard_b_s in
-    let root = parse_nonneg "root" root_s in
-    let blocks = parse_nonneg "blocks" blocks_s in
-    let threads = parse_nonneg "threads" threads_s in
-    let t0 = Unix.gettimeofday () in
-    let (label, mlir_coq), manifest_coq = K.ckir_scatter_bytes_labelled w shard_b root blocks threads in
-    let t1 = Unix.gettimeofday () in
-    emit_compile_json
-      ~entry_point:"kcert_scatter_bytes"
-      ~argument_abi:[ "pointer"; "pointer"; "pointer"; "i32"; "i32" ]
-      ~grid_dim:[ blocks; 1; 1 ]
-      ~block_dim:[ threads; 1; 1 ]
-      ~cooperative:(blocks > 1)
-      ~requires_coresidency:true
-      ~dynamic_smem_bytes:0
-      ~max_ep_per_launch:1
-      ~num_channels:1
-      ~elapsed_ms:((t1 -. t0) *. 1000.0)
-      ~label
-      ~mlir_coq
-      ~manifest_json:(native_string manifest_coq)
-  | [ "gather_bytes"; w_s; shard_b_s; root_s; blocks_s; threads_s ] ->
-    let w = parse_nonneg "W" w_s in
-    let shard_b = parse_nonneg "shard_bytes" shard_b_s in
-    let root = parse_nonneg "root" root_s in
-    let blocks = parse_nonneg "blocks" blocks_s in
-    let threads = parse_nonneg "threads" threads_s in
-    let t0 = Unix.gettimeofday () in
-    let (label, mlir_coq), manifest_coq = K.ckir_gather_bytes_labelled w shard_b root blocks threads in
-    let t1 = Unix.gettimeofday () in
-    emit_compile_json
-      ~entry_point:"kcert_gather_bytes"
-      ~argument_abi:[ "pointer"; "pointer"; "pointer"; "i32"; "i32" ]
-      ~grid_dim:[ blocks; 1; 1 ]
-      ~block_dim:[ threads; 1; 1 ]
-      ~cooperative:(blocks > 1)
-      ~requires_coresidency:true
-      ~dynamic_smem_bytes:0
-      ~max_ep_per_launch:1
-      ~num_channels:1
-      ~elapsed_ms:((t1 -. t0) *. 1000.0)
-      ~label
-      ~mlir_coq
-      ~manifest_json:(native_string manifest_coq)
-  | [ "p2p_exchange_bytes"; w_s; max_b_s; blocks_s; threads_s ] ->
-    let w = parse_nonneg "W" w_s in
-    let max_b = parse_nonneg "max_bytes" max_b_s in
-    let blocks = parse_nonneg "blocks" blocks_s in
-    let threads = parse_nonneg "threads" threads_s in
-    let t0 = Unix.gettimeofday () in
-    let (label, mlir_coq), manifest_coq = K.ckir_p2p_exchange_bytes_labelled w max_b blocks threads in
-    let t1 = Unix.gettimeofday () in
-    emit_compile_json
-      ~entry_point:"kcert_p2p_exchange_bytes"
-      ~argument_abi:[ "pointer"; "pointer"; "pointer"; "i32"; "i32"; "i32"; "i32"; "i32" ]
-      ~grid_dim:[ blocks; 1; 1 ]
-      ~block_dim:[ threads; 1; 1 ]
-      ~cooperative:(blocks > 1)
-      ~requires_coresidency:true
-      ~dynamic_smem_bytes:0
-      ~max_ep_per_launch:1
-      ~num_channels:1
-      ~elapsed_ms:((t1 -. t0) *. 1000.0)
-      ~label
-      ~mlir_coq
-      ~manifest_json:(native_string manifest_coq)
-  | [ "allreduce_typed"; w_s; n_s; blocks_s; threads_s; dt_s; op_s; fp16_s ] ->
-    let w = parse_nonneg "W" w_s in
-    let n = parse_nonneg "N" n_s in
-    let blocks = parse_nonneg "blocks" blocks_s in
-    let threads = parse_nonneg "threads" threads_s in
-    let dt = parse_ckir_dtype dt_s in
-    let rop = parse_ckir_reduce_op op_s in
-    let fp16_max = parse_int "fp16_max_abs" fp16_s in
-    let t0 = Unix.gettimeofday () in
-    let (label, mlir_coq), manifest_coq =
-      K.ckir_allreduce_typed_labelled w n blocks threads dt rop (z_of_int fp16_max)
-    in
-    let t1 = Unix.gettimeofday () in
-    emit_compile_json
-      ~entry_point:"kcert_allreduce_typed"
-      ~argument_abi:[ "pointer"; "pointer"; "pointer"; "pointer"; "i32"; "i32" ]
-      ~grid_dim:[ blocks; 1; 1 ]
-      ~block_dim:[ threads; 1; 1 ]
-      ~cooperative:(blocks > 1)
-      ~requires_coresidency:true
-      ~dynamic_smem_bytes:0
-      ~max_ep_per_launch:2
-      ~num_channels:1
-      ~elapsed_ms:((t1 -. t0) *. 1000.0)
-      ~label
-      ~mlir_coq
-      ~manifest_json:(native_string manifest_coq)
-  | [ "reducescatter_typed"; w_s; n_s; blocks_s; threads_s; dt_s; op_s; fp16_s ] ->
-    let w = parse_nonneg "W" w_s in
-    let n = parse_nonneg "N" n_s in
-    let blocks = parse_nonneg "blocks" blocks_s in
-    let threads = parse_nonneg "threads" threads_s in
-    let dt = parse_ckir_dtype dt_s in
-    let rop = parse_ckir_reduce_op op_s in
-    let fp16_max = parse_int "fp16_max_abs" fp16_s in
-    let t0 = Unix.gettimeofday () in
-    let (label, mlir_coq), manifest_coq =
-      K.ckir_reducescatter_typed_labelled w n blocks threads dt rop (z_of_int fp16_max)
-    in
-    let t1 = Unix.gettimeofday () in
-    emit_compile_json
-      ~entry_point:"kcert_reducescatter_typed"
-      ~argument_abi:[ "pointer"; "pointer"; "pointer"; "pointer"; "i32"; "i32" ]
-      ~grid_dim:[ blocks; 1; 1 ]
-      ~block_dim:[ threads; 1; 1 ]
-      ~cooperative:(blocks > 1)
-      ~requires_coresidency:true
-      ~dynamic_smem_bytes:0
-      ~max_ep_per_launch:2
-      ~num_channels:1
-      ~elapsed_ms:((t1 -. t0) *. 1000.0)
-      ~label
-      ~mlir_coq
-      ~manifest_json:(native_string manifest_coq)
-  | [ "reduce_typed"; w_s; n_s; root_s; blocks_s; threads_s; dt_s; op_s; fp16_s ] ->
-    let w = parse_nonneg "W" w_s in
-    let n = parse_nonneg "N" n_s in
-    let root = parse_nonneg "root" root_s in
-    let blocks = parse_nonneg "blocks" blocks_s in
-    let threads = parse_nonneg "threads" threads_s in
-    let dt = parse_ckir_dtype dt_s in
-    let rop = parse_ckir_reduce_op op_s in
-    let fp16_max = parse_int "fp16_max_abs" fp16_s in
-    let t0 = Unix.gettimeofday () in
-    let (label, mlir_coq), manifest_coq =
-      K.ckir_reduce_typed_labelled w n root blocks threads dt rop (z_of_int fp16_max)
-    in
-    let t1 = Unix.gettimeofday () in
-    emit_compile_json
-      ~entry_point:"kcert_reduce_typed"
-      ~argument_abi:[ "pointer"; "pointer"; "pointer"; "pointer"; "i32"; "i32" ]
-      ~grid_dim:[ blocks; 1; 1 ]
-      ~block_dim:[ threads; 1; 1 ]
-      ~cooperative:(blocks > 1)
-      ~requires_coresidency:true
-      ~dynamic_smem_bytes:0
-      ~max_ep_per_launch:2
-      ~num_channels:1
-      ~elapsed_ms:((t1 -. t0) *. 1000.0)
-      ~label
-      ~mlir_coq
-      ~manifest_json:(native_string manifest_coq)
-  | _ ->
-    Printf.eprintf "%s" usage_text;
-    exit 2
+  | subcmd :: rest ->
+    (match List.assoc_opt subcmd compile_dispatch with
+     | Some handler -> handler rest
+     | None -> compile_usage_exit ())
+  | [] -> compile_usage_exit ()
 
 (* Minimal zero-dependency JSON parser for compile-ir and compile-pipeline *)
 type jval =
@@ -934,42 +610,52 @@ let jint_def key def j = match jget key j with Some (JInt i) -> i | _ -> def
 let jbool_def key def j = match jget key j with Some (JBool b) -> b | _ -> def
 let jarr_def key j = match jget key j with Some (JArr xs) -> xs | _ -> []
 
-(* compile-ir: dispatches JSON CollectiveKernelIR spec to extracted CollectiveIrPrinter *)
+(* compile-ir: dispatches JSON CollectiveKernelIR spec directly to typed compile helpers *)
 let run_compile_ir () =
   let j = parse_json (read_all_stdin ()) in
   let kind = String.lowercase_ascii (jstr_def "kind" "" j) in
-  let w = string_of_int (jint_def "world_size" 2 j) in
-  let blocks = string_of_int (jint_def "blocks" 1 j) in
-  let threads = string_of_int (jint_def "threads" 128 j) in
-  let root = string_of_int (jint_def "root" 0 j) in
-  let dt = jstr_def "dtype" "f32" j in
-  let rop = jstr_def "reduce_op" "sum" j in
-  let fp16_max = string_of_int (jint_def "fp16_max_abs" 32768 j) in
+  let w = check_nonneg "W" (jint_def "world_size" 2 j) in
+  let blocks = check_nonneg "blocks" (jint_def "blocks" 1 j) in
+  let threads = check_nonneg "threads" (jint_def "threads" 128 j) in
+  let root = check_nonneg "root" (jint_def "root" 0 j) in
+  let dt = parse_ckir_dtype (jstr_def "dtype" "f32" j) in
+  let rop = parse_ckir_reduce_op (jstr_def "reduce_op" "sum" j) in
+  let fp16_max = jint_def "fp16_max_abs" 32768 j in
+  let jnn k = check_nonneg k (jint_def k 0 j) in
   match kind with
   | "allgather_bytes" ->
-    run_compile [ "allgather_bytes"; w; string_of_int (jint_def "total_bytes" 0 j); blocks; threads ]
+    compile_ckir_4 ~entry_point:"kcert_allgather_bytes" ~argument_abi:abi_p3_i2 ~max_ep:1
+      K.ckir_allgather_bytes_labelled w (jnn "total_bytes") blocks threads
   | "alltoall_bytes" ->
-    run_compile [ "alltoall_bytes"; w; string_of_int (jint_def "max_bytes" 0 j); blocks; threads ]
+    compile_ckir_4 ~entry_point:"kcert_alltoall_bytes" ~argument_abi:abi_p6_i2 ~max_ep:1
+      K.ckir_alltoall_bytes_labelled w (jnn "max_bytes") blocks threads
   | "alltoall_varlen_bytes" ->
-    run_compile [ "alltoall_varlen_bytes"; w; string_of_int (jint_def "max_bytes" 0 j); blocks; threads ]
+    compile_ckir_4 ~entry_point:"kcert_alltoall_varlen_bytes" ~argument_abi:abi_p5_i2 ~max_ep:2
+      K.ckir_alltoall_varlen_bytes_labelled w (jnn "max_bytes") blocks threads
   | "broadcast_bytes" ->
-    run_compile [ "broadcast_bytes"; w; string_of_int (jint_def "total_bytes" 0 j); root; blocks; threads ]
+    compile_ckir_rooted ~entry_point:"kcert_broadcast_bytes"
+      K.ckir_broadcast_bytes_labelled w (jnn "total_bytes") root blocks threads
   | "scatter_bytes" ->
-    run_compile [ "scatter_bytes"; w; string_of_int (jint_def "shard_bytes" 0 j); root; blocks; threads ]
+    compile_ckir_rooted ~entry_point:"kcert_scatter_bytes"
+      K.ckir_scatter_bytes_labelled w (jnn "shard_bytes") root blocks threads
   | "gather_bytes" ->
-    run_compile [ "gather_bytes"; w; string_of_int (jint_def "shard_bytes" 0 j); root; blocks; threads ]
+    compile_ckir_rooted ~entry_point:"kcert_gather_bytes"
+      K.ckir_gather_bytes_labelled w (jnn "shard_bytes") root blocks threads
   | "p2p_exchange_bytes" ->
-    run_compile [ "p2p_exchange_bytes"; w; string_of_int (jint_def "max_bytes" 0 j); blocks; threads ]
+    compile_ckir_4 ~entry_point:"kcert_p2p_exchange_bytes" ~argument_abi:abi_p3_i5 ~max_ep:1
+      K.ckir_p2p_exchange_bytes_labelled w (jnn "max_bytes") blocks threads
   | "allreduce_typed" | "allreduce" ->
-    run_compile [ "allreduce_typed"; w; string_of_int (jint_def "N" 0 j); blocks; threads; dt; rop; fp16_max ]
+    compile_ckir_typed ~entry_point:"kcert_allreduce_typed"
+      K.ckir_allreduce_typed_labelled w (jnn "N") blocks threads dt rop fp16_max
   | "reducescatter_typed" | "reducescatter" ->
-    run_compile [ "reducescatter_typed"; w; string_of_int (jint_def "N" 0 j); blocks; threads; dt; rop; fp16_max ]
+    compile_ckir_typed ~entry_point:"kcert_reducescatter_typed"
+      K.ckir_reducescatter_typed_labelled w (jnn "N") blocks threads dt rop fp16_max
   | "reduce_typed" | "reduce" ->
-    run_compile [ "reduce_typed"; w; string_of_int (jint_def "N" 0 j); root; blocks; threads; dt; rop; fp16_max ]
+    compile_reduce_typed w (jnn "N") root blocks threads dt rop fp16_max
   | "tree_allreduce_f32" ->
-    run_compile [ "tree_allreduce_f32"; w; string_of_int (jint_def "N" 0 j); blocks; threads ]
+    compile_tree_allreduce_f32 w (jnn "N") blocks threads
   | "hopper_tma_twoshot_allreduce_f32" ->
-    run_compile [ "hopper_tma_twoshot_allreduce_f32"; w; string_of_int (jint_def "N" 0 j); blocks; threads ]
+    compile_hopper_tma_twoshot_allreduce_f32 w (jnn "N") blocks threads
   | other ->
     Printf.eprintf "Error: unknown compile-ir kind: %s\n" other;
     exit 2
@@ -1404,104 +1090,35 @@ let opt_flag (kvs : (string * string) list) (name : string) (def : string) : str
   | Some v -> v
   | None -> def
 
-let ibgda_abi =
-  [ "pointer"; "pointer"; "pointer"; "pointer"; "i64"; "i32"; "i32"; "i64" ]
-
-let run_emit_ibgda_allgather_bytes (args : string list) =
+let run_emit_ibgda (args : string list)
+    (build : (string * string) list -> int -> int -> int -> string * (unit -> K.mgpu_compile_label * K.string * string)) =
   let kvs = parse_flag_kv args in
   let w = parse_nonneg "world-size" (require_flag kvs "--world-size") in
-  let nbytes = parse_nonneg "bytes" (require_flag kvs "--bytes") in
   let blocks = parse_nonneg "blocks" (opt_flag kvs "--blocks" "1") in
   let threads = parse_nonneg "threads" (opt_flag kvs "--threads" "256") in
   let arch = opt_flag kvs "--arch" "sm_80" in
   let profile = if arch = "sm_90" || arch = "sm_90a" then "h100@v0" else "a100@v0" in
-  let t0 = Unix.gettimeofday () in
-  let (label, mlir_coq), manifest_coq =
-    K.ckir_ibgda_allgather_bytes_labelled w nbytes blocks threads
-  in
-  let t1 = Unix.gettimeofday () in
-  emit_compile_json_for_target
-    ~target_arch:arch
-    ~target_profile:profile
-    ~entry_point:"kcert_ibgda_allgather_bytes"
-    ~argument_abi:ibgda_abi
-    ~grid_dim:[ blocks; 1; 1 ]
-    ~block_dim:[ threads; 1; 1 ]
-    ~cooperative:false
-    ~requires_coresidency:false
-    ~dynamic_smem_bytes:0
-    ~max_ep_per_launch:1
-    ~num_channels:w
-    ~elapsed_ms:((t1 -. t0) *. 1000.0)
-    ~label
-    ~mlir_coq
-    ~manifest_json:(native_string manifest_coq)
+  let entry_point, compile_fn = build kvs w blocks threads in
+  run_timed_emit
+    ~target_arch:arch ~target_profile:profile
+    ~entry_point ~argument_abi:abi_ibgda
+    ~blocks ~threads ~cooperative:false ~requires_coresidency:false
+    ~max_ep_per_launch:1 ~num_channels:w
+    compile_fn
 
-let run_emit_ibgda_alltoall_bytes (args : string list) =
-  let kvs = parse_flag_kv args in
-  let w = parse_nonneg "world-size" (require_flag kvs "--world-size") in
-  let nbytes = parse_nonneg "bytes" (require_flag kvs "--bytes") in
-  let blocks = parse_nonneg "blocks" (opt_flag kvs "--blocks" "1") in
-  let threads = parse_nonneg "threads" (opt_flag kvs "--threads" "256") in
-  let arch = opt_flag kvs "--arch" "sm_80" in
-  let profile = if arch = "sm_90" || arch = "sm_90a" then "h100@v0" else "a100@v0" in
-  let t0 = Unix.gettimeofday () in
-  let (label, mlir_coq), manifest_coq =
-    K.ckir_ibgda_alltoall_bytes_labelled w nbytes blocks threads
-  in
-  let t1 = Unix.gettimeofday () in
-  emit_compile_json_for_target
-    ~target_arch:arch
-    ~target_profile:profile
-    ~entry_point:"kcert_ibgda_alltoall_bytes"
-    ~argument_abi:ibgda_abi
-    ~grid_dim:[ blocks; 1; 1 ]
-    ~block_dim:[ threads; 1; 1 ]
-    ~cooperative:false
-    ~requires_coresidency:false
-    ~dynamic_smem_bytes:0
-    ~max_ep_per_launch:1
-    ~num_channels:w
-    ~elapsed_ms:((t1 -. t0) *. 1000.0)
-    ~label
-    ~mlir_coq
-    ~manifest_json:(native_string manifest_coq)
+let run_emit_ibgda_bytes entry_point fn args =
+  run_emit_ibgda args (fun kvs w blocks threads ->
+    let nbytes = parse_nonneg "bytes" (require_flag kvs "--bytes") in
+    (entry_point, fun () -> of_ckir (fn w nbytes blocks threads)))
 
-let run_emit_ibgda_allreduce (args : string list) =
-  let kvs = parse_flag_kv args in
-  let w = parse_nonneg "world-size" (require_flag kvs "--world-size") in
-  let nelems = parse_nonneg "elems" (require_flag kvs "--elems") in
-  let dt = parse_ckir_dtype (require_flag kvs "--dtype") in
-  let rop = parse_ckir_reduce_op (require_flag kvs "--op") in
-  let fp16_max = parse_int "fp16-max" (opt_flag kvs "--fp16-max" "32768") in
-  let blocks = parse_nonneg "blocks" (opt_flag kvs "--blocks" "1") in
-  let threads = parse_nonneg "threads" (opt_flag kvs "--threads" "256") in
-  let arch = opt_flag kvs "--arch" "sm_80" in
-  let profile = if arch = "sm_90" || arch = "sm_90a" then "h100@v0" else "a100@v0" in
-  let entry =
-    "kcert_ibgda_allreduce_" ^ ckir_dtype_tag_str dt ^ "_" ^ ckir_rop_tag_str rop
-  in
-  let t0 = Unix.gettimeofday () in
-  let (label, mlir_coq), manifest_coq =
-    K.ckir_ibgda_allreduce_typed_labelled w nelems dt rop (z_of_int fp16_max) blocks threads
-  in
-  let t1 = Unix.gettimeofday () in
-  emit_compile_json_for_target
-    ~target_arch:arch
-    ~target_profile:profile
-    ~entry_point:entry
-    ~argument_abi:ibgda_abi
-    ~grid_dim:[ blocks; 1; 1 ]
-    ~block_dim:[ threads; 1; 1 ]
-    ~cooperative:false
-    ~requires_coresidency:false
-    ~dynamic_smem_bytes:0
-    ~max_ep_per_launch:1
-    ~num_channels:w
-    ~elapsed_ms:((t1 -. t0) *. 1000.0)
-    ~label
-    ~mlir_coq
-    ~manifest_json:(native_string manifest_coq)
+let run_emit_ibgda_allreduce args =
+  run_emit_ibgda args (fun kvs w blocks threads ->
+    let nelems = parse_nonneg "elems" (require_flag kvs "--elems") in
+    let dt = parse_ckir_dtype (require_flag kvs "--dtype") in
+    let rop = parse_ckir_reduce_op (require_flag kvs "--op") in
+    let fp16_max = parse_int "fp16-max" (opt_flag kvs "--fp16-max" "32768") in
+    let entry = "kcert_ibgda_allreduce_" ^ ckir_dtype_tag_str dt ^ "_" ^ ckir_rop_tag_str rop in
+    (entry, fun () -> of_ckir (K.ckir_ibgda_allreduce_typed_labelled w nelems dt rop (z_of_int fp16_max) blocks threads)))
 
 let run_check_negatives () =
   let default_rank _ _ ep = if ep > 0 then ep - 1 else 0 in
@@ -1596,9 +1213,11 @@ let () =
   | [ _; "--help" ] | [ _; "-h" ] ->
     Printf.printf "%s" usage_text
   | _ :: "compile" :: rest -> run_compile rest
-  | _ :: "emit-ibgda-allgather-bytes" :: rest -> run_emit_ibgda_allgather_bytes rest
+  | _ :: "emit-ibgda-allgather-bytes" :: rest ->
+    run_emit_ibgda_bytes "kcert_ibgda_allgather_bytes" K.ckir_ibgda_allgather_bytes_labelled rest
   | _ :: "emit-ibgda-allreduce" :: rest -> run_emit_ibgda_allreduce rest
-  | _ :: "emit-ibgda-alltoall-bytes" :: rest -> run_emit_ibgda_alltoall_bytes rest
+  | _ :: "emit-ibgda-alltoall-bytes" :: rest ->
+    run_emit_ibgda_bytes "kcert_ibgda_alltoall_bytes" K.ckir_ibgda_alltoall_bytes_labelled rest
   | [ _; "compile-ir" ] -> run_compile_ir ()
   | [ _; "compile-pipeline" ] -> run_compile_pipeline ()
   | [ _; "check-negatives" ] -> run_check_negatives ()

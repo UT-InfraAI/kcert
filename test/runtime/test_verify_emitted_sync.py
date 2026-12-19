@@ -37,10 +37,13 @@ if str(ROOT) not in sys.path:
 
 from runtime.backend.multigpu_build import (  # noqa: E402
     build_multigpu_emission,
+    compile_certified_multigpu_kernel,
     invoke_multigpu_core,
+    verify_multigpu_receipt,
 )
 from runtime.backend.multigpu_hopper_build import (  # noqa: E402
     build_hopper_multigpu_emission,
+    verify_hopper_multigpu_receipt,
 )
 from runtime.backend.verify_emitted_sync import (  # noqa: E402
     SyncTranslationValidationError,
@@ -1171,4 +1174,282 @@ def test_p_m4_neg4_volatile_load_instead_of_ld_acquire_sys_rejected() -> None:
     )
     assert sass_report.ok is False
     assert any("LDG.E.STRONG.SYS" in v for v in sass_report.violations)
+
+
+def test_p_m4_ibgda_sass_enforces_ldg_strong_sys_and_sys_scope_total() -> None:
+    """SASS verification for ibgda_sys_acquire accepts valid LDG.E.STRONG.SYS and
+    rejects missing LDG.E.STRONG.SYS (even when an unrelated MEMBAR.ALL.SYS is present)
+    as well as insufficient SYS_SCOPE_TOTAL for multi-acquire manifests."""
+    ok_report = assert_emitted_sync_valid(
+        IBGDA_RING_MANIFEST,
+        VALID_IBGDA_PTX,
+        entry_point="ibgda_allreduce_kernel",
+        sass_text=VALID_IBGDA_SASS,
+    )
+    assert ok_report.ok is True
+    assert ok_report.sass_counts is not None
+    assert ok_report.sass_counts["LDG.E.STRONG.SYS"] == 1
+    assert ok_report.sass_counts["SYS_SCOPE_TOTAL"] >= 1
+
+    # Missing LDG.E.STRONG.SYS must fail closed even if an unrelated MEMBAR.ALL.SYS
+    # satisfies SYS_SCOPE_TOTAL >= 1.
+    masked_sass = VALID_IBGDA_SASS.replace(
+        "LDG.E.64.STRONG.SYS R2, [R4.64] ;",
+        "MEMBAR.ALL.SYS ;\n        /*0055*/                   LDG.E.64 R2, [R4.64] ;",
+    )
+    rep_missing_ldg = verify_emitted_sync(
+        IBGDA_RING_MANIFEST,
+        VALID_IBGDA_PTX,
+        entry_point="ibgda_allreduce_kernel",
+        sass_text=masked_sass,
+    )
+    assert rep_missing_ldg.ok is False
+    assert rep_missing_ldg.sass_counts is not None
+    assert rep_missing_ldg.sass_counts["LDG.E.STRONG.SYS"] == 0
+    assert rep_missing_ldg.sass_counts["SYS_SCOPE_TOTAL"] == 1
+    assert any("LDG.E.STRONG.SYS" in v for v in rep_missing_ldg.violations)
+    with pytest.raises(SyncTranslationValidationError):
+        assert_emitted_sync_valid(
+            IBGDA_RING_MANIFEST,
+            VALID_IBGDA_PTX,
+            entry_point="ibgda_allreduce_kernel",
+            sass_text=masked_sass,
+        )
+
+    # Multi-acquire manifest (2 ibgda_sys_acquire) with only 1 LDG.E.STRONG.SYS fails SYS_SCOPE_TOTAL.
+    two_acq_manifest = [
+        {"kind": "gpu_settle_cta"},
+        {"kind": "ibgda_put_nbi"},
+        {"kind": "gpu_settle_cta"},
+        {"kind": "ibgda_quiet"},
+        {"kind": "ibgda_signal"},
+        {"kind": "ibgda_sys_acquire"},
+        {"kind": "ibgda_sys_acquire"},
+        {"kind": "gpu_settle_cta"},
+    ]
+    two_acq_ptx = VALID_IBGDA_PTX.replace(
+        "ld.acquire.sys.global.u64 %ksig, [%rd1];",
+        "ld.acquire.sys.global.u64 %ksig, [%rd1];\n        ld.acquire.sys.global.u64 %ksig, [%rd1];",
+    )
+    rep_low_sys = verify_emitted_sync(
+        two_acq_manifest,
+        two_acq_ptx,
+        entry_point="ibgda_allreduce_kernel",
+        sass_text=VALID_IBGDA_SASS,
+    )
+    assert rep_low_sys.ok is False
+    assert any("SYS_SCOPE_TOTAL" in v for v in rep_low_sys.violations)
+
+
+def test_monotone_cfg_unwaited_cp_async_bulk_before_async_fence_rejected() -> None:
+    """Generic monotone CFG dataflow engine catches a conditional bypass of
+    cp.async.bulk.wait_group before fence.proxy.async.global even when static
+    wait_group count == commit_group count == 1."""
+    manifest = [
+        {"kind": "async_fence"},
+        {"kind": "gpu_settle_cta"},
+        {"kind": "sys_release"},
+    ]
+    bypass_wait_ptx = """
+    .version 8.0
+    .target sm_90a
+    .visible .entry bypass_bulk_wait() {
+        .reg .pred %p0;
+        cp.async.bulk.commit_group;
+        @%p0 bra L_SKIP_WAIT;
+        cp.async.bulk.wait_group 0;
+    L_SKIP_WAIT:
+        fence.proxy.async.global;
+        bar.sync 0;
+        st.release.sys.global.u32 [%rd1], %r1;
+        ret;
+    }
+    """
+    report = verify_emitted_sync(manifest, bypass_wait_ptx)
+    assert report.ok is False
+    assert report.ptx_counts["cp_async_bulk_commit"] == 1
+    assert report.ptx_counts["cp_async_bulk_wait"] == 1
+    assert any("cp.async.bulk.wait_group" in v for v in report.violations)
+    with pytest.raises(SyncTranslationValidationError):
+        assert_emitted_sync_valid(manifest, bypass_wait_ptx)
+
+
+# ---------------------------------------------------------------------------
+# 6. TCB Hole #1 closure: fail-closed TV mandatory inside unified build pipeline
+# ---------------------------------------------------------------------------
+
+
+def test_build_multigpu_emission_enforces_fail_closed_tv_and_records_summary(
+    tmp_path: Path,
+) -> None:
+    """build_multigpu_emission / compile_certified_multigpu_kernel / build_hopper_multigpu_emission
+    enforce fail-closed assert_emitted_sync_valid before signing build.json."""
+    if not MULTIGPU_CORE.is_file():
+        pytest.skip(f"multigpu_core executable not found: {MULTIGPU_CORE}")
+
+    # 1. compile_certified_multigpu_kernel automatically extracts sync_manifest and verifies PTX+SASS
+    auto_receipt = compile_certified_multigpu_kernel(
+        MULTIGPU_CORE,
+        ["compile", "ring_allgather", "2", "1024", "1", "128"],
+        tmp_path / "auto_tv_ring",
+        profile="a100@v0",
+        disassemble=True,
+        require_sync_manifest=True,
+    )
+    assert auto_receipt["sync_validation"] is not None
+    assert auto_receipt["sync_validation"]["ok"] is True
+    assert auto_receipt["sync_validation"]["violations"] == []
+    assert auto_receipt["sync_validation"]["sass_counts"] is not None
+    verify_multigpu_receipt(Path(auto_receipt["receipt_path"]))
+
+    # 2. Tampered/bad sync_manifest passed to build_multigpu_emission MUST fail closed with
+    # SyncTranslationValidationError and MUST NOT write a signed build.json.
+    core_out = auto_receipt["core_output"]
+    emitted = core_out["mlir"].encode("utf-8")
+    binding = dict(core_out["binding"])
+    prov = {
+        "status": core_out["status"],
+        "protocol_verified": core_out["protocol_verified"],
+        "compiler_executable_sha256": core_out["compiler_executable_sha256"],
+    }
+    tampered_manifest = [
+        {"kind": "async_fence"},
+        {"kind": "gpu_settle_grid"},
+        {"kind": "sys_release"},
+        {"kind": "sys_acquire"},
+        {"kind": "exit_release"},
+        {"kind": "exit_acquire"},
+    ]
+    bad_dir = tmp_path / "tampered_manifest_build"
+    with pytest.raises(SyncTranslationValidationError):
+        build_multigpu_emission(
+            emitted,
+            bad_dir,
+            binding=binding,
+            compiler_provenance=prov,
+            profile="a100@v0",
+            disassemble=True,
+            sync_manifest=tampered_manifest,
+        )
+    assert not (bad_dir / "build.json").exists()
+
+    # 3. Hopper facade also delegates sync_manifest fail-closed to unified build pipeline
+    hopper_core = invoke_multigpu_core(
+        MULTIGPU_CORE, ["compile", "hopper_tma_twoshot_allreduce_f32", "2", "1024", "1", "128"]
+    )
+    hopper_emitted = hopper_core["mlir"].encode("utf-8")
+    hopper_prov = {
+        "status": hopper_core["status"],
+        "protocol_verified": hopper_core["protocol_verified"],
+        "compiler_executable_sha256": hopper_core["compiler_executable_sha256"],
+    }
+    hopper_ok = build_hopper_multigpu_emission(
+        hopper_emitted,
+        tmp_path / "hopper_tv_ok",
+        binding=dict(hopper_core["binding"]),
+        compiler_provenance=hopper_prov,
+        profile="h100@v0",
+        require_sys_scope=True,
+        require_tma_proxy_fence=True,
+        require_zero_membar_gpu=True,
+        sync_manifest=hopper_core["sync_manifest"],
+    )
+    assert hopper_ok["sync_validation"] is not None
+    assert hopper_ok["sync_validation"]["ok"] is True
+    verify_hopper_multigpu_receipt(Path(hopper_ok["receipt_path"]))
+
+    hopper_bad_dir = tmp_path / "hopper_tv_bad"
+    with pytest.raises(SyncTranslationValidationError):
+        build_hopper_multigpu_emission(
+            hopper_emitted,
+            hopper_bad_dir,
+            binding=dict(hopper_core["binding"]),
+            compiler_provenance=hopper_prov,
+            profile="h100@v0",
+            require_sys_scope=True,
+            require_tma_proxy_fence=True,
+            sync_manifest=hopper_core["sync_manifest"] + [{"kind": "ibgda_put_nbi"}],
+        )
+    assert not (hopper_bad_dir / "build.json").exists()
+
+
+def test_multigpu_graphs_get_or_build_wires_fail_closed_tv(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """TCB Hole #1 regression: KCertMultiGpuOpCache.get_or_build must invoke
+    compile_certified_multigpu_kernel with disassemble=True and require_sync_manifest=True."""
+    import runtime.launch.multigpu_graphs as mg_graphs
+
+    captured_kwargs: dict[str, Any] = {}
+
+    class _FakeWs:
+        closed = False
+        payload_ptrs = [0x1000, 0x2000]
+
+        def close(self) -> None:
+            self.closed = True
+
+    class _FakeCtx:
+        def load_cubin(self, *args: Any, **kwargs: Any) -> object:
+            return type("_Loaded", (), {"unloaded": False})()
+
+        def allocate_workspace(self, **kwargs: Any) -> _FakeWs:
+            return _FakeWs()
+
+        def close(self) -> None:
+            pass
+
+    class _FakeEvent:
+        def record(self, stream: Any) -> None:
+            pass
+
+    class _FakeCuda:
+        def current_device(self) -> int:
+            return 0
+
+        def set_device(self, d: int) -> None:
+            pass
+
+        def current_stream(self, d: int) -> str:
+            return f"s{d}"
+
+        def Event(self) -> _FakeEvent:
+            return _FakeEvent()
+
+    class _FakeTorch:
+        float32 = "f32"
+        int64 = "i64"
+        cuda = _FakeCuda()
+
+    def _fake_compile(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        captured_kwargs.update(kwargs)
+        return {
+            "cubin_path": str(tmp_path / "fake.cubin"),
+            "binding": {"entry_point": "fake_op", "cooperative": False, "dynamic_smem_bytes": 0},
+            "files": {"cubin": {"sha256": "0" * 64}},
+            "sync_validation": {"ok": True, "violations": []},
+        }
+
+    cache = mg_graphs.KCertMultiGpuOpCache()
+    monkeypatch.setattr(cache, "get_context", lambda device_ids: _FakeCtx())
+    monkeypatch.setattr(mg_graphs, "_require_torch", lambda: _FakeTorch())
+    monkeypatch.setattr(mg_graphs, "_resolve_multigpu_core_path", lambda: tmp_path / "multigpu_core")
+    monkeypatch.setattr(mg_graphs, "compile_certified_multigpu_kernel", _fake_compile)
+
+    try:
+        cache.get_or_build(
+            ("ring_allgather", (0, 1), 1024, 1, 128),
+            (0, 1),
+            ["compile", "ring_allgather", "2", "1024", "1", "128"],
+            buf_bytes=4096,
+            num_signal_channels=1,
+            max_ep_per_launch=1,
+            num_banks=1,
+        )
+        assert captured_kwargs.get("disassemble") is True
+        assert captured_kwargs.get("require_sync_manifest") is True
+    finally:
+        cache.clear()
+
 

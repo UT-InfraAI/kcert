@@ -13,10 +13,6 @@ no C compiler or ``libcuda.so.1`` driver is available.
 from __future__ import annotations
 
 import ctypes
-try:
-    import fcntl
-except ImportError:  # pragma: no cover - POSIX-only
-    fcntl = None  # type: ignore[assignment]
 import hashlib
 import os
 from pathlib import Path
@@ -27,7 +23,8 @@ import subprocess
 import tempfile
 import threading
 from typing import Any, Sequence
-import uuid
+
+from runtime.cache import atomic_file_build
 
 _SOURCE_PATH = Path(__file__).resolve().parent / "kcert_mgpu_fastlaunch.c"
 _LOAD_LOCK = threading.Lock()
@@ -84,51 +81,41 @@ def _compile_shared_lib(src_path: Path) -> Path:
     if not compiler:
         raise RuntimeError("No C compiler (gcc/cc) found in PATH")
 
-    lock_path = cache_dir / f"{so_name}.lock"
-    with open(lock_path, "a+b") as lock_file:
-        if fcntl is not None:
-            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
-        try:
-            if so_path.is_file():
-                return so_path
-            tmp_so = cache_dir / f".{so_name}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp.so"
-            cmd = [
-                compiler,
-                "-O3",
-                "-std=c99",
-                "-Wall",
-                "-Wextra",
-                "-shared",
-                "-fPIC",
-                str(src_path),
-                "-o",
-                str(tmp_so),
-                "-ldl",
-            ]
-            try:
-                proc = subprocess.run(
-                    cmd,
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                )
-                if proc.returncode != 0:
-                    stderr = (proc.stderr or proc.stdout or "").strip()
-                    raise RuntimeError(
-                        f"Failed to compile {src_path.name} with {compiler} "
-                        f"(rc={proc.returncode}): {stderr}"
-                    )
-                os.replace(tmp_so, so_path)
-            finally:
-                if tmp_so.exists():
-                    try:
-                        tmp_so.unlink()
-                    except OSError:
-                        pass
-            return so_path
-        finally:
-            if fcntl is not None:
-                fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+    def _build_so(tmp_so: Path) -> None:
+        cmd = [
+            compiler,
+            "-O3",
+            "-std=c99",
+            "-Wall",
+            "-Wextra",
+            "-shared",
+            "-fPIC",
+            str(src_path),
+            "-o",
+            str(tmp_so),
+            "-ldl",
+        ]
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proc.returncode != 0:
+            stderr = (proc.stderr or proc.stdout or "").strip()
+            raise RuntimeError(
+                f"Failed to compile {src_path.name} with {compiler} "
+                f"(rc={proc.returncode}): {stderr}"
+            )
+
+    return atomic_file_build(
+        so_path,
+        None,
+        None,
+        _build_so,
+        lock_path=cache_dir / f"{so_name}.lock",
+        tmp_suffix=".so",
+    )
 
 
 def _configure_signatures(lib: ctypes.CDLL) -> None:

@@ -85,21 +85,26 @@ Definition kmgpu_bf16x2_add_asm : string :=
 Definition kmgpu_f16x2_add_asm : string :=
   "add.rn.f16x2 $0, $1, $2;".
 
-(** Emit 128-bit ([vector<4xi32>] = 8 elements) packed BF16 or FP16 vector addition. *)
-Definition kmgpu_emit_packed16_vec4_add (is_bf16 : bool)
+(** Emit 128-bit ([vector<4xi32>] = 8 elements) packed BF16 or FP16 vector addition
+    using caller-specified lane-index constant prefix [c_pref] (e.g. ["%c"] or ["%v16_c"]). *)
+Definition kmgpu_emit_packed16_vec4_add_pref (is_bf16 : bool) (c_pref : string)
     (indent dst_ssa lhs_ssa rhs_ssa tag : string) : string :=
   let asm := if is_bf16 then kmgpu_bf16x2_add_asm else kmgpu_f16x2_add_asm in
   let lane_add (idx : nat) : string :=
     let is := kmgpu_nat idx in
-    kmgpu_line indent ("%" ++ tag ++ "_a" ++ is ++ " = llvm.extractelement " ++ lhs_ssa ++ "[%c" ++ is ++ "_i32 : i32] : vector<4xi32>") ++
-    kmgpu_line indent ("%" ++ tag ++ "_b" ++ is ++ " = llvm.extractelement " ++ rhs_ssa ++ "[%c" ++ is ++ "_i32 : i32] : vector<4xi32>") ++
+    kmgpu_line indent ("%" ++ tag ++ "_a" ++ is ++ " = llvm.extractelement " ++ lhs_ssa ++ "[" ++ c_pref ++ is ++ "_i32 : i32] : vector<4xi32>") ++
+    kmgpu_line indent ("%" ++ tag ++ "_b" ++ is ++ " = llvm.extractelement " ++ rhs_ssa ++ "[" ++ c_pref ++ is ++ "_i32 : i32] : vector<4xi32>") ++
     kmgpu_line indent ("%" ++ tag ++ "_s" ++ is ++ " = llvm.inline_asm """ ++ asm ++ """, ""=r,r,r"" %" ++ tag ++ "_a" ++ is ++ ", %" ++ tag ++ "_b" ++ is ++ " : (i32, i32) -> i32") in
   lane_add 0 ++ lane_add 1 ++ lane_add 2 ++ lane_add 3 ++
   kmgpu_line indent ("%" ++ tag ++ "_u = llvm.mlir.poison : vector<4xi32>") ++
-  kmgpu_line indent ("%" ++ tag ++ "_v0 = llvm.insertelement %" ++ tag ++ "_s0, %" ++ tag ++ "_u[%c0_i32 : i32] : vector<4xi32>") ++
-  kmgpu_line indent ("%" ++ tag ++ "_v1 = llvm.insertelement %" ++ tag ++ "_s1, %" ++ tag ++ "_v0[%c1_i32 : i32] : vector<4xi32>") ++
-  kmgpu_line indent ("%" ++ tag ++ "_v2 = llvm.insertelement %" ++ tag ++ "_s2, %" ++ tag ++ "_v1[%c2_i32 : i32] : vector<4xi32>") ++
-  kmgpu_line indent (dst_ssa ++ " = llvm.insertelement %" ++ tag ++ "_s3, %" ++ tag ++ "_v2[%c3_i32 : i32] : vector<4xi32>").
+  kmgpu_line indent ("%" ++ tag ++ "_v0 = llvm.insertelement %" ++ tag ++ "_s0, %" ++ tag ++ "_u[" ++ c_pref ++ "0_i32 : i32] : vector<4xi32>") ++
+  kmgpu_line indent ("%" ++ tag ++ "_v1 = llvm.insertelement %" ++ tag ++ "_s1, %" ++ tag ++ "_v0[" ++ c_pref ++ "1_i32 : i32] : vector<4xi32>") ++
+  kmgpu_line indent ("%" ++ tag ++ "_v2 = llvm.insertelement %" ++ tag ++ "_s2, %" ++ tag ++ "_v1[" ++ c_pref ++ "2_i32 : i32] : vector<4xi32>") ++
+  kmgpu_line indent (dst_ssa ++ " = llvm.insertelement %" ++ tag ++ "_s3, %" ++ tag ++ "_v2[" ++ c_pref ++ "3_i32 : i32] : vector<4xi32>").
+
+Definition kmgpu_emit_packed16_vec4_add (is_bf16 : bool)
+    (indent dst_ssa lhs_ssa rhs_ssa tag : string) : string :=
+  kmgpu_emit_packed16_vec4_add_pref is_bf16 "%c" indent dst_ssa lhs_ssa rhs_ssa tag.
 
 (** Largest finite IEEE 754 binary16 value ([65504], matching [CollectiveMultiPrecBounds.fmax_f16_eq_65504]). *)
 Definition fp16_max_finite_Z : Z := 65504%Z.

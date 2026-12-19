@@ -27,6 +27,7 @@ From Stdlib Require Import Lists.List Arith.PeanoNat ZArith.ZArith Bool.Bool Lia
 From Kcert.Spec.machine Require Import ByteMemory ScopedAcquireRelease CollectiveSyncModel.
 From Kcert.Analyses.staged Require Import ScopedAcquireReleaseTheory.
 From Kcert.Analyses.collective Require Import
+  CollectiveProtocolLib
   MultiGpuProtocolChecker
   CollectiveScopedBridge
   CollectiveEmitterRefinement.
@@ -260,77 +261,7 @@ Definition ckir_to_emitted_program (K : ckir_program) : emitted_mgpu_program :=
     (map (fun g => pure_addr_calc 0 0 1 :: lower_ckir_ops_aux W stride 0 0 g (ck_rank_ops K g))
          (seq 0 W)).
 
-(** ** 2b. Structured Sync Manifest Extraction (NVLink + Multi-Node IBGDA) *)
-
-Inductive ckir_sync_manifest_item : Type :=
-| CsmAsyncFence
-| CsmGpuSettle (scope : settle_scope)
-| CsmSysRelease
-| CsmSysAcquire
-| SmIbgdaPutNbi
-| SmIbgdaQuiet
-| SmIbgdaSignal
-| SmIbgdaSysAcquire
-| CsmLoop (entries : list ckir_sync_manifest_item)
-| CsmBranch (then_e else_e : list ckir_sync_manifest_item).
-
-Fixpoint ckir_extract_op_sync_manifest (W : nat) (op : ckir_op) {struct op}
-    : list ckir_sync_manifest_item :=
-  let go_list :=
-    fix go_list (ops : list ckir_op) {struct ops} : list ckir_sync_manifest_item :=
-      match ops with
-      | [] => []
-      | o :: rest => ckir_extract_op_sync_manifest W o ++ go_list rest
-      end in
-  match op with
-  | CkLocalCompute _ _ _ => []
-  | CkAsyncProxyFence true => [CsmAsyncFence]
-  | CkAsyncProxyFence false => []
-  | CkGpuSettle sc => [CsmGpuSettle sc]
-  | CkSysRelease _ _ _ => [CsmSysRelease]
-  | CkSysAcquire _ _ _ => [CsmSysAcquire]
-  | CkScopedRelease _ _ _ _ => []
-  | CkScopedAcquire _ _ _ _ => []
-  | CkRemoteCopy _ _ _ _ => []
-  | CkRemoteAdd _ _ _ _ _ => []
-  | CkRemoteWrite _ _ _ _ => []
-  | CkIbgdaPutNbi _ _ _ _ => [SmIbgdaPutNbi]
-  | CkIbgdaQuiet => [SmIbgdaQuiet]
-  | CkIbgdaSignal _ _ _ => [SmIbgdaSignal]
-  | CkIbgdaSysAcquire _ _ _ => [SmIbgdaSysAcquire]
-  | CkExit _ => [CsmGpuSettle SettleCta]
-  | CkTileLoop _ owner_ops non_owner_ops =>
-      let oe := go_list owner_ops in
-      let ne := go_list non_owner_ops in
-      match oe, ne with
-      | [], [] => []
-      | _, _ => [CsmLoop [CsmBranch oe ne]]
-      end
-  | CkRoundLoop rounds round_ops =>
-      (fix go (rs : list nat) : list ckir_sync_manifest_item :=
-         match rs with
-         | [] => []
-         | r :: rs' => go_list (round_ops r) ++ go rs'
-         end) (seq 0 rounds)
-  | CkPeerDispatch peer_ops =>
-      (fix go (ps : list nat) : list ckir_sync_manifest_item :=
-         match ps with
-         | [] => []
-         | p :: ps' => go_list (peer_ops p) ++ go ps'
-         end) (seq 0 W)
-  end.
-
-Fixpoint ckir_extract_ops_sync_manifest (W : nat) (ops : list ckir_op)
-    : list ckir_sync_manifest_item :=
-  match ops with
-  | [] => []
-  | op :: rest => ckir_extract_op_sync_manifest W op ++ ckir_extract_ops_sync_manifest W rest
-  end.
-
-Definition ckir_extract_sync_manifest (K : ckir_program) : list ckir_sync_manifest_item :=
-  ckir_extract_ops_sync_manifest (ck_world_size (ck_spec K)) (ck_rank_ops K 0).
-
-(** ** 2c. Executable [P_M4] Multi-Node RDMA-Proxy Ordering Checker *)
+(** ** 2b. Executable [P_M4] Multi-Node RDMA-Proxy Ordering Checker *)
 
 (** State-threading [P_M4] checker for a single [ckir_op]:
     tracks whether [ProxyRdma] has unquieted non-blocking puts ([dirty = true]).
@@ -1172,7 +1103,25 @@ Definition ckir_fused_hopper_wgmma_bf16 (W tiles blocks threads : nat) : ckir_pr
 
 (** ** 6. Symbolic [W >= 2] Verification Proofs for Collective Families *)
 
-(** Helper: exact coarse-op stream of a peer-dispatch conditional push list. *)
+(** Helper: exact coarse-op stream of a peer-dispatch conditional single-op list. *)
+Local Lemma erase_peer_dispatch_skip : forall W stride g nr
+    (f : nat -> ckir_op) (h : nat -> coarse_op),
+  (forall p, p <> g ->
+     erase_pure_ops (lower_ckir_op W stride 0 0 g (ckir_peek_next_rel 0 []) (f p)) = [h p]) ->
+  erase_pure_ops
+    (lower_ckir_op W stride 0 0 g nr
+       (CkPeerDispatch (fun p => if p =? g then [] else [f p]))) =
+  concat (map (fun p => if p =? g then [] else [h p]) (seq 0 W)).
+Proof.
+  intros W stride g nr f h Hstep.
+  cbn [lower_ckir_op].
+  generalize (seq 0 W). intro ps.
+  induction ps as [|p ps IH]; [reflexivity |].
+  cbn [map concat]. rewrite erase_pure_ops_app, IH. f_equal.
+  destruct (Nat.eqb_spec p g) as [-> | Hne]; [reflexivity |].
+  cbn [app]. rewrite app_nil_r. apply Hstep; exact Hne.
+Qed.
+
 Local Lemma erase_peer_push_writes : forall W stride buf slot dt g nr,
   erase_pure_ops
     (lower_ckir_op W stride 0 0 g nr
@@ -1182,11 +1131,7 @@ Local Lemma erase_peer_push_writes : forall W stride buf slot dt g nr,
          (seq 0 W)).
 Proof.
   intros W stride buf slot dt g nr.
-  cbn [lower_ckir_op].
-  generalize (seq 0 W). intro ps.
-  induction ps as [|p ps IH]; [reflexivity |].
-  cbn [map concat]. rewrite erase_pure_ops_app, IH. f_equal.
-  destruct (p =? g); [reflexivity |].
+  apply erase_peer_dispatch_skip. intros p _.
   cbn. unfold ckir_flat_slot. rewrite Nat.add_0_r. reflexivity.
 Qed.
 
@@ -1258,13 +1203,7 @@ Local Lemma forall_in_concat_push : forall (P_op : coarse_op -> Prop) g slot dst
     (concat (map (fun p => if p =? g then [] else [CRemoteWrite p slot dst]) (seq start len))).
 Proof.
   intros P_op g slot dst start len Hp.
-  apply Forall_forall. intros op Hin.
-  apply in_concat in Hin as [l [Hl Hop]].
-  apply in_map_iff in Hl as [p [<- Hp_in]].
-  apply in_seq in Hp_in.
-  destruct (Nat.eqb_spec p g) as [-> | Hne]; [contradiction |].
-  cbn [In] in Hop. destruct Hop as [<- | []].
-  apply Hp; assumption.
+  apply forall_concat_peer_skip; exact Hp.
 Qed.
 
 (** Generic verification lemma for ALL 1-sync direct-push collectives
@@ -1301,13 +1240,7 @@ Proof.
     [CGpuSettle sc 0 1; CSysRelease ScopeSys 0 1] ++
     map (fun p => CSysAcquire ScopeSys p 0 1) (seq 0 W) ++ [CExit]).
   { intros g Hg. unfold mp_prog, P, progs; cbn.
-    set (f := fun g0 =>
-      local_ops g0 ++ remote_ops g0 ++
-      [CGpuSettle sc 0 1; CSysRelease ScopeSys 0 1] ++
-      map (fun p => CSysAcquire ScopeSys p 0 1) (seq 0 W) ++ [CExit]).
-    change (nth g (map f (seq 0 W)) [] = f g).
-    rewrite nth_indep with (d' := f 0) by (rewrite length_map, length_seq; exact Hg).
-    rewrite map_nth, seq_nth by exact Hg. reflexivity. }
+    rewrite nth_map_seq by exact Hg. reflexivity. }
   assert (Hno_rread : forall g peer off, g < W ->
     Forall (fun op => op_remote_reads_target peer off op = false) (mp_prog P g)).
   { intros g peer off Hg. rewrite Hprog by exact Hg.
@@ -1489,16 +1422,7 @@ Proof.
     drain ++ [CGpuSettle sc 0 2; CSysRelease ScopeSys 0 2] ++
     map (fun p => CSysAcquire ScopeSys p 0 2) (seq 0 W) ++ [CExit]).
   { intros g Hg. unfold mp_prog, P, progs; cbn.
-    set (f := fun g0 =>
-      p0_loc g0 ++ drain ++ p0_rem g0 ++
-      drain ++ [CGpuSettle sc 0 1; CSysRelease ScopeSys 0 1] ++
-      map (fun p => CSysAcquire ScopeSys p 0 1) (seq 0 W) ++
-      p1_loc g0 ++ drain ++ p1_rem g0 ++
-      drain ++ [CGpuSettle sc 0 2; CSysRelease ScopeSys 0 2] ++
-      map (fun p => CSysAcquire ScopeSys p 0 2) (seq 0 W) ++ [CExit]).
-    change (nth g (map f (seq 0 W)) [] = f g).
-    rewrite nth_indep with (d' := f 0) by (rewrite length_map, length_seq; exact Hg).
-    rewrite map_nth, seq_nth by exact Hg. reflexivity. }
+    rewrite nth_map_seq by exact Hg. reflexivity. }
   assert (Hdrain_no_rread : forall peer off,
     Forall (fun op => op_remote_reads_target peer off op = false) drain).
   { intros; unfold drain; destruct is_hopper; repeat constructor. }
@@ -1632,9 +1556,7 @@ Proof.
          Forall (fun op => op_touches_local_off off op = false) (p0_rem p) ->
          Forall (fun op => op_touches_local_off off op = false) pre_a)).
   { intros g p Hg Hp.
-    assert (Hseq_split : seq 0 W = seq 0 g ++ g :: seq (Datatypes.S g) (W - Datatypes.S g)).
-    { replace W with (g + Datatypes.S (W - Datatypes.S g)) at 1 by lia.
-      rewrite seq_app. cbn [seq]. reflexivity. }
+    pose proof (seq_split_at W g Hg) as Hseq_split.
     exists (p0_loc p ++ drain ++ p0_rem p ++ drain ++
             [CGpuSettle sc 0 1; CSysRelease ScopeSys 0 1] ++
             map (fun q => CSysAcquire ScopeSys q 0 1) (seq 0 g)),
@@ -2528,11 +2450,7 @@ Local Lemma erase_peer_ibgda_puts : forall W stride buf slot dt g nr,
          (seq 0 W)).
 Proof.
   intros W stride buf slot dt g nr.
-  cbn [lower_ckir_op].
-  generalize (seq 0 W). intro ps.
-  induction ps as [|p ps IH]; [reflexivity |].
-  cbn [map concat]. rewrite erase_pure_ops_app, IH. f_equal.
-  destruct (p =? g); [reflexivity |].
+  apply erase_peer_dispatch_skip. intros p _.
   cbn. unfold ckir_flat_slot. rewrite Nat.add_0_r. reflexivity.
 Qed.
 
@@ -2555,12 +2473,7 @@ Local Lemma erase_peer_ibgda_signals : forall W stride g nr,
     (map (fun p => if p =? g then [] else [CSysRelease ScopeSys p 1]) (seq 0 W)).
 Proof.
   intros W stride g nr.
-  cbn [lower_ckir_op].
-  generalize (seq 0 W). intro ps.
-  induction ps as [|p ps IH]; [reflexivity |].
-  cbn [map concat]. rewrite erase_pure_ops_app, IH. f_equal.
-  destruct (p =? g); [reflexivity |].
-  cbn. reflexivity.
+  apply erase_peer_dispatch_skip. intros p _. reflexivity.
 Qed.
 
 Local Lemma erase_peer_ibgda_acquires : forall W stride g nr,
@@ -2571,12 +2484,7 @@ Local Lemma erase_peer_ibgda_acquires : forall W stride g nr,
     (map (fun p => if p =? g then [] else [CSysAcquire ScopeSys p g 1]) (seq 0 W)).
 Proof.
   intros W stride g nr.
-  cbn [lower_ckir_op].
-  generalize (seq 0 W). intro ps.
-  induction ps as [|p ps IH]; [reflexivity |].
-  cbn [map concat]. rewrite erase_pure_ops_app, IH. f_equal.
-  destruct (p =? g); [reflexivity |].
-  cbn. reflexivity.
+  apply erase_peer_dispatch_skip. intros p _. reflexivity.
 Qed.
 
 Local Lemma check_gpu_ops_seq_settle : forall P rank g start len st rest,
@@ -2691,10 +2599,7 @@ Local Lemma in_suffix_releases_ibgda_signals : forall W g peer,
        (concat (map (fun p => if p =? g then [] else [CSysRelease ScopeSys p 1]) (seq 0 W)))).
 Proof.
   intros W g peer Hp Hpg.
-  assert (Hseq : seq 0 W = seq 0 peer ++ peer :: seq (Datatypes.S peer) (W - Datatypes.S peer)).
-  { replace W with (peer + Datatypes.S (W - Datatypes.S peer)) at 1 by lia.
-    rewrite seq_app. cbn [seq]. reflexivity. }
-  rewrite Hseq, map_app, concat_app, suffix_releases_app.
+  rewrite (seq_split_at W peer Hp), map_app, concat_app, suffix_releases_app.
   apply in_or_app. right.
   cbn [map concat]. rewrite (proj2 (Nat.eqb_neq _ _) Hpg).
   cbn [app suffix_releases scope_cross_gpu_validb]. left. reflexivity.
@@ -2706,10 +2611,7 @@ Local Lemma has_release_in_ibgda_signals : forall W p g,
     (concat (map (fun q => if q =? p then [] else [CSysRelease ScopeSys q 1]) (seq 0 W))) = true.
 Proof.
   intros W p g Hg Hgp.
-  assert (Hseq : seq 0 W = seq 0 g ++ g :: seq (Datatypes.S g) (W - Datatypes.S g)).
-  { replace W with (g + Datatypes.S (W - Datatypes.S g)) at 1 by lia.
-    rewrite seq_app. cbn [seq]. reflexivity. }
-  rewrite Hseq, map_app, concat_app, has_release_ge_le_rank_app.
+  rewrite (seq_split_at W g Hg), map_app, concat_app, has_release_ge_le_rank_app.
   cbn [map concat]. rewrite (proj2 (Nat.eqb_neq _ _) Hgp).
   cbn [app has_release_ge_le_rank scope_cross_gpu_validb].
   rewrite Nat.eqb_refl, !Nat.leb_refl, Bool.orb_true_r. reflexivity.
@@ -2721,18 +2623,11 @@ Local Lemma has_acquire_in_ibgda_acquires : forall W g peer,
     (concat (map (fun q => if q =? peer then [] else [CSysAcquire ScopeSys q peer 1]) (seq 0 W))) = true.
 Proof.
   intros W g peer Hg Hgp.
-  assert (Hseq : seq 0 W = seq 0 g ++ g :: seq (Datatypes.S g) (W - Datatypes.S g)).
-  { replace W with (g + Datatypes.S (W - Datatypes.S g)) at 1 by lia.
-    rewrite seq_app. cbn [seq]. reflexivity. }
-  rewrite Hseq, map_app, concat_app, has_acquire_before_exit_app.
+  rewrite (seq_split_at W g Hg), map_app, concat_app, has_acquire_before_exit_app.
   - cbn [map concat]. rewrite (proj2 (Nat.eqb_neq _ _) Hgp).
     cbn [app has_acquire_before_exit scope_cross_gpu_validb].
     rewrite !Nat.eqb_refl, Nat.leb_refl, Bool.orb_true_r. reflexivity.
-  - apply Forall_forall. intros op Hin.
-    apply in_concat in Hin as [l [Hl Hop]].
-    apply in_map_iff in Hl as [q [<- _]].
-    destruct (q =? peer); [contradiction |].
-    cbn [In] in Hop. destruct Hop as [<- | []]. discriminate.
+  - apply forall_concat_peer_skip. intros; discriminate.
 Qed.
 
 (** Generic symbolic verification lemma for multi-node IBGDA 1-sync push
@@ -2775,15 +2670,7 @@ Proof.
     concat (map (fun p => if p =? g then [] else [CSysAcquire ScopeSys p g 1]) (seq 0 W)) ++
     loc_post g ++ [CExit]).
   { intros g Hg. unfold mp_prog, P, progs; cbn.
-    set (f := fun g0 =>
-      loc_pre g0 ++ rem_puts g0 ++
-      map (fun c => CGpuSettle SettleCta c 1) (seq 0 W) ++
-      concat (map (fun p => if p =? g0 then [] else [CSysRelease ScopeSys p 1]) (seq 0 W)) ++
-      concat (map (fun p => if p =? g0 then [] else [CSysAcquire ScopeSys p g0 1]) (seq 0 W)) ++
-      loc_post g0 ++ [CExit]).
-    change (nth g (map f (seq 0 W)) [] = f g).
-    rewrite nth_indep with (d' := f 0) by (rewrite length_map, length_seq; exact Hg).
-    rewrite map_nth, seq_nth by exact Hg. reflexivity. }
+    rewrite nth_map_seq by exact Hg. reflexivity. }
   assert (Hno_rread : forall g peer off, g < W ->
     Forall (fun op => op_remote_reads_target peer off op = false) (mp_prog P g)).
   { intros g peer off Hg. rewrite Hprog by exact Hg.
@@ -2791,12 +2678,8 @@ Proof.
     - eapply Forall_impl; [| apply Hpre; exact Hg]. intros op [d [-> _]]. reflexivity.
     - eapply Forall_impl; [| apply Hrem; exact Hg]. intros op [p [l [d [-> _]]]]. reflexivity.
     - apply Forall_map, Forall_forall. intros; reflexivity.
-    - apply Forall_forall. intros op Hin. apply in_concat in Hin as [l [Hl Hop]].
-      apply in_map_iff in Hl as [p [<- _]]. destruct (p =? g); [contradiction |].
-      cbn [In] in Hop. destruct Hop as [<- | []]. reflexivity.
-    - apply Forall_forall. intros op Hin. apply in_concat in Hin as [l [Hl Hop]].
-      apply in_map_iff in Hl as [p [<- _]]. destruct (p =? g); [contradiction |].
-      cbn [In] in Hop. destruct Hop as [<- | []]. reflexivity.
+    - apply forall_concat_peer_skip; intros; reflexivity.
+    - apply forall_concat_peer_skip; intros; reflexivity.
     - eapply Forall_impl; [| apply Hpost; exact Hg]. intros op [d [-> _]]. reflexivity.
     - repeat constructor. }
   assert (Hrel : forall p g, p < W -> g < W -> p <> g ->
@@ -2812,12 +2695,8 @@ Proof.
     - rewrite has_acquire_in_ibgda_acquires by assumption.
       repeat (rewrite Bool.orb_true_r || rewrite Bool.orb_true_l). reflexivity.
     - eapply Forall_impl; [| apply Hpost; exact Hp]. intros op [d [-> _]]. discriminate.
-    - apply Forall_forall. intros op Hin. apply in_concat in Hin as [l [Hl Hop]].
-      apply in_map_iff in Hl as [q [<- _]]. destruct (q =? p); [contradiction |].
-      cbn [In] in Hop. destruct Hop as [<- | []]. discriminate.
-    - apply Forall_forall. intros op Hin. apply in_concat in Hin as [l [Hl Hop]].
-      apply in_map_iff in Hl as [q [<- _]]. destruct (q =? p); [contradiction |].
-      cbn [In] in Hop. destruct Hop as [<- | []]. discriminate.
+    - apply forall_concat_peer_skip; intros; discriminate.
+    - apply forall_concat_peer_skip; intros; discriminate.
     - apply Forall_map, Forall_forall. intros; discriminate.
     - eapply Forall_impl; [| apply Hrem; exact Hp]. intros op [q [l [d [-> _]]]]. discriminate.
     - eapply Forall_impl; [| apply Hpre; exact Hp]. intros op [d [-> _]]. discriminate. }
@@ -2874,14 +2753,10 @@ Proof.
     - apply no_touch_implies_peer_no_touch. rewrite Hprog by exact Hp.
       repeat (apply Forall_app; split); try assumption.
       + apply Forall_map, Forall_forall. intros; reflexivity.
-      + apply Forall_forall. intros op0 Hin0. apply in_concat in Hin0 as [l [Hl Hop0]].
-        apply in_map_iff in Hl as [q [<- _]]. destruct (q =? peer); [contradiction |].
-        cbn [In] in Hop0. destruct Hop0 as [<- | []]. reflexivity.
-      + apply Forall_forall. intros op0 Hin0. apply in_concat in Hin0 as [l [Hl Hop0]].
-        apply in_map_iff in Hl as [q [<- _]]. destruct (q =? peer); [contradiction |].
-        cbn [In] in Hop0. destruct Hop0 as [<- | []]. reflexivity.
+      + apply forall_concat_peer_skip; intros; reflexivity.
+      + apply forall_concat_peer_skip; intros; reflexivity.
       + repeat constructor.
-    - apply forallb_forall. intros q Hq. apply in_seq in Hq.
+    - apply forallb_seq_intro. intros q Hq.
       destruct (Nat.eqb_spec q g); [reflexivity |].
       apply forallb_forall. intros op0 Hop0.
       rewrite Hprog in Hop0 by lia.
@@ -2892,10 +2767,8 @@ Proof.
       + pose proof (proj1 (Forall_forall _ _) (Hwaw q ltac:(lia) n) op0 Hop0) as Hnw.
         rewrite Hnw. reflexivity.
       + apply in_map_iff in Hop0 as [c [<- _]]. reflexivity.
-      + apply in_concat in Hop0 as [l [Hl Hop0]]. apply in_map_iff in Hl as [p0 [<- _]].
-        destruct (p0 =? q); [contradiction |]. cbn [In] in Hop0. destruct Hop0 as [<- | []]. reflexivity.
-      + apply in_concat in Hop0 as [l [Hl Hop0]]. apply in_map_iff in Hl as [p0 [<- _]].
-        destruct (p0 =? q); [contradiction |]. cbn [In] in Hop0. destruct Hop0 as [<- | []]. reflexivity.
+      + apply in_concat_peer_skip_iff in Hop0 as [p0 [_ [_ ->]]]. reflexivity.
+      + apply in_concat_peer_skip_iff in Hop0 as [p0 [_ [_ ->]]]. reflexivity.
       + pose proof (proj1 (Forall_forall _ _) (Hpost q ltac:(lia)) op0 Hop0) as [d [-> _]]. reflexivity.
       + cbn [In] in Hop0. intuition (subst; reflexivity).
     - apply forallb_forall. intros q Hq. apply in_seq in Hq.

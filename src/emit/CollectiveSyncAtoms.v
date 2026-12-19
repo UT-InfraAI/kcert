@@ -31,7 +31,11 @@ Inductive sync_atom : Type :=
 | SaSysRelease (sig_ssa ep_ssa : string)
 | SaSysAcquire (sig_ssa ep_ssa : string)
 | SaExitRelease (sig_ssa ep_ssa : string)
-| SaExitAcquire (sig_ssa ep_ssa : string).
+| SaExitAcquire (sig_ssa ep_ssa : string)
+| SaIbgdaPutNbi (dst_ptr src_ptr nbytes_val pe_val : string)
+| SaIbgdaQuiet
+| SaIbgdaSignal (sig_ptr epoch_val sig_op_val pe_val : string)
+| SaIbgdaSysAcquire (sig_ptr epoch_val : string).
 
 Inductive mlir_stmt : Type :=
 | MsSyncAtom (a : sync_atom)
@@ -40,6 +44,10 @@ Inductive mlir_stmt : Type :=
 | MsRawLocal (code : string).
 
 (** ** 2. Tiny Trusted Atomic Serializer (Dispatches Exclusively via [MultiGpuCollectivePrinter]) *)
+
+(** Native 64-bit [.sys] acquire spin-wait PTX for multi-node IBGDA ([P_M4]). *)
+Definition ibgda_sys_acquire_u64_asm : string :=
+  "{ .reg .pred %kp; .reg .u64 %ksig; KIBGDA_WAIT: ld.acquire.sys.global.u64 %ksig, [$0]; setp.lt.u64 %kp, %ksig, $1; @%kp bra KIBGDA_WAIT; }".
 
 Definition render_sync_atom (a : sync_atom) : string :=
   match a with
@@ -64,6 +72,17 @@ Definition render_sync_atom (a : sync_atom) : string :=
   | SaExitAcquire sig_ssa ep_ssa =>
       "llvm.inline_asm has_side_effects """ ++ mgpu_sys_acquire_asm ++
       """, ""l,r,~{memory}"" " ++ sig_ssa ++ ", " ++ ep_ssa ++ " : (!llvm.ptr<1>, i32) -> ()"
+  | SaIbgdaPutNbi dst_ptr src_ptr nbytes_val pe_val =>
+      "llvm.call @kcert_ibgda_putmem_nbi_block(" ++ dst_ptr ++ ", " ++ src_ptr ++ ", " ++
+      nbytes_val ++ ", " ++ pe_val ++ ") : (!llvm.ptr, !llvm.ptr, i64, i32) -> ()"
+  | SaIbgdaQuiet =>
+      "llvm.call @kcert_ibgda_quiet() : () -> ()"
+  | SaIbgdaSignal sig_ptr epoch_val sig_op_val pe_val =>
+      "llvm.call @kcert_ibgda_signal_op(" ++ sig_ptr ++ ", " ++ epoch_val ++ ", " ++
+      sig_op_val ++ ", " ++ pe_val ++ ") : (!llvm.ptr, i64, i32, i32) -> ()"
+  | SaIbgdaSysAcquire sig_ptr epoch_val =>
+      "llvm.inline_asm has_side_effects """ ++ ibgda_sys_acquire_u64_asm ++
+      """, ""l,l,~{memory}"" " ++ sig_ptr ++ ", " ++ epoch_val ++ " : (!llvm.ptr<1>, i64) -> ()"
   end.
 
 Definition render_sync_atom_line (indent : string) (a : sync_atom) : string :=
@@ -121,6 +140,10 @@ Inductive sync_manifest_entry : Type :=
 | SmSysAcquire
 | SmExitRelease
 | SmExitAcquire
+| SmeIbgdaPutNbi
+| SmeIbgdaQuiet
+| SmeIbgdaSignal
+| SmeIbgdaSysAcquire
 | SmLoop (entries : list sync_manifest_entry)
 | SmBranch (then_e else_e : list sync_manifest_entry).
 
@@ -134,6 +157,10 @@ Definition sync_atom_to_manifest (a : sync_atom) : list sync_manifest_entry :=
   | SaSysAcquire _ _ => [SmSysAcquire]
   | SaExitRelease _ _ => [SmExitRelease]
   | SaExitAcquire _ _ => [SmExitAcquire]
+  | SaIbgdaPutNbi _ _ _ _ => [SmeIbgdaPutNbi]
+  | SaIbgdaQuiet => [SmeIbgdaQuiet]
+  | SaIbgdaSignal _ _ _ _ => [SmeIbgdaSignal]
+  | SaIbgdaSysAcquire _ _ => [SmeIbgdaSysAcquire]
   end.
 
 Fixpoint extract_sync_manifest_stmt (st : mlir_stmt) {struct st} : list sync_manifest_entry :=
@@ -263,6 +290,14 @@ Fixpoint sync_manifest_entry_to_json (e : sync_manifest_entry) {struct e} : stri
       "{" ++ qstr "kind" ++ ":" ++ qstr "exit_release" ++ "}"
   | SmExitAcquire =>
       "{" ++ qstr "kind" ++ ":" ++ qstr "exit_acquire" ++ "}"
+  | SmeIbgdaPutNbi =>
+      "{" ++ qstr "kind" ++ ":" ++ qstr "ibgda_put_nbi" ++ "}"
+  | SmeIbgdaQuiet =>
+      "{" ++ qstr "kind" ++ ":" ++ qstr "ibgda_quiet" ++ "}"
+  | SmeIbgdaSignal =>
+      "{" ++ qstr "kind" ++ ":" ++ qstr "ibgda_signal" ++ "}"
+  | SmeIbgdaSysAcquire =>
+      "{" ++ qstr "kind" ++ ":" ++ qstr "ibgda_sys_acquire" ++ "}"
   | SmLoop entries =>
       "{" ++ qstr "kind" ++ ":" ++ qstr "loop" ++ "," ++ qstr "entries" ++ ":" ++ arr entries ++ "}"
   | SmBranch te ee =>
@@ -349,5 +384,21 @@ Theorem render_sync_atom_settle_cta_uses_bar0 :
 Proof.
   exists "llvm.inline_asm has_side_effects """,
          """, ""~{memory}"" : () -> ()".
+  reflexivity.
+Qed.
+
+Theorem render_sync_atom_ibgda_quiet_calls_quiet :
+  render_sync_atom SaIbgdaQuiet = "llvm.call @kcert_ibgda_quiet() : () -> ()".
+Proof. reflexivity. Qed.
+
+Theorem render_sync_atom_ibgda_acquire_uses_sys_u64 : forall sig_ptr epoch_val,
+  exists p1 p2 : string,
+    render_sync_atom (SaIbgdaSysAcquire sig_ptr epoch_val) =
+    p1 ++ "ld.acquire.sys.global.u64" ++ p2.
+Proof.
+  intros sig_ptr epoch_val.
+  exists "llvm.inline_asm has_side_effects ""{ .reg .pred %kp; .reg .u64 %ksig; KIBGDA_WAIT: ",
+         (" %ksig, [$0]; setp.lt.u64 %kp, %ksig, $1; @%kp bra KIBGDA_WAIT; }" ++
+          """, ""l,l,~{memory}"" " ++ sig_ptr ++ ", " ++ epoch_val ++ " : (!llvm.ptr<1>, i64) -> ()").
   reflexivity.
 Qed.

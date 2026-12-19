@@ -1013,3 +1013,223 @@ def test_pack_and_launch_ibgda_exact_8arg_collective_abi(
     )
     assert captured_args == [(0x10000, 0x20000, 0x30000, 0x40000, 4096, 3, 8, 9)]
     ctx.close(barrier=False)
+
+
+# ---------------------------------------------------------------------------
+# 6. Shared symmetric_transport.py contracts & optional cuobjdump SASS checks
+# ---------------------------------------------------------------------------
+
+
+def test_symmetric_transport_inheritance_and_base_contracts() -> None:
+    """Verify IPC & IBGDA allocations/kernels/bank pairs inherit cleanly from symmetric_transport."""
+    from runtime.launch import multigpu_ipc, symmetric_transport as sym
+
+    assert ibgda.HostStreamBankReuseGuard is sym.HostStreamBankReuseGuard
+    assert issubclass(multigpu_ipc.IpcSymmetricAllocation, sym.BaseSymmetricAllocation)
+    assert issubclass(ibgda.IbgdaSymmetricAllocation, sym.BaseSymmetricAllocation)
+    assert issubclass(multigpu_ipc.IpcLoadedKernel, sym.BaseLoadedKernel)
+    assert issubclass(ibgda.IbgdaLoadedKernel, sym.BaseLoadedKernel)
+    assert issubclass(ibgda.IbgdaBankPair, sym.BankPair)
+
+    class _StubHost:
+        def __init__(self) -> None:
+            self.freed: list[int] = []
+            self.finalized: list[int] = []
+
+        def malloc(self, _n: int) -> int:
+            return 0x40000
+
+        def free(self, ptr: int) -> None:
+            self.freed.append(ptr)
+
+        def module_finalize(self, mod: ctypes.c_void_p) -> None:
+            self.finalized.append(int(mod.value))
+
+    class _SmemCuda:
+        def __init__(self) -> None:
+            self.set_smem: list[int] = []
+            self.unloaded: list[int] = []
+
+        def cuDeviceGetAttribute(self, out: Any, _attr: int, _dev: int) -> int:
+            out._obj.value = 100 * 1024
+            return 0
+
+        def cuFuncGetAttribute(self, out: Any, _attr: int, _fn: Any) -> int:
+            out._obj.value = 4 * 1024
+            return 0
+
+        def cuFuncSetAttribute(self, _fn: Any, _attr: int, val: int) -> int:
+            self.set_smem.append(val)
+            return 0
+
+        def cuModuleUnload(self, mod: ctypes.c_void_p) -> int:
+            self.unloaded.append(int(mod.value))
+            return 0
+
+        def cuStreamSynchronize(self, _st: Any) -> int:
+            return 0
+
+    host = _StubHost()
+    cuda = _SmemCuda()
+    alloc = ibgda.IbgdaSymmetricAllocation(
+        host,
+        cuda,
+        nbytes=4096,
+        rank=0,
+        world_size=1,
+        device_id=0,
+    )
+    assert alloc.local_ptr == 0x40000
+    assert alloc.device_ptr == 0x40000
+    assert alloc.nbytes == 4096
+    alloc.close(barrier=False)
+    assert host.freed == [0x40000]
+    with pytest.raises(RuntimeError, match="closed"):
+        _ = alloc.device_ptr
+
+    # BaseLoadedKernel.ensure_dynamic_smem caches configured size & rejects over-limit
+    k = ibgda.IbgdaLoadedKernel(
+        cuda=cuda,
+        host_lib=host,
+        device_id=0,
+        entry_point="k_test",
+        cubin_sha256="deadbeef",
+        module=ctypes.c_void_p(0xCAFE),
+        function=ctypes.c_void_p(0xBEEF),
+    )
+    k.ensure_dynamic_smem(32 * 1024)
+    k.ensure_dynamic_smem(16 * 1024)  # already configured >= 16 KB -> no extra driver call
+    assert cuda.set_smem == [32 * 1024]
+    with pytest.raises(MultiGpuPlanRejected, match="exceeds opt-in limit"):
+        k.ensure_dynamic_smem(97 * 1024)
+    k.unload()
+    k.unload()  # idempotent
+    assert host.finalized == [0xCAFE]
+    assert cuda.unloaded == [0xCAFE]
+
+
+def test_host_stream_bank_reuse_guard_single_int_fast_path_and_3bank_safety() -> None:
+    """Steady-state same-stream calls hit the single-int fast path without breaking multi-bank safety."""
+    guard = HostStreamBankReuseGuard(num_banks=3, event_factory=_FakeEvent)
+    s1 = _FakeStream(1001)
+    s2 = _FakeStream(2002)
+
+    # First launch on S1 establishes uniform_stream_id = 1001
+    assert guard.before_launch(s1, 0, stream_id=1001) is False
+    guard.after_launch(s1, 0, stream_id=1001)
+    assert guard._uniform_stream_id == 1001
+
+    # Subsequent launches on S1 across all banks hit single-int fast path
+    for b in (1, 2, 0, 1):
+        assert guard.before_launch(s1, b, stream_id=1001) is False
+        guard.after_launch(s1, b, stream_id=1001)
+        assert guard._uniform_stream_id == 1001
+    assert s1.waited_events == []
+
+    # Switching bank 2 to S2 invalidates _uniform_stream_id until ALL banks move to S2
+    assert guard.before_launch(s2, 2, stream_id=2002) is True
+    guard.after_launch(s2, 2, stream_id=2002)
+    assert guard._uniform_stream_id == -1
+
+    # Bank 0 was still last used on S1 -> MUST still bridge on S2!
+    assert guard.before_launch(s2, 0, stream_id=2002) is True
+    guard.after_launch(s2, 0, stream_id=2002)
+    assert guard._uniform_stream_id == -1
+
+    # Bank 1 was still last used on S1 -> MUST still bridge on S2, then all 3 banks are on S2!
+    assert guard.before_launch(s2, 1, stream_id=2002) is True
+    guard.after_launch(s2, 1, stream_id=2002)
+    assert guard._uniform_stream_id == 2002
+
+    # Now steady-state on S2 hits single-int fast path again (zero bridges)
+    prev_waits = len(s2.waited_events)
+    assert guard.before_launch(s2, 2, stream_id=2002) is False
+    assert len(s2.waited_events) == prev_waits
+
+    guard.reset()
+    assert guard._uniform_stream_id == -1
+    assert guard.last_stream_id is None
+
+
+def test_link_ptx_optional_cuobjdump_sass_verification_and_graceful_skip(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """When verify=True and cuobjdump produces SASS, assert_emitted_sync_valid checks SASS too;
+    when cuobjdump is absent/unsupported, SASS is gracefully skipped while PTX is still verified."""
+    nv_paths = _make_mock_nvshmem_tree(tmp_path / "nvshmem")
+    monkeypatch.setattr(ibgda, "_find_cuda_tool", lambda name: tmp_path / "bin" / name)
+
+    def _fake_run(cmd: Any, _what: str) -> str:
+        argv = [str(c) for c in cmd]
+        out_path = Path(argv[argv.index("-o") + 1])
+        out_path.write_bytes(b"\x7fELF_FAKE_CUBIN")
+        return ""
+
+    monkeypatch.setattr(ibgda, "_run_tool", _fake_run)
+
+    # 1. Valid SASS with LDG.E.STRONG.SYS -> sass_counts populated and ok=True
+    valid_sass = (
+        "\tcode for sm_90a\n"
+        "\t\tFunction : kcert_ibgda_ring_kernel\n"
+        "\t/*0000*/ BAR.SYNC 0x0 ;\n"
+        "\t/*0010*/ LDG.E.STRONG.SYS R2, [R4.64] ;\n"
+        "\t/*0020*/ EXIT ;\n"
+    )
+    monkeypatch.setattr(ibgda, "_disassemble_cubin_sass", lambda *_a, **_kw: valid_sass)
+    _cubin, rep_ok = link_ptx_with_ibgda_nvshmem(
+        VALID_IBGDA_PTX,
+        IBGDA_MANIFEST,
+        sm="sm_90a",
+        cache_dir=tmp_path / "cache_sass_ok",
+        verify=True,
+        entry_point="kcert_ibgda_ring_kernel",
+        nvshmem_paths=nv_paths,
+    )
+    assert rep_ok["ok"] is True
+    assert rep_ok["sass_counts"] is not None
+    assert rep_ok["sass_counts"]["LDG.E.STRONG.SYS"] == 1
+
+    # 2. Tampered SASS missing LDG.E.STRONG.SYS -> fail-closed SyncTranslationValidationError!
+    bad_sass = (
+        "\tcode for sm_90a\n"
+        "\t\tFunction : kcert_ibgda_ring_kernel\n"
+        "\t/*0000*/ BAR.SYNC 0x0 ;\n"
+        "\t/*0010*/ LDG.E R2, [R4.64] ;\n"
+        "\t/*0020*/ EXIT ;\n"
+    )
+    monkeypatch.setattr(ibgda, "_disassemble_cubin_sass", lambda *_a, **_kw: bad_sass)
+    with pytest.raises(SyncTranslationValidationError, match="LDG.E.STRONG.SYS"):
+        link_ptx_with_ibgda_nvshmem(
+            VALID_IBGDA_PTX,
+            IBGDA_MANIFEST,
+            sm="sm_90a",
+            cache_dir=tmp_path / "cache_sass_ok",
+            verify=True,
+            entry_point="kcert_ibgda_ring_kernel",
+            nvshmem_paths=nv_paths,
+        )
+
+    # 3. cuobjdump absent -> gracefully skips SASS while PTX verification still succeeds
+    monkeypatch.setattr(ibgda, "_find_cuobjdump", lambda: None)
+    monkeypatch.setattr(
+        ibgda,
+        "_disassemble_cubin_sass",
+        ibgda._disassemble_cubin_sass,  # restore via real function below
+    )
+    # Restore real _disassemble_cubin_sass and verify _find_cuobjdump() -> None returns None
+    monkeypatch.undo()
+    monkeypatch.setattr(ibgda, "_find_cuda_tool", lambda name: None if name == "cuobjdump" else tmp_path / "bin" / name)
+    monkeypatch.setattr(ibgda, "_run_tool", _fake_run)
+    _cubin3, rep_nosass = link_ptx_with_ibgda_nvshmem(
+        VALID_IBGDA_PTX,
+        IBGDA_MANIFEST,
+        sm="sm_90a",
+        cache_dir=tmp_path / "cache_no_cuobjdump",
+        verify=True,
+        entry_point="kcert_ibgda_ring_kernel",
+        nvshmem_paths=nv_paths,
+    )
+    assert rep_nosass["ok"] is True
+    assert rep_nosass["sass_counts"] is None
+    assert rep_nosass["ptx_counts"]["ibgda_quiet"] == 1

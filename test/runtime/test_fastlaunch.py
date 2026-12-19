@@ -735,3 +735,174 @@ def test_fastlaunch_launch_6_host_enqueue_latency_under_10us(tmp_path: Path) -> 
     finally:
         k6.unload()
         k6_nocnt.unload()
+
+
+# ---------------------------------------------------------------------------
+# Shared infrastructure tests: runtime/cache.py & runtime/launch/_cuda_driver.py
+# ---------------------------------------------------------------------------
+
+
+def test_runtime_cache_atomic_file_build_and_artifact_cache(tmp_path: Path) -> None:
+    """Verify atomic_write_bytes, atomic_file_build, and AtomicArtifactCache concurrency."""
+    from runtime.cache import (
+        AtomicArtifactCache,
+        atomic_file_build,
+        atomic_write_bytes,
+        sha256_digest,
+    )
+
+    assert sha256_digest("abc", b"123") == sha256_digest(b"abc123")
+
+    raw_target = tmp_path / "sub" / "blob.bin"
+    atomic_write_bytes(raw_target, b"v1")
+    assert raw_target.read_bytes() == b"v1"
+    atomic_write_bytes(raw_target, b"v2-updated")
+    assert raw_target.read_bytes() == b"v2-updated"
+
+    # Stamp hit vs mismatch rebuild + failure cleanup without clobbering existing artifact
+    out_file = tmp_path / "art.cubin"
+    stamp_file = tmp_path / ".art.cubin.sha256"
+    build_calls: list[str] = []
+
+    def _build_v1(tmp_out: Path) -> None:
+        build_calls.append("v1")
+        tmp_out.write_bytes(b"CUBIN_V1")
+
+    atomic_file_build(out_file, stamp_file, "stamp-1", _build_v1)
+    assert out_file.read_bytes() == b"CUBIN_V1"
+    assert build_calls == ["v1"]
+
+    # Matching stamp skips build
+    atomic_file_build(out_file, stamp_file, "stamp-1", _build_v1)
+    assert build_calls == ["v1"]
+
+    # Failed rebuild leaves existing artifact intact and cleans temp files
+    def _build_fail(tmp_out: Path) -> None:
+        tmp_out.write_bytes(b"PARTIAL")
+        raise RuntimeError("boom")
+
+    with pytest.raises(RuntimeError, match="boom"):
+        atomic_file_build(out_file, stamp_file, "stamp-2", _build_fail)
+    assert out_file.read_bytes() == b"CUBIN_V1"
+    assert [p for p in tmp_path.iterdir() if ".tmp" in p.name] == []
+
+    # Different stamp rebuilds cleanly
+    atomic_file_build(out_file, stamp_file, "stamp-2", lambda p: p.write_bytes(b"CUBIN_V2"))
+    assert out_file.read_bytes() == b"CUBIN_V2"
+
+    # AtomicArtifactCache concurrent get_or_build_bytes runs build_fn exactly once
+    cache = AtomicArtifactCache(tmp_path / "cache_root")
+    counter = {"n": 0}
+
+    def _build_bytes() -> bytes:
+        counter["n"] += 1
+        time.sleep(0.02)
+        return b"SHARED_ARTIFACT_BYTES"
+
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        results = list(
+            ex.map(
+                lambda _: cache.get_or_build_bytes("mod.bin", _build_bytes, expected_stamp="s1"),
+                range(8),
+            )
+        )
+    assert all(data == b"SHARED_ARTIFACT_BYTES" for data, _ in results)
+    assert counter["n"] == 1
+    assert sum(1 for _, hit in results if not hit) == 1
+    assert cache.is_fresh("mod.bin", "s1") is True
+    assert cache.is_fresh("mod.bin", "other") is False
+
+
+def test_cuda_driver_shim_binding_context_errors_and_canonical_ipc_handle() -> None:
+    """Verify _cuda_driver.py canonical CUipcMemHandle, mock-safe binding, error strings, and context guard."""
+    import inspect
+    from runtime.launch import _cuda_driver as drv
+    from runtime.launch import multigpu_ipc
+
+    # Canonical single ctypes.Structure definition (prevents LP_CUipcMemHandle mismatches)
+    assert drv.CUipcMemHandle is multigpu_ipc.CUipcMemHandle
+    assert "cuLaunchCooperativeKernelMultiDevice" not in inspect.getsource(drv)
+
+    class _MockDriver:
+        def __init__(self) -> None:
+            self.ctx = 0x100
+            self.ops: list[tuple[object, ...]] = []
+
+        def cuDeviceGetCount(self, out_ptr: Any) -> int:
+            out_ptr._obj.value = 4
+            return 0
+
+        def cuDeviceGetAttribute(self, out_ptr: Any, attrib: int, dev: int) -> int:
+            out_ptr._obj.value = attrib + dev
+            return 0
+
+        def cuDeviceGetP2PAttribute(self, out_ptr: Any, attrib: int, src: int, dst: int) -> int:
+            out_ptr._obj.value = 1 if src != dst else 0
+            return 0
+
+        def cuCtxGetCurrent(self, out_ptr: Any) -> int:
+            out_ptr._obj.value = self.ctx
+            return 0
+
+        def cuCtxSetCurrent(self, ctx: Any) -> int:
+            val = ctx.value if isinstance(ctx, ctypes.c_void_p) else int(ctx)
+            self.ctx = val
+            self.ops.append(("cuCtxSetCurrent", val))
+            return 0
+
+        def cuMemsetD32Async(self, ptr: int, val: int, words: int, stream: Any) -> int:
+            self.ops.append(("D32", ptr, val, words))
+            return 0
+
+        def cuMemsetD8Async(self, ptr: int, val: int, nbytes: int, stream: Any) -> int:
+            self.ops.append(("D8", ptr, val, nbytes))
+            return 0
+
+        def cuStreamSynchronize(self, _stream: Any) -> int:
+            self.ops.append(("sync",))
+            return 0
+
+        def cuGetErrorName(self, code: int, out_ptr: Any) -> int:
+            if code == 700:
+                out_ptr._obj.value = b"CUDA_ERROR_ILLEGAL_ADDRESS"
+                return 0
+            return 1
+
+        def cuGetErrorString(self, code: int, out_ptr: Any) -> int:
+            if code == 700:
+                out_ptr._obj.value = b"an illegal memory access was encountered"
+                return 0
+            return 1
+
+    mock = _MockDriver()
+    shim = drv.CudaDriverShim(mock, prefix="test_drv")
+    assert shim.lib is mock
+    assert shim.query_device_count() == 4
+    assert shim.query_device_attribute(10, 2) == 12
+    assert shim.query_p2p_attribute(2, 0, 1) == 1
+
+    # Context guard saves & restores even when inner block raises
+    with pytest.raises(ValueError, match="inner"):
+        with shim.preserve_context():
+            mock.cuCtxSetCurrent(0x200)
+            assert mock.ctx == 0x200
+            raise ValueError("inner")
+    assert mock.ctx == 0x100
+
+    # Rich error formatting via cuGetErrorName + cuGetErrorString
+    with pytest.raises(RuntimeError, match="CUDA_ERROR_ILLEGAL_ADDRESS"):
+        shim.check(700, "cuLaunchKernel")
+
+    # zero_device_memory picks D32 for 4-byte multiples and D8 otherwise
+    shim.zero_device_memory(0x1000, 16, ctypes.c_void_p(0), synchronize=True)
+    shim.zero_device_memory(0x2000, 5, ctypes.c_void_p(0), synchronize=False)
+    assert ("D32", 0x1000, 0, 4) in mock.ops
+    assert ("D8", 0x2000, 0, 5) in mock.ops
+    assert mock.ops.count(("sync",)) == 1
+
+    # pack_kernel_arg handles pointers, signed/unsigned ints, floats
+    assert isinstance(drv.pack_kernel_arg("pointer", 0x1234), ctypes.c_uint64)
+    assert isinstance(drv.pack_kernel_arg("i32", -7), ctypes.c_int32)
+    assert isinstance(drv.pack_kernel_arg("u32", (1 << 31) + 5), ctypes.c_uint32)
+    assert isinstance(drv.pack_kernel_arg("f32", 1.5), ctypes.c_float)
+    assert isinstance(drv.pack_kernel_arg("f64", 2.5), ctypes.c_double)

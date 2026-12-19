@@ -6,8 +6,9 @@ multi-GPU sharded pipelines:
 - ``ShardedSession.from_pipeline(spec_dict, target="a100@v0", world_size=2)``
 - ``ShardedSession.from_source(source, target="a100@v0", world_size=2)``
 - ``ShardedSession.from_file(path, target="a100@v0", world_size=2)``
-- ``.verify_and_fuse()`` -> ``ShardedPlan`` (via ``multigpu_core compile-pipeline``
-  when available, or Python-side precondition checker mirroring ``ShardedFusionPass.v``)
+- ``.verify_and_fuse()`` -> ``ShardedPlan`` (fail-closed via sealed
+  ``multigpu_core compile-pipeline``; raises ``ShardedVerificationError`` if
+  unavailable or rejected)
 - ``.compile(destination=...)`` -> compiles collective & fused stages via
   ``multigpu_core`` + ``multigpu_build`` + ``verify_emitted_sync`` (when available),
   and dispatches MLIR-equipped single-GPU compute stages to ``kcert.Session``
@@ -57,6 +58,10 @@ FUSED_STAGE_KINDS = frozenset(
         "FsFusedReduceScatterRMSNorm",
     }
 )
+
+
+class ShardedVerificationError(RuntimeError):
+    """Raised when sealed ``multigpu_core compile-pipeline`` verification fails or is unavailable."""
 
 
 def _sha256_json(obj: Any) -> str:
@@ -145,212 +150,6 @@ class CompiledStageRecord:
         }
 
 
-def _fuse_stages_python_mirror(
-    raw_stages: list[dict[str, Any]],
-    *,
-    world_size: int,
-    existing_refusals: list[dict[str, Any]] | None = None,
-) -> tuple[list[PlannedStage], list[dict[str, Any]]]:
-    """Mirror ``ShardedFusionPass.v`` adjacency & precondition checks in Python.
-
-    Strictly checks fusion preconditions:
-    - ``matmul`` + ``reduce_scatter_tensor(op=SUM)`` -> ``FsFusedGemmRS``
-    - ``all_gather`` (``cat_dim == 0``, non-transposed) + ``matmul`` -> ``FsFusedAllGatherGemm``
-      (explicitly refuses ``cat_dim != 0`` or transposed inputs!)
-    - ``matmul`` + ``all_reduce(op=SUM)`` + ``rmsnorm`` -> ``FsFusedGemmAllReduceRMSNorm``
-    - ``reduce_scatter_tensor(op=SUM)`` + ``rmsnorm`` -> ``FsFusedReduceScatterRMSNorm``
-      (preserving ``inv_w_scale`` flag!)
-    """
-    planned: list[PlannedStage] = []
-    refusals: list[dict[str, Any]] = list(existing_refusals or [])
-    i = 0
-    n = len(raw_stages)
-
-    while i < n:
-        st = raw_stages[i]
-        sid = str(st.get("id", f"stage_{i}"))
-        kind = str(st.get("kind", "compute"))
-        op = str(st.get("op", ""))
-        params = dict(st.get("params") or {})
-
-        # Already marked fused by intake or explicit pipeline spec
-        if kind == "fused" or op in FUSED_STAGE_KINDS:
-            planned.append(
-                PlannedStage(
-                    id=sid,
-                    kind="fused",
-                    op=op,
-                    params=params,
-                    source_stages=tuple(st.get("source_stages", (sid,))),
-                )
-            )
-            i += 1
-            continue
-
-        # 3-stage pattern: matmul + all_reduce(SUM) + rmsnorm -> FsFusedGemmAllReduceRMSNorm
-        if (
-            i + 2 < n
-            and op in ("matmul", "gemm", "gemm_row_parallel")
-            and str(raw_stages[i + 1].get("op", "")) == "all_reduce"
-            and str(raw_stages[i + 2].get("op", "")) in ("rmsnorm", "rms_norm")
-        ):
-            ar_params = dict(raw_stages[i + 1].get("params") or {})
-            rms_params = dict(raw_stages[i + 2].get("params") or {})
-            red_op = str(ar_params.get("reduce_op", "SUM")).upper()
-            inv_w_scale = bool(rms_params.get("inv_w_scale", ar_params.get("inv_w_scale", False)))
-            if inv_w_scale:
-                refusals.append(
-                    {
-                        "candidate_kind": "FsFusedGemmAllReduceRMSNorm",
-                        "stage_id": sid,
-                        "reason": "inv_w_scale=True before RMSNorm; refusing FsFusedGemmAllReduceRMSNorm",
-                    }
-                )
-            elif red_op == "SUM":
-                merged = {**params, **ar_params, **rms_params, "reduce_op": "SUM", "kernel": "tp_gemm_allreduce_rmsnorm_tf32"}
-                s1 = str(raw_stages[i + 1].get("id", f"stage_{i + 1}"))
-                s2 = str(raw_stages[i + 2].get("id", f"stage_{i + 2}"))
-                planned.append(
-                    PlannedStage(
-                        id=f"fused_{sid}_{s2}",
-                        kind="fused",
-                        op="FsFusedGemmAllReduceRMSNorm",
-                        params=merged,
-                        source_stages=(sid, s1, s2),
-                    )
-                )
-                i += 3
-                continue
-            else:
-                refusals.append(
-                    {
-                        "candidate_kind": "FsFusedGemmAllReduceRMSNorm",
-                        "stage_id": sid,
-                        "reason": f"all_reduce op={red_op} != SUM; refusing FsFusedGemmAllReduceRMSNorm",
-                    }
-                )
-
-        # 2-stage pattern: matmul + reduce_scatter_tensor(SUM) -> FsFusedGemmRS
-        if (
-            i + 1 < n
-            and op in ("matmul", "gemm", "gemm_row_parallel")
-            and str(raw_stages[i + 1].get("op", "")) in ("reduce_scatter_tensor", "reduce_scatter")
-        ):
-            rs_params = dict(raw_stages[i + 1].get("params") or {})
-            red_op = str(rs_params.get("reduce_op", "SUM")).upper()
-            if red_op == "SUM":
-                merged = {**params, **rs_params, "reduce_op": "SUM", "kernel": "tp_gemm_rs_tf32_bk32"}
-                s1 = str(raw_stages[i + 1].get("id", f"stage_{i + 1}"))
-                planned.append(
-                    PlannedStage(
-                        id=f"fused_{sid}_{s1}",
-                        kind="fused",
-                        op="FsFusedGemmRS",
-                        params=merged,
-                        source_stages=(sid, s1),
-                    )
-                )
-                i += 2
-                continue
-            refusals.append(
-                {
-                    "candidate_kind": "FsFusedGemmRS",
-                    "stage_id": sid,
-                    "reason": f"reduce_scatter op={red_op} != SUM; refusing FsFusedGemmRS",
-                }
-            )
-
-        # 2-stage pattern: all_gather + matmul -> FsFusedAllGatherGemm (strictly require cat_dim == 0!)
-        if (
-            i + 1 < n
-            and op in ("all_gather", "all_gather_into_tensor")
-            and str(raw_stages[i + 1].get("op", "")) in ("matmul", "gemm", "gemm_col_parallel")
-        ):
-            mm_params = dict(raw_stages[i + 1].get("params") or {})
-            cat_dim = params.get("cat_dim", 0 if op == "all_gather_into_tensor" else None)
-            transposed = bool(params.get("transposed", False))
-            if transposed:
-                refusals.append(
-                    {
-                        "candidate_kind": "FsFusedAllGatherGemm",
-                        "stage_id": sid,
-                        "reason": "all_gather input is transposed; refusing FsFusedAllGatherGemm",
-                    }
-                )
-            elif cat_dim != 0:
-                refusals.append(
-                    {
-                        "candidate_kind": "FsFusedAllGatherGemm",
-                        "stage_id": sid,
-                        "reason": f"all_gather cat_dim={cat_dim} != 0; refusing FsFusedAllGatherGemm",
-                    }
-                )
-            else:
-                merged = {**params, **mm_params, "cat_dim": 0, "kernel": "tp_allgather_gemm_tf32"}
-                s1 = str(raw_stages[i + 1].get("id", f"stage_{i + 1}"))
-                planned.append(
-                    PlannedStage(
-                        id=f"fused_{sid}_{s1}",
-                        kind="fused",
-                        op="FsFusedAllGatherGemm",
-                        params=merged,
-                        source_stages=(sid, s1),
-                    )
-                )
-                i += 2
-                continue
-
-        # 2-stage pattern: reduce_scatter_tensor(SUM) + rmsnorm -> FsFusedReduceScatterRMSNorm
-        if (
-            i + 1 < n
-            and op in ("reduce_scatter_tensor", "reduce_scatter")
-            and str(raw_stages[i + 1].get("op", "")) == "rmsnorm"
-        ):
-            rms_params = dict(raw_stages[i + 1].get("params") or {})
-            red_op = str(params.get("reduce_op", "SUM")).upper()
-            if red_op == "SUM":
-                inv_w_scale = bool(rms_params.get("inv_w_scale", params.get("inv_w_scale", False)))
-                merged = {
-                    **params,
-                    **rms_params,
-                    "reduce_op": "SUM",
-                    "inv_w_scale": inv_w_scale,
-                    "kernel": "reducescatter_rmsnorm",
-                }
-                s1 = str(raw_stages[i + 1].get("id", f"stage_{i + 1}"))
-                planned.append(
-                    PlannedStage(
-                        id=f"fused_{sid}_{s1}",
-                        kind="fused",
-                        op="FsFusedReduceScatterRMSNorm",
-                        params=merged,
-                        source_stages=(sid, s1),
-                    )
-                )
-                i += 2
-                continue
-            refusals.append(
-                {
-                    "candidate_kind": "FsFusedReduceScatterRMSNorm",
-                    "stage_id": sid,
-                    "reason": f"reduce_scatter op={red_op} != SUM; refusing FsFusedReduceScatterRMSNorm",
-                }
-            )
-
-        planned.append(
-            PlannedStage(
-                id=sid,
-                kind=kind,
-                op=op,
-                params=params,
-                source_stages=(sid,),
-            )
-        )
-        i += 1
-
-    return planned, refusals
-
-
 def _kernel_args_for_stage(
     stage: PlannedStage,
     *,
@@ -363,9 +162,6 @@ def _kernel_args_for_stage(
 
     if stage.op == "FsFusedGemmRS":
         if all(k in p for k in ("M", "N", "K")) and "tp_gemm_rs_tf32_bk32" in capabilities:
-            bm = int(p.get("BM", 64))
-            bn = int(p.get("BN", 64))
-            blocks = int(p.get("blocks", 16))
             return [
                 "compile",
                 "tp_gemm_rs_tf32_bk32",
@@ -373,18 +169,14 @@ def _kernel_args_for_stage(
                 str(int(p["M"])),
                 str(int(p["N"])),
                 str(int(p["K"])),
-                str(bm),
-                str(bn),
-                str(blocks),
+                str(int(p.get("BM", 64))),
+                str(int(p.get("BN", 64))),
+                str(int(p.get("blocks", 16))),
             ]
         return None
 
     if stage.op == "FsFusedAllGatherGemm":
         if all(k in p for k in ("M", "N", "K")) and "tp_allgather_gemm_tf32" in capabilities:
-            bm = int(p.get("BM", 64))
-            bn = int(p.get("BN", 64))
-            bk = int(p.get("BK", 32))
-            blocks = int(p.get("blocks", 16))
             return [
                 "compile",
                 "tp_allgather_gemm_tf32",
@@ -392,16 +184,15 @@ def _kernel_args_for_stage(
                 str(int(p["M"])),
                 str(int(p["N"])),
                 str(int(p["K"])),
-                str(bm),
-                str(bn),
-                str(bk),
-                str(blocks),
+                str(int(p.get("BM", 64))),
+                str(int(p.get("BN", 64))),
+                str(int(p.get("BK", 32))),
+                str(int(p.get("blocks", 16))),
             ]
         return None
 
     if stage.op == "FsFusedGemmAllReduceRMSNorm":
         if all(k in p for k in ("M", "N", "K")) and "tp_gemm_allreduce_rmsnorm_tf32" in capabilities:
-            blocks = int(p.get("blocks", 16))
             return [
                 "compile",
                 "tp_gemm_allreduce_rmsnorm_tf32",
@@ -409,69 +200,84 @@ def _kernel_args_for_stage(
                 str(int(p["M"])),
                 str(int(p["N"])),
                 str(int(p["K"])),
-                str(blocks),
+                str(int(p.get("blocks", 16))),
             ]
         return None
+
+    def _ival(key: str, default: int) -> str:
+        return str(int(p.get(key, default)))
 
     if stage.op == "all_reduce":
         if "N" not in p:
             return None
-        n = int(p["N"])
+        n = str(int(p["N"]))
         dtype = str(p.get("dtype", "f32")).lower()
         red_op = str(p.get("reduce_op", "SUM")).lower()
-        blocks = int(p.get("blocks", 4))
-        threads = int(p.get("threads", 128))
-        fp16_max = int(p.get("fp16_max_abs", 32768))
+        blocks, threads, fp16_max = _ival("blocks", 4), _ival("threads", 128), _ival("fp16_max_abs", 32768)
         if "allreduce_typed" in capabilities and dtype in ("f32", "bf16", "f16", "i32", "i64") and red_op in ("sum", "max", "min"):
-            return ["compile", "allreduce_typed", w, str(n), str(blocks), str(threads), dtype, red_op, str(fp16_max)]
+            return ["compile", "allreduce_typed", w, n, blocks, threads, dtype, red_op, fp16_max]
         if red_op == "sum":
             if dtype == "f32" and "twoshot_allreduce" in capabilities:
-                return ["compile", "twoshot_allreduce", w, str(n), str(blocks), str(threads)]
+                return ["compile", "twoshot_allreduce", w, n, blocks, threads]
             if dtype == "bf16" and "twoshot_allreduce_bf16" in capabilities:
-                return ["compile", "twoshot_allreduce_bf16", w, str(n), str(blocks), str(threads)]
+                return ["compile", "twoshot_allreduce_bf16", w, n, blocks, threads]
             if dtype == "f16" and "twoshot_allreduce_f16" in capabilities:
-                return ["compile", "twoshot_allreduce_f16", w, str(n), str(blocks), str(threads), str(fp16_max)]
+                return ["compile", "twoshot_allreduce_f16", w, n, blocks, threads, fp16_max]
         return None
 
     if stage.op in ("all_gather_into_tensor", "all_gather"):
-        blocks = int(p.get("blocks", 4))
-        threads = int(p.get("threads", 128))
+        blocks, threads = _ival("blocks", 4), _ival("threads", 128)
         if "total_bytes" in p and "allgather_bytes" in capabilities:
-            return ["compile", "allgather_bytes", w, str(int(p["total_bytes"])), str(blocks), str(threads)]
+            return ["compile", "allgather_bytes", w, str(int(p["total_bytes"])), blocks, threads]
         if "N" in p and "ring_allgather" in capabilities:
-            return ["compile", "ring_allgather", w, str(int(p["N"])), str(blocks), str(threads)]
+            return ["compile", "ring_allgather", w, str(int(p["N"])), blocks, threads]
         return None
 
     if stage.op in ("reduce_scatter_tensor", "reduce_scatter"):
         if "N" not in p:
             return None
-        n = int(p["N"])
         dtype = str(p.get("dtype", "f32")).lower()
         red_op = str(p.get("reduce_op", "SUM")).lower()
-        blocks = int(p.get("blocks", 4))
-        threads = int(p.get("threads", 128))
-        fp16_max = int(p.get("fp16_max_abs", 32768))
         if "reducescatter_typed" in capabilities and dtype in ("f32", "bf16", "f16", "i32", "i64") and red_op in ("sum", "max", "min"):
-            return ["compile", "reducescatter_typed", w, str(n), str(blocks), str(threads), dtype, red_op, str(fp16_max)]
+            return [
+                "compile",
+                "reducescatter_typed",
+                w,
+                str(int(p["N"])),
+                _ival("blocks", 4),
+                _ival("threads", 128),
+                dtype,
+                red_op,
+                _ival("fp16_max_abs", 32768),
+            ]
         return None
 
     if stage.op in ("all_to_all_single", "all_to_all"):
-        blocks = int(p.get("blocks", 4))
-        threads = int(p.get("threads", 128))
+        blocks, threads = _ival("blocks", 4), _ival("threads", 128)
         if "max_bytes" in p and "alltoall_bytes" in capabilities:
-            return ["compile", "alltoall_bytes", w, str(int(p["max_bytes"])), str(blocks), str(threads)]
+            return ["compile", "alltoall_bytes", w, str(int(p["max_bytes"])), blocks, threads]
         if all(k in p for k in ("max_tokens", "hidden_dim")) and "moe_alltoall_f32" in capabilities:
-            return ["compile", "moe_alltoall_f32", w, str(int(p["max_tokens"])), str(int(p["hidden_dim"])), str(blocks), str(threads)]
+            return [
+                "compile",
+                "moe_alltoall_f32",
+                w,
+                str(int(p["max_tokens"])),
+                str(int(p["hidden_dim"])),
+                blocks,
+                threads,
+            ]
         return None
 
-    if stage.op == "broadcast" and "total_bytes" in p and "broadcast_bytes" in capabilities:
-        return ["compile", "broadcast_bytes", w, str(int(p["total_bytes"])), str(int(p.get("root", 0))), str(int(p.get("blocks", 4))), str(int(p.get("threads", 128)))]
-
-    if stage.op == "scatter" and "shard_bytes" in p and "scatter_bytes" in capabilities:
-        return ["compile", "scatter_bytes", w, str(int(p["shard_bytes"])), str(int(p.get("root", 0))), str(int(p.get("blocks", 4))), str(int(p.get("threads", 128)))]
-
-    if stage.op == "gather" and "shard_bytes" in p and "gather_bytes" in capabilities:
-        return ["compile", "gather_bytes", w, str(int(p["shard_bytes"])), str(int(p.get("root", 0))), str(int(p.get("blocks", 4))), str(int(p.get("threads", 128)))]
+    rooted_bytes = {
+        "broadcast": ("total_bytes", "broadcast_bytes"),
+        "scatter": ("shard_bytes", "scatter_bytes"),
+        "gather": ("shard_bytes", "gather_bytes"),
+    }
+    if stage.op in rooted_bytes:
+        size_key, subcmd = rooted_bytes[stage.op]
+        if size_key in p and subcmd in capabilities:
+            return ["compile", subcmd, w, str(int(p[size_key])), _ival("root", 0), _ival("blocks", 4), _ival("threads", 128)]
+        return None
 
     if stage.op == "reduce" and "N" in p and "reduce_typed" in capabilities:
         return [
@@ -479,12 +285,12 @@ def _kernel_args_for_stage(
             "reduce_typed",
             w,
             str(int(p["N"])),
-            str(int(p.get("root", 0))),
-            str(int(p.get("blocks", 4))),
-            str(int(p.get("threads", 128))),
+            _ival("root", 0),
+            _ival("blocks", 4),
+            _ival("threads", 128),
             str(p.get("dtype", "f32")).lower(),
             str(p.get("reduce_op", "SUM")).lower(),
-            str(int(p.get("fp16_max_abs", 32768))),
+            _ival("fp16_max_abs", 32768),
         ]
 
     return None
@@ -614,66 +420,104 @@ class ShardedSession:
     # ------------------------------------------------------------------
 
     def verify_and_fuse(self) -> ShardedPlan:
-        """Verify sharded pipeline fusion preconditions and produce a ``ShardedPlan``."""
+        """Verify sharded pipeline fusion preconditions via sealed ``multigpu_core compile-pipeline``.
+
+        Fails closed with :class:`ShardedVerificationError` (a ``RuntimeError`` subclass)
+        if ``multigpu_core`` is missing, lacks ``compile-pipeline``, exits non-zero, or
+        returns a malformed/rejected verification payload.
+        """
+        if not self._core_path.is_file():
+            raise ShardedVerificationError(
+                f"ShardedSession: multigpu_core binary not found at {self._core_path} (fail-closed)"
+            )
+        if "compile-pipeline" not in self._capabilities:
+            raise ShardedVerificationError(
+                f"ShardedSession: multigpu_core at {self._core_path} does not support "
+                "'compile-pipeline' (fail-closed)"
+            )
+
         source_stages = self._spec.get("unfused_stages") or self._spec.get("stages", [])
         raw_stages = [dict(s) for s in source_stages]
         existing_refusals = [dict(r) for r in self._spec.get("fusion_refusals", [])]
 
-        # Prefer sealed Coq `multigpu_core compile-pipeline` when present in binary
-        if "compile-pipeline" in self._capabilities and self._core_path.is_file():
-            payload_bytes = json.dumps(
-                {
-                    "world_size": self._world_size,
-                    "target": self._target,
-                    "stages": raw_stages,
-                }
-            ).encode("utf-8")
+        payload_bytes = json.dumps(
+            {
+                "world_size": self._world_size,
+                "target": self._target,
+                "stages": raw_stages,
+            }
+        ).encode("utf-8")
+        try:
             proc = subprocess.run(
                 [str(self._core_path), "compile-pipeline"],
                 input=payload_bytes,
                 capture_output=True,
             )
-            if proc.returncode == 0:
-                try:
-                    out = json.loads(proc.stdout.decode("utf-8"))
-                    if isinstance(out, dict) and isinstance(out.get("stages"), list):
-                        planned = [
-                            PlannedStage(
-                                id=str(s.get("id", f"stage_{idx}")),
-                                kind=str(s.get("kind", "fused" if s.get("op") in FUSED_STAGE_KINDS else "collective")),
-                                op=str(s.get("op", "")),
-                                params=dict(s.get("params") or {}),
-                                source_stages=tuple(s.get("source_stages", ())),
-                            )
-                            for idx, s in enumerate(out["stages"])
-                        ]
-                        refusals = existing_refusals + list(out.get("fusion_refusals", []))
-                        fused = tuple(s for s in planned if s.kind == "fused")
-                        unfused = tuple(s for s in planned if s.kind != "fused")
-                        self._plan = ShardedPlan(
-                            world_size=self._world_size,
-                            target=self._target,
-                            verified_by="multigpu_core:compile-pipeline",
-                            stages=tuple(planned),
-                            fused_stages=fused,
-                            unfused_stages=unfused,
-                            fusion_refusals=tuple(refusals),
-                        )
-                        return self._plan
-                except (ValueError, KeyError):
-                    pass
+        except OSError as exc:
+            raise ShardedVerificationError(
+                f"ShardedSession: failed to invoke {self._core_path} compile-pipeline: {exc} (fail-closed)"
+            ) from exc
 
-        planned, refusals = _fuse_stages_python_mirror(
-            raw_stages,
-            world_size=self._world_size,
-            existing_refusals=existing_refusals,
-        )
+        if proc.returncode != 0:
+            detail = (
+                proc.stderr.decode("utf-8", errors="replace").strip()
+                or proc.stdout.decode("utf-8", errors="replace").strip()
+                or f"exit code {proc.returncode}"
+            )
+            raise ShardedVerificationError(
+                f"ShardedSession: multigpu_core compile-pipeline failed (rc={proc.returncode}): "
+                f"{detail} (fail-closed)"
+            )
+
+        try:
+            out = json.loads(proc.stdout.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError) as exc:
+            raise ShardedVerificationError(
+                f"ShardedSession: multigpu_core compile-pipeline returned invalid JSON: {exc} (fail-closed)"
+            ) from exc
+
+        if not isinstance(out, dict):
+            raise ShardedVerificationError(
+                "ShardedSession: multigpu_core compile-pipeline returned non-object JSON (fail-closed)"
+            )
+        if out.get("status") in ("error", "rejected"):
+            reason = out.get("error") or out.get("reason") or out.get("status")
+            raise ShardedVerificationError(
+                f"ShardedSession: multigpu_core compile-pipeline rejected pipeline: {reason} (fail-closed)"
+            )
+        out_stages = out.get("stages")
+        if not isinstance(out_stages, list) or not all(isinstance(s, dict) for s in out_stages):
+            raise ShardedVerificationError(
+                "ShardedSession: multigpu_core compile-pipeline returned malformed 'stages' list (fail-closed)"
+            )
+        out_refusals = out.get("fusion_refusals", [])
+        if not isinstance(out_refusals, list) or not all(isinstance(r, dict) for r in out_refusals):
+            raise ShardedVerificationError(
+                "ShardedSession: multigpu_core compile-pipeline returned malformed 'fusion_refusals' (fail-closed)"
+            )
+
+        planned = [
+            PlannedStage(
+                id=str(s.get("id", f"stage_{idx}")),
+                kind=str(s.get("kind", "fused" if s.get("op") in FUSED_STAGE_KINDS else "collective")),
+                op=str(s.get("op", "")),
+                params=dict(s.get("params") or {}),
+                source_stages=tuple(s.get("source_stages", ())),
+            )
+            for idx, s in enumerate(out_stages)
+        ]
         fused = tuple(s for s in planned if s.kind == "fused")
+        if out.get("pipeline_ok") is False and fused:
+            raise ShardedVerificationError(
+                "ShardedSession: multigpu_core compile-pipeline returned fused stages with "
+                "pipeline_ok=False (fail-closed)"
+            )
         unfused = tuple(s for s in planned if s.kind != "fused")
+        refusals = existing_refusals + list(out_refusals)
         self._plan = ShardedPlan(
             world_size=self._world_size,
             target=self._target,
-            verified_by="python:sharded_fusion_pass_mirror",
+            verified_by="multigpu_core:compile-pipeline",
             stages=tuple(planned),
             fused_stages=fused,
             unfused_stages=unfused,
@@ -899,4 +743,5 @@ __all__ = [
     "RECEIPT_SCHEMA",
     "ShardedPlan",
     "ShardedSession",
+    "ShardedVerificationError",
 ]

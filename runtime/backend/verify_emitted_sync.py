@@ -61,7 +61,7 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import dataclass
 import re
-from typing import Any
+from typing import Any, Callable, TypeVar
 
 from runtime.backend.multigpu_hopper_build import audit_hopper_sass_hygiene
 
@@ -1079,8 +1079,12 @@ def _build_ptx_sync_cfg_from_stmts(
                 pending_sys_fence = False
                 continue
 
-            if _classify_cp_async_bulk(opcode) is not None:
-                evts.append("CP_ASYNC_BULK")
+            bulk_kind = _classify_cp_async_bulk(opcode)
+            if bulk_kind is not None:
+                if bulk_kind == "wait" and not st.is_predicated:
+                    evts.append("CP_ASYNC_BULK_WAIT")
+                else:
+                    evts.append("CP_ASYNC_BULK")
                 pending_sys_fence = False
                 continue
 
@@ -1474,27 +1478,14 @@ def _analyze_manifest_safety_obligations(
     )
 
 
-def _check_reachable_release_without_token(
-    block_events: list[list[str]],
-    block_edges: list[list[int]],
-    *,
-    required_tokens: frozenset[str],
-    trigger_tokens: frozenset[str] | None = None,
-    target_tokens: frozenset[str] = frozenset({"SYS_RELEASE"}),
-    seed_entry: bool = True,
-) -> bool:
-    """Fixed-point forward dataflow over the PTX CFG.
+_StateT = TypeVar("_StateT")
 
-    Returns True iff there exists a reachable path from either entry ``0`` (when
-    ``seed_entry=True``) or any occurrence of ``trigger_tokens`` to any token in
-    ``target_tokens`` (default ``SYS_RELEASE``) without passing through any
-    token in ``required_tokens``.
-    """
-    n = len(block_events)
+
+def _compute_reachable_blocks(block_edges: list[list[int]]) -> list[bool]:
+    """Return a boolean mask of CFG blocks reachable from entry block ``0``."""
+    n = len(block_edges)
     if n == 0:
-        return False
-
-    # First find all blocks reachable from entry 0 so unreachable dead code is ignored.
+        return []
     reachable = [False] * n
     rq: deque[int] = deque([0])
     reachable[0] = True
@@ -1504,43 +1495,55 @@ def _check_reachable_release_without_token(
             if not reachable[v]:
                 reachable[v] = True
                 rq.append(v)
+    return reachable
 
-    tainted_in = [False] * n
-    worklist: deque[int] = deque()
 
-    if seed_entry:
-        tainted_in[0] = True
-        worklist.append(0)
+def _check_monotone_cfg_invariant(
+    block_events: list[list[str]],
+    block_edges: list[list[int]],
+    *,
+    bottom: _StateT,
+    entry_state: _StateT,
+    join: Callable[[_StateT, _StateT], _StateT],
+    transfer: Callable[[_StateT, str], _StateT],
+    is_violation: Callable[[_StateT, str], bool],
+    reachable: list[bool] | None = None,
+) -> bool:
+    """Generic monotone forward CFG fixed-point worklist invariant checker.
 
-    # Also seed any reachable block that internally generates taint via trigger_tokens.
-    if trigger_tokens:
-        for b in range(n):
-            if reachable[b] and any(ev in trigger_tokens for ev in block_events[b]):
-                worklist.append(b)
+    Computes the least fixed point over reachable blocks starting from
+    ``entry_state`` at block ``0`` (and ``bottom`` at all other blocks),
+    applying ``transfer(state, ev)`` across each block's events and joining
+    into successors with ``join``. Returns ``True`` immediately if
+    ``is_violation(state, ev)`` holds at any reachable event.
+    """
+    n = len(block_events)
+    if n == 0:
+        return False
 
-    in_queue = set(worklist)
+    reach = reachable if reachable is not None else _compute_reachable_blocks(block_edges)
+    state_in: list[_StateT] = [bottom] * n
+    state_in[0] = entry_state
+    worklist: deque[int] = deque(b for b in range(n) if reach[b])
+    in_queue: set[int] = set(worklist)
+
     while worklist:
         b = worklist.popleft()
         in_queue.discard(b)
-        if not reachable[b]:
-            continue
-
-        tainted = tainted_in[b]
+        state = state_in[b]
         for ev in block_events[b]:
-            if ev in target_tokens and tainted:
+            if is_violation(state, ev):
                 return True
-            if ev in required_tokens:
-                tainted = False
-            elif trigger_tokens and ev in trigger_tokens:
-                tainted = True
-
-        if tainted:
-            for nxt in block_edges[b]:
-                if reachable[nxt] and not tainted_in[nxt]:
-                    tainted_in[nxt] = True
-                    if nxt not in in_queue:
-                        worklist.append(nxt)
-                        in_queue.add(nxt)
+            state = transfer(state, ev)
+        for nxt in block_edges[b]:
+            if not reach[nxt]:
+                continue
+            joined = join(state_in[nxt], state)
+            if joined != state_in[nxt]:
+                state_in[nxt] = joined
+                if nxt not in in_queue:
+                    worklist.append(nxt)
+                    in_queue.add(nxt)
 
     return False
 
@@ -1552,66 +1555,83 @@ def _check_ptx_cfg_safety(
     block_events: list[list[str]],
     block_edges: list[list[int]],
 ) -> list[str]:
-    """Run universal fixed-point CFG safety checks against PTX CFG."""
+    """Run universal fixed-point CFG safety checks via ``_check_monotone_cfg_invariant``."""
     violations: list[str] = []
     if not block_events:
         return violations
 
+    reachable = _compute_reachable_blocks(block_edges)
     obligations = _analyze_manifest_safety_obligations(sync_manifest)
 
-    if obligations.require_settle_before_sys_release:
-        if _check_reachable_release_without_token(
+    def _taint_violates(
+        *,
+        entry_tainted: bool,
+        set_on: frozenset[str],
+        clear_on: frozenset[str],
+        violate_on: frozenset[str],
+    ) -> bool:
+        return _check_monotone_cfg_invariant(
             block_events,
             block_edges,
-            required_tokens=frozenset({"SETTLE_CTA", "SETTLE_GRID"}),
-            seed_entry=True,
-        ):
-            violations.append(
-                "PTX CFG safety violation: reachable path executes SYS_RELEASE before "
-                "required SETTLE_CTA/SETTLE_GRID (manifest sync order violated or "
-                "conditional bar.sync 0 bypass)"
-            )
+            bottom=False,
+            entry_state=entry_tainted,
+            join=lambda a, b: a or b,
+            transfer=lambda s, ev: (
+                False if ev in clear_on else (True if ev in set_on else s)
+            ),
+            is_violation=lambda s, ev: s and ev in violate_on,
+            reachable=reachable,
+        )
 
-    if obligations.require_settle_after_acquire_before_release and manifest_counts["total_sys_acquires"] > 0:
-        if _check_reachable_release_without_token(
-            block_events,
-            block_edges,
-            required_tokens=frozenset({"SETTLE_CTA", "SETTLE_GRID"}),
-            trigger_tokens=frozenset({"SYS_ACQUIRE"}),
-            seed_entry=False,
+    # 1. Unsettled release checks (entry -> SYS_RELEASE, acquire -> SYS_RELEASE, grid settle)
+    _settle_checks = (
+        (
+            obligations.require_settle_before_sys_release,
+            True,
+            frozenset(),
+            frozenset({"SETTLE_CTA", "SETTLE_GRID"}),
+            "PTX CFG safety violation: reachable path executes SYS_RELEASE before "
+            "required SETTLE_CTA/SETTLE_GRID (manifest sync order violated or "
+            "conditional bar.sync 0 bypass)",
+        ),
+        (
+            obligations.require_settle_after_acquire_before_release
+            and manifest_counts["total_sys_acquires"] > 0,
+            False,
+            frozenset({"SYS_ACQUIRE"}),
+            frozenset({"SETTLE_CTA", "SETTLE_GRID"}),
+            "PTX CFG safety violation: reachable path executes SYS_RELEASE after "
+            "SYS_ACQUIRE without an intervening SETTLE_CTA/SETTLE_GRID "
+            "(conditional settle bypass)",
+        ),
+        (
+            obligations.require_grid_settle_before_sys_release,
+            True,
+            frozenset(),
+            frozenset({"SETTLE_GRID"}),
+            "PTX CFG safety violation: reachable path executes SYS_RELEASE before "
+            "required SETTLE_GRID (manifest sync order violated)",
+        ),
+        # 2. Unfenced async release check (entry -> SYS_RELEASE without ASYNC_FENCE)
+        (
+            obligations.require_async_fence_before_sys_release,
+            True,
+            frozenset(),
+            frozenset({"ASYNC_FENCE"}),
+            "PTX CFG safety violation: reachable path executes SYS_RELEASE before "
+            "required ASYNC_FENCE (manifest sync order violated)",
+        ),
+    )
+    for enabled, entry_tainted, set_on, clear_on, msg in _settle_checks:
+        if enabled and _taint_violates(
+            entry_tainted=entry_tainted,
+            set_on=set_on,
+            clear_on=clear_on,
+            violate_on=frozenset({"SYS_RELEASE"}),
         ):
-            violations.append(
-                "PTX CFG safety violation: reachable path executes SYS_RELEASE after "
-                "SYS_ACQUIRE without an intervening SETTLE_CTA/SETTLE_GRID "
-                "(conditional settle bypass)"
-            )
+            violations.append(msg)
 
-    if obligations.require_grid_settle_before_sys_release:
-        if _check_reachable_release_without_token(
-            block_events,
-            block_edges,
-            required_tokens=frozenset({"SETTLE_GRID"}),
-            seed_entry=True,
-        ):
-            violations.append(
-                "PTX CFG safety violation: reachable path executes SYS_RELEASE before "
-                "required SETTLE_GRID (manifest sync order violated)"
-            )
-
-    if obligations.require_async_fence_before_sys_release:
-        if _check_reachable_release_without_token(
-            block_events,
-            block_edges,
-            required_tokens=frozenset({"ASYNC_FENCE"}),
-            seed_entry=True,
-        ):
-            violations.append(
-                "PTX CFG safety violation: reachable path executes SYS_RELEASE before "
-                "required ASYNC_FENCE (manifest sync order violated)"
-            )
-
-    # cp.async.bulk safety: if async bulk transfers/commits exist when async_fence is
-    # required, verify wait_group is not dropped and fence.proxy.async precedes SYS_RELEASE.
+    # 3. Unwaited / unfenced cp.async.bulk before ASYNC_FENCE / SYS_RELEASE
     if manifest_counts["async_fence"] > 0:
         has_bulk = (
             ptx_counts["cp_async_bulk_ops"] > 0
@@ -1628,12 +1648,21 @@ def _check_ptx_cfg_safety(
                 violations.append(
                     "PTX contains cp.async.bulk transfer(s) without cp.async.bulk.wait_group"
                 )
-            if _check_reachable_release_without_token(
-                block_events,
-                block_edges,
-                required_tokens=frozenset({"ASYNC_FENCE"}),
-                trigger_tokens=frozenset({"CP_ASYNC_BULK"}),
-                seed_entry=False,
+            if _taint_violates(
+                entry_tainted=False,
+                set_on=frozenset({"CP_ASYNC_BULK"}),
+                clear_on=frozenset({"CP_ASYNC_BULK_WAIT"}),
+                violate_on=frozenset({"ASYNC_FENCE", "SYS_RELEASE"}),
+            ):
+                violations.append(
+                    "PTX CFG safety violation: reachable path executes ASYNC_FENCE/SYS_RELEASE "
+                    "after cp.async.bulk without an intervening cp.async.bulk.wait_group"
+                )
+            if _taint_violates(
+                entry_tainted=False,
+                set_on=frozenset({"CP_ASYNC_BULK", "CP_ASYNC_BULK_WAIT"}),
+                clear_on=frozenset({"ASYNC_FENCE"}),
+                violate_on=frozenset({"SYS_RELEASE"}),
             ):
                 violations.append(
                     "PTX CFG safety violation: reachable path executes SYS_RELEASE after "
@@ -1641,7 +1670,7 @@ def _check_ptx_cfg_safety(
                     "fence.proxy.async (manifest sync order violated)"
                 )
 
-    # Universal P_M4 (ProxyRdma ordering) CFG dataflow check:
+    # 4. Universal P_M4 (ProxyRdma ordering) CFG dataflow check:
     # IBGDA_PUT_NBI sets rdma_dirty=True; ONLY unpredicated IBGDA_QUIET clears
     # rdma_dirty=False. SETTLE_CTA, SETTLE_GRID, ASYNC_FENCE, membar.sys, and
     # fence.sc.sys do NOT clear rdma_dirty (enforcing ProxyRdma != ProxyGeneric
@@ -1652,13 +1681,11 @@ def _check_ptx_cfg_safety(
         or ptx_counts["ibgda_signal"] > 0
         or manifest_counts["ibgda_signal"] > 0
     ):
-        if _check_reachable_release_without_token(
-            block_events,
-            block_edges,
-            required_tokens=frozenset({"IBGDA_QUIET"}),
-            trigger_tokens=frozenset({"IBGDA_PUT_NBI"}),
-            target_tokens=frozenset({"IBGDA_SIGNAL"}),
-            seed_entry=False,
+        if _taint_violates(
+            entry_tainted=False,
+            set_on=frozenset({"IBGDA_PUT_NBI"}),
+            clear_on=frozenset({"IBGDA_QUIET"}),
+            violate_on=frozenset({"IBGDA_SIGNAL"}),
         ):
             violations.append(
                 "P_M4 violation: IBGDA_SIGNAL reachable after IBGDA_PUT_NBI "

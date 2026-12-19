@@ -29,14 +29,9 @@ Implements the minimal-TCB Python runtime companion to
 from __future__ import annotations
 
 import ctypes
-from dataclasses import dataclass, field
-try:
-    import fcntl
-except ImportError:  # pragma: no cover - POSIX-only
-    fcntl = None  # type: ignore[assignment]
+from dataclasses import dataclass
 import hashlib
 import json
-import math
 import os
 from pathlib import Path
 import re
@@ -46,7 +41,6 @@ import tempfile
 import threading
 from typing import Any, Callable, Sequence
 import uuid
-import weakref
 
 try:
     import torch
@@ -58,6 +52,22 @@ except ImportError:  # pragma: no cover - torch is installed in runtime venv
 from runtime.backend.verify_emitted_sync import (
     assert_emitted_sync_valid,
 )
+from runtime.cache import atomic_file_build as _atomic_file_build
+from runtime.launch._cuda_driver import (
+    CUDA_SUCCESS,
+    CU_DEVICE_ATTRIBUTE_MAX_SHARED_MEMORY_PER_BLOCK_OPTIN,
+    CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES,
+    CU_FUNC_ATTRIBUTE_SHARED_SIZE_BYTES,
+    bind_cuda_driver as _bind_ipc_driver,
+    check_cuda as _driver_check_cuda,
+    load_cuda_driver as load_ipc_cuda_driver,
+    pack_kernel_arg as _pack_kernel_arg,
+    resolve_stream_ptr as _driver_resolve_stream_ptr,
+    restore_current_context as _restore_current_context,
+    save_current_context as _save_current_context,
+    sync_local_gpu as _driver_sync_local_gpu,
+    zero_device_memory as _driver_zero_device_memory,
+)
 from runtime.launch.cooperative import (
     DEFAULT_WATCHDOG_SECONDS,
     LaunchWatchdog,
@@ -66,23 +76,41 @@ from runtime.launch.multigpu import (
     SIGNAL_ALIGNMENT,
     MultiGpuPlanRejected,
 )
-from runtime.launch.multigpu_ipc import (
-    CUDA_SUCCESS,
-    CU_DEVICE_ATTRIBUTE_MAX_SHARED_MEMORY_PER_BLOCK_OPTIN,
-    CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES,
-    CU_FUNC_ATTRIBUTE_SHARED_SIZE_BYTES,
+from runtime.launch.symmetric_transport import (
+    BankPair,
+    BaseLoadedKernel,
+    BaseSymmetricAllocation,
+    HostStreamBankReuseGuard,
     _CudaArrayInterfaceView,
-    _bind_ipc_driver,
-    _check_cuda,
+    _default_event_factory,
     _dtype_to_cai_typestr,
-    _pack_kernel_arg,
-    _resolve_stream_ptr,
-    _restore_current_context,
-    _save_current_context,
-    _sync_local_gpu,
-    _zero_device_memory,
-    load_ipc_cuda_driver,
+    _stream_identity,
 )
+
+
+def _check_cuda(result: int, what: str) -> None:
+    _driver_check_cuda(result, what, prefix="multigpu_ibgda")
+
+
+def _resolve_stream_ptr(stream: Any, device_id: int) -> ctypes.c_void_p:
+    return _driver_resolve_stream_ptr(stream, device_id, torch_mod=torch)
+
+
+def _sync_local_gpu(cuda: Any, device_id: int) -> None:
+    _driver_sync_local_gpu(cuda, device_id, torch_mod=torch, prefix="multigpu_ibgda")
+
+
+def _zero_device_memory(
+    cuda: Any,
+    ptr: int,
+    nbytes: int,
+    stream_ptr: ctypes.c_void_p,
+    *,
+    synchronize: bool = True,
+) -> None:
+    _driver_zero_device_memory(
+        cuda, ptr, nbytes, stream_ptr, synchronize=synchronize, prefix="multigpu_ibgda"
+    )
 
 try:
     from runtime.launch import fastlaunch as _fastlaunch
@@ -302,57 +330,38 @@ def _run_tool(cmd: Sequence[str], what: str) -> str:
     return proc.stdout or ""
 
 
-def _atomic_file_build(
-    target_path: Path,
-    stamp_path: Path,
-    expected_stamp: str,
-    build_fn: Callable[[Path], None],
-) -> Path:
-    """Race-free content-stamped build using ``fcntl.flock`` + ``os.replace``."""
-    target_path.parent.mkdir(parents=True, exist_ok=True)
-    if target_path.is_file() and stamp_path.is_file():
-        try:
-            if stamp_path.read_text(encoding="ascii").strip() == expected_stamp:
-                return target_path
-        except OSError:
-            pass
+def _find_cuobjdump() -> Path | None:
+    """Locate ``cuobjdump`` via ``KCERT_CUOBJDUMP``, CUDA env roots, or ``PATH``."""
+    return _find_cuda_tool("cuobjdump")
 
-    lock_path = target_path.parent / f".{target_path.name}.lock"
-    with open(lock_path, "a+b") as lock_file:
-        if fcntl is not None:
-            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
-        try:
-            if target_path.is_file() and stamp_path.is_file():
-                try:
-                    if stamp_path.read_text(encoding="ascii").strip() == expected_stamp:
-                        return target_path
-                except OSError:
-                    pass
 
-            tmp_out = target_path.parent / (
-                f".{target_path.name}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp{target_path.suffix}"
-            )
-            try:
-                build_fn(tmp_out)
-                if not tmp_out.is_file():
-                    raise RuntimeError(f"multigpu_ibgda: build did not produce {tmp_out}")
-                os.replace(tmp_out, target_path)
-                tmp_stamp = target_path.parent / (
-                    f".{stamp_path.name}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp"
-                )
-                tmp_stamp.write_text(expected_stamp + "\n", encoding="ascii")
-                os.replace(tmp_stamp, stamp_path)
-            finally:
-                if tmp_out.exists():
-                    try:
-                        tmp_out.unlink()
-                    except OSError:
-                        pass
-        finally:
-            if fcntl is not None:
-                fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+def _disassemble_cubin_sass(
+    cubin_path: Path,
+    *,
+    entry_point: str | None = None,
+) -> str | None:
+    """Optionally disassemble ``cubin_path`` with ``cuobjdump`` for SASS verification.
 
-    return target_path
+    Gracefully returns ``None`` if ``cuobjdump`` is unavailable, cannot decode the
+    target architecture, or fails on non-ELF test stubs — PTX verification always runs.
+    """
+    cuobjdump = _find_cuobjdump()
+    if cuobjdump is None or not cuobjdump.is_file():
+        return None
+    cmd: list[str] = [str(cuobjdump), "--dump-sass"]
+    if entry_point:
+        cmd.extend(["--function", entry_point])
+    cmd.append(str(cubin_path))
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    except OSError:
+        return None
+    if proc.returncode != 0:
+        return None
+    sass = proc.stdout or ""
+    if "Function :" not in sass and "code for sm_" not in sass:
+        return None
+    return sass
 
 
 def build_ibgda_device_artifacts(
@@ -559,6 +568,16 @@ def link_ptx_with_ibgda_nvshmem(
                         pass
 
     _atomic_file_build(cubin_path, cubin_stamp, cubin_key, _assemble_and_link)
+    if verify:
+        sass_text = _disassemble_cubin_sass(cubin_path, entry_point=entry_point)
+        if sass_text is not None:
+            report = assert_emitted_sync_valid(
+                sync_manifest=sync_manifest,
+                ptx_text=ptx_text,
+                entry_point=entry_point,
+                sass_text=sass_text,
+            )
+            validation_report = report.to_dict()
     return cubin_path.read_bytes(), validation_report
 
 
@@ -771,10 +790,14 @@ def load_or_compile_ibgda_cubin(
         try:
             if cached_stamp_path.read_text(encoding="ascii").strip() == expected_stamp:
                 if verify:
+                    sass_text = _disassemble_cubin_sass(
+                        cached_cubin_path, entry_point=resolved_entry
+                    )
                     rep = assert_emitted_sync_valid(
                         sync_manifest=sync_manifest,
                         ptx_text=ptx_text,
                         entry_point=resolved_entry,
+                        sass_text=sass_text,
                     )
                     report_dict: dict[str, Any] = rep.to_dict()
                 else:
@@ -819,10 +842,12 @@ def load_or_compile_ibgda_cubin(
     else:
         # Another rank populated the named cache while we waited on the flock.
         if verify:
+            sass_text = _disassemble_cubin_sass(cached_cubin_path, entry_point=resolved_entry)
             rep = assert_emitted_sync_valid(
                 sync_manifest=sync_manifest,
                 ptx_text=ptx_text,
                 entry_point=resolved_entry,
+                sass_text=sass_text,
             )
             final_report = rep.to_dict()
         else:
@@ -880,168 +905,8 @@ def pack_ibgda_collective_args(
 
 
 # ---------------------------------------------------------------------------
-# 3. HostStreamBankReuse stream-switch cudaEvent bridge & 2-bank ping-pong pool
-# ---------------------------------------------------------------------------
-
-
-def _stream_identity(stream: Any) -> int:
-    """Return a canonical integer stream handle for cross-stream switch detection."""
-    if stream is None:
-        if torch is not None and torch.cuda.is_available():
-            return int(torch.cuda.current_stream().cuda_stream)
-        return 0
-    if hasattr(stream, "cuda_stream"):
-        return int(stream.cuda_stream)
-    if isinstance(stream, ctypes.c_void_p):
-        return int(stream.value or 0)
-    return int(stream)
-
-
-def _default_event_factory() -> Any:
-    if torch is None or not torch.cuda.is_available():
-        raise RuntimeError(
-            "multigpu_ibgda: HostStreamBankReuseGuard requires PyTorch CUDA or an explicit event_factory"
-        )
-    return torch.cuda.Event(enable_timing=False)
-
-
-class HostStreamBankReuseGuard:
-    """Enforces the ``HostStreamBankReuse`` stream-switch ``cudaEvent`` bridge contract.
-
-    In a 2-bank ping-pong symmetric staging pool, back-to-back launches on the
-    **same** CUDA stream are ordered by CUDA stream FIFO semantics (zero extra
-    events waited). Whenever the active launch switches to a **different** CUDA
-    stream (``stream_id != last_stream_id`` or ``stream_id != bank_stream[bidx]``),
-    this guard inserts non-blocking GPU-side ``stream.wait_event(prev_event)``
-    bridge(s) BEFORE the new stream touches the symmetric bank or signal channel,
-    preventing cross-stream WAR/RAW hazards without any CPU host synchronization.
-    """
-
-    def __init__(
-        self,
-        *,
-        num_banks: int = 2,
-        event_factory: Callable[[], Any] | None = None,
-    ) -> None:
-        if num_banks < 2:
-            raise ValueError(f"HostStreamBankReuseGuard requires num_banks >= 2, got {num_banks}")
-        self.num_banks = int(num_banks)
-        self._event_factory = event_factory or _default_event_factory
-        self._bank_seq: int = 0
-        self._last_stream_id: int | None = None
-        self._last_event: Any = None
-        self._bank_last_stream_id: list[int | None] = [None] * self.num_banks
-        self._bank_last_event: list[Any] = [None] * self.num_banks
-        self.launches: int = 0
-        self.stream_switches: int = 0
-        self.bridge_waits: int = 0
-
-    @property
-    def bank_seq(self) -> int:
-        return self._bank_seq
-
-    @property
-    def last_stream_id(self) -> int | None:
-        return self._last_stream_id
-
-    def next_bank_index(self) -> int:
-        """Return the next ping-pong bank index (``0, 1, 0, 1, ...``)."""
-        idx = self._bank_seq % self.num_banks
-        self._bank_seq += 1
-        return idx
-
-    def _wait_event_on_stream(self, stream: Any, event: Any) -> None:
-        if hasattr(stream, "wait_event"):
-            stream.wait_event(event)
-            return
-        if torch is not None and torch.cuda.is_available():
-            torch.cuda.current_stream().wait_event(event)
-            return
-        raise TypeError(
-            f"Stream object {type(stream).__name__} does not support wait_event()"
-        )
-
-    def _record_event_on_stream(self, stream: Any, event: Any) -> None:
-        if hasattr(event, "record"):
-            event.record(stream)
-            return
-        if hasattr(stream, "record_event"):
-            stream.record_event(event)
-            return
-        raise TypeError(
-            f"Event object {type(event).__name__} does not support record()"
-        )
-
-    def before_launch(self, stream: Any, bank_idx: int) -> bool:
-        """Bridge cross-stream transitions onto ``stream`` before touching ``bank_idx``.
-
-        Returns ``True`` iff at least one ``wait_event`` bridge was inserted.
-        """
-        if not (0 <= bank_idx < self.num_banks):
-            raise IndexError(f"bank_idx {bank_idx} out of range for {self.num_banks} banks")
-        cur_sid = _stream_identity(stream)
-        events_to_wait: list[Any] = []
-        switched = False
-
-        # 1. Pool-wide stream switch (orders cross-bank epoch / signal handoff)
-        if (
-            self._last_stream_id is not None
-            and cur_sid != self._last_stream_id
-            and self._last_event is not None
-        ):
-            switched = True
-            events_to_wait.append(self._last_event)
-
-        # 2. Target-bank stream switch (orders prior copy-out on this exact bank)
-        bank_sid = self._bank_last_stream_id[bank_idx]
-        bank_ev = self._bank_last_event[bank_idx]
-        if bank_sid is not None and cur_sid != bank_sid and bank_ev is not None:
-            switched = True
-            if bank_ev not in events_to_wait:
-                events_to_wait.append(bank_ev)
-
-        if switched:
-            self.stream_switches += 1
-            for ev in events_to_wait:
-                self._wait_event_on_stream(stream, ev)
-                self.bridge_waits += 1
-
-        return switched
-
-    def after_launch(self, stream: Any, bank_idx: int) -> Any:
-        """Record completion event on ``stream`` for ``bank_idx`` and pool state."""
-        if not (0 <= bank_idx < self.num_banks):
-            raise IndexError(f"bank_idx {bank_idx} out of range for {self.num_banks} banks")
-        cur_sid = _stream_identity(stream)
-        ev = self._event_factory()
-        self._record_event_on_stream(stream, ev)
-        self._last_stream_id = cur_sid
-        self._last_event = ev
-        self._bank_last_stream_id[bank_idx] = cur_sid
-        self._bank_last_event[bank_idx] = ev
-        self.launches += 1
-        return ev
-
-    def reset(self) -> None:
-        """Reset recorded stream/event tracking (e.g., after an all-rank host sync)."""
-        self._last_stream_id = None
-        self._last_event = None
-        self._bank_last_stream_id = [None] * self.num_banks
-        self._bank_last_event = [None] * self.num_banks
-
-    def stats(self) -> dict[str, Any]:
-        return {
-            "num_banks": self.num_banks,
-            "bank_seq": self._bank_seq,
-            "launches": self.launches,
-            "stream_switches": self.stream_switches,
-            "bridge_waits": self.bridge_waits,
-            "last_stream_id": self._last_stream_id,
-        }
-
-
-# ---------------------------------------------------------------------------
-# 4. Host C shim ctypes binding (`libkcert_ibgda_host_<sm>.so`)
+# 3. Host C shim ctypes binding (`libkcert_ibgda_host_<sm>.so`)
+#    (HostStreamBankReuseGuard & BankPair live in symmetric_transport.py)
 # ---------------------------------------------------------------------------
 
 
@@ -1183,7 +1048,7 @@ def _require_dist() -> Any:
     return dist
 
 
-class IbgdaSymmetricAllocation:
+class IbgdaSymmetricAllocation(BaseSymmetricAllocation):
     """Symmetric NVSHMEM heap allocation with zero-copy PyTorch tensor view.
 
     Allocated collectively across all PEs via ``kcert_ibgda_malloc`` (which calls
@@ -1191,6 +1056,8 @@ class IbgdaSymmetricAllocation:
     ``local_tensor(dtype, shape)`` API so ``kcert/distributed.py`` can dispatch
     identically over NVLink IPC or InfiniBand IBGDA.
     """
+
+    _LOG_PREFIX = "multigpu_ibgda"
 
     def __init__(
         self,
@@ -1206,44 +1073,26 @@ class IbgdaSymmetricAllocation:
         stream: Any = None,
         min_alignment: int = SIGNAL_ALIGNMENT,
     ) -> None:
-        if nbytes <= 0:
-            raise MultiGpuPlanRejected(f"multigpu_ibgda: nbytes must be > 0, got {nbytes}")
-        if world_size < 1:
-            raise MultiGpuPlanRejected(f"multigpu_ibgda: world_size must be >= 1, got {world_size}")
-        if not (0 <= rank < world_size):
-            raise MultiGpuPlanRejected(
-                f"multigpu_ibgda: rank {rank} out of range for world_size={world_size}"
-            )
-        if min_alignment <= 0 or (min_alignment & (min_alignment - 1)) != 0:
-            raise MultiGpuPlanRejected(
-                f"multigpu_ibgda: min_alignment must be a power of 2, got {min_alignment}"
-            )
-
+        super().__init__(
+            cuda,
+            nbytes=nbytes,
+            rank=rank,
+            world_size=world_size,
+            device_id=device_id,
+            group=group,
+            min_alignment=min_alignment,
+        )
         self._host_lib = host_lib
-        self._cuda = cuda
-        self.nbytes = int(nbytes)
-        self.rank = int(rank)
-        self.world_size = int(world_size)
-        self.device_id = int(device_id)
-        self._group = group
-        self.min_alignment = int(min_alignment)
-        self._closed = False
-        self._live_views: list[weakref.ref[Any]] = []
 
         if torch is not None and torch.cuda.is_available():
             torch.cuda.set_device(self.device_id)
 
         ptr = int(self._host_lib.malloc(self.nbytes))
-        if ptr == 0:
-            raise RuntimeError("multigpu_ibgda: kcert_ibgda_malloc returned null pointer")
-        self._local_ptr = ptr
-
-        if self._local_ptr % self.min_alignment != 0:
-            self.close(barrier=False)
-            raise MultiGpuPlanRejected(
-                f"multigpu_ibgda: symmetric allocation 0x{self._local_ptr:x} is not "
-                f"{self.min_alignment}-byte aligned"
-            )
+        self._register_local_ptr(
+            ptr,
+            alloc_kind="symmetric allocation",
+            null_source="kcert_ibgda_malloc",
+        )
 
         if zero:
             try:
@@ -1251,68 +1100,6 @@ class IbgdaSymmetricAllocation:
             except Exception:
                 self.close(barrier=False)
                 raise
-
-    @property
-    def closed(self) -> bool:
-        return self._closed
-
-    @property
-    def local_ptr(self) -> int:
-        if self._closed:
-            raise RuntimeError("multigpu_ibgda: allocation has been closed")
-        return self._local_ptr
-
-    def zero_local(self, stream: Any = None, *, synchronize: bool = True) -> None:
-        """Zero this PE's local symmetric allocation."""
-        if self._closed:
-            raise RuntimeError("multigpu_ibgda: cannot zero a closed allocation")
-        if torch is not None and torch.cuda.is_available():
-            torch.cuda.set_device(self.device_id)
-        stream_ptr = _resolve_stream_ptr(stream, self.device_id)
-        _zero_device_memory(
-            self._cuda, self._local_ptr, self.nbytes, stream_ptr, synchronize=synchronize
-        )
-
-    def local_tensor(self, dtype: Any, shape: int | Sequence[int]) -> Any:
-        """Return a non-owning zero-copy PyTorch CUDA tensor view over ``self.local_ptr``."""
-        if self._closed:
-            raise RuntimeError("multigpu_ibgda: cannot create tensor view on a closed allocation")
-        th = _require_torch()
-        if isinstance(shape, int):
-            shape_tuple = (int(shape),)
-        else:
-            shape_tuple = tuple(int(dim) for dim in shape)
-        if any(dim < 0 for dim in shape_tuple):
-            raise ValueError(f"multigpu_ibgda: tensor shape must be non-negative, got {shape_tuple}")
-
-        typestr, is_bf16 = _dtype_to_cai_typestr(dtype)
-        numel = math.prod(shape_tuple) if shape_tuple else 1
-        elem_size = th.empty((), dtype=dtype).element_size()
-        req_bytes = numel * elem_size
-        if req_bytes > self.nbytes:
-            raise ValueError(
-                f"multigpu_ibgda: view {shape_tuple} of {dtype} requires {req_bytes} bytes, "
-                f"exceeding allocation size {self.nbytes}"
-            )
-
-        th.cuda.set_device(self.device_id)
-        wrapper = _CudaArrayInterfaceView(
-            self._local_ptr, shape_tuple, typestr, owner=self, read_only=False
-        )
-        tensor = th.as_tensor(wrapper, device=f"cuda:{self.device_id}")
-        if is_bf16:
-            tensor = tensor.view(th.bfloat16)
-        if int(tensor.data_ptr()) != self._local_ptr:
-            raise RuntimeError(
-                f"multigpu_ibgda: zero-copy invariant violated: tensor.data_ptr()=0x{tensor.data_ptr():x} "
-                f"!= local_ptr=0x{self._local_ptr:x}"
-            )
-        try:
-            self._live_views = [r for r in self._live_views if r() is not None]
-            self._live_views.append(weakref.ref(tensor))
-        except TypeError:
-            pass
-        return tensor
 
     def close(self, *, barrier: bool = True) -> None:
         """Synchronize local GPU, optionally barrier across PEs, and ``nvshmem_free`` (idempotent)."""
@@ -1347,53 +1134,17 @@ class IbgdaSymmetricAllocation:
         if free_err is not None:
             raise free_err
 
-    def __enter__(self) -> IbgdaSymmetricAllocation:
-        return self
-
-    def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> bool:
-        self.close(barrier=(exc_type is None))
-        return False
-
 
 @dataclass
-class IbgdaBankPair:
+class IbgdaBankPair(BankPair):
     """Two-bank ping-pong NVSHMEM symmetric staging pool with ``HostStreamBankReuseGuard``."""
 
-    bucket_bytes: int
-    stg_allocs: tuple[Any, Any]
-    out_allocs: tuple[Any, Any] | None = None
-    guard: HostStreamBankReuseGuard = field(default_factory=HostStreamBankReuseGuard)
 
-    @property
-    def bank_seq(self) -> int:
-        return self.guard.bank_seq
-
-    def next_bank_index(self) -> int:
-        return self.guard.next_bank_index()
-
-    def acquire_bank(self, stream: Any) -> tuple[int, Any, Any | None, bool]:
-        """Advance ping-pong bank index and apply ``HostStreamBankReuse`` stream-switch bridge."""
-        bidx = self.guard.next_bank_index()
-        bridged = self.guard.before_launch(stream, bidx)
-        stg = self.stg_allocs[bidx]
-        out = self.out_allocs[bidx] if self.out_allocs is not None else None
-        return bidx, stg, out, bridged
-
-    def record_bank(self, stream: Any, bank_idx: int) -> Any:
-        """Record completion event for ``bank_idx`` on ``stream`` after kernel enqueue."""
-        return self.guard.after_launch(stream, bank_idx)
-
-    def close(self, *, barrier: bool = True) -> None:
-        allocs: list[Any] = list(self.stg_allocs)
-        if self.out_allocs is not None:
-            allocs.extend(self.out_allocs)
-        for alloc in allocs:
-            alloc.close(barrier=barrier)
-        self.guard.reset()
-
-
-class IbgdaLoadedKernel:
+class IbgdaLoadedKernel(BaseLoadedKernel):
     """Per-rank ``(CUmodule, CUfunction)`` initialized with ``nvshmemx_cumodule_init``."""
+
+    _LOG_PREFIX = "multigpu_ibgda"
+    _KERNEL_LABEL = "IBGDA kernel"
 
     def __init__(
         self,
@@ -1408,82 +1159,25 @@ class IbgdaLoadedKernel:
         cubin_path: Path | None = None,
         configured_dynamic_smem: int = 0,
     ) -> None:
-        self._cuda = cuda
+        super().__init__(
+            cuda=cuda,
+            device_id=device_id,
+            entry_point=entry_point,
+            cubin_sha256=cubin_sha256,
+            module=module,
+            function=function,
+            cubin_path=cubin_path,
+            configured_dynamic_smem=configured_dynamic_smem,
+        )
         self._host_lib = host_lib
-        self.device_id = int(device_id)
-        self.cubin_path = cubin_path
-        self.entry_point = entry_point
-        self.cubin_sha256 = cubin_sha256
-        self.module = module
-        self.function = function
-        self._configured_dynamic_smem = int(configured_dynamic_smem)
-        self.unloaded = False
 
-    def get_function(self) -> ctypes.c_void_p:
-        if self.unloaded:
-            raise RuntimeError(f"IBGDA kernel {self.entry_point!r} has already been unloaded")
-        return self.function
-
-    def ensure_dynamic_smem(self, requested_bytes: int) -> None:
-        if requested_bytes <= self._configured_dynamic_smem:
-            return
-        if torch is not None and torch.cuda.is_available():
-            torch.cuda.set_device(self.device_id)
-        fn = self.get_function()
-        maximum = ctypes.c_int()
-        static = ctypes.c_int()
-        _check_cuda(
-            self._cuda.cuDeviceGetAttribute(
-                ctypes.byref(maximum),
-                CU_DEVICE_ATTRIBUTE_MAX_SHARED_MEMORY_PER_BLOCK_OPTIN,
-                self.device_id,
-            ),
-            f"cuDeviceGetAttribute(MAX_SHARED_MEMORY_PER_BLOCK_OPTIN, dev={self.device_id})",
-        )
-        _check_cuda(
-            self._cuda.cuFuncGetAttribute(
-                ctypes.byref(static),
-                CU_FUNC_ATTRIBUTE_SHARED_SIZE_BYTES,
-                fn,
-            ),
-            f"cuFuncGetAttribute(SHARED_SIZE_BYTES, dev={self.device_id})",
-        )
-        if requested_bytes > maximum.value - static.value:
-            raise MultiGpuPlanRejected(
-                f"multigpu_ibgda: device {self.device_id} dynamic_smem_bytes={requested_bytes} "
-                f"exceeds opt-in limit {maximum.value - static.value}"
-            )
-        _check_cuda(
-            self._cuda.cuFuncSetAttribute(
-                fn,
-                CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES,
-                int(requested_bytes),
-            ),
-            f"cuFuncSetAttribute(MAX_DYNAMIC_SHARED_SIZE_BYTES, dev={self.device_id})",
-        )
-        self._configured_dynamic_smem = int(requested_bytes)
-
-    def unload(self) -> None:
-        """Finalize NVSHMEM device state via ``nvshmemx_cumodule_finalize`` and unload ``CUmodule``."""
-        if self.unloaded:
-            return
-        self.unloaded = True
-        if torch is not None and torch.cuda.is_available():
-            torch.cuda.set_device(self.device_id)
-        mod = self.module
-        self.module = ctypes.c_void_p(0)
-        if mod and mod.value:
-            fin_err: Exception | None = None
-            try:
-                self._host_lib.module_finalize(mod)
-            except Exception as exc:
-                fin_err = exc
-            _check_cuda(
-                self._cuda.cuModuleUnload(mod),
-                f"cuModuleUnload(dev={self.device_id}, entry={self.entry_point})",
-            )
-            if fin_err is not None:
-                raise fin_err
+    def _pre_unload_module(self, mod: ctypes.c_void_p) -> Exception | None:
+        """Finalize NVSHMEM device state via ``nvshmemx_cumodule_finalize`` before unload."""
+        try:
+            self._host_lib.module_finalize(mod)
+        except Exception as exc:
+            return exc
+        return None
 
 
 # ---------------------------------------------------------------------------

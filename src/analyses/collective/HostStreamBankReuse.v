@@ -49,9 +49,10 @@
        - Executable negative proofs via [vm_compute; reflexivity] for single
          bank, unbridged stream switch, missing barrier, and epoch reuse.
 
-    Minimal TCB: imports only Rocq [Stdlib]. Zero custom axioms. Zero Admitted. *)
+    Minimal TCB: imports only Rocq [Stdlib] and Stdlib-only [CollectiveProtocolLib]. Zero custom axioms. Zero Admitted. *)
 
 From Stdlib Require Import Lists.List Arith.PeanoNat Bool.Bool Lia.
+From Kcert.Analyses.collective Require Import CollectiveProtocolLib.
 Import ListNotations.
 Open Scope nat_scope.
 
@@ -244,16 +245,6 @@ Proof.
 Qed.
 
 (** *** 3.2 Two-Bank Ping-Pong Cross-GPU WAR-Freedom *)
-
-Lemma lt_same_mod_add_le : forall B a b,
-  1 <= B -> a < b -> a mod B = b mod B -> a + B <= b.
-Proof.
-  intros B a b HB Hlt Hmod.
-  pose proof (Nat.div_mod a B ltac:(lia)) as Ha.
-  pose proof (Nat.div_mod b B ltac:(lia)) as Hb.
-  assert (Hq : a / B < b / B) by nia.
-  nia.
-Qed.
 
 Lemma stream_hb_advance_kernel : forall W tr r m d,
   r < W ->
