@@ -24273,7 +24273,8 @@
     "Kcert.Numerics.output.TrnNativeRefinement.trn1_lora_emit_refined": [],
     "Kcert.Numerics.output.TrnNativeRefinement.trn1_gqa_causal_sdpa_emit_refined": [],
     "Kcert.Numerics.output.TrnNativeRefinement.trn1_sbuf_vector_streaming_emit_refined": [],
-    "Kcert.Numerics.output.TrnNativeRefinement.trn1_mamba_scan_emit_refined": []
+    "Kcert.Numerics.output.TrnNativeRefinement.trn1_mamba_scan_emit_refined": [],
+    "Kcert.Numerics.output.TrnNativeRefinement.trn1_sbuf_ssa_unpin_emit_refined": []
   },
   "roots": [
     "src/spec/numerics",
@@ -24330,5 +24331,5 @@
     "src/numerics/row_reduce"
   ],
   "schema": "kcert.floating-foundations/v1",
-  "strict_audit_sha256": "0a4aad70a775151317d1994f991ebe4a0a9333e85578b6f1d90d21ef76a33f6f"
+  "strict_audit_sha256": "bb22f0f5eea3a53937f8ae75642525b930e357399b91e000cea90ae19bd53d78"
 }

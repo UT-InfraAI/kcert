@@ -74,7 +74,8 @@ Record trn_kernel_config : Type := mk_trn_kernel_config {
   tkc_n_q_heads : nat;
   tkc_n_kv_heads : nat;
   tkc_kv_w : nat;
-  tkc_causal : bool
+  tkc_causal : bool;
+  tkc_sbuf_ssa_unpin : bool
 }.
 
 Definition parse_trn_kernel_kind (s : string) : option trn_kernel_kind :=
@@ -342,7 +343,7 @@ Theorem trn_all_kernel_lifecycles_ok : forall gen cfg,
   trn_lifecycle_checkb gen (trn_target_sbuf_bytes gen) trn_lifecycle_init
     (trn_kernel_lifecycle_ops cfg) = true.
 Proof.
-  intros gen [kind sym m n k en ed sn sd bf16 b lt hr rk nqh nkvh kvw cs] Hsup.
+  intros gen [kind sym m n k en ed sn sd bf16 b lt hr rk nqh nkvh kvw cs unpin] Hsup.
   destruct gen, kind; cbn in Hsup; try discriminate;
     unfold trn_kernel_lifecycle_ops; cbn [tkc_kind tkc_lhs_transposed tkc_kv_w].
   - destruct lt; [exact trn_gemm_8bank_pretransposed_ok | destruct (trn_gemm_2x2_fast_pathb _); vm_compute; reflexivity].
@@ -486,7 +487,22 @@ Definition trn_header (kind_tag : string) : list string :=
 Definition trn_out_dtype_str (cfg : trn_kernel_config) : string :=
   if tkc_bf16_out cfg then "nl.bfloat16" else "nl.float32".
 
+Definition trn_sbuf_addr_suffix (unpin : bool) (byte_off : nat) : string :=
+  if unpin then ""
+  else ", address=(0, " ++ trn_nat_s byte_off ++ ")".
+
+Definition trn_sbuf_addr_suffix_z (unpin : bool) (byte_off : Z) : string :=
+  if unpin then ""
+  else ", address=(0, " ++ trn_z_s byte_off ++ ")".
+
+Lemma trn_sbuf_addr_suffix_z_eq : forall unpin n,
+  trn_sbuf_addr_suffix unpin n = trn_sbuf_addr_suffix_z unpin (Z.of_nat n).
+Proof.
+  intros unpin n. reflexivity.
+Qed.
+
 Definition emit_bf16_gemm_2x2_blocked_source (cfg : trn_kernel_config) : string :=
+  let sbuf_addr := trn_sbuf_addr_suffix_z (tkc_sbuf_ssa_unpin cfg) in
   let sym := tkc_symbol cfg in
   let ms := trn_nat_s (tkc_m cfg) in
   let ns := trn_nat_s (tkc_n cfg) in
@@ -499,19 +515,19 @@ Definition emit_bf16_gemm_2x2_blocked_source (cfg : trn_kernel_config) : string 
     "    n_total = " ++ ns;
     "    k_total = " ++ ks;
     "    c_hbm = nl.ndarray((m_total, n_total), dtype=" ++ out_dt ++ ", buffer=nl.shared_hbm)";
-    "    a_raw_00 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 0))";
-    "    a_raw_01 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 256))";
-    "    a_t_00 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 512))";
-    "    a_t_01 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 768))";
-    "    b_00 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 1024))";
-    "    b_01 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 2048))";
-    "    a_raw_10 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 3072))";
-    "    a_raw_11 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 3328))";
-    "    a_t_10 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 3584))";
-    "    a_t_11 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 3840))";
-    "    b_10 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 4096))";
-    "    b_11 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 5120))";
-    "    c_sbuf = nl.ndarray((128, 512), dtype=" ++ out_dt ++ ", buffer=nl.sbuf, address=(0, 6144))";
+    "    a_raw_00 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 0%Z ++ ")";
+    "    a_raw_01 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 256%Z ++ ")";
+    "    a_t_00 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 512%Z ++ ")";
+    "    a_t_01 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 768%Z ++ ")";
+    "    b_00 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 1024%Z ++ ")";
+    "    b_01 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 2048%Z ++ ")";
+    "    a_raw_10 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 3072%Z ++ ")";
+    "    a_raw_11 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 3328%Z ++ ")";
+    "    a_t_10 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 3584%Z ++ ")";
+    "    a_t_11 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 3840%Z ++ ")";
+    "    b_10 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 4096%Z ++ ")";
+    "    b_11 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 5120%Z ++ ")";
+    "    c_sbuf = nl.ndarray((128, 512), dtype=" ++ out_dt ++ ", buffer=nl.sbuf" ++ sbuf_addr 6144%Z ++ ")";
     "    a_raw_0_stages = [a_raw_00, a_raw_10]";
     "    a_raw_1_stages = [a_raw_01, a_raw_11]";
     "    a_t_0_stages = [a_t_00, a_t_10]";
@@ -571,6 +587,7 @@ Definition emit_bf16_gemm_2x2_blocked_source (cfg : trn_kernel_config) : string 
   ]).
 
 Definition emit_transpose_matmul_source (cfg : trn_kernel_config) : string :=
+  let sbuf_addr := trn_sbuf_addr_suffix_z (tkc_sbuf_ssa_unpin cfg) in
   let sym := tkc_symbol cfg in
   let ms := trn_nat_s (tkc_m cfg) in
   let ns := trn_nat_s (tkc_n cfg) in
@@ -586,11 +603,11 @@ Definition emit_transpose_matmul_source (cfg : trn_kernel_config) : string :=
     "    tile_m = 128";
     "    tile_k = 128";
     "    tile_n = 512";
-    "    a_t_0 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 0))";
-    "    b_0 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 1024))";
-    "    a_t_1 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 2048))";
-    "    b_1 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 3072))";
-    "    c_sbuf = nl.ndarray((128, 512), dtype=" ++ out_dt ++ ", buffer=nl.sbuf, address=(0, 8192))";
+    "    a_t_0 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 0%Z ++ ")";
+    "    b_0 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 1024%Z ++ ")";
+    "    a_t_1 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 2048%Z ++ ")";
+    "    b_1 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 3072%Z ++ ")";
+    "    c_sbuf = nl.ndarray((128, 512), dtype=" ++ out_dt ++ ", buffer=nl.sbuf" ++ sbuf_addr 8192%Z ++ ")";
     "    a_t_stages = [a_t_0, a_t_1]";
     "    b_stages = [b_0, b_1]";
     "    psum_0 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 0))";
@@ -640,6 +657,7 @@ Definition emit_transpose_matmul_source (cfg : trn_kernel_config) : string :=
   ]).
 
 Definition emit_bf16_gemm_source (cfg : trn_kernel_config) : string :=
+  let sbuf_addr := trn_sbuf_addr_suffix_z (tkc_sbuf_ssa_unpin cfg) in
   if tkc_lhs_transposed cfg
   then emit_transpose_matmul_source cfg
   else if trn_gemm_2x2_fast_pathb cfg
@@ -660,13 +678,13 @@ Definition emit_bf16_gemm_source (cfg : trn_kernel_config) : string :=
     "    tile_m = 128";
     "    tile_k = 128";
     "    tile_n = 512";
-    "    a_raw_0 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 0))";
-    "    a_t_0 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 512))";
-    "    b_0 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 1024))";
-    "    a_raw_1 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 2048))";
-    "    a_t_1 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 2560))";
-    "    b_1 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 3072))";
-    "    c_sbuf = nl.ndarray((128, 512), dtype=" ++ out_dt ++ ", buffer=nl.sbuf, address=(0, 8192))";
+    "    a_raw_0 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 0%Z ++ ")";
+    "    a_t_0 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 512%Z ++ ")";
+    "    b_0 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 1024%Z ++ ")";
+    "    a_raw_1 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 2048%Z ++ ")";
+    "    a_t_1 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 2560%Z ++ ")";
+    "    b_1 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 3072%Z ++ ")";
+    "    c_sbuf = nl.ndarray((128, 512), dtype=" ++ out_dt ++ ", buffer=nl.sbuf" ++ sbuf_addr 8192%Z ++ ")";
     "    a_raw_stages = [a_raw_0, a_raw_1]";
     "    a_t_stages = [a_t_0, a_t_1]";
     "    b_stages = [b_0, b_1]";
@@ -720,6 +738,7 @@ Definition emit_bf16_gemm_source (cfg : trn_kernel_config) : string :=
   ]).
 
 Definition emit_rmsnorm_source (cfg : trn_kernel_config) : string :=
+  let sbuf_addr := trn_sbuf_addr_suffix_z (tkc_sbuf_ssa_unpin cfg) in
   let sym := tkc_symbol cfg in
   let ms := trn_nat_s (tkc_m cfg) in
   let ns := trn_nat_s (tkc_n cfg) in
@@ -728,7 +747,7 @@ Definition emit_rmsnorm_source (cfg : trn_kernel_config) : string :=
   let out_dt := trn_out_dtype_str cfg in
   let bf16_alloc :=
     if tkc_bf16_out cfg then
-      [ "    y_bf16 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 12288))" ]
+      [ "    y_bf16 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 12288%Z ++ ")" ]
     else [] in
   let store_lines :=
     if tkc_bf16_out cfg then
@@ -746,15 +765,15 @@ Definition emit_rmsnorm_source (cfg : trn_kernel_config) : string :=
     "    inv_n = 1.0 / float(n_total)";
     "    tile_m = 128";
     "    tile_n = 512";
-    "    x_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf, address=(0, 0))";
-    "    sq_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf, address=(0, 2048))";
-    "    part_sum = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 4096))";
-    "    tot_sum = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 4160))";
-    "    rms_sbuf = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 4224))";
-    "    inv_rms = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 4288))";
-    "    g_sbuf = nl.ndarray((1, 512), dtype=nl.float32, buffer=nl.sbuf, address=(0, 6144))";
-    "    y_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf, address=(0, 8192))";
-    "    g_bcast = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf, address=(0, 10240))"
+    "    x_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 0%Z ++ ")";
+    "    sq_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 2048%Z ++ ")";
+    "    part_sum = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 4096%Z ++ ")";
+    "    tot_sum = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 4160%Z ++ ")";
+    "    rms_sbuf = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 4224%Z ++ ")";
+    "    inv_rms = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 4288%Z ++ ")";
+    "    g_sbuf = nl.ndarray((1, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 6144%Z ++ ")";
+    "    y_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 8192%Z ++ ")";
+    "    g_bcast = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 10240%Z ++ ")"
   ] ++ bf16_alloc ++ [
     "    m_tiles = (m_total + tile_m - 1) // tile_m";
     "    n_tiles = (n_total + tile_n - 1) // tile_n";
@@ -790,13 +809,14 @@ Definition emit_rmsnorm_source (cfg : trn_kernel_config) : string :=
   ]).
 
 Definition emit_online_softmax_source (cfg : trn_kernel_config) : string :=
+  let sbuf_addr := trn_sbuf_addr_suffix_z (tkc_sbuf_ssa_unpin cfg) in
   let sym := tkc_symbol cfg in
   let ms := trn_nat_s (tkc_m cfg) in
   let ns := trn_nat_s (tkc_n cfg) in
   let out_dt := trn_out_dtype_str cfg in
   let bf16_alloc :=
     if tkc_bf16_out cfg then
-      [ "    out_bf16 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 6144))" ]
+      [ "    out_bf16 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 6144%Z ++ ")" ]
     else [] in
   let store_lines :=
     if tkc_bf16_out cfg then
@@ -812,17 +832,17 @@ Definition emit_online_softmax_source (cfg : trn_kernel_config) : string :=
     "    out_hbm = nl.ndarray((m_total, n_total), dtype=" ++ out_dt ++ ", buffer=nl.shared_hbm)";
     "    tile_m = 128";
     "    tile_n = 128";
-    "    x_sbuf = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf, address=(0, 0))";
-    "    exp_sbuf = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf, address=(0, 2048))";
-    "    m_cur_buf = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 4096))";
-    "    m_run = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 4160))";
-    "    m_new = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 4224))";
-    "    m_diff = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 4288))";
-    "    alpha = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 4352))";
-    "    l_tile = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 4416))";
-    "    l_run = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 4480))";
-    "    inv_l = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 4544))";
-    "    neg_m = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 4608))"
+    "    x_sbuf = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 0%Z ++ ")";
+    "    exp_sbuf = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 2048%Z ++ ")";
+    "    m_cur_buf = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 4096%Z ++ ")";
+    "    m_run = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 4160%Z ++ ")";
+    "    m_new = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 4224%Z ++ ")";
+    "    m_diff = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 4288%Z ++ ")";
+    "    alpha = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 4352%Z ++ ")";
+    "    l_tile = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 4416%Z ++ ")";
+    "    l_run = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 4480%Z ++ ")";
+    "    inv_l = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 4544%Z ++ ")";
+    "    neg_m = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 4608%Z ++ ")"
   ] ++ bf16_alloc ++ [
     "    m_tiles = (m_total + tile_m - 1) // tile_m";
     "    n_tiles = (n_total + tile_n - 1) // tile_n";
@@ -860,6 +880,7 @@ Definition emit_online_softmax_source (cfg : trn_kernel_config) : string :=
   ]).
 
 Definition emit_fused_online_sdpa_512_source (cfg : trn_kernel_config) : string :=
+  let sbuf_addr := trn_sbuf_addr_suffix_z (tkc_sbuf_ssa_unpin cfg) in
   let sym := tkc_symbol cfg in
   let ms := trn_nat_s (tkc_m cfg) in
   let ns := trn_nat_s (tkc_n cfg) in
@@ -869,7 +890,7 @@ Definition emit_fused_online_sdpa_512_source (cfg : trn_kernel_config) : string 
   let out_dt := trn_out_dtype_str cfg in
   let bf16_alloc :=
     if tkc_bf16_out cfg then
-      [ "    o_bf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 16384))" ]
+      [ "    o_bf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 16384%Z ++ ")" ]
     else [] in
   let store_lines :=
     if tkc_bf16_out cfg then
@@ -888,26 +909,26 @@ Definition emit_fused_online_sdpa_512_source (cfg : trn_kernel_config) : string 
     "    tile_m = 128";
     "    tile_n = 512";
     "    sub_n = 128";
-    "    q_sbuf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 0))";
-    "    q_t_sbuf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 512))";
-    "    k_sub = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 1024))";
-    "    k_t_sbuf = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 2048))";
-    "    v_sub = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 4096))";
-    "    s_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf, address=(0, 6144))";
-    "    p_bf = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 8192))";
-    "    p_t_sub = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 10240))";
-    "    pv_sbuf = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf, address=(0, 12288))";
-    "    o_acc = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf, address=(0, 14336))"
+    "    q_sbuf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 0%Z ++ ")";
+    "    q_t_sbuf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 512%Z ++ ")";
+    "    k_sub = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 1024%Z ++ ")";
+    "    k_t_sbuf = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 2048%Z ++ ")";
+    "    v_sub = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 4096%Z ++ ")";
+    "    s_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 6144%Z ++ ")";
+    "    p_bf = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 8192%Z ++ ")";
+    "    p_t_sub = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 10240%Z ++ ")";
+    "    pv_sbuf = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 12288%Z ++ ")";
+    "    o_acc = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 14336%Z ++ ")"
   ] ++ bf16_alloc ++ [
-    "    m_run = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 18432))";
-    "    m_cur = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 18496))";
-    "    m_new = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 18560))";
-    "    m_diff = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 18624))";
-    "    alpha = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 18688))";
-    "    l_tile = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 18752))";
-    "    l_run = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 18816))";
-    "    inv_l = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 18880))";
-    "    neg_m = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 18944))";
+    "    m_run = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 18432%Z ++ ")";
+    "    m_cur = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 18496%Z ++ ")";
+    "    m_new = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 18560%Z ++ ")";
+    "    m_diff = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 18624%Z ++ ")";
+    "    alpha = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 18688%Z ++ ")";
+    "    l_tile = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 18752%Z ++ ")";
+    "    l_run = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 18816%Z ++ ")";
+    "    inv_l = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 18880%Z ++ ")";
+    "    neg_m = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 18944%Z ++ ")";
     "    s_psum = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 0))";
     "    pv_psum = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.psum, address=(0, 2048))";
     "    t_psum = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.psum, address=(0, 4096))";
@@ -966,6 +987,7 @@ Definition emit_fused_online_sdpa_512_source (cfg : trn_kernel_config) : string 
   ]).
 
 Definition emit_fused_online_sdpa_source (cfg : trn_kernel_config) : string :=
+  let sbuf_addr := trn_sbuf_addr_suffix_z (tkc_sbuf_ssa_unpin cfg) in
   if trn_sdpa_512_fast_pathb cfg
   then emit_fused_online_sdpa_512_source cfg
   else
@@ -978,7 +1000,7 @@ Definition emit_fused_online_sdpa_source (cfg : trn_kernel_config) : string :=
   let out_dt := trn_out_dtype_str cfg in
   let bf16_alloc :=
     if tkc_bf16_out cfg then
-      [ "    o_bf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 14336))" ]
+      [ "    o_bf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 14336%Z ++ ")" ]
     else [] in
   let store_lines :=
     if tkc_bf16_out cfg then
@@ -996,25 +1018,25 @@ Definition emit_fused_online_sdpa_source (cfg : trn_kernel_config) : string :=
     "    scale = float(" ++ sn ++ ") / float(" ++ sd ++ ")";
     "    tile_m = 128";
     "    tile_n = 128";
-    "    q_sbuf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 0))";
-    "    q_t_sbuf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 512))";
-    "    k_sbuf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 1024))";
-    "    k_t_sbuf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 1536))";
-    "    v_sbuf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 2048))";
-    "    s_sbuf = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf, address=(0, 4096))";
-    "    p_sbuf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 6144))";
-    "    p_t_sbuf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 7168))";
-    "    pv_sbuf = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf, address=(0, 8192))";
-    "    o_acc = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf, address=(0, 10240))";
-    "    m_run = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 12288))";
-    "    m_cur = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 12352))";
-    "    m_new = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 12416))";
-    "    m_diff = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 12480))";
-    "    alpha = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 12544))";
-    "    l_tile = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 12608))";
-    "    l_run = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 12672))";
-    "    inv_l = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 12736))";
-    "    neg_m = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 12800))"
+    "    q_sbuf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 0%Z ++ ")";
+    "    q_t_sbuf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 512%Z ++ ")";
+    "    k_sbuf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 1024%Z ++ ")";
+    "    k_t_sbuf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 1536%Z ++ ")";
+    "    v_sbuf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 2048%Z ++ ")";
+    "    s_sbuf = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 4096%Z ++ ")";
+    "    p_sbuf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 6144%Z ++ ")";
+    "    p_t_sbuf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 7168%Z ++ ")";
+    "    pv_sbuf = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 8192%Z ++ ")";
+    "    o_acc = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 10240%Z ++ ")";
+    "    m_run = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 12288%Z ++ ")";
+    "    m_cur = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 12352%Z ++ ")";
+    "    m_new = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 12416%Z ++ ")";
+    "    m_diff = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 12480%Z ++ ")";
+    "    alpha = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 12544%Z ++ ")";
+    "    l_tile = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 12608%Z ++ ")";
+    "    l_run = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 12672%Z ++ ")";
+    "    inv_l = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 12736%Z ++ ")";
+    "    neg_m = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 12800%Z ++ ")"
   ] ++ bf16_alloc ++ [
     "    s_psum = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.psum, address=(0, 0))";
     "    pv_psum = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.psum, address=(0, 2048))";
@@ -1078,6 +1100,7 @@ Definition trn2_header (kind_tag : string) : list string :=
     "" ].
 
 Definition emit_lnc2_bf16_gemm_source (cfg : trn_kernel_config) : string :=
+  let sbuf_addr := trn_sbuf_addr_suffix_z (tkc_sbuf_ssa_unpin cfg) in
   let sym := tkc_symbol cfg in
   let ms := trn_nat_s (tkc_m cfg) in
   let ns := trn_nat_s (tkc_n cfg) in
@@ -1097,13 +1120,13 @@ Definition emit_lnc2_bf16_gemm_source (cfg : trn_kernel_config) : string :=
     "    tile_m = 128";
     "    tile_k = 128";
     "    tile_n = 512";
-    "    a_raw_0 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 0))";
-    "    a_t_0 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 512))";
-    "    b_0 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 1024))";
-    "    a_raw_1 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 2048))";
-    "    a_t_1 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 2560))";
-    "    b_1 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 3072))";
-    "    c_sbuf = nl.ndarray((128, 512), dtype=" ++ out_dt ++ ", buffer=nl.sbuf, address=(0, 8192))";
+    "    a_raw_0 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 0%Z ++ ")";
+    "    a_t_0 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 512%Z ++ ")";
+    "    b_0 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 1024%Z ++ ")";
+    "    a_raw_1 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 2048%Z ++ ")";
+    "    a_t_1 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 2560%Z ++ ")";
+    "    b_1 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 3072%Z ++ ")";
+    "    c_sbuf = nl.ndarray((128, 512), dtype=" ++ out_dt ++ ", buffer=nl.sbuf" ++ sbuf_addr 8192%Z ++ ")";
     "    a_raw_stages = [a_raw_0, a_raw_1]";
     "    a_t_stages = [a_t_0, a_t_1]";
     "    b_stages = [b_0, b_1]";
@@ -1158,6 +1181,7 @@ Definition emit_lnc2_bf16_gemm_source (cfg : trn_kernel_config) : string :=
   ]).
 
 Definition emit_fp8_double_row_gemm_source (cfg : trn_kernel_config) : string :=
+  let sbuf_addr := trn_sbuf_addr_suffix_z (tkc_sbuf_ssa_unpin cfg) in
   let sym := tkc_symbol cfg in
   let ms := trn_nat_s (tkc_m cfg) in
   let ns := trn_nat_s (tkc_n cfg) in
@@ -1173,11 +1197,11 @@ Definition emit_fp8_double_row_gemm_source (cfg : trn_kernel_config) : string :=
     "    tile_m = 128";
     "    tile_k = 256";
     "    tile_n = 512";
-    "    a_raw_lo = nl.ndarray((128, 128), dtype=nl.float8_e4m3fn, buffer=nl.sbuf, address=(0, 0))";
-    "    a_raw_hi = nl.ndarray((128, 128), dtype=nl.float8_e4m3fn, buffer=nl.sbuf, address=(0, 256))";
-    "    a_t = nl.ndarray((128, 2, 128), dtype=nl.float8_e4m3fn, buffer=nl.sbuf, address=(0, 512))";
-    "    b_tile = nl.ndarray((128, 2, 512), dtype=nl.float8_e4m3fn, buffer=nl.sbuf, address=(0, 1024))";
-    "    c_sbuf = nl.ndarray((128, 512), dtype=" ++ out_dt ++ ", buffer=nl.sbuf, address=(0, 4096))";
+    "    a_raw_lo = nl.ndarray((128, 128), dtype=nl.float8_e4m3fn, buffer=nl.sbuf" ++ sbuf_addr 0%Z ++ ")";
+    "    a_raw_hi = nl.ndarray((128, 128), dtype=nl.float8_e4m3fn, buffer=nl.sbuf" ++ sbuf_addr 256%Z ++ ")";
+    "    a_t = nl.ndarray((128, 2, 128), dtype=nl.float8_e4m3fn, buffer=nl.sbuf" ++ sbuf_addr 512%Z ++ ")";
+    "    b_tile = nl.ndarray((128, 2, 512), dtype=nl.float8_e4m3fn, buffer=nl.sbuf" ++ sbuf_addr 1024%Z ++ ")";
+    "    c_sbuf = nl.ndarray((128, 512), dtype=" ++ out_dt ++ ", buffer=nl.sbuf" ++ sbuf_addr 4096%Z ++ ")";
     "    psum_0 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 0))";
     "    psum_1 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 2048))";
     "    psum_2 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 4096))";
@@ -1219,6 +1243,7 @@ Definition emit_fp8_double_row_gemm_source (cfg : trn_kernel_config) : string :=
   ]).
 
 Definition emit_add_rmsnorm_bf16_gemm_source (cfg : trn_kernel_config) : string :=
+  let sbuf_addr := trn_sbuf_addr_suffix_z (tkc_sbuf_ssa_unpin cfg) in
   let sym := tkc_symbol cfg in
   let ms := trn_nat_s (tkc_m cfg) in
   let ns := trn_nat_s (tkc_n cfg) in
@@ -1238,22 +1263,22 @@ Definition emit_add_rmsnorm_bf16_gemm_source (cfg : trn_kernel_config) : string 
     "    tile_m = 128";
     "    tile_k = 128";
     "    tile_n = 512";
-    "    a_sbuf = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf, address=(0, 0))";
-    "    b_sbuf = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf, address=(0, 512))";
-    "    h_fp32 = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf, address=(0, 1024))";
-    "    sq_fp32 = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf, address=(0, 1536))";
-    "    x_norm_bf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 2048))";
-    "    x_t_bf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 2560))";
-    "    g_sbuf = nl.ndarray((1, 128), dtype=nl.float32, buffer=nl.sbuf, address=(0, 3072))";
-    "    g_bcast = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf, address=(0, 3584))";
-    "    w_stage_0 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 4096))";
-    "    w_stage_1 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 5120))";
+    "    a_sbuf = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 0%Z ++ ")";
+    "    b_sbuf = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 512%Z ++ ")";
+    "    h_fp32 = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 1024%Z ++ ")";
+    "    sq_fp32 = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 1536%Z ++ ")";
+    "    x_norm_bf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 2048%Z ++ ")";
+    "    x_t_bf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 2560%Z ++ ")";
+    "    g_sbuf = nl.ndarray((1, 128), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 3072%Z ++ ")";
+    "    g_bcast = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 3584%Z ++ ")";
+    "    w_stage_0 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 4096%Z ++ ")";
+    "    w_stage_1 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 5120%Z ++ ")";
     "    w_stages = [w_stage_0, w_stage_1]";
-    "    c_sbuf = nl.ndarray((128, 512), dtype=" ++ out_dt ++ ", buffer=nl.sbuf, address=(0, 6144))";
-    "    part_sum = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 8192))";
-    "    tot_sum = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 8256))";
-    "    rms_sbuf = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 8320))";
-    "    inv_rms = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 8384))";
+    "    c_sbuf = nl.ndarray((128, 512), dtype=" ++ out_dt ++ ", buffer=nl.sbuf" ++ sbuf_addr 6144%Z ++ ")";
+    "    part_sum = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 8192%Z ++ ")";
+    "    tot_sum = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 8256%Z ++ ")";
+    "    rms_sbuf = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 8320%Z ++ ")";
+    "    inv_rms = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 8384%Z ++ ")";
     "    psum_0 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 0))";
     "    psum_1 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 2048))";
     "    psum_2 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 4096))";
@@ -1336,6 +1361,7 @@ Definition emit_add_rmsnorm_bf16_gemm_source (cfg : trn_kernel_config) : string 
   ]).
 
 Definition emit_bmm_online_softmax_source (cfg : trn_kernel_config) : string :=
+  let sbuf_addr := trn_sbuf_addr_suffix_z (tkc_sbuf_ssa_unpin cfg) in
   let sym := tkc_symbol cfg in
   let bs := trn_nat_s (tkc_batch cfg) in
   let ms := trn_nat_s (tkc_m cfg) in
@@ -1346,7 +1372,7 @@ Definition emit_bmm_online_softmax_source (cfg : trn_kernel_config) : string :=
   let out_dt := trn_out_dtype_str cfg in
   let bf16_alloc :=
     if tkc_bf16_out cfg then
-      [ "    out_bf = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 8192))" ]
+      [ "    out_bf = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 8192%Z ++ ")" ]
     else [] in
   let store_single :=
     if tkc_bf16_out cfg then
@@ -1372,21 +1398,21 @@ Definition emit_bmm_online_softmax_source (cfg : trn_kernel_config) : string :=
     "    tile_m = 128";
     "    tile_k = 128";
     "    tile_n = 512";
-    "    q_raw = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 0))";
-    "    q_t = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 512))";
-    "    k_tile = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 1024))";
-    "    s_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf, address=(0, 4096))";
-    "    exp_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf, address=(0, 6144))"
+    "    q_raw = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 0%Z ++ ")";
+    "    q_t = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 512%Z ++ ")";
+    "    k_tile = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 1024%Z ++ ")";
+    "    s_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 4096%Z ++ ")";
+    "    exp_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 6144%Z ++ ")"
   ] ++ bf16_alloc ++ [
-    "    m_run = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 10240))";
-    "    m_cur_buf = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 10304))";
-    "    m_new = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 10368))";
-    "    m_diff = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 10432))";
-    "    alpha = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 10496))";
-    "    l_tile = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 10560))";
-    "    l_run = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 10624))";
-    "    inv_l = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 10688))";
-    "    neg_m = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 10752))";
+    "    m_run = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 10240%Z ++ ")";
+    "    m_cur_buf = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 10304%Z ++ ")";
+    "    m_new = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 10368%Z ++ ")";
+    "    m_diff = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 10432%Z ++ ")";
+    "    alpha = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 10496%Z ++ ")";
+    "    l_tile = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 10560%Z ++ ")";
+    "    l_run = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 10624%Z ++ ")";
+    "    inv_l = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 10688%Z ++ ")";
+    "    neg_m = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 10752%Z ++ ")";
     "    s_psum = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 0))";
     "    t_psum = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.psum, address=(0, 2048))";
     "    m_tiles = (m_total + tile_m - 1) // tile_m";
@@ -1478,6 +1504,7 @@ Definition emit_bmm_online_softmax_source (cfg : trn_kernel_config) : string :=
   ]).
 
 Definition emit_bmm_source (cfg : trn_kernel_config) : string :=
+  let sbuf_addr := trn_sbuf_addr_suffix_z (tkc_sbuf_ssa_unpin cfg) in
   let sym := tkc_symbol cfg in
   let bs := trn_nat_s (tkc_batch cfg) in
   let ms := trn_nat_s (tkc_m cfg) in
@@ -1495,13 +1522,13 @@ Definition emit_bmm_source (cfg : trn_kernel_config) : string :=
     "    tile_m = 128";
     "    tile_k = 128";
     "    tile_n = 512";
-    "    a_raw_0 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 0))";
-    "    a_t_0 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 512))";
-    "    b_0 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 1024))";
-    "    a_raw_1 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 2048))";
-    "    a_t_1 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 2560))";
-    "    b_1 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 3072))";
-    "    c_sbuf = nl.ndarray((128, 512), dtype=" ++ out_dt ++ ", buffer=nl.sbuf, address=(0, 8192))";
+    "    a_raw_0 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 0%Z ++ ")";
+    "    a_t_0 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 512%Z ++ ")";
+    "    b_0 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 1024%Z ++ ")";
+    "    a_raw_1 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 2048%Z ++ ")";
+    "    a_t_1 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 2560%Z ++ ")";
+    "    b_1 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 3072%Z ++ ")";
+    "    c_sbuf = nl.ndarray((128, 512), dtype=" ++ out_dt ++ ", buffer=nl.sbuf" ++ sbuf_addr 8192%Z ++ ")";
     "    a_raw_stages = [a_raw_0, a_raw_1]";
     "    a_t_stages = [a_t_0, a_t_1]";
     "    b_stages = [b_0, b_1]";
@@ -1556,6 +1583,7 @@ Definition emit_bmm_source (cfg : trn_kernel_config) : string :=
   ]).
 
 Definition emit_rmsnorm_matmul_source (cfg : trn_kernel_config) : string :=
+  let sbuf_addr := trn_sbuf_addr_suffix_z (tkc_sbuf_ssa_unpin cfg) in
   let sym := tkc_symbol cfg in
   let ms := trn_nat_s (tkc_m cfg) in
   let ns := trn_nat_s (tkc_n cfg) in
@@ -1575,20 +1603,20 @@ Definition emit_rmsnorm_matmul_source (cfg : trn_kernel_config) : string :=
     "    tile_m = 128";
     "    tile_k = 128";
     "    tile_n = 512";
-    "    x_sbuf = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf, address=(0, 0))";
-    "    sq_fp32 = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf, address=(0, 1024))";
-    "    x_norm_bf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 2048))";
-    "    x_t_bf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 2560))";
-    "    g_sbuf = nl.ndarray((1, 128), dtype=nl.float32, buffer=nl.sbuf, address=(0, 3072))";
-    "    g_bcast = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf, address=(0, 3584))";
-    "    w_stage_0 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 4096))";
-    "    w_stage_1 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 5120))";
+    "    x_sbuf = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 0%Z ++ ")";
+    "    sq_fp32 = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 1024%Z ++ ")";
+    "    x_norm_bf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 2048%Z ++ ")";
+    "    x_t_bf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 2560%Z ++ ")";
+    "    g_sbuf = nl.ndarray((1, 128), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 3072%Z ++ ")";
+    "    g_bcast = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 3584%Z ++ ")";
+    "    w_stage_0 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 4096%Z ++ ")";
+    "    w_stage_1 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 5120%Z ++ ")";
     "    w_stages = [w_stage_0, w_stage_1]";
-    "    c_sbuf = nl.ndarray((128, 512), dtype=" ++ out_dt ++ ", buffer=nl.sbuf, address=(0, 6144))";
-    "    part_sum = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 8192))";
-    "    tot_sum = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 8256))";
-    "    rms_sbuf = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 8320))";
-    "    inv_rms = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 8384))";
+    "    c_sbuf = nl.ndarray((128, 512), dtype=" ++ out_dt ++ ", buffer=nl.sbuf" ++ sbuf_addr 6144%Z ++ ")";
+    "    part_sum = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 8192%Z ++ ")";
+    "    tot_sum = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 8256%Z ++ ")";
+    "    rms_sbuf = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 8320%Z ++ ")";
+    "    inv_rms = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 8384%Z ++ ")";
     "    psum_0 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 0))";
     "    psum_1 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 2048))";
     "    psum_2 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 4096))";
@@ -1663,6 +1691,7 @@ Definition emit_rmsnorm_matmul_source (cfg : trn_kernel_config) : string :=
   ]).
 
 Definition emit_matmul_add_rmsnorm_source (cfg : trn_kernel_config) : string :=
+  let sbuf_addr := trn_sbuf_addr_suffix_z (tkc_sbuf_ssa_unpin cfg) in
   let sym := tkc_symbol cfg in
   let ms := trn_nat_s (tkc_m cfg) in
   let ns := trn_nat_s (tkc_n cfg) in
@@ -1672,7 +1701,7 @@ Definition emit_matmul_add_rmsnorm_source (cfg : trn_kernel_config) : string :=
   let out_dt := trn_out_dtype_str cfg in
   let bf16_alloc :=
     if tkc_bf16_out cfg then
-      [ "    y_bf16 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 18432))" ]
+      [ "    y_bf16 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 18432%Z ++ ")" ]
     else [] in
   let store_lines :=
     if tkc_bf16_out cfg then
@@ -1692,21 +1721,21 @@ Definition emit_matmul_add_rmsnorm_source (cfg : trn_kernel_config) : string :=
     "    tile_m = 128";
     "    tile_k = 128";
     "    tile_n = 512";
-    "    a_raw = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 0))";
-    "    a_t = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 512))";
-    "    b_tile = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 1024))";
-    "    ab_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf, address=(0, 4096))";
-    "    c_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf, address=(0, 6144))";
-    "    h_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf, address=(0, 8192))";
-    "    sq_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf, address=(0, 10240))";
-    "    g_sbuf = nl.ndarray((1, 512), dtype=nl.float32, buffer=nl.sbuf, address=(0, 12288))";
-    "    g_bcast = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf, address=(0, 14336))";
-    "    y_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf, address=(0, 16384))"
+    "    a_raw = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 0%Z ++ ")";
+    "    a_t = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 512%Z ++ ")";
+    "    b_tile = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 1024%Z ++ ")";
+    "    ab_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 4096%Z ++ ")";
+    "    c_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 6144%Z ++ ")";
+    "    h_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 8192%Z ++ ")";
+    "    sq_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 10240%Z ++ ")";
+    "    g_sbuf = nl.ndarray((1, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 12288%Z ++ ")";
+    "    g_bcast = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 14336%Z ++ ")";
+    "    y_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 16384%Z ++ ")"
   ] ++ bf16_alloc ++ [
-    "    part_sum = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 20480))";
-    "    tot_sum = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 20544))";
-    "    rms_sbuf = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 20608))";
-    "    inv_rms = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 20672))";
+    "    part_sum = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 20480%Z ++ ")";
+    "    tot_sum = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 20544%Z ++ ")";
+    "    rms_sbuf = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 20608%Z ++ ")";
+    "    inv_rms = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 20672%Z ++ ")";
     "    c_psum = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 0))";
     "    t_psum = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.psum, address=(0, 2048))";
     "    m_tiles = (m_total + tile_m - 1) // tile_m";
@@ -1788,6 +1817,7 @@ Definition emit_matmul_add_rmsnorm_source (cfg : trn_kernel_config) : string :=
   ]).
 
 Definition emit_swiglu_source (cfg : trn_kernel_config) : string :=
+  let sbuf_addr := trn_sbuf_addr_suffix_z (tkc_sbuf_ssa_unpin cfg) in
   let sym := tkc_symbol cfg in
   let ms := trn_nat_s (tkc_m cfg) in
   let ns := trn_nat_s (tkc_n cfg) in
@@ -1803,14 +1833,14 @@ Definition emit_swiglu_source (cfg : trn_kernel_config) : string :=
     "    tile_m = 128";
     "    tile_k = 128";
     "    tile_n = 512";
-    "    x_raw = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 0))";
-    "    x_t = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 512))";
-    "    w_gate = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 1024))";
-    "    w_up = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 2048))";
-    "    gate_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf, address=(0, 4096))";
-    "    up_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf, address=(0, 6144))";
-    "    silu_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf, address=(0, 8192))";
-    "    out_sbuf = nl.ndarray((128, 512), dtype=" ++ out_dt ++ ", buffer=nl.sbuf, address=(0, 10240))";
+    "    x_raw = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 0%Z ++ ")";
+    "    x_t = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 512%Z ++ ")";
+    "    w_gate = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 1024%Z ++ ")";
+    "    w_up = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 2048%Z ++ ")";
+    "    gate_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 4096%Z ++ ")";
+    "    up_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 6144%Z ++ ")";
+    "    silu_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 8192%Z ++ ")";
+    "    out_sbuf = nl.ndarray((128, 512), dtype=" ++ out_dt ++ ", buffer=nl.sbuf" ++ sbuf_addr 10240%Z ++ ")";
     "    t_psum = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.psum, address=(0, 0))";
     "    gate_psum = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 2048))";
     "    up_psum = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 4096))";
@@ -1857,6 +1887,7 @@ Definition emit_swiglu_source (cfg : trn_kernel_config) : string :=
   ]).
 
 Definition emit_lora_source (cfg : trn_kernel_config) : string :=
+  let sbuf_addr := trn_sbuf_addr_suffix_z (tkc_sbuf_ssa_unpin cfg) in
   let sym := tkc_symbol cfg in
   let ms := trn_nat_s (tkc_m cfg) in
   let ns := trn_nat_s (tkc_n cfg) in
@@ -1875,14 +1906,14 @@ Definition emit_lora_source (cfg : trn_kernel_config) : string :=
     "    tile_k = 128";
     "    tile_n = 512";
     "    tile_r = 128";
-    "    x_raw = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 0))";
-    "    x_t = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 512))";
-    "    a_tile = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 1024))";
-    "    h_sbuf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 1536))";
-    "    h_t = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 2048))";
-    "    b_tile = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 3072))";
-    "    w_tile = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 4096))";
-    "    out_sbuf = nl.ndarray((128, 512), dtype=" ++ out_dt ++ ", buffer=nl.sbuf, address=(0, 6144))";
+    "    x_raw = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 0%Z ++ ")";
+    "    x_t = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 512%Z ++ ")";
+    "    a_tile = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 1024%Z ++ ")";
+    "    h_sbuf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 1536%Z ++ ")";
+    "    h_t = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 2048%Z ++ ")";
+    "    b_tile = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 3072%Z ++ ")";
+    "    w_tile = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 4096%Z ++ ")";
+    "    out_sbuf = nl.ndarray((128, 512), dtype=" ++ out_dt ++ ", buffer=nl.sbuf" ++ sbuf_addr 6144%Z ++ ")";
     "    h_psum = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.psum, address=(0, 0))";
     "    y_psum = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 2048))";
     "    t_psum = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.psum, address=(0, 4096))";
@@ -1952,6 +1983,7 @@ Definition emit_lora_source (cfg : trn_kernel_config) : string :=
   ]).
 
 Definition emit_gqa_causal_sdpa_source (cfg : trn_kernel_config) : string :=
+  let sbuf_addr := trn_sbuf_addr_suffix_z (tkc_sbuf_ssa_unpin cfg) in
   let sym := tkc_symbol cfg in
   let bs := trn_nat_s (tkc_batch cfg) in
   let nqhs := trn_nat_s (tkc_n_q_heads cfg) in
@@ -1966,7 +1998,7 @@ Definition emit_gqa_causal_sdpa_source (cfg : trn_kernel_config) : string :=
   let out_dt := trn_out_dtype_str cfg in
   let bf16_alloc :=
     if tkc_bf16_out cfg then
-      [ "    o_bf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 32768))" ]
+      [ "    o_bf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 32768%Z ++ ")" ]
     else [] in
   let store_lines :=
     if tkc_bf16_out cfg then
@@ -1991,25 +2023,25 @@ Definition emit_gqa_causal_sdpa_source (cfg : trn_kernel_config) : string :=
     "    tile_m = 128";
     "    sub_n = 128";
     "    num_subs = kv_w // sub_n";
-    "    q_sbuf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 0))";
-    "    q_t_sbuf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 512))";
-    "    k_sub = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 1024))";
-    "    k_t_sub = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 1536))";
-    "    v_sub = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 2048))";
-    "    p_t_sub = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 2560))";
-    "    pv_sbuf = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf, address=(0, 3072))";
-    "    o_acc = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf, address=(0, 4096))";
-    "    s_sbuf = nl.ndarray((128, kv_w), dtype=nl.float32, buffer=nl.sbuf, address=(0, 8192))";
-    "    p_bf = nl.ndarray((128, kv_w), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 16384))";
-    "    m_run = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 24576))";
-    "    m_cur = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 24640))";
-    "    m_new = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 24704))";
-    "    m_diff = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 24768))";
-    "    alpha = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 24832))";
-    "    l_tile = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 24896))";
-    "    l_run = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 24960))";
-    "    inv_l = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 25024))";
-    "    neg_m = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 25088))"
+    "    q_sbuf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 0%Z ++ ")";
+    "    q_t_sbuf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 512%Z ++ ")";
+    "    k_sub = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 1024%Z ++ ")";
+    "    k_t_sub = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 1536%Z ++ ")";
+    "    v_sub = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 2048%Z ++ ")";
+    "    p_t_sub = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 2560%Z ++ ")";
+    "    pv_sbuf = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 3072%Z ++ ")";
+    "    o_acc = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 4096%Z ++ ")";
+    "    s_sbuf = nl.ndarray((128, kv_w), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 8192%Z ++ ")";
+    "    p_bf = nl.ndarray((128, kv_w), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 16384%Z ++ ")";
+    "    m_run = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 24576%Z ++ ")";
+    "    m_cur = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 24640%Z ++ ")";
+    "    m_new = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 24704%Z ++ ")";
+    "    m_diff = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 24768%Z ++ ")";
+    "    alpha = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 24832%Z ++ ")";
+    "    l_tile = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 24896%Z ++ ")";
+    "    l_run = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 24960%Z ++ ")";
+    "    inv_l = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 25024%Z ++ ")";
+    "    neg_m = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 25088%Z ++ ")"
   ] ++ bf16_alloc ++ [
     "    s_psum = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.psum, address=(0, 0))";
     "    pv_psum = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.psum, address=(0, 2048))";
@@ -2102,13 +2134,14 @@ Definition emit_gqa_causal_sdpa_source (cfg : trn_kernel_config) : string :=
   ]).
 
 Definition emit_silu_source (cfg : trn_kernel_config) : string :=
+  let sbuf_addr := trn_sbuf_addr_suffix_z (tkc_sbuf_ssa_unpin cfg) in
   let sym := tkc_symbol cfg in
   let ms := trn_nat_s (tkc_m cfg) in
   let ns := trn_nat_s (tkc_n cfg) in
   let out_dt := trn_out_dtype_str cfg in
   let bf16_alloc :=
     if tkc_bf16_out cfg then
-      [ "    y_bf = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 8192))" ]
+      [ "    y_bf = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 8192%Z ++ ")" ]
     else [] in
   let store_lines :=
     if tkc_bf16_out cfg then
@@ -2124,10 +2157,10 @@ Definition emit_silu_source (cfg : trn_kernel_config) : string :=
     "    out_hbm = nl.ndarray((m_total, n_total), dtype=" ++ out_dt ++ ", buffer=nl.shared_hbm)";
     "    tile_m = 128";
     "    tile_n = 512";
-    "    x_s0 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf, address=(0, 0))";
-    "    y_s0 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf, address=(0, 2048))";
-    "    x_s1 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf, address=(0, 4096))";
-    "    y_s1 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf, address=(0, 6144))";
+    "    x_s0 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 0%Z ++ ")";
+    "    y_s0 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 2048%Z ++ ")";
+    "    x_s1 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 4096%Z ++ ")";
+    "    y_s1 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 6144%Z ++ ")";
     "    x_stages = [x_s0, x_s1]";
     "    y_stages = [y_s0, y_s1]"
   ] ++ bf16_alloc ++ [
@@ -2155,14 +2188,15 @@ Definition emit_silu_source (cfg : trn_kernel_config) : string :=
   ]).
 
 Definition emit_rope_source (cfg : trn_kernel_config) : string :=
+  let sbuf_addr := trn_sbuf_addr_suffix_z (tkc_sbuf_ssa_unpin cfg) in
   let sym := tkc_symbol cfg in
   let ms := trn_nat_s (tkc_m cfg) in
   let ds := trn_nat_s (tkc_n cfg) in
   let out_dt := trn_out_dtype_str cfg in
   let bf16_alloc :=
     if tkc_bf16_out cfg then
-      [ "    y_lo_bf = nl.ndarray((128, 256), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 16384))";
-        "    y_hi_bf = nl.ndarray((128, 256), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 16896))" ]
+      [ "    y_lo_bf = nl.ndarray((128, 256), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 16384%Z ++ ")";
+        "    y_hi_bf = nl.ndarray((128, 256), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 16896%Z ++ ")" ]
     else [] in
   let store_lines :=
     if tkc_bf16_out cfg then
@@ -2182,22 +2216,22 @@ Definition emit_rope_source (cfg : trn_kernel_config) : string :=
     "    out_hbm = nl.ndarray((m_total, d_total), dtype=" ++ out_dt ++ ", buffer=nl.shared_hbm)";
     "    tile_m = 128";
     "    tile_h = 256";
-    "    x_lo_0 = nl.ndarray((128, 256), dtype=nl.float32, buffer=nl.sbuf, address=(0, 0))";
-    "    x_hi_0 = nl.ndarray((128, 256), dtype=nl.float32, buffer=nl.sbuf, address=(0, 1024))";
-    "    cos_0 = nl.ndarray((128, 256), dtype=nl.float32, buffer=nl.sbuf, address=(0, 2048))";
-    "    sin_0 = nl.ndarray((128, 256), dtype=nl.float32, buffer=nl.sbuf, address=(0, 3072))";
-    "    t1_0 = nl.ndarray((128, 256), dtype=nl.float32, buffer=nl.sbuf, address=(0, 4096))";
-    "    t2_0 = nl.ndarray((128, 256), dtype=nl.float32, buffer=nl.sbuf, address=(0, 5120))";
-    "    y_lo_0 = nl.ndarray((128, 256), dtype=nl.float32, buffer=nl.sbuf, address=(0, 6144))";
-    "    y_hi_0 = nl.ndarray((128, 256), dtype=nl.float32, buffer=nl.sbuf, address=(0, 7168))";
-    "    x_lo_1 = nl.ndarray((128, 256), dtype=nl.float32, buffer=nl.sbuf, address=(0, 8192))";
-    "    x_hi_1 = nl.ndarray((128, 256), dtype=nl.float32, buffer=nl.sbuf, address=(0, 9216))";
-    "    cos_1 = nl.ndarray((128, 256), dtype=nl.float32, buffer=nl.sbuf, address=(0, 10240))";
-    "    sin_1 = nl.ndarray((128, 256), dtype=nl.float32, buffer=nl.sbuf, address=(0, 11264))";
-    "    t1_1 = nl.ndarray((128, 256), dtype=nl.float32, buffer=nl.sbuf, address=(0, 12288))";
-    "    t2_1 = nl.ndarray((128, 256), dtype=nl.float32, buffer=nl.sbuf, address=(0, 13312))";
-    "    y_lo_1 = nl.ndarray((128, 256), dtype=nl.float32, buffer=nl.sbuf, address=(0, 14336))";
-    "    y_hi_1 = nl.ndarray((128, 256), dtype=nl.float32, buffer=nl.sbuf, address=(0, 15360))";
+    "    x_lo_0 = nl.ndarray((128, 256), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 0%Z ++ ")";
+    "    x_hi_0 = nl.ndarray((128, 256), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 1024%Z ++ ")";
+    "    cos_0 = nl.ndarray((128, 256), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 2048%Z ++ ")";
+    "    sin_0 = nl.ndarray((128, 256), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 3072%Z ++ ")";
+    "    t1_0 = nl.ndarray((128, 256), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 4096%Z ++ ")";
+    "    t2_0 = nl.ndarray((128, 256), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 5120%Z ++ ")";
+    "    y_lo_0 = nl.ndarray((128, 256), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 6144%Z ++ ")";
+    "    y_hi_0 = nl.ndarray((128, 256), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 7168%Z ++ ")";
+    "    x_lo_1 = nl.ndarray((128, 256), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 8192%Z ++ ")";
+    "    x_hi_1 = nl.ndarray((128, 256), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 9216%Z ++ ")";
+    "    cos_1 = nl.ndarray((128, 256), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 10240%Z ++ ")";
+    "    sin_1 = nl.ndarray((128, 256), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 11264%Z ++ ")";
+    "    t1_1 = nl.ndarray((128, 256), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 12288%Z ++ ")";
+    "    t2_1 = nl.ndarray((128, 256), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 13312%Z ++ ")";
+    "    y_lo_1 = nl.ndarray((128, 256), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 14336%Z ++ ")";
+    "    y_hi_1 = nl.ndarray((128, 256), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 15360%Z ++ ")";
     "    x_lo_st = [x_lo_0, x_lo_1]";
     "    x_hi_st = [x_hi_0, x_hi_1]";
     "    cos_st = [cos_0, cos_1]";
@@ -2245,6 +2279,7 @@ Definition emit_rope_source (cfg : trn_kernel_config) : string :=
   ]).
 
 Definition emit_adamw_source (cfg : trn_kernel_config) : string :=
+  let sbuf_addr := trn_sbuf_addr_suffix_z (tkc_sbuf_ssa_unpin cfg) in
   let sym := tkc_symbol cfg in
   let ms := trn_nat_s (tkc_m cfg) in
   let ns := trn_nat_s (tkc_n cfg) in
@@ -2253,9 +2288,9 @@ Definition emit_adamw_source (cfg : trn_kernel_config) : string :=
   let out_dt := trn_out_dtype_str cfg in
   let bf16_alloc :=
     if tkc_bf16_out cfg then
-      [ "    p_bf = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 12288))";
-        "    m_bf = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 13312))";
-        "    v_bf = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 14336))" ]
+      [ "    p_bf = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 12288%Z ++ ")";
+        "    m_bf = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 13312%Z ++ ")";
+        "    v_bf = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 14336%Z ++ ")" ]
     else [] in
   let store_lines :=
     if tkc_bf16_out cfg then
@@ -2280,12 +2315,12 @@ Definition emit_adamw_source (cfg : trn_kernel_config) : string :=
     "    v_out = nl.ndarray((r_total, c_total), dtype=" ++ out_dt ++ ", buffer=nl.shared_hbm)";
     "    tile_r = 128";
     "    tile_c = 512";
-    "    p_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf, address=(0, 0))";
-    "    g_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf, address=(0, 2048))";
-    "    m_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf, address=(0, 4096))";
-    "    v_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf, address=(0, 6144))";
-    "    tmp_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf, address=(0, 8192))";
-    "    tmp2_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf, address=(0, 10240))"
+    "    p_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 0%Z ++ ")";
+    "    g_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 2048%Z ++ ")";
+    "    m_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 4096%Z ++ ")";
+    "    v_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 6144%Z ++ ")";
+    "    tmp_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 8192%Z ++ ")";
+    "    tmp2_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 10240%Z ++ ")"
   ] ++ bf16_alloc ++ [
     "    r_tiles = (r_total + tile_r - 1) // tile_r";
     "    c_tiles = (c_total + tile_c - 1) // tile_c";
@@ -2332,6 +2367,7 @@ Definition emit_adamw_source (cfg : trn_kernel_config) : string :=
   ]).
 
 Definition emit_mamba_scan_source (cfg : trn_kernel_config) : string :=
+  let sbuf_addr := trn_sbuf_addr_suffix_z (tkc_sbuf_ssa_unpin cfg) in
   let sym := tkc_symbol cfg in
   let ds := trn_nat_s (tkc_m cfg) in
   let ls := trn_nat_s (tkc_n cfg) in
@@ -2339,7 +2375,7 @@ Definition emit_mamba_scan_source (cfg : trn_kernel_config) : string :=
   let out_dt := trn_out_dtype_str cfg in
   let bf16_alloc :=
     if tkc_bf16_out cfg then
-      [ "    out_bf = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 20480))" ]
+      [ "    out_bf = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 20480%Z ++ ")" ]
     else [] in
   let store_lines :=
     if tkc_bf16_out cfg then
@@ -2356,18 +2392,18 @@ Definition emit_mamba_scan_source (cfg : trn_kernel_config) : string :=
     "    out_hbm = nl.ndarray((d_total, l_total), dtype=" ++ out_dt ++ ", buffer=nl.shared_hbm)";
     "    tile_d = 128";
     "    tile_l = 512";
-    "    delta_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf, address=(0, 0))";
-    "    u_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf, address=(0, 2048))";
-    "    a_sbuf = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 4096))";
-    "    b_row = nl.ndarray((1, 512), dtype=nl.float32, buffer=nl.sbuf, address=(0, 4160))";
-    "    b_bcast = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf, address=(0, 6208))";
-    "    c_row = nl.ndarray((1, 512), dtype=nl.float32, buffer=nl.sbuf, address=(0, 8256))";
-    "    c_bcast = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf, address=(0, 10304))";
-    "    dA_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf, address=(0, 12352))";
-    "    dBu_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf, address=(0, 14400))";
-    "    scan_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf, address=(0, 16448))";
-    "    carry_sbuf = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 18496))";
-    "    acc_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf, address=(0, 18560))"
+    "    delta_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 0%Z ++ ")";
+    "    u_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 2048%Z ++ ")";
+    "    a_sbuf = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 4096%Z ++ ")";
+    "    b_row = nl.ndarray((1, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 4160%Z ++ ")";
+    "    b_bcast = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 6208%Z ++ ")";
+    "    c_row = nl.ndarray((1, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 8256%Z ++ ")";
+    "    c_bcast = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 10304%Z ++ ")";
+    "    dA_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 12352%Z ++ ")";
+    "    dBu_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 14400%Z ++ ")";
+    "    scan_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 16448%Z ++ ")";
+    "    carry_sbuf = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 18496%Z ++ ")";
+    "    acc_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 18560%Z ++ ")"
   ] ++ bf16_alloc ++ [
     "    d_tiles = (d_total + tile_d - 1) // tile_d";
     "    l_tiles = (l_total + tile_l - 1) // tile_l";

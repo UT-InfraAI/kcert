@@ -775,3 +775,139 @@ def test_nkibench_fail_closed_negative_controls() -> None:
             {"m": 64, "n": 64, "out_dtype": "f32", "symbol": "silu_cuda"},
             target="a100@v0", device="cuda:0",
         )
+
+
+# ---------------------------------------------------------------------------
+# 10. Pass 8: trn.sbuf_ssa_unpin (SSA Unpinned vs. Pinned SBUF Emission)
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize(
+    "family,sym,arg_specs,roles,body_ops,out_buf,out_ext,extra_params,expect_psum",
+    [
+        (
+            "trn.bf16_gemm",
+            "gemm_unpin",
+            [("a", 128 * 128, "bf16"), ("b", 128 * 128, "bf16"), ("c", 128 * 128, "f32")],
+            ["input", "input", "output"],
+            "        %va = memref.load %a[%c0] : memref<16384xbf16>\n"
+            "        %vb = memref.load %b[%c0] : memref<16384xbf16>\n"
+            "        %fa = arith.extf %va : bf16 to f32\n"
+            "        %fb = arith.extf %vb : bf16 to f32\n"
+            "        %p = arith.mulf %fa, %fb : f32\n"
+            "        %res = arith.addf %p, %zero : f32",
+            "c",
+            128 * 128,
+            {"m": 128, "n": 128, "k": 128, "out_dtype": "f32"},
+            True,
+        ),
+        (
+            "trn.transpose_matmul",
+            "tmm_unpin",
+            [("a", 128 * 128, "bf16"), ("b", 128 * 128, "bf16"), ("c", 128 * 128, "f32")],
+            ["input", "input", "output"],
+            "        %va = memref.load %a[%c0] : memref<16384xbf16>\n"
+            "        %vb = memref.load %b[%c0] : memref<16384xbf16>\n"
+            "        %fa = arith.extf %va : bf16 to f32\n"
+            "        %fb = arith.extf %vb : bf16 to f32\n"
+            "        %p = arith.mulf %fa, %fb : f32\n"
+            "        %res = arith.addf %p, %zero : f32",
+            "c",
+            128 * 128,
+            {"m": 128, "n": 128, "k": 128, "out_dtype": "f32"},
+            True,
+        ),
+        (
+            "trn.silu",
+            "silu_unpin",
+            [("x", 128 * 128, "f32"), ("o", 128 * 128, "f32")],
+            ["input", "output"],
+            "        %vx = memref.load %x[%i] : memref<16384xf32>\n"
+            "        %res = math.exp %vx {kcert.arithmetic = \"fp32-exp-approx/v1\"} : f32",
+            "o",
+            128 * 128,
+            {"m": 128, "n": 128, "out_dtype": "f32"},
+            False,
+        ),
+    ],
+)
+def test_trn_sbuf_ssa_unpin_emit_and_sim(
+    family: str,
+    sym: str,
+    arg_specs: list[tuple[str, int, str]],
+    roles: list[str],
+    body_ops: str,
+    out_buf: str,
+    out_ext: int,
+    extra_params: dict[str, Any],
+    expect_psum: bool,
+) -> None:
+    import ast
+
+    mlir = _minimal_mlir(sym, arg_specs, body_ops, out_buf, out_ext, "f32")
+
+    # 1. sbuf_ssa_unpin=True: valid Python/NKI 0.8.0 source with zero address= on buffer=nl.sbuf lines
+    params_unpin = {**extra_params, "symbol": sym, "sbuf_ssa_unpin": True}
+    src_unpin, _ = _lower_and_get_source(mlir, roles, family, params_unpin)
+    ast.parse(src_unpin)
+    sbuf_lines_unpin = [ln for ln in src_unpin.splitlines() if "buffer=nl.sbuf" in ln]
+    assert len(sbuf_lines_unpin) > 0
+    for ln in sbuf_lines_unpin:
+        assert "address=" not in ln, f"Unexpected pinned address in unpinned SBUF line: {ln}"
+    if expect_psum:
+        psum_lines = [ln for ln in src_unpin.splitlines() if "buffer=nl.psum" in ln]
+        assert len(psum_lines) > 0
+        assert all("address=" in ln for ln in psum_lines)
+
+    # 2. sbuf_ssa_unpin=False: preserves explicit address=(0, ...) on all buffer=nl.sbuf lines
+    params_pin = {**extra_params, "symbol": sym, "sbuf_ssa_unpin": False}
+    src_pin, _ = _lower_and_get_source(mlir, roles, family, params_pin)
+    ast.parse(src_pin)
+    sbuf_lines_pin = [ln for ln in src_pin.splitlines() if "buffer=nl.sbuf" in ln]
+    assert len(sbuf_lines_pin) == len(sbuf_lines_unpin)
+    for ln in sbuf_lines_pin:
+        assert "address=(0, " in ln, f"Expected pinned address in pinned SBUF line: {ln}"
+
+    # 3. Default (omitted) matches sbuf_ssa_unpin=False identically
+    params_default = {**extra_params, "symbol": sym}
+    src_default, _ = _lower_and_get_source(mlir, roles, family, params_default)
+    assert src_default == src_pin
+
+
+def test_trn_sbuf_ssa_unpin_false_passes_neuron_core_sim() -> None:
+    rng = np.random.default_rng(42)
+    m, n, k = 128, 128, 128
+    a_np = rng.normal(0.0, 0.5, size=(m, k)).astype(np.float32)
+    b_np = rng.normal(0.0, 0.5, size=(k, n)).astype(np.float32)
+    a_bf = sim.round_to_bf16_fp32(a_np)
+    b_bf = sim.round_to_bf16_fp32(b_np)
+    ref = np.matmul(a_bf, b_bf).astype(np.float32)
+
+    mlir = _minimal_mlir(
+        "gemm_pinned_sim",
+        [("a", m * k, "bf16"), ("b", k * n, "bf16"), ("c", m * n, "f32")],
+        "        %va = memref.load %a[%c0] : memref<16384xbf16>\n"
+        "        %vb = memref.load %b[%c0] : memref<16384xbf16>\n"
+        "        %fa = arith.extf %va : bf16 to f32\n"
+        "        %fb = arith.extf %vb : bf16 to f32\n"
+        "        %p = arith.mulf %fa, %fb : f32\n"
+        "        %res = arith.addf %p, %zero : f32",
+        "c",
+        m * n,
+        "f32",
+    )
+    src, _ = _lower_and_get_source(
+        mlir,
+        ["input", "input", "output"],
+        "trn.bf16_gemm",
+        {"m": m, "n": n, "k": k, "out_dtype": "f32", "symbol": "gemm_pinned_sim", "sbuf_ssa_unpin": False},
+    )
+    kernel = _exec_nki(src, "gemm_pinned_sim")
+    core = sim.NeuronCoreSim(nc_arch="nc_v2")
+    with core.activate():
+        got = sim.to_numpy_fp32(
+            kernel(
+                sim.as_hbm_tensor(a_bf, sim.nl.bfloat16),
+                sim.as_hbm_tensor(b_bf, sim.nl.bfloat16),
+            )
+        )
+    np.testing.assert_allclose(got, ref, atol=1e-2, rtol=1e-2)

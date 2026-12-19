@@ -25440,3 +25440,9 @@ Print Assumptions Kcert.Numerics.output.TrnNativeRefinement.trn1_lora_emit_refin
 Print Assumptions Kcert.Numerics.output.TrnNativeRefinement.trn1_gqa_causal_sdpa_emit_refined.
 Print Assumptions Kcert.Numerics.output.TrnNativeRefinement.trn1_sbuf_vector_streaming_emit_refined.
 Print Assumptions Kcert.Numerics.output.TrnNativeRefinement.trn1_mamba_scan_emit_refined.
+Print Assumptions Kcert.Analyses.trainium.TrnNkibenchComputeTheory.trn_lifecycle_inv_live_bytes_bounded.
+Print Assumptions Kcert.Analyses.trainium.TrnNkibenchComputeTheory.trn_sbuf_ssa_unpin_capacity_sound.
+Print Assumptions Kcert.Analyses.trainium.TrnNkibenchComputeTheory.trn_sbuf_ssa_unpin_preserves_semantics.
+Print Assumptions Kcert.Analyses.trainium.TrnNkibenchComputeTheory.trn_sbuf_ssa_unpin_valid_on_trn2.
+Print Assumptions Kcert.Emit.TrainiumNkiPrinter.trn_sbuf_addr_suffix_z_eq.
+Print Assumptions Kcert.Numerics.output.TrnNativeRefinement.trn1_sbuf_ssa_unpin_emit_refined.

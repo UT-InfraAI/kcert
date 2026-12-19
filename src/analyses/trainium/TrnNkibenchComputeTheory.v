@@ -1010,3 +1010,418 @@ Proof.
 Qed.
 
 End NegativeControls.
+
+(** ** Pass 8: [trn.sbuf_ssa_unpin] — Derived SBUF Capacity-Erasure Proofs *)
+
+Section Pass8SbufSsaUnpin.
+Open Scope Z_scope.
+
+(** Per-partition and total on-chip SBUF capacity (in bytes) for each NeuronCore
+    generation: 24 MiB (128 x 192 KiB) on [TrnNCv2] and 28 MiB (128 x 224 KiB)
+    on [TrnNCv3]. *)
+Definition trn_sbuf_part_bytes (gen : trn_nc_gen) : Z :=
+  match gen with
+  | TrnNCv2 => 196608
+  | TrnNCv3 => 229376
+  end.
+
+Definition trn_sbuf_bytes (gen : trn_nc_gen) : Z :=
+  trn_sbuf_partitions * trn_sbuf_part_bytes gen.
+
+Definition sbuf_rect_area (r : trn_sbuf_rect) : Z :=
+  sbuf_p_len r * sbuf_f_byte_len r.
+
+Fixpoint sbuf_live_bytes (live : list (nat * trn_sbuf_rect * bool)) : Z :=
+  match live with
+  | [] => 0
+  | (_, r, _) :: rest => sbuf_rect_area r + sbuf_live_bytes rest
+  end.
+
+(** Shape-only (address-erased) SBUF allocation view emitted when
+    [tkc_sbuf_ssa_unpin = true]. *)
+Record trn_sbuf_shape : Type := mk_trn_sbuf_shape {
+  sbuf_shape_p_len : Z;
+  sbuf_shape_f_byte_len : Z
+}.
+
+Definition trn_sbuf_rect_erase_addr (r : trn_sbuf_rect) : trn_sbuf_shape :=
+  {| sbuf_shape_p_len := sbuf_p_len r;
+     sbuf_shape_f_byte_len := sbuf_f_byte_len r |}.
+
+Inductive trn_ssa_unpinned_op : Type :=
+| UOpSbufAlloc (id : nat) (sh : trn_sbuf_shape) (zeroed : bool)
+| UOpSbufZero (id : nat)
+| UOpSbufFree (id : nat)
+| UOpPsumOverwrite (b : Z)
+| UOpPsumAccum (b : Z)
+| UOpPsumDrain (b : Z) (eng : trn_engine) (op : trn_port_op).
+
+Definition trn_op_erase_sbuf_addr (op : trn_lifecycle_op) : trn_ssa_unpinned_op :=
+  match op with
+  | OpSbufAlloc id r zeroed => UOpSbufAlloc id (trn_sbuf_rect_erase_addr r) zeroed
+  | OpSbufZero id => UOpSbufZero id
+  | OpSbufFree id => UOpSbufFree id
+  | OpPsumOverwrite b => UOpPsumOverwrite b
+  | OpPsumAccum b => UOpPsumAccum b
+  | OpPsumDrain b eng pop => UOpPsumDrain b eng pop
+  end.
+
+Definition trn_trace_erase_sbuf_addr (ops : list trn_lifecycle_op) : list trn_ssa_unpinned_op :=
+  map trn_op_erase_sbuf_addr ops.
+
+Definition trn_sbuf_ssa_capacity_feasible (gen : trn_nc_gen) (uops : list trn_ssa_unpinned_op) : Prop :=
+  exists ops st',
+    trn_trace_erase_sbuf_addr ops = uops /\
+    trn_lifecycle_run gen (trn_sbuf_part_bytes gen) trn_lifecycle_init ops = Some st' /\
+    trn_lifecycle_inv (trn_sbuf_part_bytes gen) st' /\
+    sbuf_live_bytes (tls_sbuf_live st') <= trn_sbuf_bytes gen /\
+    (forall b, trn_psum_bank_validb b = true -> tls_psum_banks st' b = PsumEmpty).
+
+(** *** 1D Disjoint-Interval Sum Bound *)
+
+Local Definition iv_disj (u v : Z * Z) : Prop :=
+  fst u + snd u <= fst v \/ fst v + snd v <= fst u.
+
+Local Lemma iv_disj_sym : forall u v, iv_disj u v -> iv_disj v u.
+Proof.
+  intros [a1 l1] [a2 l2] [H|H]; unfold iv_disj; cbn in *; lia.
+Qed.
+
+Local Fixpoint iv_len_sum (ivs : list (Z * Z)) : Z :=
+  match ivs with
+  | [] => 0
+  | (_, l) :: rest => l + iv_len_sum rest
+  end.
+
+Local Lemma extract_min_interval : forall (x : Z * Z) (xs : list (Z * Z)),
+  exists m rest,
+    length rest = length xs /\
+    iv_len_sum (x :: xs) = snd m + iv_len_sum rest /\
+    In m (x :: xs) /\
+    (forall z, In z (x :: xs) -> fst m <= fst z) /\
+    (forall z, In z rest -> In z (x :: xs)) /\
+    (ForallOrdPairs iv_disj (x :: xs) -> Forall (iv_disj m) rest /\ ForallOrdPairs iv_disj rest).
+Proof.
+  intros x xs. revert x.
+  induction xs as [|y ys IH]; intro x.
+  - exists x, []. destruct x as [ax lx].
+    split; [reflexivity|].
+    split; [cbn; lia|].
+    split; [left; reflexivity|].
+    split; [intros z [<-|[]]; cbn; lia|].
+    split; [intros z []|].
+    intros _. split; constructor.
+  - destruct (IH y) as [m' [rest' [Hlen [Hsum [Hin_m' [Hmin_m' [Hsub' Hord']]]]]]].
+    destruct (fst x <=? fst m') eqn:Hcmp.
+    + apply Z.leb_le in Hcmp.
+      exists x, (y :: ys).
+      split; [reflexivity|].
+      split; [destruct x as [ax lx]; cbn; lia|].
+      split; [left; reflexivity|].
+      split; [intros z [<-|Hz]; [lia | specialize (Hmin_m' z Hz); lia]|].
+      split; [intros z Hz; right; exact Hz|].
+      intros Hord. inversion Hord; subst. split; assumption.
+    + apply Z.leb_gt in Hcmp.
+      exists m', (x :: rest').
+      split; [cbn; lia|].
+      split; [destruct x as [ax lx]; cbn in *; lia|].
+      split; [right; exact Hin_m'|].
+      split; [intros z [<-|Hz]; [lia | apply Hmin_m'; exact Hz]|].
+      split; [intros z [<-|Hz]; [left; reflexivity | right; apply Hsub'; exact Hz]|].
+      intros Hord. inversion Hord as [|? ? Hx_all Hys_ord]; subst.
+      destruct (Hord' Hys_ord) as [Hm'_rest Hrest_ord].
+      split.
+      * constructor; [|exact Hm'_rest].
+        apply iv_disj_sym. eapply Forall_forall in Hx_all; eassumption.
+      * constructor; [|exact Hrest_ord].
+        apply Forall_forall. intros z Hz.
+        eapply Forall_forall in Hx_all; [exact Hx_all | apply Hsub'; exact Hz].
+Qed.
+
+Local Lemma iv_len_sum_le_aux : forall n (ivs : list (Z * Z)) lo hi,
+  length ivs = n ->
+  lo <= hi ->
+  Forall (fun u => lo <= fst u /\ 0 < snd u /\ fst u + snd u <= hi) ivs ->
+  ForallOrdPairs iv_disj ivs ->
+  iv_len_sum ivs <= hi - lo.
+Proof.
+  induction n as [|n IH]; intros [|x xs] lo hi Hlen Hlohi Hval Hord;
+    cbn [length] in Hlen; try discriminate.
+  - cbn. lia.
+  - injection Hlen as Hlen.
+    destruct (extract_min_interval x xs) as [m [rest [Hrlen [Hsum [Hin_m [Hmin [Hsub Hord_m]]]]]]].
+    destruct (Hord_m Hord) as [Hm_disj Hrest_ord].
+    assert (Hm_val : lo <= fst m /\ 0 < snd m /\ fst m + snd m <= hi).
+    { eapply Forall_forall in Hval; eassumption. }
+    assert (Hrest_val : Forall (fun u => fst m + snd m <= fst u /\ 0 < snd u /\ fst u + snd u <= hi) rest).
+    { apply Forall_forall. intros u Hu.
+      assert (Hu_in : In u (x :: xs)) by (apply Hsub; exact Hu).
+      assert (Hu_v : lo <= fst u /\ 0 < snd u /\ fst u + snd u <= hi).
+      { eapply Forall_forall in Hval; eassumption. }
+      assert (Hu_min : fst m <= fst u) by (apply Hmin; exact Hu_in).
+      assert (Hu_disj : iv_disj m u) by (eapply Forall_forall in Hm_disj; eassumption).
+      unfold iv_disj in Hu_disj. lia. }
+    pose proof (IH rest (fst m + snd m) hi ltac:(lia) ltac:(lia) Hrest_val Hrest_ord) as Hrec.
+    lia.
+Qed.
+
+(** *** 2D SBUF Partition-Slice Projection & Total Live Footprint Bound *)
+
+Local Definition rect_slice_at_p (p : Z) (live : list (nat * trn_sbuf_rect * bool)) : list (Z * Z) :=
+  flat_map (fun entry =>
+    match entry with
+    | (_, r, _) =>
+        if (sbuf_p_start r <=? p) && (p <? sbuf_p_start r + sbuf_p_len r)
+        then [(sbuf_f_byte_start r, sbuf_f_byte_len r)]
+        else []
+    end) live.
+
+Local Lemma rect_slice_at_p_valid : forall p sbuf_part_bytes live,
+  Forall (fun entry => match entry with (_, r, _) => trn_sbuf_rect_validb sbuf_part_bytes r = true end) live ->
+  Forall (fun u => 0 <= fst u /\ 0 < snd u /\ fst u + snd u <= sbuf_part_bytes) (rect_slice_at_p p live).
+Proof.
+  intros p sbuf_part_bytes live Hval.
+  induction Hval as [|[[id r] z] rest Hr Hrest IH]; cbn; [constructor|].
+  destruct ((sbuf_p_start r <=? p) && (p <? sbuf_p_start r + sbuf_p_len r)); cbn; [|exact IH].
+  constructor; [|exact IH].
+  unfold trn_sbuf_rect_validb in Hr.
+  repeat rewrite Bool.andb_true_iff in Hr.
+  repeat rewrite Z.leb_le in Hr.
+  repeat rewrite Z.ltb_lt in Hr.
+  cbn. lia.
+Qed.
+
+Local Lemma rect_slice_at_p_disjoint : forall p live,
+  ForallOrdPairs
+    (fun e1 e2 => match e1, e2 with (i1, r1, _), (i2, r2, _) => i1 <> i2 /\ sbuf_rect_disjointb r1 r2 = true end)
+    live ->
+  ForallOrdPairs iv_disj (rect_slice_at_p p live).
+Proof.
+  intros p live Hord.
+  induction Hord as [|[[i1 r1] z1] rest Hall Hord IH]; cbn; [constructor|].
+  destruct ((sbuf_p_start r1 <=? p) && (p <? sbuf_p_start r1 + sbuf_p_len r1)) eqn:Hp1; cbn; [|exact IH].
+  constructor; [|exact IH].
+  apply Bool.andb_true_iff in Hp1 as [Hp1a Hp1b].
+  apply Z.leb_le in Hp1a. apply Z.ltb_lt in Hp1b.
+  apply Forall_forall. intros u Hu.
+  unfold rect_slice_at_p in Hu.
+  apply in_flat_map in Hu as [[[i2 r2] z2] [Hin2 Hu2]].
+  destruct ((sbuf_p_start r2 <=? p) && (p <? sbuf_p_start r2 + sbuf_p_len r2)) eqn:Hp2; [|contradiction].
+  apply Bool.andb_true_iff in Hp2 as [Hp2a Hp2b].
+  apply Z.leb_le in Hp2a. apply Z.ltb_lt in Hp2b.
+  cbn in Hu2. destruct Hu2 as [<-|[]].
+  assert (Hpair : i1 <> i2 /\ sbuf_rect_disjointb r1 r2 = true).
+  { rewrite Forall_forall in Hall. exact (Hall (i2, r2, z2) Hin2). }
+  destruct Hpair as [_ Hdisj].
+  unfold sbuf_rect_disjointb in Hdisj.
+  repeat rewrite Bool.orb_true_iff in Hdisj.
+  repeat rewrite Z.leb_le in Hdisj.
+  unfold iv_disj; cbn. lia.
+Qed.
+
+Local Lemma rect_slice_at_p_sum_le : forall p sbuf_part_bytes st,
+  0 <= sbuf_part_bytes ->
+  trn_lifecycle_inv sbuf_part_bytes st ->
+  iv_len_sum (rect_slice_at_p p (tls_sbuf_live st)) <= sbuf_part_bytes.
+Proof.
+  intros p sbuf_part_bytes st Hpart [Hval Hord].
+  pose proof (iv_len_sum_le_aux (length (rect_slice_at_p p (tls_sbuf_live st)))
+                (rect_slice_at_p p (tls_sbuf_live st)) 0 sbuf_part_bytes eq_refl Hpart
+                (rect_slice_at_p_valid p sbuf_part_bytes (tls_sbuf_live st) Hval)
+                (rect_slice_at_p_disjoint p (tls_sbuf_live st) Hord)) as Hle.
+  lia.
+Qed.
+
+Local Lemma rect_p_indicator_sum : forall len start p0 plen flen,
+  0 <= plen ->
+  Z.of_nat start <= p0 ->
+  p0 + plen <= Z.of_nat (start + len) ->
+  fold_right Z.add 0
+    (map (fun p => if (p0 <=? Z.of_nat p) && (Z.of_nat p <? p0 + plen) then flen else 0)
+         (seq start len)) = plen * flen.
+Proof.
+  induction len as [|len IH]; intros start p0 plen flen Hplen Hlo Hhi; cbn [seq map fold_right].
+  - assert (plen = 0) by lia. subst. ring.
+  - destruct (Z.eq_dec (Z.of_nat start) p0) as [Heq|Hneq].
+    + destruct (Z.eq_dec plen 0) as [Hz|Hnz].
+      * subst plen.
+        destruct ((p0 <=? Z.of_nat start) && (Z.of_nat start <? p0 + 0)) eqn:E.
+        -- apply Bool.andb_true_iff in E as [E1 E2]. apply Z.leb_le in E1. apply Z.ltb_lt in E2. lia.
+        -- assert (Htail :
+             fold_right Z.add 0
+               (map (fun p => if (p0 <=? Z.of_nat p) && (Z.of_nat p <? p0 + 0) then flen else 0)
+                    (seq (S start) len)) = 0).
+           { clear IH.
+             assert (Hall0 : forall q, In q (seq (S start) len) ->
+               (if (p0 <=? Z.of_nat q) && (Z.of_nat q <? p0 + 0) then flen else 0) = 0).
+             { intros q Hq. destruct ((p0 <=? Z.of_nat q) && (Z.of_nat q <? p0 + 0)) eqn:Eq; [|reflexivity].
+               apply Bool.andb_true_iff in Eq as [Eq1 Eq2]. apply Z.leb_le in Eq1. apply Z.ltb_lt in Eq2. lia. }
+             induction (seq (S start) len) as [|a t IHt]; cbn; [reflexivity|].
+             rewrite (Hall0 a (or_introl eq_refl)), Z.add_0_l.
+             apply IHt. intros q Hq. apply Hall0. right. exact Hq. }
+           rewrite Htail. ring.
+      * assert (E : (p0 <=? Z.of_nat start) && (Z.of_nat start <? p0 + plen) = true).
+        { apply Bool.andb_true_iff. split; [apply Z.leb_le | apply Z.ltb_lt]; lia. }
+        rewrite E.
+        replace (map (fun p => if (p0 <=? Z.of_nat p) && (Z.of_nat p <? p0 + plen) then flen else 0)
+                     (seq (S start) len))
+          with (map (fun p => if (p0 + 1 <=? Z.of_nat p) && (Z.of_nat p <? (p0 + 1) + (plen - 1)) then flen else 0)
+                    (seq (S start) len)).
+        -- rewrite (IH (S start) (p0 + 1) (plen - 1) flen ltac:(lia) ltac:(lia) ltac:(lia)). ring.
+        -- apply map_ext_in. intros q Hq. apply in_seq in Hq.
+           destruct ((p0 + 1 <=? Z.of_nat q) && (Z.of_nat q <? p0 + 1 + (plen - 1))) eqn:E1;
+           destruct ((p0 <=? Z.of_nat q) && (Z.of_nat q <? p0 + plen)) eqn:E2; try reflexivity.
+           ++ apply Bool.andb_true_iff in E1 as [A1 B1]. apply Bool.andb_false_iff in E2 as [A2|B2];
+              [apply Z.leb_gt in A2 | apply Z.ltb_ge in B2]; apply Z.leb_le in A1; apply Z.ltb_lt in B1; lia.
+           ++ apply Bool.andb_true_iff in E2 as [A2 B2]. apply Bool.andb_false_iff in E1 as [A1|B1];
+              [apply Z.leb_gt in A1 | apply Z.ltb_ge in B1]; apply Z.leb_le in A2; apply Z.ltb_lt in B2; lia.
+    + assert (E : (p0 <=? Z.of_nat start) && (Z.of_nat start <? p0 + plen) = false).
+      { apply Bool.andb_false_iff. left. apply Z.leb_gt. lia. }
+      rewrite E, Z.add_0_l.
+      apply (IH (S start) p0 plen flen Hplen ltac:(lia) ltac:(lia)).
+Qed.
+
+Local Lemma fold_right_Zadd_map_add_local : forall A (f g : A -> Z) l,
+  fold_right Z.add 0 (map (fun x => f x + g x) l) =
+  fold_right Z.add 0 (map f l) + fold_right Z.add 0 (map g l).
+Proof.
+  intros A f g l. induction l as [|a l IH]; cbn; [lia | rewrite IH; lia].
+Qed.
+
+Local Lemma fold_right_Zadd_map_le : forall A (f : A -> Z) (c : Z) l,
+  (forall x, In x l -> f x <= c) ->
+  fold_right Z.add 0 (map f l) <= Z.of_nat (length l) * c.
+Proof.
+  intros A f c l. induction l as [|a l IH]; intro Hle; cbn [length map fold_right].
+  - lia.
+  - assert (Ha : f a <= c) by (apply Hle; left; reflexivity).
+    assert (Hl : fold_right Z.add 0 (map f l) <= Z.of_nat (length l) * c).
+    { apply IH. intros x Hx. apply Hle. right. exact Hx. }
+    rewrite Nat2Z.inj_succ. lia.
+Qed.
+
+Local Lemma sbuf_live_bytes_eq_partition_sum : forall sbuf_part_bytes live,
+  Forall (fun entry => match entry with (_, r, _) => trn_sbuf_rect_validb sbuf_part_bytes r = true end) live ->
+  sbuf_live_bytes live =
+  fold_right Z.add 0 (map (fun p => iv_len_sum (rect_slice_at_p (Z.of_nat p) live)) (seq 0 128%nat)).
+Proof.
+  intros sbuf_part_bytes live Hval.
+  induction Hval as [|[[id r] z] rest Hr Hrest IH].
+  - cbn [sbuf_live_bytes rect_slice_at_p flat_map iv_len_sum].
+    transitivity (fold_right Z.add 0 (map (fun _ : nat => 0) (seq 0 128%nat))).
+    + vm_compute. reflexivity.
+    + reflexivity.
+  - cbn [sbuf_live_bytes].
+    rewrite IH.
+    assert (Hstep :
+      map (fun p => iv_len_sum (rect_slice_at_p (Z.of_nat p) ((id, r, z) :: rest))) (seq 0 128%nat) =
+      map (fun p =>
+             (if (sbuf_p_start r <=? Z.of_nat p) && (Z.of_nat p <? sbuf_p_start r + sbuf_p_len r)
+              then sbuf_f_byte_len r else 0) +
+             iv_len_sum (rect_slice_at_p (Z.of_nat p) rest)) (seq 0 128%nat)).
+    { apply map_ext. intro p. unfold rect_slice_at_p. cbn [flat_map].
+      destruct ((sbuf_p_start r <=? Z.of_nat p) && (Z.of_nat p <? sbuf_p_start r + sbuf_p_len r));
+        cbn [app iv_len_sum]; lia. }
+    rewrite Hstep, fold_right_Zadd_map_add_local.
+    f_equal. unfold sbuf_rect_area.
+    unfold trn_sbuf_rect_validb, trn_sbuf_partitions in Hr.
+    repeat rewrite Bool.andb_true_iff in Hr.
+    repeat rewrite Z.leb_le in Hr.
+    repeat rewrite Z.ltb_lt in Hr.
+    symmetry. apply (rect_p_indicator_sum 128%nat 0%nat (sbuf_p_start r) (sbuf_p_len r) (sbuf_f_byte_len r));
+      lia.
+Qed.
+
+Theorem trn_lifecycle_inv_live_bytes_bounded : forall sbuf_part_bytes st,
+  0 <= sbuf_part_bytes ->
+  trn_lifecycle_inv sbuf_part_bytes st ->
+  (forall id r z, In (id, r, z) (tls_sbuf_live st) ->
+     0 <= sbuf_p_start r /\ 0 < sbuf_p_len r /\
+     sbuf_p_start r + sbuf_p_len r <= trn_sbuf_partitions /\
+     0 <= sbuf_f_byte_start r /\ 0 < sbuf_f_byte_len r /\
+     sbuf_f_byte_start r + sbuf_f_byte_len r <= sbuf_part_bytes /\
+     sbuf_rect_area r <= trn_sbuf_partitions * sbuf_part_bytes) /\
+  sbuf_live_bytes (tls_sbuf_live st) <= trn_sbuf_partitions * sbuf_part_bytes.
+Proof.
+  intros sbuf_part_bytes st Hpart Hinv.
+  destruct Hinv as [Hval Hord].
+  split.
+  - intros id r z Hin.
+    assert (Hr : trn_sbuf_rect_validb sbuf_part_bytes r = true).
+    { rewrite Forall_forall in Hval. exact (Hval (id, r, z) Hin). }
+    unfold trn_sbuf_rect_validb in Hr.
+    repeat rewrite Bool.andb_true_iff in Hr.
+    repeat rewrite Z.leb_le in Hr.
+    repeat rewrite Z.ltb_lt in Hr.
+    unfold sbuf_rect_area.
+    repeat split; try lia.
+    apply Z.mul_le_mono_nonneg; lia.
+  - rewrite (sbuf_live_bytes_eq_partition_sum sbuf_part_bytes (tls_sbuf_live st) Hval).
+    pose proof (fold_right_Zadd_map_le nat
+      (fun p => iv_len_sum (rect_slice_at_p (Z.of_nat p) (tls_sbuf_live st)))
+      sbuf_part_bytes (seq 0 128%nat)) as Hbound.
+    rewrite length_seq in Hbound.
+    change (Z.of_nat 128) with trn_sbuf_partitions in Hbound.
+    apply Hbound. intros p _.
+    apply rect_slice_at_p_sum_le; [exact Hpart | split; assumption].
+Qed.
+
+(** *** Main Derived Capacity-Erasure Theorems *)
+
+Theorem trn_sbuf_ssa_unpin_capacity_sound : forall gen ops,
+  trn_lifecycle_checkb gen (trn_sbuf_part_bytes gen) trn_lifecycle_init ops = true ->
+  exists st',
+    trn_lifecycle_run gen (trn_sbuf_part_bytes gen) trn_lifecycle_init ops = Some st' /\
+    trn_lifecycle_inv (trn_sbuf_part_bytes gen) st' /\
+    (forall id r z, In (id, r, z) (tls_sbuf_live st') ->
+       0 <= sbuf_p_start r /\ 0 < sbuf_p_len r /\
+       sbuf_p_start r + sbuf_p_len r <= trn_sbuf_partitions /\
+       0 <= sbuf_f_byte_start r /\ 0 < sbuf_f_byte_len r /\
+       sbuf_f_byte_start r + sbuf_f_byte_len r <= trn_sbuf_part_bytes gen /\
+       sbuf_rect_area r <= trn_sbuf_bytes gen) /\
+    sbuf_live_bytes (tls_sbuf_live st') <= trn_sbuf_bytes gen /\
+    (forall b, trn_psum_bank_validb b = true -> tls_psum_banks st' b = PsumEmpty).
+Proof.
+  intros gen ops Hchk.
+  destruct (trn_lifecycle_checkb_sound gen (trn_sbuf_part_bytes gen) ops Hchk)
+    as [st' [Hrun [Hinv Hempty]]].
+  assert (Hpart_nn : 0 <= trn_sbuf_part_bytes gen) by (destruct gen; cbn; lia).
+  destruct (trn_lifecycle_inv_live_bytes_bounded (trn_sbuf_part_bytes gen) st' Hpart_nn Hinv)
+    as [Hrects Htot].
+  exists st'. unfold trn_sbuf_bytes.
+  split; [exact Hrun|].
+  split; [exact Hinv|].
+  split; [exact Hrects|].
+  split; [exact Htot|].
+  exact Hempty.
+Qed.
+
+Theorem trn_sbuf_ssa_unpin_preserves_semantics : forall gen ops,
+  trn_lifecycle_checkb gen (trn_sbuf_part_bytes gen) trn_lifecycle_init ops = true ->
+  trn_sbuf_ssa_capacity_feasible gen (trn_trace_erase_sbuf_addr ops).
+Proof.
+  intros gen ops Hchk.
+  destruct (trn_sbuf_ssa_unpin_capacity_sound gen ops Hchk)
+    as [st' [Hrun [Hinv [_ [Htot Hempty]]]]].
+  exists ops, st'.
+  split; [reflexivity|].
+  split; [exact Hrun|].
+  split; [exact Hinv|].
+  split; [exact Htot|].
+  exact Hempty.
+Qed.
+
+Theorem trn_sbuf_ssa_unpin_valid_on_trn2 : forall ops,
+  trn_lifecycle_checkb TrnNCv2 (trn_sbuf_part_bytes TrnNCv2) trn_lifecycle_init ops = true ->
+  trn_sbuf_ssa_capacity_feasible TrnNCv2 (trn_trace_erase_sbuf_addr ops) /\
+  trn_sbuf_ssa_capacity_feasible TrnNCv3 (trn_trace_erase_sbuf_addr ops).
+Proof.
+  intros ops Hchk2.
+  split.
+  - apply trn_sbuf_ssa_unpin_preserves_semantics. exact Hchk2.
+  - apply trn_sbuf_ssa_unpin_preserves_semantics.
+    cbn [trn_sbuf_part_bytes] in *.
+    apply trn1_valid_lifecycle_valid_on_trn2. exact Hchk2.
+Qed.
+
+End Pass8SbufSsaUnpin.

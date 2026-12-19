@@ -1692,3 +1692,58 @@ Proof.
     split; [exact Hdom | exact Herr].
   - exact trn_mamba_scan_contraction_stability.
 Qed.
+
+(** ** 22. Pass 8: [trn.sbuf_ssa_unpin] SBUF Address Erasure & Capacity Refinement *)
+
+Theorem trn1_sbuf_ssa_unpin_emit_refined :
+  forall target cfg code,
+    tkc_sbuf_ssa_unpin cfg = true ->
+    print_trn_nki_kernel target cfg = Some code ->
+    (forall off, trn_sbuf_addr_suffix (tkc_sbuf_ssa_unpin cfg) off = ""%string) /\
+    (forall off_z, trn_sbuf_addr_suffix_z (tkc_sbuf_ssa_unpin cfg) off_z = ""%string) /\
+    (exists gen,
+       trn_target_gen target = Some gen /\
+       trn_kind_supported_on_genb gen (tkc_kind cfg) = true /\
+       trn_sbuf_ssa_capacity_feasible gen
+         (trn_trace_erase_sbuf_addr (trn_kernel_lifecycle_ops cfg)) /\
+       exists st',
+         trn_lifecycle_run gen (trn_target_sbuf_bytes gen) trn_lifecycle_init
+           (trn_kernel_lifecycle_ops cfg) = Some st' /\
+         trn_lifecycle_inv (trn_target_sbuf_bytes gen) st' /\
+         (forall id r z, In (id, r, z) (tls_sbuf_live st') ->
+            0 <= sbuf_p_start r /\ 0 < sbuf_p_len r /\
+            sbuf_p_start r + sbuf_p_len r <= trn_sbuf_partitions /\
+            0 <= sbuf_f_byte_start r /\ 0 < sbuf_f_byte_len r /\
+            sbuf_f_byte_start r + sbuf_f_byte_len r <= trn_sbuf_part_bytes gen /\
+            sbuf_rect_area r <= trn_sbuf_bytes gen) /\
+         sbuf_live_bytes (tls_sbuf_live st') <= trn_sbuf_bytes gen /\
+         (forall b, trn_psum_bank_validb b = true -> tls_psum_banks st' b = PsumEmpty)).
+Proof.
+  intros target cfg code Hunpin Hemit.
+  pose proof (trn_nki_emit_lifecycle_sound target cfg code Hemit)
+    as [gen [Hgen [Hsup _]]].
+  apply print_trn_nki_kernel_some_valid in Hemit.
+  apply trn_kernel_config_validb_parts in Hemit
+    as [gen' [Hgen' [_ [_ [_ Hchk]]]]].
+  rewrite Hgen in Hgen'. injection Hgen' as <-.
+  assert (Hpart : trn_target_sbuf_bytes gen = trn_sbuf_part_bytes gen)
+    by (destruct gen; reflexivity).
+  rewrite Hpart in Hchk.
+  pose proof (trn_sbuf_ssa_unpin_capacity_sound gen (trn_kernel_lifecycle_ops cfg) Hchk)
+    as [st' [Hrun [Hinv [Hrects [Htot Hempty]]]]].
+  pose proof (trn_sbuf_ssa_unpin_preserves_semantics gen (trn_kernel_lifecycle_ops cfg) Hchk)
+    as Hfeas.
+  split; [intro off; rewrite Hunpin; reflexivity|].
+  split; [intro off_z; rewrite Hunpin; reflexivity|].
+  exists gen.
+  split; [exact Hgen|].
+  split; [exact Hsup|].
+  split; [exact Hfeas|].
+  exists st'.
+  rewrite Hpart.
+  split; [exact Hrun|].
+  split; [exact Hinv|].
+  split; [exact Hrects|].
+  split; [exact Htot|].
+  exact Hempty.
+Qed.

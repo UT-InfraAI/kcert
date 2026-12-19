@@ -7789,3 +7789,4 @@ Print Assumptions Kcert.Numerics.output.TrnNativeRefinement.trn1_lora_emit_refin
 Print Assumptions Kcert.Numerics.output.TrnNativeRefinement.trn1_gqa_causal_sdpa_emit_refined.
 Print Assumptions Kcert.Numerics.output.TrnNativeRefinement.trn1_sbuf_vector_streaming_emit_refined.
 Print Assumptions Kcert.Numerics.output.TrnNativeRefinement.trn1_mamba_scan_emit_refined.
+Print Assumptions Kcert.Numerics.output.TrnNativeRefinement.trn1_sbuf_ssa_unpin_emit_refined.

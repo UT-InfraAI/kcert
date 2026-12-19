@@ -2104,6 +2104,12 @@ let check_subgraph_lower (cache : Program.admitted_stage Cache.t) (req : J.t) : 
       let lhs_transposed = (pint "lhs_transposed" 0) <> 0 in
       let has_residual_add = (pint "has_residual_add" 1) <> 0 in
       let causal = (pint "causal" 0) <> 0 in
+      let sbuf_ssa_unpin =
+        match J.optional "sbuf_ssa_unpin" params with
+        | Some (J.Bool b) -> b
+        | Some v -> (J.int v) <> 0
+        | None -> false
+      in
       let b64 = Int64.of_int batch_dim and m64 = Int64.of_int m_dim
       and n64 = Int64.of_int n_dim and k64 = Int64.of_int k_dim
       and r64 = Int64.of_int rank_dim
@@ -2306,6 +2312,7 @@ let check_subgraph_lower (cache : Program.admitted_stage Cache.t) (req : J.t) : 
         tkc_n_kv_heads = n_kv_heads;
         tkc_kv_w = kv_w;
         tkc_causal = causal;
+        tkc_sbuf_ssa_unpin = sbuf_ssa_unpin;
       } in
       let theorem, dev_premises = match kind with
         | K.TrnKindBf16Gemm ->
