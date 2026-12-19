@@ -72,6 +72,16 @@ Fixpoint lower_ckir_op_to_stmts (W : nat) (op : ckir_op) {struct op} : list mlir
       [MsRawLocal (kmgpu_l6 "// ckir: remote add")]
   | CkRemoteWrite _ _ _ _ =>
       [MsRawLocal (kmgpu_l6 "// ckir: remote write")]
+  | CkIbgdaPutNbi _ _ _ _ =>
+      [MsRawLocal (kmgpu_l6 "// ckir: ibgda_put_nbi")]
+  | CkIbgdaQuiet =>
+      [MsRawLocal (kmgpu_l6 "// ckir: ibgda_quiet")]
+  | CkIbgdaSignal _ _ _ =>
+      [MsRawLocal (kmgpu_l6 "// ckir: ibgda_signal")]
+  | CkIbgdaSysAcquire peer ch ep =>
+      [MsIf "scf.if %is_tid0"
+         [MsSyncAtom (SaSysAcquire ("%sig_ptr_" ++ kmgpu_nat peer ++ "_" ++ kmgpu_nat ch)
+                                   ("%ep_" ++ kmgpu_nat ep))] []]
   | CkExit _ =>
       [MsSyncAtom (SaGpuSettle SettleCta)]
   | CkTileLoop _ owner_ops non_owner_ops =>
@@ -120,6 +130,10 @@ Fixpoint expected_sync_op_manifest (W : nat) (op : ckir_op) {struct op}
   | CkRemoteCopy _ _ _ _ => []
   | CkRemoteAdd _ _ _ _ _ => []
   | CkRemoteWrite _ _ _ _ => []
+  | CkIbgdaPutNbi _ _ _ _ => []
+  | CkIbgdaQuiet => []
+  | CkIbgdaSignal _ _ _ => []
+  | CkIbgdaSysAcquire _ _ _ => [SmBranch [SmSysAcquire] []]
   | CkExit _ => [SmGpuSettle SettleCta]
   | CkTileLoop _ owner_ops non_owner_ops =>
       let oe := exp_list owner_ops in
@@ -1605,4 +1619,555 @@ Proof.
   unfold ckir_reduce_typed_labelled in H.
   destruct (ckir_ok (ckir_reduce W N root blocks threads dt rop max_abs)) eqn:Hok; cbn in H; [| discriminate].
   exact (proj1 (ckir_ok_implies_certified_drf_ra _ Hok)).
+Qed.
+
+(** ** 6. Multi-Node InfiniBand IBGDA ([ProxyRdma] / [P_M4]) Structural Printer & Emitters *)
+
+(** JSON serializer for [ckir_sync_manifest_item] covering all [ProxyRdma] IBGDA items
+    ([SmIbgdaPutNbi], [SmIbgdaQuiet], [SmIbgdaSignal], [SmIbgdaSysAcquire]) as well as
+    standard NVLink sync items. *)
+Fixpoint ckir_sync_manifest_item_to_json (e : ckir_sync_manifest_item) {struct e} : string :=
+  let fix go_list (xs : list ckir_sync_manifest_item) {struct xs} : list string :=
+    match xs with
+    | [] => []
+    | x :: rest => ckir_sync_manifest_item_to_json x :: go_list rest
+    end in
+  let arr (xs : list ckir_sync_manifest_item) : string :=
+    "[" ++ normalized_join "," (go_list xs) ++ "]" in
+  match e with
+  | CsmAsyncFence =>
+      "{" ++ qstr "kind" ++ ":" ++ qstr "async_fence" ++ "}"
+  | CsmGpuSettle SettleCta =>
+      "{" ++ qstr "kind" ++ ":" ++ qstr "gpu_settle_cta" ++ "}"
+  | CsmGpuSettle SettleGrid =>
+      "{" ++ qstr "kind" ++ ":" ++ qstr "gpu_settle_grid" ++ "}"
+  | CsmSysRelease =>
+      "{" ++ qstr "kind" ++ ":" ++ qstr "sys_release" ++ "}"
+  | CsmSysAcquire =>
+      "{" ++ qstr "kind" ++ ":" ++ qstr "sys_acquire" ++ "}"
+  | SmIbgdaPutNbi =>
+      "{" ++ qstr "kind" ++ ":" ++ qstr "ibgda_put_nbi" ++ "}"
+  | SmIbgdaQuiet =>
+      "{" ++ qstr "kind" ++ ":" ++ qstr "ibgda_quiet" ++ "}"
+  | SmIbgdaSignal =>
+      "{" ++ qstr "kind" ++ ":" ++ qstr "ibgda_signal" ++ "}"
+  | SmIbgdaSysAcquire =>
+      "{" ++ qstr "kind" ++ ":" ++ qstr "ibgda_sys_acquire" ++ "}"
+  | CsmLoop entries =>
+      "{" ++ qstr "kind" ++ ":" ++ qstr "loop" ++ "," ++ qstr "entries" ++ ":" ++ arr entries ++ "}"
+  | CsmBranch te ee =>
+      "{" ++ qstr "kind" ++ ":" ++ qstr "branch" ++ "," ++
+             qstr "then" ++ ":" ++ arr te ++ "," ++
+             qstr "else" ++ ":" ++ arr ee ++ "}"
+  end.
+
+Definition ckir_sync_manifest_to_json (entries : list ckir_sync_manifest_item) : string :=
+  "[" ++ normalized_join "," (map ckir_sync_manifest_item_to_json entries) ++ "]".
+
+(** Minimal-TCB single-source-of-truth atomic serializer for IBGDA RDMA operations
+    and native 64-bit [.sys] acquire spin-wait ([ld.acquire.sys.global.u64]). *)
+Inductive ibgda_sync_atom : Type :=
+| IsaPutNbi (dst_ssa src_ssa nbytes_ssa peer_ssa : string)
+| IsaQuiet
+| IsaSignal (sig_ssa ep_ssa op_ssa peer_ssa : string)
+| IsaSysAcquire64 (sig_g_ssa ep_ssa : string)
+| IsaCtaBarrier.
+
+Inductive ibgda_mlir_stmt : Type :=
+| ImsSyncAtom (a : ibgda_sync_atom)
+| ImsFor (loop_header : string) (body : list ibgda_mlir_stmt)
+| ImsIf (cond_header : string) (then_body else_body : list ibgda_mlir_stmt)
+| ImsRawLocal (code : string).
+
+Definition ibgda_sys_acquire_u64_asm : string :=
+  "{ .reg .pred %kp; .reg .u64 %ksig; KIBGDA_WAIT: ld.acquire.sys.global.u64 %ksig, [$0]; setp.lt.u64 %kp, %ksig, $1; @%kp bra KIBGDA_WAIT; }".
+
+Definition render_ibgda_sync_atom (a : ibgda_sync_atom) : string :=
+  match a with
+  | IsaPutNbi dst_ssa src_ssa nbytes_ssa peer_ssa =>
+      "llvm.call @kcert_ibgda_putmem_nbi_block(" ++ dst_ssa ++ ", " ++ src_ssa ++ ", " ++
+      nbytes_ssa ++ ", " ++ peer_ssa ++ ") : (!llvm.ptr, !llvm.ptr, i64, i32) -> ()"
+  | IsaQuiet =>
+      "llvm.call @kcert_ibgda_quiet() : () -> ()"
+  | IsaSignal sig_ssa ep_ssa op_ssa peer_ssa =>
+      "llvm.call @kcert_ibgda_signal_op(" ++ sig_ssa ++ ", " ++ ep_ssa ++ ", " ++
+      op_ssa ++ ", " ++ peer_ssa ++ ") : (!llvm.ptr, i64, i32, i32) -> ()"
+  | IsaSysAcquire64 sig_g_ssa ep_ssa =>
+      "llvm.inline_asm has_side_effects """ ++ ibgda_sys_acquire_u64_asm ++
+      """, ""l,l,~{memory}"" " ++ sig_g_ssa ++ ", " ++ ep_ssa ++ " : (!llvm.ptr<1>, i64) -> ()"
+  | IsaCtaBarrier =>
+      "gpu.barrier"
+  end.
+
+Fixpoint render_ibgda_mlir_stmt_indented (indent : string) (st : ibgda_mlir_stmt) {struct st}
+    : string :=
+  let fix go (ind : string) (xs : list ibgda_mlir_stmt) {struct xs} : string :=
+    match xs with
+    | [] => ""
+    | s :: rest => render_ibgda_mlir_stmt_indented ind s ++ go ind rest
+    end in
+  let ind2 := indent ++ "  " in
+  match st with
+  | ImsSyncAtom a => indent ++ render_ibgda_sync_atom a ++ kmgpu_nl
+  | ImsFor hdr body =>
+      indent ++ hdr ++ " {" ++ kmgpu_nl ++
+      go ind2 body ++
+      indent ++ "}" ++ kmgpu_nl
+  | ImsIf hdr tb eb =>
+      match eb with
+      | [] =>
+          indent ++ hdr ++ " {" ++ kmgpu_nl ++
+          go ind2 tb ++
+          indent ++ "}" ++ kmgpu_nl
+      | _ =>
+          indent ++ hdr ++ " {" ++ kmgpu_nl ++
+          go ind2 tb ++
+          indent ++ "} else {" ++ kmgpu_nl ++
+          go ind2 eb ++
+          indent ++ "}" ++ kmgpu_nl
+      end
+  | ImsRawLocal code => code
+  end.
+
+Fixpoint render_ibgda_mlir_stmts_indented (indent : string) (stmts : list ibgda_mlir_stmt)
+    : string :=
+  match stmts with
+  | [] => ""
+  | s :: rest =>
+      render_ibgda_mlir_stmt_indented indent s ++ render_ibgda_mlir_stmts_indented indent rest
+  end.
+
+Definition render_ibgda_mlir_stmts (stmts : list ibgda_mlir_stmt) : string :=
+  render_ibgda_mlir_stmts_indented "      " stmts.
+
+Definition ibgda_sync_atom_to_manifest (a : ibgda_sync_atom) : list ckir_sync_manifest_item :=
+  match a with
+  | IsaPutNbi _ _ _ _ => [SmIbgdaPutNbi]
+  | IsaQuiet => [SmIbgdaQuiet]
+  | IsaSignal _ _ _ _ => [SmIbgdaSignal]
+  | IsaSysAcquire64 _ _ => [SmIbgdaSysAcquire]
+  | IsaCtaBarrier => [CsmGpuSettle SettleCta]
+  end.
+
+Fixpoint extract_ibgda_sync_manifest_stmt (st : ibgda_mlir_stmt) {struct st}
+    : list ckir_sync_manifest_item :=
+  let fix go (xs : list ibgda_mlir_stmt) {struct xs} : list ckir_sync_manifest_item :=
+    match xs with
+    | [] => []
+    | s :: rest => app (extract_ibgda_sync_manifest_stmt s) (go rest)
+    end in
+  match st with
+  | ImsSyncAtom a => ibgda_sync_atom_to_manifest a
+  | ImsFor _ body =>
+      match go body with
+      | [] => []
+      | es => [CsmLoop es]
+      end
+  | ImsIf _ tb eb =>
+      let te := go tb in
+      let ee := go eb in
+      match te, ee with
+      | [], [] => []
+      | _, _ => [CsmBranch te ee]
+      end
+  | ImsRawLocal _ => []
+  end.
+
+Fixpoint extract_ibgda_sync_manifest (stmts : list ibgda_mlir_stmt)
+    : list ckir_sync_manifest_item :=
+  match stmts with
+  | [] => []
+  | s :: rest => app (extract_ibgda_sync_manifest_stmt s) (extract_ibgda_sync_manifest rest)
+  end.
+
+(** Zero-axiom atomic serializer hygiene theorems for IBGDA [P_M4] primitives. *)
+Theorem render_ibgda_atom_quiet_calls_quiet :
+  render_ibgda_sync_atom IsaQuiet = "llvm.call @kcert_ibgda_quiet() : () -> ()".
+Proof. reflexivity. Qed.
+
+Theorem render_ibgda_atom_acquire_uses_sys_u64 : forall sig_g ep,
+  exists p1 p2 : string,
+    render_ibgda_sync_atom (IsaSysAcquire64 sig_g ep) =
+    p1 ++ "ld.acquire.sys.global.u64" ++ p2.
+Proof.
+  intros sig_g ep.
+  exists "llvm.inline_asm has_side_effects ""{ .reg .pred %kp; .reg .u64 %ksig; KIBGDA_WAIT: ",
+         (" %ksig, [$0]; setp.lt.u64 %kp, %ksig, $1; @%kp bra KIBGDA_WAIT; }" ++
+          """, ""l,l,~{memory}"" " ++ sig_g ++ ", " ++ ep ++ " : (!llvm.ptr<1>, i64) -> ()").
+  reflexivity.
+Qed.
+
+(** Wrap an IBGDA [gpu.func] inside [gpu.module @device] with the 3 external NVSHMEM
+    IBGDA device function declarations. *)
+Definition kmgpu_wrap_ibgda_module (func_header body : string) : string :=
+  "module attributes {gpu.container_module} {" ++ kmgpu_nl ++
+  "  gpu.module @device {" ++ kmgpu_nl ++
+  "    llvm.func @kcert_ibgda_putmem_nbi_block(!llvm.ptr, !llvm.ptr, i64, i32)" ++ kmgpu_nl ++
+  "    llvm.func @kcert_ibgda_quiet()" ++ kmgpu_nl ++
+  "    llvm.func @kcert_ibgda_signal_op(!llvm.ptr, i64, i32, i32)" ++ kmgpu_nl ++
+  "    " ++ func_header ++ " {" ++ kmgpu_nl ++
+  body ++
+  "      gpu.return" ++ kmgpu_nl ++
+  "    }" ++ kmgpu_nl ++
+  "  }" ++ kmgpu_nl ++
+  "}" ++ kmgpu_nl.
+
+Definition ckir_elem_bytes (dt : ckir_dtype) : nat :=
+  match dt with
+  | CkRawBytes => 1
+  | CkF32 => 4
+  | CkBF16 => 2
+  | CkF16 => 2
+  | CkI32 => 4
+  | CkI64 => 8
+  end.
+
+Definition ckir_ibgda_common_prologue : string :=
+  kmgpu_l6 "%bid = gpu.block_id  x" ++
+  kmgpu_l6 "%tid = gpu.thread_id  x" ++
+  kmgpu_l6 "%bdim = gpu.block_dim  x" ++
+  kmgpu_l6 "%gdim = gpu.grid_dim  x" ++
+  kmgpu_l6 "%bid_bdim = arith.muli %bid, %bdim : index" ++
+  kmgpu_l6 "%gid = arith.addi %bid_bdim, %tid : index" ++
+  kmgpu_l6 "%total_threads = arith.muli %gdim, %bdim : index" ++
+  kmgpu_l6 "%c0_idx = arith.constant 0 : index" ++
+  kmgpu_l6 "%c1_idx = arith.constant 1 : index" ++
+  kmgpu_l6 "%c16_idx = arith.constant 16 : index" ++
+  kmgpu_l6 "%c0_i32 = arith.constant 0 : i32" ++
+  kmgpu_l6 "%c0_i64 = arith.constant 0 : i64" ++
+  kmgpu_l6 "%c15_i64 = arith.constant 15 : i64" ++
+  kmgpu_l6 "%is_bid0 = arith.cmpi eq, %bid, %c0_idx : index" ++
+  kmgpu_l6 "%is_tid0 = arith.cmpi eq, %tid, %c0_idx : index" ++
+  kmgpu_l6 "%rank_i64 = arith.extsi %rank : i32 to i64" ++
+  kmgpu_l6 "%w_idx = arith.index_cast %world_size : i32 to index" ++
+  kmgpu_l6 "%my_sig_slot = llvm.getelementptr inbounds %sym_sig[%rank_i64] : (!llvm.ptr, i64) -> !llvm.ptr, i64".
+
+(** Generic-pointer dynamic byte copy with 16-byte [vector<4xi32>] fast path + [i8] tail. *)
+Definition ckir_ibgda_emit_byte_copy (indent src_ptr dst_ptr nbytes_i64 tag : string)
+    : string :=
+  let ind2 := indent ++ "  " in
+  let ind4 := indent ++ "    " in
+  kmgpu_line indent ("%" ++ tag ++ "_src_i = llvm.ptrtoint " ++ src_ptr ++ " : !llvm.ptr to i64") ++
+  kmgpu_line indent ("%" ++ tag ++ "_dst_i = llvm.ptrtoint " ++ dst_ptr ++ " : !llvm.ptr to i64") ++
+  kmgpu_line indent ("%" ++ tag ++ "_or = arith.ori %" ++ tag ++ "_src_i, %" ++ tag ++ "_dst_i : i64") ++
+  kmgpu_line indent ("%" ++ tag ++ "_rem16 = arith.andi %" ++ tag ++ "_or, %c15_i64 : i64") ++
+  kmgpu_line indent ("%" ++ tag ++ "_is_a16 = arith.cmpi eq, %" ++ tag ++ "_rem16, %c0_i64 : i64") ++
+  kmgpu_line indent ("%" ++ tag ++ "_cnt = arith.index_cast " ++ nbytes_i64 ++ " : i64 to index") ++
+  kmgpu_line indent ("scf.if %" ++ tag ++ "_is_a16 {") ++
+  kmgpu_line ind2 ("%" ++ tag ++ "_nv = arith.divui %" ++ tag ++ "_cnt, %c16_idx : index") ++
+  kmgpu_line ind2 ("%" ++ tag ++ "_tail0 = arith.muli %" ++ tag ++ "_nv, %c16_idx : index") ++
+  kmgpu_line ind2 ("%" ++ tag ++ "_tail_s = arith.addi %" ++ tag ++ "_tail0, %gid : index") ++
+  kmgpu_line ind2 ("scf.for %" ++ tag ++ "_vi = %gid to %" ++ tag ++ "_nv step %total_threads {") ++
+  kmgpu_line ind4 ("%" ++ tag ++ "_vi64 = arith.index_cast %" ++ tag ++ "_vi : index to i64") ++
+  kmgpu_line ind4 ("%" ++ tag ++ "_vsp = llvm.getelementptr inbounds " ++ src_ptr ++ "[%" ++ tag ++ "_vi64] : (!llvm.ptr, i64) -> !llvm.ptr, vector<4xi32>") ++
+  kmgpu_line ind4 ("%" ++ tag ++ "_vdp = llvm.getelementptr inbounds " ++ dst_ptr ++ "[%" ++ tag ++ "_vi64] : (!llvm.ptr, i64) -> !llvm.ptr, vector<4xi32>") ++
+  kmgpu_line ind4 ("%" ++ tag ++ "_vv = llvm.load %" ++ tag ++ "_vsp {alignment = 16 : i64} : !llvm.ptr -> vector<4xi32>") ++
+  kmgpu_line ind4 ("llvm.store %" ++ tag ++ "_vv, %" ++ tag ++ "_vdp {alignment = 16 : i64} : vector<4xi32>, !llvm.ptr") ++
+  kmgpu_line ind2 "}" ++
+  kmgpu_line ind2 ("scf.for %" ++ tag ++ "_ti = %" ++ tag ++ "_tail_s to %" ++ tag ++ "_cnt step %total_threads {") ++
+  kmgpu_line ind4 ("%" ++ tag ++ "_ti64 = arith.index_cast %" ++ tag ++ "_ti : index to i64") ++
+  kmgpu_line ind4 ("%" ++ tag ++ "_tsp = llvm.getelementptr inbounds " ++ src_ptr ++ "[%" ++ tag ++ "_ti64] : (!llvm.ptr, i64) -> !llvm.ptr, i8") ++
+  kmgpu_line ind4 ("%" ++ tag ++ "_tdp = llvm.getelementptr inbounds " ++ dst_ptr ++ "[%" ++ tag ++ "_ti64] : (!llvm.ptr, i64) -> !llvm.ptr, i8") ++
+  kmgpu_line ind4 ("%" ++ tag ++ "_tv = llvm.load %" ++ tag ++ "_tsp {alignment = 1 : i64} : !llvm.ptr -> i8") ++
+  kmgpu_line ind4 ("llvm.store %" ++ tag ++ "_tv, %" ++ tag ++ "_tdp {alignment = 1 : i64} : i8, !llvm.ptr") ++
+  kmgpu_line ind2 "}" ++
+  kmgpu_line indent "} else {" ++
+  kmgpu_line ind2 ("scf.for %" ++ tag ++ "_bi = %gid to %" ++ tag ++ "_cnt step %total_threads {") ++
+  kmgpu_line ind4 ("%" ++ tag ++ "_bi64 = arith.index_cast %" ++ tag ++ "_bi : index to i64") ++
+  kmgpu_line ind4 ("%" ++ tag ++ "_bsp = llvm.getelementptr inbounds " ++ src_ptr ++ "[%" ++ tag ++ "_bi64] : (!llvm.ptr, i64) -> !llvm.ptr, i8") ++
+  kmgpu_line ind4 ("%" ++ tag ++ "_bdp = llvm.getelementptr inbounds " ++ dst_ptr ++ "[%" ++ tag ++ "_bi64] : (!llvm.ptr, i64) -> !llvm.ptr, i8") ++
+  kmgpu_line ind4 ("%" ++ tag ++ "_bv = llvm.load %" ++ tag ++ "_bsp {alignment = 1 : i64} : !llvm.ptr -> i8") ++
+  kmgpu_line ind4 ("llvm.store %" ++ tag ++ "_bv, %" ++ tag ++ "_bdp {alignment = 1 : i64} : i8, !llvm.ptr") ++
+  kmgpu_line ind2 "}" ++
+  kmgpu_line indent "}".
+
+(** Shared IBGDA Quiet + Signal phase (CTA 0, thread 0):
+    strictly orders [kcert_ibgda_quiet] BEFORE all [kcert_ibgda_signal_op] calls. *)
+Definition ckir_ibgda_quiet_and_signal_stmts : list ibgda_mlir_stmt :=
+  [ImsSyncAtom IsaCtaBarrier;
+   ImsIf "scf.if %is_tid0"
+     [ImsSyncAtom IsaQuiet;
+      ImsFor "scf.for %ps = %c0_idx to %w_idx step %c1_idx"
+        [ImsRawLocal
+           (kmgpu_l12 "%ps_i32 = arith.index_cast %ps : index to i32" ++
+            kmgpu_l12 "%ps_ne = arith.cmpi ne, %ps_i32, %rank : i32");
+         ImsIf "scf.if %ps_ne"
+           [ImsSyncAtom (IsaSignal "%my_sig_slot" "%epoch" "%c0_i32" "%ps_i32")] []]]
+     []].
+
+(** Shared IBGDA [.sys] Acquire phase (every CTA thread 0 spins on native
+    [ld.acquire.sys.global.u64] for every peer [p != rank], followed by CTA barrier). *)
+Definition ckir_ibgda_acquire_all_stmts : list ibgda_mlir_stmt :=
+  [ImsIf "scf.if %is_tid0"
+     [ImsFor "scf.for %pa = %c0_idx to %w_idx step %c1_idx"
+        [ImsRawLocal
+           (kmgpu_l10 "%pa_i32 = arith.index_cast %pa : index to i32" ++
+            kmgpu_l10 "%pa_ne = arith.cmpi ne, %pa_i32, %rank : i32");
+         ImsIf "scf.if %pa_ne"
+           [ImsRawLocal
+              (kmgpu_l12 "%pa_i64 = arith.index_cast %pa : index to i64" ++
+               kmgpu_l12 "%peer_sig_p = llvm.getelementptr inbounds %sym_sig[%pa_i64] : (!llvm.ptr, i64) -> !llvm.ptr, i64" ++
+               kmgpu_l12 "%peer_sig_g = llvm.addrspacecast %peer_sig_p : !llvm.ptr to !llvm.ptr<1>");
+            ImsSyncAtom (IsaSysAcquire64 "%peer_sig_g" "%epoch")] []]]
+     [];
+   ImsSyncAtom IsaCtaBarrier].
+
+(** *** 6.1 Multi-Node IBGDA AllGather Bytes ([@kcert_ibgda_allgather_bytes]) *)
+
+Definition ckir_ibgda_allgather_bytes_stmts (W nbytes : nat) : list ibgda_mlir_stmt :=
+  let setup :=
+    kmgpu_l6 ("// kcert.collective = ibgda_allgather_bytes (W=" ++ kmgpu_nat W ++ ", nbytes=" ++ kmgpu_nat nbytes ++ ")") ++
+    ckir_ibgda_common_prologue ++
+    kmgpu_l6 "%rank_boff = arith.muli %rank_i64, %nbytes_per_rank : i64" ++
+    kmgpu_l6 "%stg_slot_ptr = llvm.getelementptr inbounds %sym_stg[%rank_boff] : (!llvm.ptr, i64) -> !llvm.ptr, i8" ++
+    kmgpu_l6 "%dst_self_ptr = llvm.getelementptr inbounds %local_dst[%rank_boff] : (!llvm.ptr, i64) -> !llvm.ptr, i8" ++
+    kmgpu_l6 "%has_bytes = arith.cmpi sgt, %nbytes_per_rank, %c0_i64 : i64" in
+  let push_phase :=
+    ImsIf "scf.if %is_bid0"
+      (app
+         [ImsIf "scf.if %has_bytes"
+            [ImsFor "scf.for %p = %c0_idx to %w_idx step %c1_idx"
+               [ImsRawLocal
+                  (kmgpu_l12 "%p_i32 = arith.index_cast %p : index to i32" ++
+                   kmgpu_l12 "%p_ne = arith.cmpi ne, %p_i32, %rank : i32");
+                ImsIf "scf.if %p_ne"
+                  [ImsSyncAtom (IsaPutNbi "%stg_slot_ptr" "%local_src" "%nbytes_per_rank" "%p_i32")]
+                  []]]
+            []]
+         ckir_ibgda_quiet_and_signal_stmts)
+      [] in
+  let self_copy :=
+    ImsRawLocal
+      (ckir_ibgda_emit_byte_copy "      " "%local_src" "%dst_self_ptr" "%nbytes_per_rank" "ag_self") in
+  let copy_remote :=
+    ImsRawLocal
+      (kmgpu_l6 "%dst_i64 = llvm.ptrtoint %local_dst : !llvm.ptr to i64" ++
+       kmgpu_l6 "%stg_i64 = llvm.ptrtoint %sym_stg : !llvm.ptr to i64" ++
+       kmgpu_l6 "%dst_ne_stg = arith.cmpi ne, %dst_i64, %stg_i64 : i64" ++
+       kmgpu_l6 "scf.if %dst_ne_stg {" ++
+       kmgpu_l8 "scf.for %pr = %c0_idx to %w_idx step %c1_idx {" ++
+       kmgpu_l10 "%pr_i32 = arith.index_cast %pr : index to i32" ++
+       kmgpu_l10 "%pr_ne = arith.cmpi ne, %pr_i32, %rank : i32" ++
+       kmgpu_l10 "scf.if %pr_ne {" ++
+       kmgpu_l12 "%pr_i64 = arith.index_cast %pr : index to i64" ++
+       kmgpu_l12 "%pr_off = arith.muli %pr_i64, %nbytes_per_rank : i64" ++
+       kmgpu_l12 "%stg_src = llvm.getelementptr inbounds %sym_stg[%pr_off] : (!llvm.ptr, i64) -> !llvm.ptr, i8" ++
+       kmgpu_l12 "%dst_out = llvm.getelementptr inbounds %local_dst[%pr_off] : (!llvm.ptr, i64) -> !llvm.ptr, i8" ++
+       ckir_ibgda_emit_byte_copy "            " "%stg_src" "%dst_out" "%nbytes_per_rank" "ag_rem" ++
+       kmgpu_l10 "}" ++
+       kmgpu_l8 "}" ++
+       kmgpu_l6 "}") in
+  app [ImsRawLocal setup; push_phase; self_copy]
+      (app ckir_ibgda_acquire_all_stmts [copy_remote]).
+
+Definition ckir_ibgda_allgather_bytes_labelled (W nbytes blocks threads : nat)
+    : mgpu_compile_label * string * string :=
+  let K := ckir_ibgda_allgather_bytes W nbytes blocks threads in
+  if ckir_ok K then
+    let header :=
+      "gpu.func @kcert_ibgda_allgather_bytes(" ++
+      "%sym_stg: !llvm.ptr, %sym_sig: !llvm.ptr, %local_src: !llvm.ptr, %local_dst: !llvm.ptr, " ++
+      "%nbytes_per_rank: i64, %rank: i32, %world_size: i32, %epoch: i64) kernel" in
+    let stmts := ckir_ibgda_allgather_bytes_stmts W nbytes in
+    (MgpuProtocolCertified,
+     kmgpu_wrap_ibgda_module header (render_ibgda_mlir_stmts stmts),
+     ckir_sync_manifest_to_json (extract_ibgda_sync_manifest stmts))
+  else
+    (MgpuRejected, "", "[]").
+
+(** *** 6.2 Multi-Node IBGDA AllToAll Bytes ([@kcert_ibgda_alltoall_bytes]) *)
+
+Definition ckir_ibgda_alltoall_bytes_stmts (W nbytes : nat) : list ibgda_mlir_stmt :=
+  let setup :=
+    kmgpu_l6 ("// kcert.collective = ibgda_alltoall_bytes (W=" ++ kmgpu_nat W ++ ", nbytes=" ++ kmgpu_nat nbytes ++ ")") ++
+    ckir_ibgda_common_prologue ++
+    kmgpu_l6 "%rank_boff = arith.muli %rank_i64, %slice_bytes : i64" ++
+    kmgpu_l6 "%stg_slot_ptr = llvm.getelementptr inbounds %sym_stg[%rank_boff] : (!llvm.ptr, i64) -> !llvm.ptr, i8" ++
+    kmgpu_l6 "%src_self_ptr = llvm.getelementptr inbounds %local_src[%rank_boff] : (!llvm.ptr, i64) -> !llvm.ptr, i8" ++
+    kmgpu_l6 "%dst_self_ptr = llvm.getelementptr inbounds %local_dst[%rank_boff] : (!llvm.ptr, i64) -> !llvm.ptr, i8" ++
+    kmgpu_l6 "%has_bytes = arith.cmpi sgt, %slice_bytes, %c0_i64 : i64" in
+  let push_phase :=
+    ImsIf "scf.if %is_bid0"
+      (app
+         [ImsIf "scf.if %has_bytes"
+            [ImsFor "scf.for %p = %c0_idx to %w_idx step %c1_idx"
+               [ImsRawLocal
+                  (kmgpu_l12 "%p_i32 = arith.index_cast %p : index to i32" ++
+                   kmgpu_l12 "%p_ne = arith.cmpi ne, %p_i32, %rank : i32");
+                ImsIf "scf.if %p_ne"
+                  [ImsRawLocal
+                     (kmgpu_l14 "%p_i64 = arith.index_cast %p : index to i64" ++
+                      kmgpu_l14 "%p_soff = arith.muli %p_i64, %slice_bytes : i64" ++
+                      kmgpu_l14 "%p_src_ptr = llvm.getelementptr inbounds %local_src[%p_soff] : (!llvm.ptr, i64) -> !llvm.ptr, i8");
+                   ImsSyncAtom (IsaPutNbi "%stg_slot_ptr" "%p_src_ptr" "%slice_bytes" "%p_i32")]
+                  []]]
+            []]
+         ckir_ibgda_quiet_and_signal_stmts)
+      [] in
+  let self_copy :=
+    ImsRawLocal
+      (ckir_ibgda_emit_byte_copy "      " "%src_self_ptr" "%dst_self_ptr" "%slice_bytes" "a2a_self") in
+  let copy_remote :=
+    ImsRawLocal
+      (kmgpu_l6 "%dst_i64 = llvm.ptrtoint %local_dst : !llvm.ptr to i64" ++
+       kmgpu_l6 "%stg_i64 = llvm.ptrtoint %sym_stg : !llvm.ptr to i64" ++
+       kmgpu_l6 "%dst_ne_stg = arith.cmpi ne, %dst_i64, %stg_i64 : i64" ++
+       kmgpu_l6 "scf.if %dst_ne_stg {" ++
+       kmgpu_l8 "scf.for %pr = %c0_idx to %w_idx step %c1_idx {" ++
+       kmgpu_l10 "%pr_i32 = arith.index_cast %pr : index to i32" ++
+       kmgpu_l10 "%pr_ne = arith.cmpi ne, %pr_i32, %rank : i32" ++
+       kmgpu_l10 "scf.if %pr_ne {" ++
+       kmgpu_l12 "%pr_i64 = arith.index_cast %pr : index to i64" ++
+       kmgpu_l12 "%pr_off = arith.muli %pr_i64, %slice_bytes : i64" ++
+       kmgpu_l12 "%stg_src = llvm.getelementptr inbounds %sym_stg[%pr_off] : (!llvm.ptr, i64) -> !llvm.ptr, i8" ++
+       kmgpu_l12 "%dst_out = llvm.getelementptr inbounds %local_dst[%pr_off] : (!llvm.ptr, i64) -> !llvm.ptr, i8" ++
+       ckir_ibgda_emit_byte_copy "            " "%stg_src" "%dst_out" "%slice_bytes" "a2a_rem" ++
+       kmgpu_l10 "}" ++
+       kmgpu_l8 "}" ++
+       kmgpu_l6 "}") in
+  app [ImsRawLocal setup; push_phase; self_copy]
+      (app ckir_ibgda_acquire_all_stmts [copy_remote]).
+
+Definition ckir_ibgda_alltoall_bytes_labelled (W nbytes blocks threads : nat)
+    : mgpu_compile_label * string * string :=
+  let K := ckir_ibgda_alltoall_bytes W nbytes blocks threads in
+  if ckir_ok K then
+    let header :=
+      "gpu.func @kcert_ibgda_alltoall_bytes(" ++
+      "%sym_stg: !llvm.ptr, %sym_sig: !llvm.ptr, %local_src: !llvm.ptr, %local_dst: !llvm.ptr, " ++
+      "%slice_bytes: i64, %rank: i32, %world_size: i32, %epoch: i64) kernel" in
+    let stmts := ckir_ibgda_alltoall_bytes_stmts W nbytes in
+    (MgpuProtocolCertified,
+     kmgpu_wrap_ibgda_module header (render_ibgda_mlir_stmts stmts),
+     ckir_sync_manifest_to_json (extract_ibgda_sync_manifest stmts))
+  else
+    (MgpuRejected, "", "[]").
+
+(** *** 6.3 Multi-Node IBGDA Typed AllReduce ([@kcert_ibgda_allreduce_<dt>_<rop>]) *)
+
+Definition ckir_ibgda_allreduce_typed_stmts (W nelems : nat)
+    (dt : ckir_dtype) (rop : ckir_reduce_op) : list ibgda_mlir_stmt :=
+  let ty := ckir_mlir_elem_type dt in
+  let al := ckir_elem_align dt in
+  let eb := ckir_elem_bytes dt in
+  let setup :=
+    kmgpu_l6 ("// kcert.collective = ibgda_allreduce (W=" ++ kmgpu_nat W ++ ", nelems=" ++ kmgpu_nat nelems ++
+              ", dt=" ++ ckir_dtype_tag dt ++ ", op=" ++ ckir_rop_tag rop ++ ")") ++
+    ckir_ibgda_common_prologue ++
+    kmgpu_l6 ("%cElemB_i64 = arith.constant " ++ kmgpu_nat eb ++ " : i64") ++
+    kmgpu_l6 "%nbytes = arith.muli %nelems, %cElemB_i64 : i64" ++
+    kmgpu_l6 "%rank_boff = arith.muli %rank_i64, %nbytes : i64" ++
+    kmgpu_l6 "%stg_slot_ptr = llvm.getelementptr inbounds %sym_stg[%rank_boff] : (!llvm.ptr, i64) -> !llvm.ptr, i8" ++
+    kmgpu_l6 "%has_bytes = arith.cmpi sgt, %nbytes, %c0_i64 : i64" in
+  let push_phase :=
+    ImsIf "scf.if %is_bid0"
+      (app
+         [ImsIf "scf.if %has_bytes"
+            [ImsFor "scf.for %p = %c0_idx to %w_idx step %c1_idx"
+               [ImsRawLocal
+                  (kmgpu_l12 "%p_i32 = arith.index_cast %p : index to i32" ++
+                   kmgpu_l12 "%p_ne = arith.cmpi ne, %p_i32, %rank : i32");
+                ImsIf "scf.if %p_ne"
+                  [ImsSyncAtom (IsaPutNbi "%stg_slot_ptr" "%local_src" "%nbytes" "%p_i32")]
+                  []]]
+            []]
+         ckir_ibgda_quiet_and_signal_stmts)
+      [] in
+  let reduce_phase :=
+    ImsRawLocal
+      (kmgpu_l6 "%ar_nelems_idx = arith.index_cast %nelems : i64 to index" ++
+       kmgpu_l6 "scf.for %ar_i = %gid to %ar_nelems_idx step %total_threads {" ++
+       kmgpu_l8 "%ar_i64 = arith.index_cast %ar_i : index to i64" ++
+       kmgpu_l8 ("%ar_ip = llvm.getelementptr inbounds %local_src[%ar_i64] : (!llvm.ptr, i64) -> !llvm.ptr, " ++ ty) ++
+       kmgpu_l8 ("%ar_v0 = llvm.load %ar_ip {alignment = " ++ al ++ " : i64} : !llvm.ptr -> " ++ ty) ++
+       kmgpu_l8 ("%ar_final = scf.for %ar_p = %c0_idx to %w_idx step %c1_idx iter_args(%ar_acc = %ar_v0) -> (" ++ ty ++ ") {") ++
+       kmgpu_l10 "%ar_p32 = arith.index_cast %ar_p : index to i32" ++
+       kmgpu_l10 "%ar_ne = arith.cmpi ne, %ar_p32, %rank : i32" ++
+       kmgpu_l10 ("%ar_nxt = scf.if %ar_ne -> (" ++ ty ++ ") {") ++
+       kmgpu_l12 "%ar_p64 = arith.index_cast %ar_p : index to i64" ++
+       kmgpu_l12 "%ar_so = arith.muli %ar_p64, %nelems : i64" ++
+       kmgpu_l12 "%ar_si = arith.addi %ar_so, %ar_i64 : i64" ++
+       kmgpu_l12 ("%ar_sp = llvm.getelementptr inbounds %sym_stg[%ar_si] : (!llvm.ptr, i64) -> !llvm.ptr, " ++ ty) ++
+       kmgpu_l12 ("%ar_sv = llvm.load %ar_sp {alignment = " ++ al ++ " : i64} : !llvm.ptr -> " ++ ty) ++
+       ckir_emit_scalar_reduce_op dt rop "            " "%ar_r" "%ar_acc" "%ar_sv" "ibgda_ar" ++
+       kmgpu_l12 ("scf.yield %ar_r : " ++ ty) ++
+       kmgpu_l10 "} else {" ++
+       kmgpu_l12 ("scf.yield %ar_acc : " ++ ty) ++
+       kmgpu_l10 "}" ++
+       kmgpu_l10 ("scf.yield %ar_nxt : " ++ ty) ++
+       kmgpu_l8 "}" ++
+       kmgpu_l8 ("%ar_op = llvm.getelementptr inbounds %local_dst[%ar_i64] : (!llvm.ptr, i64) -> !llvm.ptr, " ++ ty) ++
+       kmgpu_l8 ("llvm.store %ar_final, %ar_op {alignment = " ++ al ++ " : i64} : " ++ ty ++ ", !llvm.ptr") ++
+       kmgpu_l6 "}") in
+  app [ImsRawLocal setup; push_phase]
+      (app ckir_ibgda_acquire_all_stmts [reduce_phase]).
+
+Definition ckir_ibgda_allreduce_typed_labelled (W nelems : nat)
+    (dt : ckir_dtype) (rop : ckir_reduce_op) (fp16_max : Z)
+    (blocks threads : nat) : mgpu_compile_label * string * string :=
+  let K := ckir_ibgda_allreduce_typed W nelems dt rop fp16_max blocks threads in
+  if ckir_ok K && negb (ckir_is_raw_bytes dt) then
+    let entry := "@kcert_ibgda_allreduce_" ++ ckir_dtype_tag dt ++ "_" ++ ckir_rop_tag rop in
+    let header :=
+      "gpu.func " ++ entry ++ "(" ++
+      "%sym_stg: !llvm.ptr, %sym_sig: !llvm.ptr, %local_src: !llvm.ptr, %local_dst: !llvm.ptr, " ++
+      "%nelems: i64, %rank: i32, %world_size: i32, %epoch: i64) kernel" in
+    let stmts := ckir_ibgda_allreduce_typed_stmts W nelems dt rop in
+    (MgpuProtocolCertified,
+     kmgpu_wrap_ibgda_module header (render_ibgda_mlir_stmts stmts),
+     ckir_sync_manifest_to_json (extract_ibgda_sync_manifest stmts))
+  else
+    (MgpuRejected, "", "[]").
+
+(** *** 6.4 IBGDA Certification Theorems (Protocol Soundness + [P_M4] Ordering) *)
+
+Theorem ckir_ibgda_allgather_bytes_labelled_certified :
+  forall W nbytes blocks threads mlir mjson,
+    ckir_ibgda_allgather_bytes_labelled W nbytes blocks threads =
+      (MgpuProtocolCertified, mlir, mjson) ->
+    let K := ckir_ibgda_allgather_bytes W nbytes blocks threads in
+    protocol_semantic_ok (project_emitted_to_cprog (ckir_to_emitted_program K)) /\
+    ckir_ibgda_p_m4_ok K = true.
+Proof.
+  intros W nbytes blocks threads mlir mjson H K.
+  unfold ckir_ibgda_allgather_bytes_labelled in H.
+  destruct (ckir_ok (ckir_ibgda_allgather_bytes W nbytes blocks threads)) eqn:Hok;
+    cbn in H; [| discriminate].
+  split.
+  - exact (proj1 (ckir_ok_implies_certified_drf_ra K Hok)).
+  - exact (ckir_ok_implies_ibgda_p_m4_ok K Hok).
+Qed.
+
+Theorem ckir_ibgda_alltoall_bytes_labelled_certified :
+  forall W nbytes blocks threads mlir mjson,
+    ckir_ibgda_alltoall_bytes_labelled W nbytes blocks threads =
+      (MgpuProtocolCertified, mlir, mjson) ->
+    let K := ckir_ibgda_alltoall_bytes W nbytes blocks threads in
+    protocol_semantic_ok (project_emitted_to_cprog (ckir_to_emitted_program K)) /\
+    ckir_ibgda_p_m4_ok K = true.
+Proof.
+  intros W nbytes blocks threads mlir mjson H K.
+  unfold ckir_ibgda_alltoall_bytes_labelled in H.
+  destruct (ckir_ok (ckir_ibgda_alltoall_bytes W nbytes blocks threads)) eqn:Hok;
+    cbn in H; [| discriminate].
+  split.
+  - exact (proj1 (ckir_ok_implies_certified_drf_ra K Hok)).
+  - exact (ckir_ok_implies_ibgda_p_m4_ok K Hok).
+Qed.
+
+Theorem ckir_ibgda_allreduce_typed_labelled_certified :
+  forall W nelems dt rop fp16_max blocks threads mlir mjson,
+    ckir_ibgda_allreduce_typed_labelled W nelems dt rop fp16_max blocks threads =
+      (MgpuProtocolCertified, mlir, mjson) ->
+    let K := ckir_ibgda_allreduce_typed W nelems dt rop fp16_max blocks threads in
+    protocol_semantic_ok (project_emitted_to_cprog (ckir_to_emitted_program K)) /\
+    ckir_ibgda_p_m4_ok K = true.
+Proof.
+  intros W nelems dt rop fp16_max blocks threads mlir mjson H K.
+  unfold ckir_ibgda_allreduce_typed_labelled in H.
+  destruct (ckir_ok (ckir_ibgda_allreduce_typed W nelems dt rop fp16_max blocks threads)) eqn:Hok;
+    cbn in H; [| discriminate].
+  split.
+  - exact (proj1 (ckir_ok_implies_certified_drf_ra K Hok)).
+  - exact (ckir_ok_implies_ibgda_p_m4_ok K Hok).
 Qed.

@@ -20,7 +20,8 @@ From Kcert.Spec.ir Require Import ShardedPipelineProgram.
 From Kcert.Analyses.collective Require Import
   MultiGpuProtocolChecker
   CollectiveKernelIR
-  ShardedFusionPass.
+  ShardedFusionPass
+  HostStreamBankReuse.
 From Kcert.Emit Require Import
   MultiGpuKernelEmitter
   MultiGpuFusedKernels
@@ -33,6 +34,7 @@ Set Extraction Output Directory ".".
 Extraction "outputs/multigpu/kcert_multigpu_core.ml"
   mgpu_protocol_ok
   ckir_ok
+  ckir_ibgda_p_m4_ok
   sharded_pipeline_ok
   gemm_allreduce_rmsnorm_sharded_pipeline
   fuse_sharded_stages
@@ -48,6 +50,13 @@ Extraction "outputs/multigpu/kcert_multigpu_core.ml"
   ckir_allreduce_typed_labelled
   ckir_reducescatter_typed_labelled
   ckir_reduce_typed_labelled
+  ckir_ibgda_allgather_bytes_labelled
+  ckir_ibgda_allreduce_typed_labelled
+  ckir_ibgda_alltoall_bytes_labelled
+  ckir_neg_ibgda_missing_quiet
+  ckir_neg_ibgda_generic_fence_not_quiet
+  host_stream_plan_ok
+  mk_host_launch_desc
   twoshot_allreduce_labelled_text
   twoshot_allreduce_sync_manifest_json
   tp_gemm_reducescatter_labelled_text

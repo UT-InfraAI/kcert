@@ -192,6 +192,9 @@ let usage_text =
   ^ "  multigpu_core compile allreduce_typed <W> <N> <blocks> <threads> <dtype> <reduce_op> <fp16_max_abs>\n"
   ^ "  multigpu_core compile reducescatter_typed <W> <N> <blocks> <threads> <dtype> <reduce_op> <fp16_max_abs>\n"
   ^ "  multigpu_core compile reduce_typed <W> <N> <root> <blocks> <threads> <dtype> <reduce_op> <fp16_max_abs>\n"
+  ^ "  multigpu_core emit-ibgda-allgather-bytes --world-size <W> --bytes <N> [--blocks <B> --threads <T>]\n"
+  ^ "  multigpu_core emit-ibgda-allreduce --world-size <W> --elems <N> --dtype <DT> --op <OP> [--fp16-max <M> --blocks <B> --threads <T>]\n"
+  ^ "  multigpu_core emit-ibgda-alltoall-bytes --world-size <W> --bytes <N> [--blocks <B> --threads <T>]\n"
   ^ "  multigpu_core compile-ir  (reads JSON CKIR spec from stdin)\n"
   ^ "  multigpu_core compile-pipeline  (reads JSON ShardedPipelineProgram from stdin)\n"
   ^ "  multigpu_core check-negatives\n"
@@ -1363,6 +1366,143 @@ let run_compile_pipeline () =
   in
   Printf.printf "%s\n" (render_json resp)
 
+let ckir_dtype_tag_str (dt : K.ckir_dtype) : string =
+  match dt with
+  | K.CkRawBytes -> "bytes"
+  | K.CkF32 -> "f32"
+  | K.CkBF16 -> "bf16"
+  | K.CkF16 -> "f16"
+  | K.CkI32 -> "i32"
+  | K.CkI64 -> "i64"
+
+let ckir_rop_tag_str (rop : K.ckir_reduce_op) : string =
+  match rop with
+  | K.CkSum -> "sum"
+  | K.CkMax -> "max"
+  | K.CkMin -> "min"
+
+let parse_flag_kv (args : string list) : (string * string) list =
+  let rec go acc = function
+    | [] -> List.rev acc
+    | flag :: value :: rest when String.length flag > 2 && String.sub flag 0 2 = "--" ->
+      go ((flag, value) :: acc) rest
+    | other :: _ ->
+      Printf.eprintf "Error: unexpected argument '%s'\n%s" other usage_text;
+      exit 2
+  in
+  go [] args
+
+let require_flag (kvs : (string * string) list) (name : string) : string =
+  match List.assoc_opt name kvs with
+  | Some v -> v
+  | None ->
+    Printf.eprintf "Error: missing required flag %s\n%s" name usage_text;
+    exit 2
+
+let opt_flag (kvs : (string * string) list) (name : string) (def : string) : string =
+  match List.assoc_opt name kvs with
+  | Some v -> v
+  | None -> def
+
+let ibgda_abi =
+  [ "pointer"; "pointer"; "pointer"; "pointer"; "i64"; "i32"; "i32"; "i64" ]
+
+let run_emit_ibgda_allgather_bytes (args : string list) =
+  let kvs = parse_flag_kv args in
+  let w = parse_nonneg "world-size" (require_flag kvs "--world-size") in
+  let nbytes = parse_nonneg "bytes" (require_flag kvs "--bytes") in
+  let blocks = parse_nonneg "blocks" (opt_flag kvs "--blocks" "1") in
+  let threads = parse_nonneg "threads" (opt_flag kvs "--threads" "256") in
+  let arch = opt_flag kvs "--arch" "sm_80" in
+  let profile = if arch = "sm_90" || arch = "sm_90a" then "h100@v0" else "a100@v0" in
+  let t0 = Unix.gettimeofday () in
+  let (label, mlir_coq), manifest_coq =
+    K.ckir_ibgda_allgather_bytes_labelled w nbytes blocks threads
+  in
+  let t1 = Unix.gettimeofday () in
+  emit_compile_json_for_target
+    ~target_arch:arch
+    ~target_profile:profile
+    ~entry_point:"kcert_ibgda_allgather_bytes"
+    ~argument_abi:ibgda_abi
+    ~grid_dim:[ blocks; 1; 1 ]
+    ~block_dim:[ threads; 1; 1 ]
+    ~cooperative:false
+    ~requires_coresidency:false
+    ~dynamic_smem_bytes:0
+    ~max_ep_per_launch:1
+    ~num_channels:w
+    ~elapsed_ms:((t1 -. t0) *. 1000.0)
+    ~label
+    ~mlir_coq
+    ~manifest_json:(native_string manifest_coq)
+
+let run_emit_ibgda_alltoall_bytes (args : string list) =
+  let kvs = parse_flag_kv args in
+  let w = parse_nonneg "world-size" (require_flag kvs "--world-size") in
+  let nbytes = parse_nonneg "bytes" (require_flag kvs "--bytes") in
+  let blocks = parse_nonneg "blocks" (opt_flag kvs "--blocks" "1") in
+  let threads = parse_nonneg "threads" (opt_flag kvs "--threads" "256") in
+  let arch = opt_flag kvs "--arch" "sm_80" in
+  let profile = if arch = "sm_90" || arch = "sm_90a" then "h100@v0" else "a100@v0" in
+  let t0 = Unix.gettimeofday () in
+  let (label, mlir_coq), manifest_coq =
+    K.ckir_ibgda_alltoall_bytes_labelled w nbytes blocks threads
+  in
+  let t1 = Unix.gettimeofday () in
+  emit_compile_json_for_target
+    ~target_arch:arch
+    ~target_profile:profile
+    ~entry_point:"kcert_ibgda_alltoall_bytes"
+    ~argument_abi:ibgda_abi
+    ~grid_dim:[ blocks; 1; 1 ]
+    ~block_dim:[ threads; 1; 1 ]
+    ~cooperative:false
+    ~requires_coresidency:false
+    ~dynamic_smem_bytes:0
+    ~max_ep_per_launch:1
+    ~num_channels:w
+    ~elapsed_ms:((t1 -. t0) *. 1000.0)
+    ~label
+    ~mlir_coq
+    ~manifest_json:(native_string manifest_coq)
+
+let run_emit_ibgda_allreduce (args : string list) =
+  let kvs = parse_flag_kv args in
+  let w = parse_nonneg "world-size" (require_flag kvs "--world-size") in
+  let nelems = parse_nonneg "elems" (require_flag kvs "--elems") in
+  let dt = parse_ckir_dtype (require_flag kvs "--dtype") in
+  let rop = parse_ckir_reduce_op (require_flag kvs "--op") in
+  let fp16_max = parse_int "fp16-max" (opt_flag kvs "--fp16-max" "32768") in
+  let blocks = parse_nonneg "blocks" (opt_flag kvs "--blocks" "1") in
+  let threads = parse_nonneg "threads" (opt_flag kvs "--threads" "256") in
+  let arch = opt_flag kvs "--arch" "sm_80" in
+  let profile = if arch = "sm_90" || arch = "sm_90a" then "h100@v0" else "a100@v0" in
+  let entry =
+    "kcert_ibgda_allreduce_" ^ ckir_dtype_tag_str dt ^ "_" ^ ckir_rop_tag_str rop
+  in
+  let t0 = Unix.gettimeofday () in
+  let (label, mlir_coq), manifest_coq =
+    K.ckir_ibgda_allreduce_typed_labelled w nelems dt rop (z_of_int fp16_max) blocks threads
+  in
+  let t1 = Unix.gettimeofday () in
+  emit_compile_json_for_target
+    ~target_arch:arch
+    ~target_profile:profile
+    ~entry_point:entry
+    ~argument_abi:ibgda_abi
+    ~grid_dim:[ blocks; 1; 1 ]
+    ~block_dim:[ threads; 1; 1 ]
+    ~cooperative:false
+    ~requires_coresidency:false
+    ~dynamic_smem_bytes:0
+    ~max_ep_per_launch:1
+    ~num_channels:w
+    ~elapsed_ms:((t1 -. t0) *. 1000.0)
+    ~label
+    ~mlir_coq
+    ~manifest_json:(native_string manifest_coq)
+
 let run_check_negatives () =
   let default_rank _ _ ep = if ep > 0 then ep - 1 else 0 in
   let negatives =
@@ -1379,6 +1519,35 @@ let run_check_negatives () =
       ("bad_push_waw_race_proto", K.bad_push_waw_race_proto);
       ("bad_w3_mixed_push_pull_proto", K.bad_w3_mixed_push_pull_proto) ]
   in
+  let ckir_negatives =
+    [ ("ckir_neg_ibgda_missing_quiet", K.ckir_neg_ibgda_missing_quiet);
+      ("ckir_neg_ibgda_generic_fence_not_quiet", K.ckir_neg_ibgda_generic_fence_not_quiet) ]
+  in
+  let mk_hld bank ep syncs stream cov ev co =
+    { K.hld_bank = bank;
+      K.hld_epoch_base = ep;
+      K.hld_num_syncs = syncs;
+      K.hld_stream = stream;
+      K.hld_covers_all_ranks = cov;
+      K.hld_stream_event_from_prev = ev;
+      K.hld_has_copyout = co }
+  in
+  let stream_negatives =
+    [ ("host_stream_neg_single_bank", 1,
+       [ mk_hld 0 0 1 0 true false true;
+         mk_hld 0 1 1 0 true false true ]);
+      ("host_stream_neg_unbridged_stream_switch", 2,
+       [ mk_hld 0 0 1 0 true false true;
+         mk_hld 1 1 1 1 true false true;
+         mk_hld 0 2 1 1 true false true ]);
+      ("host_stream_neg_missing_barrier", 2,
+       [ mk_hld 0 0 1 0 true false true;
+         mk_hld 1 1 0 0 true false true;
+         mk_hld 0 1 1 0 true false true ]);
+      ("host_stream_neg_epoch_reuse", 2,
+       [ mk_hld 0 0 2 0 true false true;
+         mk_hld 1 1 1 0 true false true ]) ]
+  in
   let items =
     List.map
       (fun (name, proto) ->
@@ -1390,6 +1559,26 @@ let run_check_negatives () =
            "  {\"name\": %s, \"rejected\": %b, \"elapsed_ms\": %.6f}"
            (json_escape name) (not accepted) elapsed_ms)
       negatives
+    @ List.map
+        (fun (name, prog) ->
+           let t0 = Unix.gettimeofday () in
+           let accepted = K.ckir_ok prog in
+           let t1 = Unix.gettimeofday () in
+           let elapsed_ms = (t1 -. t0) *. 1000.0 in
+           Printf.sprintf
+             "  {\"name\": %s, \"rejected\": %b, \"elapsed_ms\": %.6f}"
+             (json_escape name) (not accepted) elapsed_ms)
+        ckir_negatives
+    @ List.map
+        (fun (name, nbanks, plan) ->
+           let t0 = Unix.gettimeofday () in
+           let accepted = K.host_stream_plan_ok nbanks plan in
+           let t1 = Unix.gettimeofday () in
+           let elapsed_ms = (t1 -. t0) *. 1000.0 in
+           Printf.sprintf
+             "  {\"name\": %s, \"rejected\": %b, \"elapsed_ms\": %.6f}"
+             (json_escape name) (not accepted) elapsed_ms)
+        stream_negatives
   in
   Printf.printf "[\n%s\n]\n" (String.concat ",\n" items)
 
@@ -1407,6 +1596,9 @@ let () =
   | [ _; "--help" ] | [ _; "-h" ] ->
     Printf.printf "%s" usage_text
   | _ :: "compile" :: rest -> run_compile rest
+  | _ :: "emit-ibgda-allgather-bytes" :: rest -> run_emit_ibgda_allgather_bytes rest
+  | _ :: "emit-ibgda-allreduce" :: rest -> run_emit_ibgda_allreduce rest
+  | _ :: "emit-ibgda-alltoall-bytes" :: rest -> run_emit_ibgda_alltoall_bytes rest
   | [ _; "compile-ir" ] -> run_compile_ir ()
   | [ _; "compile-pipeline" ] -> run_compile_pipeline ()
   | [ _; "check-negatives" ] -> run_check_negatives ()

@@ -943,3 +943,232 @@ def test_extra_stack_budget_and_manifest_schema_guards(
     # Unsupported manifest kind fails closed
     with pytest.raises(ValueError, match="unsupported sync manifest kind"):
         flatten_sync_manifest([{"kind": "unknown_sync_op"}])
+
+
+# ---------------------------------------------------------------------------
+# 5. P_M4 (IBGDA ProxyRdma ordering & receiver L1-coherency) tests
+# ---------------------------------------------------------------------------
+
+IBGDA_RING_MANIFEST: list[dict[str, Any]] = [
+    {"kind": "gpu_settle_cta"},
+    {"kind": "ibgda_put_nbi"},
+    {"kind": "gpu_settle_cta"},
+    {
+        "kind": "branch",
+        "then": [
+            {"kind": "ibgda_quiet"},
+            {"kind": "ibgda_signal"},
+            {"kind": "ibgda_sys_acquire"},
+        ],
+        "else": [],
+    },
+    {"kind": "gpu_settle_cta"},
+]
+
+VALID_IBGDA_PTX = """
+.version 8.0
+.target sm_90a
+.address_size 64
+
+.extern .func kcert_ibgda_putmem_nbi_block (
+    .param .b64 p0, .param .b64 p1, .param .b64 p2, .param .b32 p3
+);
+.extern .func kcert_ibgda_quiet ();
+.extern .func kcert_ibgda_signal_op (
+    .param .b64 p0, .param .b64 p1, .param .b32 p2, .param .b32 p3
+);
+
+.visible .entry ibgda_allreduce_kernel() {
+    .reg .pred %p<4>;
+    .reg .b32 %r<4>;
+    .reg .b64 %rd<6>;
+
+    bar.sync 0;
+    {
+        .param .b64 param0;
+        .param .b64 param1;
+        .param .b64 param2;
+        .param .b32 param3;
+        call.uni
+        kcert_ibgda_putmem_nbi_block,
+        (
+        param0,
+        param1,
+        param2,
+        param3
+        );
+    }
+    bar.sync 0;
+    @!%p0 bra L_AFTER_SYNC;
+    {
+        call.uni kcert_ibgda_quiet, ();
+    }
+    {
+        .param .b64 sp0;
+        .param .b64 sp1;
+        .param .b32 sp2;
+        .param .b32 sp3;
+        call.uni kcert_ibgda_signal_op, (sp0, sp1, sp2, sp3);
+    }
+    {
+        .reg .pred %kp;
+        .reg .u64 %ksig;
+    KIBGDA_WAIT:
+        ld.acquire.sys.global.u64 %ksig, [%rd1];
+        setp.lt.u64 %kp, %ksig, %rd2;
+        @%kp bra KIBGDA_WAIT;
+    }
+L_AFTER_SYNC:
+    bar.sync 0;
+    ret;
+}
+"""
+
+VALID_IBGDA_SASS = """
+        /*0010*/                   BAR.SYNC 0x0 ;
+        /*0020*/                   CALL.ABS.NOINC `kcert_ibgda_putmem_nbi_block` ;
+        /*0030*/                   CALL.ABS.NOINC `kcert_ibgda_quiet` ;
+        /*0040*/                   CALL.ABS.NOINC `kcert_ibgda_signal_op` ;
+        /*0050*/                   LDG.E.64.STRONG.SYS R2, [R4.64] ;
+        /*0060*/                   BAR.SYNC 0x0 ;
+        /*0070*/                   EXIT ;
+"""
+
+
+def test_p_m4_ibgda_positive_valid_ptx_and_sass() -> None:
+    """Positive P_M4 control: putmem_nbi_block -> quiet -> signal_op + ld.acquire.sys.global.u64
+    passes both PTX CFG verification and SASS LDG.E.STRONG.SYS validation."""
+    report = assert_emitted_sync_valid(
+        IBGDA_RING_MANIFEST,
+        VALID_IBGDA_PTX,
+        entry_point="ibgda_allreduce_kernel",
+        sass_text=VALID_IBGDA_SASS,
+    )
+    assert report.ok is True
+    assert report.violations == []
+    assert report.ptx_counts["ibgda_put_nbi"] == 1
+    assert report.ptx_counts["ibgda_quiet"] == 1
+    assert report.ptx_counts["ibgda_signal"] == 1
+    assert report.ptx_counts["ibgda_sys_acquire"] == 1
+    assert report.sass_counts is not None
+    assert report.sass_counts["LDG.E.STRONG.SYS"] == 1
+    assert report.sass_counts["SYS_SCOPE_TOTAL"] >= 1
+
+    # Direct NVSHMEM symbol names (nvshmemx_putmem_nbi_block / nvshmem_quiet / nvshmemx_signal_op)
+    # are also recognized.
+    nvshmem_ptx = (
+        VALID_IBGDA_PTX.replace("kcert_ibgda_putmem_nbi_block", "nvshmemx_putmem_nbi_block")
+        .replace("kcert_ibgda_quiet", "nvshmem_quiet")
+        .replace("kcert_ibgda_signal_op", "nvshmemx_signal_op")
+    )
+    rep_nv = assert_emitted_sync_valid(IBGDA_RING_MANIFEST, nvshmem_ptx)
+    assert rep_nv.ok is True
+    assert rep_nv.ptx_counts["ibgda_put_nbi"] == 1
+    assert rep_nv.ptx_counts["ibgda_quiet"] == 1
+    assert rep_nv.ptx_counts["ibgda_signal"] == 1
+
+
+def test_p_m4_neg1_missing_ibgda_quiet_rejected() -> None:
+    """P_M4 Negative 1: omitting kcert_ibgda_quiet between putmem_nbi_block and signal_op
+    is rejected by both count accounting and universal ProxyRdma CFG dataflow."""
+    bad_ptx = VALID_IBGDA_PTX.replace("call.uni kcert_ibgda_quiet, ();", "// dropped quiet")
+    report = verify_emitted_sync(IBGDA_RING_MANIFEST, bad_ptx)
+    assert report.ok is False
+    assert any("P_M4 violation" in v and "IBGDA_SIGNAL reachable" in v for v in report.violations)
+    assert any("IBGDA_QUIET" in v for v in report.violations)
+    with pytest.raises(SyncTranslationValidationError):
+        assert_emitted_sync_valid(IBGDA_RING_MANIFEST, bad_ptx)
+
+    # Even if a weakened manifest omits ibgda_quiet, universal P_M4 CFG dataflow STILL rejects!
+    weak_manifest = [
+        {"kind": "gpu_settle_cta"},
+        {"kind": "ibgda_put_nbi"},
+        {"kind": "gpu_settle_cta"},
+        {"kind": "ibgda_signal"},
+        {"kind": "ibgda_sys_acquire"},
+        {"kind": "gpu_settle_cta"},
+    ]
+    weak_report = verify_emitted_sync(weak_manifest, bad_ptx)
+    assert weak_report.ok is False
+    assert any("P_M4 violation" in v for v in weak_report.violations)
+
+
+@pytest.mark.parametrize(
+    "replacement_insn",
+    [
+        "fence.sc.sys;",
+        "membar.sys;",
+        "bar.sync 0;",
+        "fence.proxy.async.global;",
+    ],
+)
+def test_p_m4_neg2_generic_or_async_fence_does_not_clear_rdma_dirty(
+    replacement_insn: str,
+) -> None:
+    """P_M4 Negative 2: replacing kcert_ibgda_quiet with fence.sc.sys / membar.sys /
+    bar.sync 0 / fence.proxy.async.global is rejected (ProxyRdma != ProxyGeneric/ProxyTmaAsync)."""
+    bad_ptx = VALID_IBGDA_PTX.replace("call.uni kcert_ibgda_quiet, ();", replacement_insn)
+    weak_manifest = [
+        {"kind": "ibgda_put_nbi"},
+        {"kind": "ibgda_signal"},
+        {"kind": "ibgda_sys_acquire"},
+    ]
+    report = verify_emitted_sync(weak_manifest, bad_ptx)
+    assert report.ok is False
+    assert any("P_M4 violation: IBGDA_SIGNAL reachable after IBGDA_PUT_NBI" in v for v in report.violations)
+
+
+def test_p_m4_neg3_conditional_branch_bypassing_ibgda_quiet_rejected() -> None:
+    """P_M4 Negative 3: conditional branch bypassing kcert_ibgda_quiet before signal_op
+    is rejected by universal CFG dataflow even though static IBGDA_QUIET count == 1."""
+    bypass_ptx = """
+    .version 8.0
+    .target sm_90a
+    .visible .entry ibgda_bypass_quiet() {
+        .reg .pred %p0;
+        bar.sync 0;
+        call.uni kcert_ibgda_putmem_nbi_block, (p0, p1, p2, p3);
+        bar.sync 0;
+        @%p0 bra L_SKIP_QUIET;
+        call.uni kcert_ibgda_quiet, ();
+    L_SKIP_QUIET:
+        call.uni kcert_ibgda_signal_op, (sp0, sp1, sp2, sp3);
+        ld.acquire.sys.global.u64 %rd1, [%rd2];
+        bar.sync 0;
+        ret;
+    }
+    """
+    report = verify_emitted_sync(IBGDA_RING_MANIFEST, bypass_ptx)
+    assert report.ok is False
+    assert report.ptx_counts["ibgda_put_nbi"] == 1
+    assert report.ptx_counts["ibgda_quiet"] == 1
+    assert report.ptx_counts["ibgda_signal"] == 1
+    assert any("P_M4 violation: IBGDA_SIGNAL reachable after IBGDA_PUT_NBI" in v for v in report.violations)
+    with pytest.raises(SyncTranslationValidationError):
+        assert_emitted_sync_valid(IBGDA_RING_MANIFEST, bypass_ptx)
+
+
+def test_p_m4_neg4_volatile_load_instead_of_ld_acquire_sys_rejected() -> None:
+    """P_M4 Negative 4: replacing ld.acquire.sys.global.u64 with ld.volatile.global.u64
+    (NVSHMEM 2.11.0 missing L1-coherency bug) is rejected in PTX AND in SASS."""
+    bad_ptx = VALID_IBGDA_PTX.replace(
+        "ld.acquire.sys.global.u64 %ksig, [%rd1];",
+        "ld.volatile.global.u64 %ksig, [%rd1];",
+    )
+    report = verify_emitted_sync(IBGDA_RING_MANIFEST, bad_ptx)
+    assert report.ok is False
+    assert report.ptx_counts["ibgda_sys_acquire"] == 0
+    assert any("L1-coherency" in v or "ld.acquire.sys" in v for v in report.violations)
+    with pytest.raises(SyncTranslationValidationError):
+        assert_emitted_sync_valid(IBGDA_RING_MANIFEST, bad_ptx)
+
+    # Also verify SASS-level check catches LDG.E.64.STRONG.SYS downgraded to LDG.E.64
+    bad_sass = VALID_IBGDA_SASS.replace("LDG.E.64.STRONG.SYS", "LDG.E.64")
+    sass_report = verify_emitted_sync(
+        IBGDA_RING_MANIFEST,
+        VALID_IBGDA_PTX,
+        sass_text=bad_sass,
+    )
+    assert sass_report.ok is False
+    assert any("LDG.E.STRONG.SYS" in v for v in sass_report.violations)
+

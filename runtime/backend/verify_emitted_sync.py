@@ -39,11 +39,21 @@ Fail-closed invariants verified:
      that executes ``SYS_RELEASE`` before required ``SETTLE_CTA``/``SETTLE_GRID``
      or ``ASYNC_FENCE``, catches conditional ``bar.sync 0`` bypasses, and
      enforces ``fence.proxy.async`` after ``cp.async.bulk`` before ``SYS_RELEASE``.
+   - Universal ``P_M4`` (IBGDA ``ProxyRdma``) CFG dataflow checks tracking
+     ``rdma_dirty`` across all reachable paths: ``IBGDA_PUT_NBI`` sets
+     ``rdma_dirty = True``, ONLY unpredicated ``IBGDA_QUIET`` clears it
+     (``SETTLE_CTA``, ``SETTLE_GRID``, ``ASYNC_FENCE``, ``membar.sys``, and
+     ``fence.sc.sys`` do NOT clear ``rdma_dirty``), and any reachable
+     ``IBGDA_SIGNAL`` while ``rdma_dirty == True`` fails closed.
+   - Receiver L1-coherency check for ``ibgda_sys_acquire`` requiring PTX
+     ``ld.acquire.sys`` (rejecting plain ``ld.volatile`` loads) and SASS
+     ``LDG.E.STRONG.SYS`` / ``SYS_SCOPE_TOTAL``.
 5. Backend SASS & resource invariants (when ``sass_text`` / ``resources`` given):
    - ``MEMBAR.ALL.GPU == 0`` when the manifest contains no ``gpu_settle_grid``
    - ``FENCE.VIEW.ASYNC.G >= 1`` when the manifest contains ``async_fence``
    - ``FENCE.VIEW.ASYNC.S >= 1`` when the manifest contains ``async_fence_shared``
-   - ``SYS_SCOPE_TOTAL >= manifest_total_sys_ops``
+   - ``LDG.E.STRONG.SYS >= 1`` when the manifest contains ``ibgda_sys_acquire``
+   - ``SYS_SCOPE_TOTAL >= manifest_total_sys_ops + manifest_ibgda_sys_acquire``
    - ``stack_bytes <= max_stack_bytes`` when ``resources`` is provided
 """
 from __future__ import annotations
@@ -64,7 +74,33 @@ ATOMIC_MANIFEST_KIND_TO_TOKEN: dict[str, str] = {
     "sys_acquire": "SYS_ACQUIRE",
     "exit_release": "SYS_RELEASE",
     "exit_acquire": "SYS_ACQUIRE",
+    "ibgda_put_nbi": "IBGDA_PUT_NBI",
+    "ibgda_quiet": "IBGDA_QUIET",
+    "ibgda_signal": "IBGDA_SIGNAL",
+    "ibgda_sys_acquire": "IBGDA_SYS_ACQUIRE",
 }
+
+_IBGDA_PUT_NBI_CALLEES: frozenset[str] = frozenset(
+    {
+        "kcert_ibgda_putmem_nbi_block",
+        "nvshmemx_putmem_nbi_block",
+        "nvshmem_putmem_nbi",
+    }
+)
+_IBGDA_QUIET_CALLEES: frozenset[str] = frozenset(
+    {
+        "kcert_ibgda_quiet",
+        "nvshmem_quiet",
+        "nvshmemx_quiet_block",
+    }
+)
+_IBGDA_SIGNAL_CALLEES: frozenset[str] = frozenset(
+    {
+        "kcert_ibgda_signal_op",
+        "nvshmemx_signal_op",
+    }
+)
+_CALL_IDENT_RE = re.compile(r"^([A-Za-z_.$][A-Za-z0-9_.$]*)")
 
 CONTAINER_MANIFEST_KINDS: frozenset[str] = frozenset({"loop", "branch"})
 SUPPORTED_MANIFEST_KINDS: frozenset[str] = (
@@ -146,6 +182,10 @@ def flatten_sync_manifest(
         "sys_acquire": 0,
         "exit_release": 0,
         "exit_acquire": 0,
+        "ibgda_put_nbi": 0,
+        "ibgda_quiet": 0,
+        "ibgda_signal": 0,
+        "ibgda_sys_acquire": 0,
         "loops": 0,
         "branches": 0,
     }
@@ -466,6 +506,48 @@ def _classify_cp_async_bulk(opcode: str) -> str | None:
     return None
 
 
+def _extract_ptx_call_callee(opcode: str, operands: str) -> str | None:
+    """Extract the target symbol name from a PTX ``call`` / ``call.uni`` statement."""
+    if opcode != "call" and not opcode.startswith("call."):
+        return None
+    cur = operands.strip()
+    if not cur:
+        return None
+    # Skip optional return-parameter list: `(ret0, ret1), callee, (arg0, ...)`
+    if cur.startswith("("):
+        depth = 0
+        end_idx = -1
+        for i, ch in enumerate(cur):
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+                if depth == 0:
+                    end_idx = i
+                    break
+        if end_idx < 0:
+            return None
+        cur = cur[end_idx + 1 :].lstrip()
+        if cur.startswith(","):
+            cur = cur[1:].lstrip()
+    match = _CALL_IDENT_RE.match(cur)
+    return match.group(1) if match else None
+
+
+def _classify_ibgda_call(opcode: str, operands: str) -> str | None:
+    """Classify a PTX ``call``/``call.uni`` targeting an IBGDA/NVSHMEM device symbol."""
+    callee = _extract_ptx_call_callee(opcode, operands)
+    if callee is None:
+        return None
+    if callee in _IBGDA_PUT_NBI_CALLEES:
+        return "IBGDA_PUT_NBI"
+    if callee in _IBGDA_QUIET_CALLEES:
+        return "IBGDA_QUIET"
+    if callee in _IBGDA_SIGNAL_CALLEES:
+        return "IBGDA_SIGNAL"
+    return None
+
+
 def _empty_ptx_counts() -> dict[str, int]:
     return {
         "sys_release": 0,
@@ -482,11 +564,17 @@ def _empty_ptx_counts() -> dict[str, int]:
         "cp_async_bulk_ops": 0,
         "cp_async_bulk_commit": 0,
         "cp_async_bulk_wait": 0,
+        "ibgda_put_nbi": 0,
+        "ibgda_quiet": 0,
+        "ibgda_signal": 0,
+        "ibgda_sys_acquire": 0,
     }
 
 
 def _parse_entry_body_sync_ops(
     stmts: list[_PtxStmt],
+    *,
+    prefer_ibgda_sys_acquire: bool = False,
 ) -> tuple[list[str], dict[str, int], list[str], list[str], list[str]]:
     """Parse sync operations from tokenized statements of a single ``.entry`` body."""
     tokens: list[str] = []
@@ -516,7 +604,20 @@ def _parse_entry_body_sync_ops(
                 pending_grid_barrier_atom = None
             continue
 
-        # 0. cp.async.bulk tracking (Hopper TMA async bulk copies)
+        # 0a. IBGDA / NVSHMEM device calls (P_M4 ProxyRdma ops)
+        ibgda_tok = _classify_ibgda_call(opcode, operands)
+        if ibgda_tok is not None:
+            if ibgda_tok == "IBGDA_PUT_NBI":
+                counts["ibgda_put_nbi"] += 1
+            elif ibgda_tok == "IBGDA_QUIET":
+                counts["ibgda_quiet"] += 1
+            elif ibgda_tok == "IBGDA_SIGNAL":
+                counts["ibgda_signal"] += 1
+            tokens.append(ibgda_tok)
+            pending_sys_fence = False
+            continue
+
+        # 0b. cp.async.bulk tracking (Hopper TMA async bulk copies)
         bulk_kind = _classify_cp_async_bulk(opcode)
         if bulk_kind is not None:
             if bulk_kind == "commit":
@@ -580,7 +681,8 @@ def _parse_entry_body_sync_ops(
 
         if base == "ld" and "sys" in mods and "acquire" in mods:
             counts["sys_acquire"] += 1
-            tokens.append("SYS_ACQUIRE")
+            counts["ibgda_sys_acquire"] += 1
+            tokens.append("IBGDA_SYS_ACQUIRE" if prefer_ibgda_sys_acquire else "SYS_ACQUIRE")
             pending_sys_fence = False
             continue
 
@@ -723,12 +825,14 @@ def _collapse_canonical_grid_barrier_scopes(stmts: list[_PtxStmt]) -> list[_PtxS
             base = parts[0]
             mods = set(parts[1:])
 
-            # Disallow function exits, cross-GPU sys ops, async fences, or bulk copies inside.
+            # Disallow function exits, cross-GPU sys ops, async fences, bulk copies, or IBGDA calls inside.
             if base in ("ret", "exit"):
                 return False
             if "sys" in mods or _is_async_fence_global(st.opcode) or _is_async_fence_shared(st.opcode):
                 return False
             if _classify_cp_async_bulk(st.opcode) is not None:
+                return False
+            if _classify_ibgda_call(st.opcode, st.operands) is not None:
                 return False
 
             if _is_bar_sync_0(st.opcode, st.operands):
@@ -822,6 +926,8 @@ def _resolve_scoped_label(
 
 def _build_ptx_sync_cfg_from_stmts(
     raw_stmts: list[_PtxStmt],
+    *,
+    prefer_ibgda_sys_acquire: bool = False,
 ) -> tuple[list[list[str]], list[list[int]], list[list[str]]]:
     """Build a scoped basic-block CFG from tokenized statements of a single ``.entry``.
 
@@ -964,6 +1070,15 @@ def _build_ptx_sync_cfg_from_stmts(
                 pending_sys_fence = False
                 continue
 
+            ibgda_tok = _classify_ibgda_call(opcode, operands)
+            if ibgda_tok is not None:
+                toks.append(ibgda_tok)
+                # Predicated IBGDA_QUIET does NOT unconditionally clear rdma_dirty on all paths.
+                if ibgda_tok != "IBGDA_QUIET" or not st.is_predicated:
+                    evts.append(ibgda_tok)
+                pending_sys_fence = False
+                continue
+
             if _classify_cp_async_bulk(opcode) is not None:
                 evts.append("CP_ASYNC_BULK")
                 pending_sys_fence = False
@@ -1000,7 +1115,7 @@ def _build_ptx_sync_cfg_from_stmts(
                     evts.append("SYS_ACQUIRE")
                 pending_sys_fence = False
             elif base == "ld" and "sys" in mods and "acquire" in mods:
-                toks.append("SYS_ACQUIRE")
+                toks.append("IBGDA_SYS_ACQUIRE" if prefer_ibgda_sys_acquire else "SYS_ACQUIRE")
                 evts.append("SYS_ACQUIRE")
                 pending_sys_fence = False
             elif _is_bar_sync_0(opcode, operands):
@@ -1106,6 +1221,7 @@ def _cfg_matches_sequence(
     expected: list[str],
     *,
     max_steps: int = 200_000,
+    allow_sys_acquire_as_ibgda: bool = False,
 ) -> bool:
     """Exact path-safe simple-path CFG matcher.
 
@@ -1152,7 +1268,14 @@ def _cfg_matches_sequence(
             return False
 
         for tok in comp_tokens[bidx]:
-            if eidx < n_exp and tok == expected[eidx]:
+            if eidx < n_exp and (
+                tok == expected[eidx]
+                or (
+                    allow_sys_acquire_as_ibgda
+                    and expected[eidx] == "IBGDA_SYS_ACQUIRE"
+                    and tok == "SYS_ACQUIRE"
+                )
+            ):
                 eidx += 1
         if eidx >= n_exp:
             return True
@@ -1357,13 +1480,15 @@ def _check_reachable_release_without_token(
     *,
     required_tokens: frozenset[str],
     trigger_tokens: frozenset[str] | None = None,
+    target_tokens: frozenset[str] = frozenset({"SYS_RELEASE"}),
     seed_entry: bool = True,
 ) -> bool:
     """Fixed-point forward dataflow over the PTX CFG.
 
     Returns True iff there exists a reachable path from either entry ``0`` (when
-    ``seed_entry=True``) or any occurrence of ``trigger_tokens`` to a
-    ``SYS_RELEASE`` without passing through any token in ``required_tokens``.
+    ``seed_entry=True``) or any occurrence of ``trigger_tokens`` to any token in
+    ``target_tokens`` (default ``SYS_RELEASE``) without passing through any
+    token in ``required_tokens``.
     """
     n = len(block_events)
     if n == 0:
@@ -1402,7 +1527,7 @@ def _check_reachable_release_without_token(
 
         tainted = tainted_in[b]
         for ev in block_events[b]:
-            if ev == "SYS_RELEASE" and tainted:
+            if ev in target_tokens and tainted:
                 return True
             if ev in required_tokens:
                 tainted = False
@@ -1516,6 +1641,30 @@ def _check_ptx_cfg_safety(
                     "fence.proxy.async (manifest sync order violated)"
                 )
 
+    # Universal P_M4 (ProxyRdma ordering) CFG dataflow check:
+    # IBGDA_PUT_NBI sets rdma_dirty=True; ONLY unpredicated IBGDA_QUIET clears
+    # rdma_dirty=False. SETTLE_CTA, SETTLE_GRID, ASYNC_FENCE, membar.sys, and
+    # fence.sc.sys do NOT clear rdma_dirty (enforcing ProxyRdma != ProxyGeneric
+    # and ProxyRdma != ProxyTmaAsync).
+    if (
+        ptx_counts["ibgda_put_nbi"] > 0
+        or manifest_counts["ibgda_put_nbi"] > 0
+        or ptx_counts["ibgda_signal"] > 0
+        or manifest_counts["ibgda_signal"] > 0
+    ):
+        if _check_reachable_release_without_token(
+            block_events,
+            block_edges,
+            required_tokens=frozenset({"IBGDA_QUIET"}),
+            trigger_tokens=frozenset({"IBGDA_PUT_NBI"}),
+            target_tokens=frozenset({"IBGDA_SIGNAL"}),
+            seed_entry=False,
+        ):
+            violations.append(
+                "P_M4 violation: IBGDA_SIGNAL reachable after IBGDA_PUT_NBI "
+                "without intervening IBGDA_QUIET"
+            )
+
     return violations
 
 
@@ -1551,6 +1700,15 @@ def verify_emitted_sync(
             manifest_sync_sequence=manifest_seq,
         )
 
+    prefer_ibgda_sys_acquire = (
+        manifest_counts["ibgda_sys_acquire"] > 0
+        and manifest_counts["total_sys_acquires"] == 0
+    )
+    allow_sys_acquire_as_ibgda = (
+        manifest_counts["ibgda_sys_acquire"] > 0
+        and manifest_counts["total_sys_acquires"] > 0
+    )
+
     stmts = _tokenize_ptx_entry_body(entry_body)
     (
         ptx_seq,
@@ -1558,7 +1716,10 @@ def verify_emitted_sync(
         all_gpu_sync_stmts,
         rogue_non_grid_gpu_stmts,
         rogue_cta_sync_stmts,
-    ) = _parse_entry_body_sync_ops(stmts)
+    ) = _parse_entry_body_sync_ops(
+        stmts,
+        prefer_ibgda_sys_acquire=prefer_ibgda_sys_acquire,
+    )
 
     violations: list[str] = []
 
@@ -1572,6 +1733,49 @@ def verify_emitted_sync(
         violations.append(
             f"PTX .sys acquires ({ptx_counts['sys_acquire']}) < manifest "
             f"sys_acquire + exit_acquire ({manifest_counts['total_sys_acquires']})"
+        )
+    if (
+        manifest_counts["ibgda_put_nbi"] > 0
+        and ptx_counts["ibgda_put_nbi"] < manifest_counts["ibgda_put_nbi"]
+    ):
+        violations.append(
+            f"PTX IBGDA_PUT_NBI ({ptx_counts['ibgda_put_nbi']}) < manifest "
+            f"ibgda_put_nbi ({manifest_counts['ibgda_put_nbi']})"
+        )
+    if (
+        manifest_counts["ibgda_quiet"] > 0
+        and ptx_counts["ibgda_quiet"] < manifest_counts["ibgda_quiet"]
+    ):
+        violations.append(
+            f"PTX IBGDA_QUIET ({ptx_counts['ibgda_quiet']}) < manifest "
+            f"ibgda_quiet ({manifest_counts['ibgda_quiet']})"
+        )
+    if (
+        manifest_counts["ibgda_signal"] > 0
+        and ptx_counts["ibgda_signal"] < manifest_counts["ibgda_signal"]
+    ):
+        violations.append(
+            f"PTX IBGDA_SIGNAL ({ptx_counts['ibgda_signal']}) < manifest "
+            f"ibgda_signal ({manifest_counts['ibgda_signal']})"
+        )
+    if (
+        manifest_counts["ibgda_sys_acquire"] > 0
+        and ptx_counts["ibgda_sys_acquire"] < manifest_counts["ibgda_sys_acquire"]
+    ):
+        violations.append(
+            f"P_M4 receiver L1-coherency violation: PTX ld.acquire.sys "
+            f"({ptx_counts['ibgda_sys_acquire']}) < manifest ibgda_sys_acquire "
+            f"({manifest_counts['ibgda_sys_acquire']})"
+        )
+    if (
+        allow_sys_acquire_as_ibgda
+        and ptx_counts["sys_acquire"]
+        < manifest_counts["total_sys_acquires"] + manifest_counts["ibgda_sys_acquire"]
+    ):
+        violations.append(
+            f"PTX .sys acquires ({ptx_counts['sys_acquire']}) < manifest "
+            f"sys_acquire + exit_acquire + ibgda_sys_acquire "
+            f"({manifest_counts['total_sys_acquires'] + manifest_counts['ibgda_sys_acquire']})"
         )
     if manifest_counts["async_fence"] > 0 and ptx_counts["async_fence"] < manifest_counts["async_fence"]:
         violations.append(
@@ -1624,21 +1828,35 @@ def verify_emitted_sync(
         )
 
     # 3. Scoped PTX CFG sync-order verification (NEVER bypassed by linear textual order)
-    block_tokens, block_edges, block_events = _build_ptx_sync_cfg_from_stmts(stmts)
+    block_tokens, block_edges, block_events = _build_ptx_sync_cfg_from_stmts(
+        stmts,
+        prefer_ibgda_sys_acquire=prefer_ibgda_sys_acquire,
+    )
     cfg_paths = _extract_manifest_cfg_paths(sync_manifest, collapse_identical_sibling_branches=False)
     collapsed_cfg_paths = _extract_manifest_cfg_paths(
         sync_manifest, collapse_identical_sibling_branches=True
     )
 
     cfg_order_ok = all(
-        _cfg_matches_sequence(block_tokens, block_edges, cfg_seq) for cfg_seq in cfg_paths
+        _cfg_matches_sequence(
+            block_tokens,
+            block_edges,
+            cfg_seq,
+            allow_sys_acquire_as_ibgda=allow_sys_acquire_as_ibgda,
+        )
+        for cfg_seq in cfg_paths
     )
     if not cfg_order_ok and collapsed_cfg_paths != cfg_paths:
         # Handle LLVM folding mutually-exclusive identical peer-dispatch branches
         # (e.g. `if (owner == 0) T; if (owner == 1) T;` folded into `if/else`)
         # while static counts still verify all copies and universal dataflow checks all arms.
         cfg_order_ok = all(
-            _cfg_matches_sequence(block_tokens, block_edges, cfg_seq)
+            _cfg_matches_sequence(
+                block_tokens,
+                block_edges,
+                cfg_seq,
+                allow_sys_acquire_as_ibgda=allow_sys_acquire_as_ibgda,
+            )
             for cfg_seq in collapsed_cfg_paths
         )
         if not cfg_order_ok:
@@ -1646,7 +1864,12 @@ def verify_emitted_sync(
 
     if not cfg_order_ok:
         for path_idx, cfg_seq in enumerate(cfg_paths):
-            if not _cfg_matches_sequence(block_tokens, block_edges, cfg_seq):
+            if not _cfg_matches_sequence(
+                block_tokens,
+                block_edges,
+                cfg_seq,
+                allow_sys_acquire_as_ibgda=allow_sys_acquire_as_ibgda,
+            ):
                 violations.append(
                     f"PTX CFG does not preserve manifest sync order "
                     f"(path {path_idx}, manifest_path={cfg_seq}, ptx={ptx_seq})"
@@ -1703,10 +1926,16 @@ def verify_emitted_sync(
                 f"SASS FENCE.VIEW.ASYNC.S ({sass_counts['FENCE.VIEW.ASYNC.S']}) < 1 "
                 f"while manifest requires async_fence_shared ({manifest_counts['async_fence_shared']})"
             )
-        if sass_counts["SYS_SCOPE_TOTAL"] < manifest_counts["total_sys_ops"]:
+        if manifest_counts["ibgda_sys_acquire"] > 0 and sass_counts["LDG.E.STRONG.SYS"] < 1:
+            violations.append(
+                f"SASS LDG.E.STRONG.SYS ({sass_counts['LDG.E.STRONG.SYS']}) < 1 "
+                f"while manifest requires ibgda_sys_acquire ({manifest_counts['ibgda_sys_acquire']})"
+            )
+        required_sass_sys_ops = manifest_counts["total_sys_ops"] + manifest_counts["ibgda_sys_acquire"]
+        if sass_counts["SYS_SCOPE_TOTAL"] < required_sass_sys_ops:
             violations.append(
                 f"SASS SYS_SCOPE_TOTAL ({sass_counts['SYS_SCOPE_TOTAL']}) < manifest "
-                f"total .sys ops ({manifest_counts['total_sys_ops']})"
+                f"total .sys ops ({required_sass_sys_ops})"
             )
 
     # 6. Stack budget check (when resources provided)

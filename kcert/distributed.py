@@ -38,6 +38,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import socket
 import subprocess
 import tempfile
 import threading
@@ -61,7 +62,16 @@ from runtime.launch.multigpu import (
     SIGNAL_ALIGNMENT,
     U32_MAX,
     MultiGpuLaunchContract,
+    MultiGpuPlanRejected,
     SignalEpochManager,
+)
+from runtime.launch.multigpu_ibgda import (
+    HostStreamBankReuseGuard,
+    IbgdaLoadedKernel,
+    IbgdaSymmetricAllocation,
+    MultiGpuIbgdaProcessContext,
+    is_ibgda_available,
+    load_or_compile_ibgda_cubin,
 )
 from runtime.launch.multigpu_ipc import (
     IpcLoadedKernel,
@@ -497,7 +507,30 @@ class _SymmetricStagingPool:
         self._local_scratch: dict[int, Any] = {}
         self._eq_a2a_meta_cache: dict[int, tuple[Any, Any, Any]] = {}
         self._bank_seq: int = 0
+        self._last_stream_ptr: int = -1
+        self._last_stream_obj: Any = None
+        self._stream_bridge_event: Any = None
+        self.stream_bridge_count: int = 0
         self._closed = False
+
+    def _bridge_stream_switch(self, cur_stream: Any, stream_ptr: int) -> None:
+        """Enforce ``HostStreamBankReuse`` GPU-side ``cudaEvent`` bridge on stream switches.
+
+        Steady-state same-stream callers check ``stream_ptr != pool._last_stream_ptr``
+        inline (a single integer compare, zero event overhead). When the stream changes,
+        this records an event on the previous stream and enqueues a non-blocking GPU-side
+        ``cur_stream.wait_event(ev)`` (zero CPU host sync).
+        """
+        if self._last_stream_ptr != -1 and self._last_stream_obj is not None:
+            ev = self._stream_bridge_event
+            if ev is None:
+                ev = torch.cuda.Event(enable_timing=False)
+                self._stream_bridge_event = ev
+            ev.record(self._last_stream_obj)
+            cur_stream.wait_event(ev)
+            self.stream_bridge_count += 1
+        self._last_stream_ptr = stream_ptr
+        self._last_stream_obj = cur_stream
 
     def _ensure_signal_pool(
         self, num_channels: int
@@ -693,6 +726,11 @@ class _SymmetricStagingPool:
 
     def get_local_scratch_u8(self, required_bytes: int) -> Any:
         """Return a reusable local PyTorch CUDA ``uint8`` scratch buffer."""
+        if self._last_stream_ptr != -1 and torch is not None and torch.cuda.is_available():
+            cur_stream = torch.cuda.current_stream(self.device_id)
+            cur_ptr = int(cur_stream.cuda_stream)
+            if cur_ptr != self._last_stream_ptr:
+                self._bridge_stream_switch(cur_stream, cur_ptr)
         bucket = _next_bucket_bytes(required_bytes, min_bucket=4096)
         buf = self._local_scratch.get(bucket)
         if buf is None:
@@ -704,6 +742,9 @@ class _SymmetricStagingPool:
         if self._closed:
             return
         self._closed = True
+        self._last_stream_ptr = -1
+        self._last_stream_obj = None
+        self._stream_bridge_event = None
         with _internal_dist_guard():
             if self._varlen_stg_banks is not None:
                 self._varlen_stg_banks.close(barrier=barrier)
@@ -724,6 +765,158 @@ class _SymmetricStagingPool:
             self._local_scratch.clear()
             self._eq_a2a_meta_cache.clear()
             self.ctx.close()
+
+
+def _local_node_identity() -> str:
+    """Return a stable per-host identity string to detect multi-node process groups."""
+    host = socket.gethostname()
+    try:
+        boot_id = Path("/proc/sys/kernel/random/boot_id").read_text(encoding="ascii").strip()
+        if boot_id:
+            return f"{host}:{boot_id}"
+    except OSError:
+        pass
+    return host
+
+
+class _IbgdaPool:
+    """Per-ProcessGroup persistent NVSHMEM IBGDA 2-bank symmetric staging + signal pool.
+
+    Mirrors ``_SymmetricStagingPool`` over multi-node InfiniBand IBGDA:
+      - Bootstraps NVSHMEM via ``torch.distributed.broadcast_object_list`` (zero MPI).
+      - Maintains persistent 2-bank symmetric staging (``sym_stg_banks``) and symmetric
+        source (``sym_src_banks``) pools plus a single ``W * 8``-byte ``sym_sig`` buffer
+        zeroed once at init.
+      - Enforces ``HostStreamBankReuseGuard`` stream-switch ``cudaEvent`` bridges and a
+        monotonic ``i64`` epoch counter starting at ``1``.
+    """
+
+    def __init__(
+        self,
+        *,
+        group: Any,
+        rank: int,
+        world_size: int,
+        device_id: int,
+        cache_dir: Path | str | None = None,
+        sm: str | None = None,
+        ctx: MultiGpuIbgdaProcessContext | None = None,
+        max_stg_bytes: int = 32 * 1024 * 1024,
+        event_factory: Any = None,
+    ) -> None:
+        self.group = group
+        self.rank = int(rank)
+        self.world_size = int(world_size)
+        self.device_id = int(device_id)
+        self.max_stg_bytes = max(int(max_stg_bytes), 65536)
+        self.cap_bytes = max(4096, (self.max_stg_bytes // max(1, self.world_size)) & ~15)
+
+        with _internal_dist_guard():
+            if ctx is not None:
+                self.ctx = ctx
+            else:
+                self.ctx = MultiGpuIbgdaProcessContext(
+                    rank=self.rank,
+                    world_size=self.world_size,
+                    device_id=self.device_id,
+                    group=self.group,
+                    sm=sm,
+                    cache_dir=cache_dir,
+                    event_factory=event_factory,
+                )
+            sig_bytes = max(SIGNAL_ALIGNMENT, self.world_size * 8)
+            self.sym_sig: IbgdaSymmetricAllocation = self.ctx.allocate_symmetric(
+                sig_bytes,
+                zero=True,
+                min_alignment=SIGNAL_ALIGNMENT,
+                barrier=True,
+            )
+
+        self.sm: str = self.ctx.sm
+        self._stream_guard = HostStreamBankReuseGuard(
+            num_banks=2,
+            event_factory=event_factory,
+        )
+        self._epoch: int = 0
+        self._stg_banks: dict[int, tuple[IbgdaSymmetricAllocation, IbgdaSymmetricAllocation]] = {}
+        self._src_banks: dict[int, tuple[IbgdaSymmetricAllocation, IbgdaSymmetricAllocation]] = {}
+        self._local_scratch: dict[int, Any] = {}
+        self._closed = False
+
+    @property
+    def stream_bridge_count(self) -> int:
+        return self._stream_guard.stream_switches
+
+    @property
+    def epoch(self) -> int:
+        return self._epoch
+
+    def next_epoch(self) -> int:
+        """Advance and return monotonic ``i64`` epoch counter starting at ``1``."""
+        self._epoch += 1
+        return self._epoch
+
+    def _ensure_stg_banks(
+        self, stg_bytes: int
+    ) -> tuple[IbgdaSymmetricAllocation, IbgdaSymmetricAllocation]:
+        bucket = _next_bucket_bytes(max(stg_bytes, 16))
+        pair = self._stg_banks.get(bucket)
+        if pair is None:
+            with _internal_dist_guard():
+                b0 = self.ctx.allocate_symmetric(bucket, zero=False, barrier=False)
+                b1 = self.ctx.allocate_symmetric(bucket, zero=False, barrier=True)
+            pair = (b0, b1)
+            self._stg_banks[bucket] = pair
+        return pair
+
+    def _ensure_src_banks(
+        self, src_bytes: int
+    ) -> tuple[IbgdaSymmetricAllocation, IbgdaSymmetricAllocation]:
+        bucket = _next_bucket_bytes(max(src_bytes, 16))
+        pair = self._src_banks.get(bucket)
+        if pair is None:
+            with _internal_dist_guard():
+                s0 = self.ctx.allocate_symmetric(bucket, zero=False, barrier=False)
+                s1 = self.ctx.allocate_symmetric(bucket, zero=False, barrier=True)
+            pair = (s0, s1)
+            self._src_banks[bucket] = pair
+        return pair
+
+    def acquire_banks(
+        self,
+        stg_bytes: int,
+        src_bytes: int,
+        stream: Any,
+    ) -> tuple[int, IbgdaSymmetricAllocation, IbgdaSymmetricAllocation]:
+        """Select next ping-pong bank, apply ``HostStreamBankReuse`` bridge, and return buffers."""
+        stg_pair = self._ensure_stg_banks(stg_bytes)
+        src_pair = self._ensure_src_banks(src_bytes)
+        bidx = self._stream_guard.next_bank_index()
+        self._stream_guard.before_launch(stream, bidx)
+        return bidx, stg_pair[bidx], src_pair[bidx]
+
+    def record_bank(self, stream: Any, bank_idx: int) -> Any:
+        """Record completion event for ``bank_idx`` on ``stream`` after launch."""
+        return self._stream_guard.after_launch(stream, bank_idx)
+
+    def get_local_scratch_u8(self, required_bytes: int) -> Any:
+        bucket = _next_bucket_bytes(required_bytes, min_bucket=4096)
+        buf = self._local_scratch.get(bucket)
+        if buf is None:
+            buf = torch.empty((bucket,), dtype=torch.uint8, device=f"cuda:{self.device_id}")
+            self._local_scratch[bucket] = buf
+        return buf
+
+    def close(self, *, barrier: bool = True) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        with _internal_dist_guard():
+            self._stg_banks.clear()
+            self._src_banks.clear()
+            self._local_scratch.clear()
+            self._stream_guard.reset()
+            self.ctx.close(barrier=barrier)
 
 
 # ---------------------------------------------------------------------------
@@ -788,7 +981,19 @@ class KCertDistributedBackend:
         cache_dir: Path | str | None = None,
         disassemble: bool = False,
         fp16_max_abs_sum: int = 32768,
+        transport: str | None = None,
     ) -> None:
+        resolved_transport = (
+            transport
+            if transport is not None
+            else os.environ.get("KCERT_MULTIGPU_TRANSPORT", "auto")
+        ).strip().lower()
+        if resolved_transport not in ("auto", "nvlink", "ibgda"):
+            raise ValueError(
+                f"kcert.distributed: invalid transport {resolved_transport!r} "
+                "(expected 'auto', 'nvlink', or 'ibgda')"
+            )
+        self.transport: str = resolved_transport
         self.core_path = (
             Path(core_path).expanduser().resolve()
             if core_path is not None
@@ -803,9 +1008,10 @@ class KCertDistributedBackend:
         self.disassemble = bool(disassemble)
         self.fp16_max_abs_sum = int(fp16_max_abs_sum)
         self._capabilities: frozenset[str] = probe_multigpu_core_subcommands(self.core_path)
-        self._pools: dict[tuple[int, ...], _SymmetricStagingPool] = {}
+        self._pools: dict[tuple[int, ...], _SymmetricStagingPool | _IbgdaPool] = {}
         self._compiled: dict[tuple[str, ...], _CompiledCollectiveArtifact] = {}
         self._loaded: dict[tuple[int, str], IpcLoadedKernel] = {}
+        self._ibgda_loaded: dict[tuple[int, str], tuple[IbgdaLoadedKernel, dict[str, Any]]] = {}
         self._hot_kernel_cache: dict[
             tuple[Any, ...], tuple[_CompiledCollectiveArtifact, IpcLoadedKernel, int, int]
         ] = {}
@@ -830,13 +1036,14 @@ class KCertDistributedBackend:
         self._stats = ProvenanceStats()
 
     def close(self, *, barrier: bool = True) -> None:
-        """Cleanly release all cached IPC pools and loaded cubins."""
+        """Cleanly release all cached IPC/IBGDA pools and loaded cubins."""
         self._fast_specs.clear()
         self._hot_kernel_cache.clear()
         self._prepared_launches.clear()
         self._alloc_u8_cache.clear()
         self._group_cache.clear()
         self._loaded.clear()
+        self._ibgda_loaded.clear()
         for pool in list(self._pools.values()):
             pool.close(barrier=barrier)
         self._pools.clear()
@@ -898,11 +1105,47 @@ class KCertDistributedBackend:
             return int(dist.get_global_rank(group, 0))
         return int(dist.get_process_group_ranks(group)[0])
 
+    def _ws_supported(self, ws: int, key: tuple[int, ...]) -> bool:
+        if ws <= 8:
+            return True
+        if self.transport == "ibgda":
+            return True
+        if self.transport == "auto":
+            existing = self._pools.get(key)
+            if isinstance(existing, _IbgdaPool):
+                return True
+            if is_ibgda_available():
+                return True
+        return False
+
+    def _all_ranks_same_node(self, pg: Any, ws: int) -> bool:
+        if ws <= 1 or dist is None or not dist.is_initialized():
+            return True
+        gathered: list[str | None] = [None for _ in range(ws)]
+        with _internal_dist_guard():
+            ago = _ORIG_DIST_FUNCS.get("all_gather_object", dist.all_gather_object)
+            ago(gathered, _local_node_identity(), group=pg)
+        return len(set(gathered)) == 1
+
+    def _create_ibgda_pool(
+        self, pg: Any, rk: int, ws: int, device_id: int
+    ) -> _IbgdaPool:
+        return _IbgdaPool(
+            group=pg,
+            rank=rk,
+            world_size=ws,
+            device_id=device_id,
+            cache_dir=self.cache_dir / "ibgda",
+        )
+
     def _get_pool_resolved(
         self, pg: Any, rk: int, ws: int, key: tuple[int, ...], device_id: int
-    ) -> _SymmetricStagingPool:
+    ) -> _SymmetricStagingPool | _IbgdaPool:
         pool = self._pools.get(key)
-        if pool is None:
+        if pool is not None:
+            return pool
+
+        if self.transport == "nvlink":
             pool = _SymmetricStagingPool(
                 group=pg,
                 rank=rk,
@@ -910,9 +1153,41 @@ class KCertDistributedBackend:
                 device_id=device_id,
             )
             self._pools[key] = pool
+            return pool
+
+        if self.transport == "ibgda":
+            pool = self._create_ibgda_pool(pg, rk, ws, device_id)
+            self._pools[key] = pool
+            return pool
+
+        # transport == "auto": prefer intra-node NVLink P2P; fall back to IBGDA when
+        # ranks span multiple nodes or intra-node P2P IPC is unavailable.
+        if ws > 8 or not self._all_ranks_same_node(pg, ws):
+            if is_ibgda_available():
+                pool = self._create_ibgda_pool(pg, rk, ws, device_id)
+                self._pools[key] = pool
+                return pool
+            raise MultiGpuPlanRejected(
+                "kcert.distributed: multi-node / world_size>8 group requires NVSHMEM IBGDA "
+                "transport, which is unavailable on this host"
+            )
+
+        try:
+            pool = _SymmetricStagingPool(
+                group=pg,
+                rank=rk,
+                world_size=ws,
+                device_id=device_id,
+            )
+        except (MultiGpuPlanRejected, RuntimeError):
+            if is_ibgda_available():
+                pool = self._create_ibgda_pool(pg, rk, ws, device_id)
+            else:
+                raise
+        self._pools[key] = pool
         return pool
 
-    def _get_pool(self, group: Any, device_id: int) -> _SymmetricStagingPool:
+    def _get_pool(self, group: Any, device_id: int) -> _SymmetricStagingPool | _IbgdaPool:
         pg, rk, ws, key = self._resolve_group(group)
         return self._get_pool_resolved(pg, rk, ws, key, device_id)
 
@@ -1193,6 +1468,8 @@ class KCertDistributedBackend:
         dev = pool.device_id
         stream = torch.cuda.current_stream(dev)
         stream_ptr = int(stream.cuda_stream)
+        if stream_ptr != pool._last_stream_ptr:
+            pool._bridge_stream_switch(stream, stream_ptr)
         pkey = (dev, art.key)
         prepared = self._prepared_launches.get(pkey)
         if prepared is None or prepared._loaded is not loaded or loaded.unloaded:
@@ -1232,20 +1509,24 @@ class KCertDistributedBackend:
 
     def _ensure_fallback_memcpy(self, cuda: Any) -> None:
         if not getattr(cuda, "_kcert_dist_memcpy_bound", False):
-            cuda.cuMemcpyDtoDAsync_v2.argtypes = [
-                ctypes.c_uint64,
-                ctypes.c_uint64,
-                ctypes.c_size_t,
-                ctypes.c_void_p,
-            ]
-            cuda.cuMemcpyDtoDAsync_v2.restype = ctypes.c_int
-            cuda.cuMemcpyHtoDAsync_v2.argtypes = [
-                ctypes.c_uint64,
-                ctypes.c_void_p,
-                ctypes.c_size_t,
-                ctypes.c_void_p,
-            ]
-            cuda.cuMemcpyHtoDAsync_v2.restype = ctypes.c_int
+            d2d = getattr(cuda, "cuMemcpyDtoDAsync_v2", None)
+            if d2d is not None and hasattr(d2d, "argtypes"):
+                d2d.argtypes = [
+                    ctypes.c_uint64,
+                    ctypes.c_uint64,
+                    ctypes.c_size_t,
+                    ctypes.c_void_p,
+                ]
+                d2d.restype = ctypes.c_int
+            h2d = getattr(cuda, "cuMemcpyHtoDAsync_v2", None)
+            if h2d is not None and hasattr(h2d, "argtypes"):
+                h2d.argtypes = [
+                    ctypes.c_uint64,
+                    ctypes.c_void_p,
+                    ctypes.c_size_t,
+                    ctypes.c_void_p,
+                ]
+                h2d.restype = ctypes.c_int
             cuda._kcert_dist_memcpy_bound = True
 
     def _fallback_d2d_copy(
@@ -1346,6 +1627,8 @@ class KCertDistributedBackend:
         dev = pool.device_id
         stream = torch.cuda.current_stream(dev)
         stream_ptr = int(stream.cuda_stream)
+        if stream_ptr != pool._last_stream_ptr:
+            pool._bridge_stream_switch(stream, stream_ptr)
         if self._use_fastlaunch:
             pkey = (dev, art.key)
             spec = self._fast_specs.get(pkey)
@@ -1421,6 +1704,8 @@ class KCertDistributedBackend:
         dev = pool.device_id
         stream = torch.cuda.current_stream(dev)
         stream_ptr = int(stream.cuda_stream)
+        if stream_ptr != pool._last_stream_ptr:
+            pool._bridge_stream_switch(stream, stream_ptr)
         if self._use_fastlaunch:
             pkey = (dev, art.key)
             spec = self._fast_specs.get(pkey)
@@ -1502,6 +1787,8 @@ class KCertDistributedBackend:
         dev = pool.device_id
         stream = torch.cuda.current_stream(dev)
         stream_ptr = int(stream.cuda_stream)
+        if stream_ptr != pool._last_stream_ptr:
+            pool._bridge_stream_switch(stream, stream_ptr)
         if self._use_fastlaunch:
             pkey = (dev, art.key)
             spec = self._fast_specs.get(pkey)
@@ -1591,6 +1878,8 @@ class KCertDistributedBackend:
         dev = pool.device_id
         stream = torch.cuda.current_stream(dev)
         stream_ptr = int(stream.cuda_stream)
+        if stream_ptr != pool._last_stream_ptr:
+            pool._bridge_stream_switch(stream, stream_ptr)
         if self._use_fastlaunch:
             pkey = (dev, art.key)
             spec = self._fast_specs.get(pkey)
@@ -1677,6 +1966,8 @@ class KCertDistributedBackend:
         dev = pool.device_id
         stream = torch.cuda.current_stream(dev)
         stream_ptr = int(stream.cuda_stream)
+        if stream_ptr != pool._last_stream_ptr:
+            pool._bridge_stream_switch(stream, stream_ptr)
         if self._use_fastlaunch:
             pkey = (dev, art.key)
             spec = self._fast_specs.get(pkey)
@@ -1758,6 +2049,302 @@ class KCertDistributedBackend:
             raise RuntimeError(f"kcert.distributed: original torch.distributed.{op_name} unavailable")
         with _internal_dist_guard():
             return orig(*args, **kwargs)
+
+    # ------------------------------------------------------------------
+    # Certified NVSHMEM IBGDA kernel cache & execution primitives
+    # ------------------------------------------------------------------
+
+    def _current_cuda_stream(self, device_id: int) -> tuple[Any, int]:
+        if torch is not None and torch.cuda.is_available():
+            stream = torch.cuda.current_stream(device_id)
+            return stream, int(stream.cuda_stream)
+        return None, 0
+
+    def _get_or_compile_ibgda_kernel(
+        self,
+        pool: _IbgdaPool,
+        *,
+        kernel_key: str,
+        entry_point: str,
+        cli_args: Sequence[str],
+        is_f16_sum: bool = False,
+    ) -> IbgdaLoadedKernel:
+        load_key = (pool.device_id, kernel_key)
+        cached = self._ibgda_loaded.get(load_key)
+        if cached is not None and not cached[0].unloaded:
+            return cached[0]
+
+        cubin_bytes, report = load_or_compile_ibgda_cubin(
+            kernel_key=kernel_key,
+            entry_point=entry_point,
+            cli_args=list(cli_args),
+            sm=pool.sm,
+            cache_dir=self.cache_dir / "ibgda",
+            multigpu_core=self.core_path,
+            verify=True,
+        )
+        cubin_sha = hashlib.sha256(cubin_bytes).hexdigest()
+        loaded = pool.ctx.load_cubin(
+            cubin_bytes,
+            entry_point,
+            expected_sha256=cubin_sha,
+        )
+        rec_entry: dict[str, Any] = {
+            "kernel_args": list(cli_args),
+            "entry_point": entry_point,
+            "cubin_sha256": cubin_sha,
+            "sync_verified": bool(report.get("ok", False)),
+            "sass_has_sys_ops": None,
+            "transport": "ibgda",
+            "sm": pool.sm,
+        }
+        if is_f16_sum:
+            rec_entry["fp16_sum_precondition_max_abs"] = self.fp16_max_abs_sum
+        self._stats.compiled_kernels.append(rec_entry)
+        self._ibgda_loaded[load_key] = (loaded, report)
+        return loaded
+
+    def _exec_ibgda_allgather_ptrs(
+        self,
+        pool: _IbgdaPool,
+        src_ptr: int,
+        dst_ptr: int,
+        shard_bytes: int,
+    ) -> None:
+        ws = pool.world_size
+        total_bytes = ws * shard_bytes
+        blocks, threads = _choose_grid(total_bytes, ws)
+        loaded = self._get_or_compile_ibgda_kernel(
+            pool,
+            kernel_key="kcert_ibgda_allgather_bytes",
+            entry_point="kcert_ibgda_allgather_bytes",
+            cli_args=[
+                "emit-ibgda-allgather-bytes",
+                "--world-size",
+                str(ws),
+                "--bytes",
+                str(max(shard_bytes, 16)),
+                "--blocks",
+                str(blocks),
+                "--threads",
+                str(threads),
+            ],
+        )
+        stream, stream_ptr = self._current_cuda_stream(pool.device_id)
+        bidx, stg_alloc, src_alloc = pool.acquire_banks(total_bytes, shard_bytes, stream)
+        self._fallback_d2d_copy(pool, src_alloc.local_ptr, src_ptr, shard_bytes, stream_ptr)
+        epoch = pool.next_epoch()
+        pool.ctx.launch_ibgda(
+            loaded,
+            sym_stg=stg_alloc.local_ptr,
+            sym_sig=pool.sym_sig.local_ptr,
+            local_src=src_alloc.local_ptr,
+            local_dst=dst_ptr,
+            count=shard_bytes,
+            rank=pool.rank,
+            world_size=ws,
+            epoch=epoch,
+            grid_dim=(blocks, 1, 1),
+            block_dim=(threads, 1, 1),
+            stream=stream,
+        )
+        pool.record_bank(stream, bidx)
+
+    def _exec_ibgda_allgather_bytes(
+        self,
+        pool: _IbgdaPool,
+        src_u8: Any,
+        dst_u8: Any,
+        shard_bytes: int,
+    ) -> None:
+        ws = pool.world_size
+        if ws * shard_bytes > pool.max_stg_bytes and shard_bytes > 0:
+            chunk_shard = max(16, (pool.max_stg_bytes // ws) & ~15)
+            dst_2d = dst_u8[: ws * shard_bytes].view(ws, shard_bytes)
+            tmp_chunk = torch.empty((ws * chunk_shard,), dtype=torch.uint8, device=src_u8.device)
+            off = 0
+            while off < shard_bytes:
+                sz = min(chunk_shard, shard_bytes - off)
+                sub_src = src_u8[off : off + sz].contiguous()
+                self._exec_ibgda_allgather_ptrs(
+                    pool,
+                    int(sub_src.data_ptr()),
+                    int(tmp_chunk.data_ptr()),
+                    sz,
+                )
+                dst_2d[:, off : off + sz].copy_(tmp_chunk[: ws * sz].view(ws, sz), non_blocking=True)
+                off += sz
+            return
+        src_c = src_u8 if src_u8.is_contiguous() else src_u8.contiguous()
+        if dst_u8.is_contiguous():
+            self._exec_ibgda_allgather_ptrs(pool, int(src_c.data_ptr()), int(dst_u8.data_ptr()), shard_bytes)
+        else:
+            tmp_dst = pool.get_local_scratch_u8(ws * shard_bytes)
+            self._exec_ibgda_allgather_ptrs(pool, int(src_c.data_ptr()), int(tmp_dst.data_ptr()), shard_bytes)
+            dst_u8[: ws * shard_bytes].copy_(tmp_dst[: ws * shard_bytes], non_blocking=True)
+
+    def _exec_ibgda_allreduce(
+        self,
+        pool: _IbgdaPool,
+        tensor: Any,
+        dt_str: str,
+        op_str: str,
+    ) -> None:
+        is_f16_sum = dt_str == "f16" and op_str == "sum"
+        if is_f16_sum and not (0 < self.fp16_max_abs_sum <= 65504):
+            raise ValueError(
+                f"kcert.distributed: IBGDA FP16 sum overflow guard rejected "
+                f"fp16_max_abs_sum={self.fp16_max_abs_sum} (must be in 1..65504)"
+            )
+        ws = pool.world_size
+        n_elems = int(tensor.numel())
+        elem_size = int(tensor.element_size())
+        max_chunk_elems = max(1, (pool.max_stg_bytes // ws) // elem_size)
+        if n_elems > max_chunk_elems:
+            t_contig = tensor.is_contiguous()
+            flat = tensor.view(-1) if t_contig else tensor.contiguous().view(-1)
+            off = 0
+            while off < n_elems:
+                sz = min(max_chunk_elems, n_elems - off)
+                self._exec_ibgda_allreduce(pool, flat[off : off + sz], dt_str, op_str)
+                off += sz
+            if not t_contig:
+                tensor.copy_(flat.view(tensor.shape), non_blocking=True)
+            return
+
+        nbytes = n_elems * elem_size
+        total_stg_bytes = ws * nbytes
+        blocks, threads = _choose_grid(total_stg_bytes, ws)
+        kernel_key = f"kcert_ibgda_allreduce_{dt_str}_{op_str}"
+        cli_args = [
+            "emit-ibgda-allreduce",
+            "--world-size",
+            str(ws),
+            "--elems",
+            str(max(n_elems, 1)),
+            "--dtype",
+            dt_str,
+            "--op",
+            op_str,
+            "--blocks",
+            str(blocks),
+            "--threads",
+            str(threads),
+        ]
+        if is_f16_sum:
+            cli_args.extend(["--fp16-max", str(self.fp16_max_abs_sum)])
+        loaded = self._get_or_compile_ibgda_kernel(
+            pool,
+            kernel_key=kernel_key,
+            entry_point=kernel_key,
+            cli_args=cli_args,
+            is_f16_sum=is_f16_sum,
+        )
+        t_contig = tensor.is_contiguous()
+        work_t = tensor if t_contig else tensor.contiguous()
+        work_ptr = int(work_t.data_ptr())
+        stream, stream_ptr = self._current_cuda_stream(pool.device_id)
+        bidx, stg_alloc, src_alloc = pool.acquire_banks(total_stg_bytes, nbytes, stream)
+        self._fallback_d2d_copy(pool, src_alloc.local_ptr, work_ptr, nbytes, stream_ptr)
+        epoch = pool.next_epoch()
+        pool.ctx.launch_ibgda(
+            loaded,
+            sym_stg=stg_alloc.local_ptr,
+            sym_sig=pool.sym_sig.local_ptr,
+            local_src=src_alloc.local_ptr,
+            local_dst=work_ptr,
+            count=n_elems,
+            rank=pool.rank,
+            world_size=ws,
+            epoch=epoch,
+            grid_dim=(blocks, 1, 1),
+            block_dim=(threads, 1, 1),
+            stream=stream,
+        )
+        if not t_contig:
+            tensor.copy_(work_t, non_blocking=True)
+        pool.record_bank(stream, bidx)
+
+    def _exec_ibgda_alltoall_ptrs(
+        self,
+        pool: _IbgdaPool,
+        src_ptr: int,
+        dst_ptr: int,
+        slice_bytes: int,
+    ) -> None:
+        ws = pool.world_size
+        total_bytes = ws * slice_bytes
+        blocks, threads = _choose_grid(total_bytes, ws)
+        loaded = self._get_or_compile_ibgda_kernel(
+            pool,
+            kernel_key="kcert_ibgda_alltoall_bytes",
+            entry_point="kcert_ibgda_alltoall_bytes",
+            cli_args=[
+                "emit-ibgda-alltoall-bytes",
+                "--world-size",
+                str(ws),
+                "--bytes",
+                str(max(slice_bytes, 16)),
+                "--blocks",
+                str(blocks),
+                "--threads",
+                str(threads),
+            ],
+        )
+        stream, stream_ptr = self._current_cuda_stream(pool.device_id)
+        bidx, stg_alloc, src_alloc = pool.acquire_banks(total_bytes, total_bytes, stream)
+        self._fallback_d2d_copy(pool, src_alloc.local_ptr, src_ptr, total_bytes, stream_ptr)
+        epoch = pool.next_epoch()
+        pool.ctx.launch_ibgda(
+            loaded,
+            sym_stg=stg_alloc.local_ptr,
+            sym_sig=pool.sym_sig.local_ptr,
+            local_src=src_alloc.local_ptr,
+            local_dst=dst_ptr,
+            count=slice_bytes,
+            rank=pool.rank,
+            world_size=ws,
+            epoch=epoch,
+            grid_dim=(blocks, 1, 1),
+            block_dim=(threads, 1, 1),
+            stream=stream,
+        )
+        pool.record_bank(stream, bidx)
+
+    def _exec_ibgda_alltoall_bytes(
+        self,
+        pool: _IbgdaPool,
+        src_u8: Any,
+        dst_u8: Any,
+        slice_bytes: int,
+    ) -> None:
+        ws = pool.world_size
+        total_bytes = ws * slice_bytes
+        if total_bytes > pool.max_stg_bytes and slice_bytes > 0:
+            chunk_slice = max(16, (pool.max_stg_bytes // ws) & ~15)
+            src_2d = src_u8.contiguous()[:total_bytes].view(ws, slice_bytes)
+            dst_2d = dst_u8[:total_bytes].view(ws, slice_bytes)
+            tmp_chunk = torch.empty((ws * chunk_slice,), dtype=torch.uint8, device=src_u8.device)
+            off = 0
+            while off < slice_bytes:
+                sz = min(chunk_slice, slice_bytes - off)
+                sub_in = src_2d[:, off : off + sz].contiguous()
+                self._exec_ibgda_alltoall_ptrs(
+                    pool,
+                    int(sub_in.data_ptr()),
+                    int(tmp_chunk.data_ptr()),
+                    sz,
+                )
+                dst_2d[:, off : off + sz].copy_(tmp_chunk[: ws * sz].view(ws, sz), non_blocking=True)
+                off += sz
+            return
+        src_c = src_u8 if src_u8.is_contiguous() else src_u8.contiguous()
+        if dst_u8.is_contiguous():
+            self._exec_ibgda_alltoall_ptrs(pool, int(src_c.data_ptr()), int(dst_u8.data_ptr()), slice_bytes)
+        else:
+            tmp_dst = pool.get_local_scratch_u8(total_bytes)
+            self._exec_ibgda_alltoall_ptrs(pool, int(src_c.data_ptr()), int(tmp_dst.data_ptr()), slice_bytes)
+            dst_u8[:total_bytes].copy_(tmp_dst[:total_bytes], non_blocking=True)
 
     # ------------------------------------------------------------------
     # Internal certified byte-exchange primitives
@@ -2196,7 +2783,7 @@ class KCertDistributedBackend:
         if ws == 1 or int(tensor.numel()) == 0:
             self._stats.record_noop("all_reduce")
             return self._wrap_async(async_op, tensor.device.index if tensor.is_cuda else 0)
-        if ws > 8:
+        if not self._ws_supported(ws, _key):
             return self._fallback("all_reduce", "world_size_gt_8", tensor, op=op, group=group, async_op=async_op)
 
         if not tensor.is_cuda:
@@ -2212,6 +2799,10 @@ class KCertDistributedBackend:
         n_elems = int(tensor.numel())
         dev = int(tensor.device.index)
         pool = self._get_pool_resolved(pg, _rk, ws, _key, dev)
+        if isinstance(pool, _IbgdaPool):
+            self._exec_ibgda_allreduce(pool, tensor, dt_str, op_str)
+            self._stats.record_certified("all_reduce")
+            return self._wrap_async(async_op, dev)
         elem_size = int(tensor.element_size())
         tensor_contig = tensor.is_contiguous()
 
@@ -2362,7 +2953,7 @@ class KCertDistributedBackend:
         if shard_bytes == 0:
             self._stats.record_noop("all_gather_into_tensor")
             return self._wrap_async(async_op, output_tensor.device.index if output_tensor.is_cuda else 0)
-        if ws > 8:
+        if not self._ws_supported(ws, _key):
             return self._fallback(
                 "all_gather_into_tensor",
                 "world_size_gt_8",
@@ -2385,6 +2976,29 @@ class KCertDistributedBackend:
         dev = int(output_tensor.device.index)
         pool = self._get_pool_resolved(pg, _rk, ws, _key, dev)
         out_contig = output_tensor.is_contiguous()
+        if isinstance(pool, _IbgdaPool):
+            if ws * shard_bytes <= pool.max_stg_bytes and out_contig and input_tensor.is_contiguous():
+                self._exec_ibgda_allgather_ptrs(
+                    pool,
+                    int(input_tensor.data_ptr()),
+                    int(output_tensor.data_ptr()),
+                    shard_bytes,
+                )
+            else:
+                src_u8 = input_tensor.contiguous().reshape(-1).view(torch.uint8)
+                dst_u8 = (
+                    output_tensor.reshape(-1).view(torch.uint8)
+                    if out_contig
+                    else torch.empty((ws * shard_bytes,), dtype=torch.uint8, device=f"cuda:{dev}")
+                )
+                self._exec_ibgda_allgather_bytes(pool, src_u8, dst_u8, shard_bytes)
+                if not out_contig:
+                    output_tensor.copy_(
+                        dst_u8.view(output_tensor.dtype).view(output_tensor.shape),
+                        non_blocking=True,
+                    )
+            self._stats.record_certified("all_gather_into_tensor")
+            return self._wrap_async(async_op, dev)
         if (
             "allgather_bytes" in self._capabilities
             and ws * shard_bytes <= 8 * 1024 * 1024
@@ -2434,15 +3048,25 @@ class KCertDistributedBackend:
         if sum(out_sizes) == 0 and shard_bytes == 0:
             self._stats.record_noop("all_gather")
             return self._wrap_async(async_op, tensor.device.index if tensor.is_cuda else 0)
-        if ws > 8:
+        if not self._ws_supported(ws, _key):
             return self._fallback("all_gather", "world_size_gt_8", tensor_list, tensor, group=group, async_op=async_op)
         if not tensor.is_cuda or any(not t.is_cuda for t in tensor_list):
             return self._fallback("all_gather", "cpu_tensor", tensor_list, tensor, group=group, async_op=async_op)
 
         dev = int(tensor.device.index)
-        # Variable-sized all_gather (e.g., SAM3 #81 where tensor_list[r] differs per rank):
-        # route through certified variable-length all_to_all_single (zero fallback!).
-        if len(out_sizes) == ws and (len(set(out_sizes)) > 1 or out_sizes[0] != shard_bytes):
+        is_varlen = len(out_sizes) == ws and (len(set(out_sizes)) > 1 or out_sizes[0] != shard_bytes)
+        if is_varlen:
+            if self.transport == "ibgda" or isinstance(self._pools.get(_key), _IbgdaPool):
+                return self._fallback(
+                    "all_gather",
+                    "ibgda_unsupported_op:all_gather_varlen",
+                    tensor_list,
+                    tensor,
+                    group=group,
+                    async_op=async_op,
+                )
+            # Variable-sized all_gather (e.g., SAM3 #81 where tensor_list[r] differs per rank):
+            # route through certified variable-length all_to_all_single (zero fallback!).
             src_u8 = (
                 tensor.contiguous().reshape(-1).view(torch.uint8)
                 if shard_bytes > 0
@@ -2472,6 +3096,15 @@ class KCertDistributedBackend:
             return self._wrap_async(async_op, dev)
 
         pool = self._get_pool_resolved(pg, _rk, ws, _key, dev)
+        if isinstance(pool, _IbgdaPool):
+            src_u8 = tensor.contiguous().reshape(-1).view(torch.uint8)
+            gathered_u8 = torch.empty((ws * shard_bytes,), dtype=torch.uint8, device=f"cuda:{dev}")
+            self._exec_ibgda_allgather_bytes(pool, src_u8, gathered_u8, shard_bytes)
+            for r, out_t in enumerate(tensor_list):
+                chunk = gathered_u8[r * shard_bytes : (r + 1) * shard_bytes].view(out_t.dtype).view(out_t.shape)
+                out_t.copy_(chunk, non_blocking=True)
+            self._stats.record_certified("all_gather")
+            return self._wrap_async(async_op, dev)
         if "allgather_bytes" in self._capabilities and ws * shard_bytes <= 8 * 1024 * 1024:
             if tensor.is_contiguous() and (int(tensor.data_ptr()) % 16 == 0):
                 src_ptr = int(tensor.data_ptr())
@@ -2509,6 +3142,16 @@ class KCertDistributedBackend:
         if out_elems == 0 or int(input.numel()) == 0:
             self._stats.record_noop("reduce_scatter_tensor")
             return self._wrap_async(async_op, output.device.index if output.is_cuda else 0)
+        if self.transport == "ibgda" or isinstance(self._pools.get(_key), _IbgdaPool):
+            return self._fallback(
+                "reduce_scatter_tensor",
+                "ibgda_unsupported_op:reduce_scatter_tensor",
+                output,
+                input,
+                op=op,
+                group=group,
+                async_op=async_op,
+            )
         if ws > 8:
             return self._fallback(
                 "reduce_scatter_tensor", "world_size_gt_8", output, input, op=op, group=group, async_op=async_op
@@ -2576,6 +3219,16 @@ class KCertDistributedBackend:
             return self._wrap_async(async_op, dev)
 
         pool = self._get_pool_resolved(pg, rk, ws, _key, dev)
+        if isinstance(pool, _IbgdaPool):
+            return self._fallback(
+                "reduce_scatter_tensor",
+                "ibgda_unsupported_op:reduce_scatter_tensor",
+                output,
+                input,
+                op=op,
+                group=group,
+                async_op=async_op,
+            )
 
         if "reducescatter_typed" in self._capabilities:
             elem_size = int(input.element_size())
@@ -2691,6 +3344,16 @@ class KCertDistributedBackend:
         if int(output.numel()) == 0:
             self._stats.record_noop("reduce_scatter")
             return self._wrap_async(async_op, output.device.index if output.is_cuda else 0)
+        if self.transport == "ibgda" or isinstance(self._pools.get(_key), _IbgdaPool):
+            return self._fallback(
+                "reduce_scatter",
+                "ibgda_unsupported_op:reduce_scatter",
+                output,
+                input_list,
+                op=op,
+                group=group,
+                async_op=async_op,
+            )
         if ws > 8:
             return self._fallback(
                 "reduce_scatter", "world_size_gt_8", output, input_list, op=op, group=group, async_op=async_op
@@ -2716,7 +3379,7 @@ class KCertDistributedBackend:
             if _record_stats:
                 self._stats.record_noop("all_to_all_single")
             return self._wrap_async(async_op, output.device.index if output.is_cuda else 0)
-        if ws > 8:
+        if not self._ws_supported(ws, _key):
             return self._fallback(
                 "all_to_all_single",
                 "world_size_gt_8",
@@ -2781,6 +3444,40 @@ class KCertDistributedBackend:
             return self._wrap_async(async_op, dev)
 
         pool = self._get_pool_resolved(pg, rk, ws, _key, dev)
+        if isinstance(pool, _IbgdaPool):
+            if has_in_splits or has_out_splits:
+                return self._fallback(
+                    "all_to_all_single",
+                    "ibgda_unsupported_op:all_to_all_single_varlen",
+                    output,
+                    input,
+                    output_split_sizes=output_split_sizes,
+                    input_split_sizes=input_split_sizes,
+                    group=group,
+                    async_op=async_op,
+                )
+            slice_bytes = in_bytes_list[0]
+            out_contig = output.is_contiguous()
+            if ws * slice_bytes <= pool.max_stg_bytes and out_contig and input.is_contiguous():
+                self._exec_ibgda_alltoall_ptrs(
+                    pool,
+                    int(input.data_ptr()),
+                    int(output.data_ptr()),
+                    slice_bytes,
+                )
+            else:
+                src_u8 = input.contiguous().reshape(-1).view(torch.uint8)
+                dst_u8 = (
+                    output.reshape(-1).view(torch.uint8)
+                    if out_contig
+                    else torch.empty((ws * slice_bytes,), dtype=torch.uint8, device=f"cuda:{dev}")
+                )
+                self._exec_ibgda_alltoall_bytes(pool, src_u8, dst_u8, slice_bytes)
+                if not out_contig:
+                    output.copy_(dst_u8.view(output.dtype).view(output.shape), non_blocking=True)
+            if _record_stats:
+                self._stats.record_certified("all_to_all_single")
+            return self._wrap_async(async_op, dev)
 
         # Fast 2-sync single-shot certified varlen path for explicit splits (ZERO .item(), ZERO torch.tensor() alloc):
         if (
@@ -2998,7 +3695,7 @@ class KCertDistributedBackend:
                 output_tensor_list[0].copy_(input_tensor_list[0].reshape(output_tensor_list[0].shape), non_blocking=True)
             self._stats.record_noop("all_to_all")
             return self._wrap_async(async_op, output_tensor_list[0].device.index if output_tensor_list and output_tensor_list[0].is_cuda else 0)
-        if ws > 8:
+        if not self._ws_supported(ws, _key):
             return self._fallback("all_to_all", "world_size_gt_8", output_tensor_list, input_tensor_list, group=group, async_op=async_op)
         if any(not t.is_cuda for t in (*output_tensor_list, *input_tensor_list)):
             return self._fallback("all_to_all", "cpu_tensor", output_tensor_list, input_tensor_list, group=group, async_op=async_op)
@@ -3010,6 +3707,35 @@ class KCertDistributedBackend:
         total_in = sum(in_splits)
         total_out = sum(out_splits)
         pool = self._get_pool_resolved(pg, _rk, ws, _key, dev)
+        if isinstance(pool, _IbgdaPool):
+            equal_sized = (
+                len(input_tensor_list) == ws
+                and len(output_tensor_list) == ws
+                and len(set(in_splits)) == 1
+                and len(set(out_splits)) == 1
+                and in_splits[0] == out_splits[0]
+            )
+            if not equal_sized:
+                return self._fallback(
+                    "all_to_all",
+                    "ibgda_unsupported_op:all_to_all_varlen",
+                    output_tensor_list,
+                    input_tensor_list,
+                    group=group,
+                    async_op=async_op,
+                )
+            slice_bytes = in_splits[0]
+            if slice_bytes == 0:
+                self._stats.record_noop("all_to_all")
+                return self._wrap_async(async_op, dev)
+            flat_in = torch.cat(in_u8_list, dim=0)
+            flat_out = torch.empty((total_out,), dtype=torch.uint8, device=f"cuda:{dev}")
+            self._exec_ibgda_alltoall_bytes(pool, flat_in, flat_out, slice_bytes)
+            for p, out_t in enumerate(output_tensor_list):
+                chunk = flat_out[p * slice_bytes : (p + 1) * slice_bytes].view(out_t.dtype).view(out_t.shape)
+                out_t.copy_(chunk, non_blocking=True)
+            self._stats.record_certified("all_to_all")
+            return self._wrap_async(async_op, dev)
 
         # Single-shot varlen fast path directly from stg -> output_tensor_list (zero flat_out double copy!)
         if (
@@ -3071,6 +3797,17 @@ class KCertDistributedBackend:
         if ws == 1 or total_bytes == 0:
             self._stats.record_noop("broadcast")
             return self._wrap_async(async_op, tensor.device.index if tensor.is_cuda else 0)
+        if self.transport == "ibgda" or isinstance(self._pools.get(_key), _IbgdaPool):
+            extra = {"group_src": group_src} if group_src is not None else {}
+            return self._fallback(
+                "broadcast",
+                "ibgda_unsupported_op:broadcast",
+                tensor,
+                src=src,
+                group=group,
+                async_op=async_op,
+                **extra,
+            )
         if ws > 8:
             extra = {"group_src": group_src} if group_src is not None else {}
             return self._fallback("broadcast", "world_size_gt_8", tensor, src=src, group=group, async_op=async_op, **extra)
@@ -3080,6 +3817,17 @@ class KCertDistributedBackend:
         root = int(group_src) if group_src is not None else self._to_group_rank(pg, src)
         dev = int(tensor.device.index)
         pool = self._get_pool_resolved(pg, rk, ws, _key, dev)
+        if isinstance(pool, _IbgdaPool):
+            extra = {"group_src": group_src} if group_src is not None else {}
+            return self._fallback(
+                "broadcast",
+                "ibgda_unsupported_op:broadcast",
+                tensor,
+                src=src,
+                group=group,
+                async_op=async_op,
+                **extra,
+            )
 
         if "broadcast_bytes" in self._capabilities:
             max_chunk_bytes = 8 * 1024 * 1024
@@ -3174,6 +3922,18 @@ class KCertDistributedBackend:
         if ws == 1 or n_elems == 0:
             self._stats.record_noop("reduce")
             return self._wrap_async(async_op, tensor.device.index if tensor.is_cuda else 0)
+        if self.transport == "ibgda" or isinstance(self._pools.get(_key), _IbgdaPool):
+            extra = {"group_dst": group_dst} if group_dst is not None else {}
+            return self._fallback(
+                "reduce",
+                "ibgda_unsupported_op:reduce",
+                tensor,
+                dst=dst,
+                op=op,
+                group=group,
+                async_op=async_op,
+                **extra,
+            )
         if ws > 8:
             extra = {"group_dst": group_dst} if group_dst is not None else {}
             return self._fallback("reduce", "world_size_gt_8", tensor, dst=dst, op=op, group=group, async_op=async_op, **extra)
@@ -3204,6 +3964,18 @@ class KCertDistributedBackend:
             return self._wrap_async(async_op, dev)
 
         pool = self._get_pool_resolved(pg, rk, ws, _key, dev)
+        if isinstance(pool, _IbgdaPool):
+            extra = {"group_dst": group_dst} if group_dst is not None else {}
+            return self._fallback(
+                "reduce",
+                "ibgda_unsupported_op:reduce",
+                tensor,
+                dst=dst,
+                op=op,
+                group=group,
+                async_op=async_op,
+                **extra,
+            )
 
         if "reduce_typed" in self._capabilities:
             total_bytes = n_elems * int(tensor.element_size())
@@ -3296,6 +4068,18 @@ class KCertDistributedBackend:
         if shard_bytes == 0:
             self._stats.record_noop("scatter")
             return self._wrap_async(async_op, tensor.device.index if tensor.is_cuda else 0)
+        if self.transport == "ibgda" or isinstance(self._pools.get(_key), _IbgdaPool):
+            extra = {"group_src": group_src} if group_src is not None else {}
+            return self._fallback(
+                "scatter",
+                "ibgda_unsupported_op:scatter",
+                tensor,
+                scatter_list=scatter_list,
+                src=src,
+                group=group,
+                async_op=async_op,
+                **extra,
+            )
         if ws > 8:
             extra = {"group_src": group_src} if group_src is not None else {}
             return self._fallback("scatter", "world_size_gt_8", tensor, scatter_list=scatter_list, src=src, group=group, async_op=async_op, **extra)
@@ -3330,6 +4114,18 @@ class KCertDistributedBackend:
             return self._wrap_async(async_op, dev)
 
         pool = self._get_pool_resolved(pg, rk, ws, _key, dev)
+        if isinstance(pool, _IbgdaPool):
+            extra = {"group_src": group_src} if group_src is not None else {}
+            return self._fallback(
+                "scatter",
+                "ibgda_unsupported_op:scatter",
+                tensor,
+                scatter_list=scatter_list,
+                src=src,
+                group=group,
+                async_op=async_op,
+                **extra,
+            )
 
         if "scatter_bytes" in self._capabilities:
             blocks, threads = _choose_grid(ws * shard_bytes, ws)
@@ -3415,6 +4211,18 @@ class KCertDistributedBackend:
         if shard_bytes == 0:
             self._stats.record_noop("gather")
             return self._wrap_async(async_op, tensor.device.index if tensor.is_cuda else 0)
+        if self.transport == "ibgda" or isinstance(self._pools.get(_key), _IbgdaPool):
+            extra = {"group_dst": group_dst} if group_dst is not None else {}
+            return self._fallback(
+                "gather",
+                "ibgda_unsupported_op:gather",
+                tensor,
+                gather_list=gather_list,
+                dst=dst,
+                group=group,
+                async_op=async_op,
+                **extra,
+            )
         if ws > 8:
             extra = {"group_dst": group_dst} if group_dst is not None else {}
             return self._fallback("gather", "world_size_gt_8", tensor, gather_list=gather_list, dst=dst, group=group, async_op=async_op, **extra)
@@ -3456,6 +4264,18 @@ class KCertDistributedBackend:
             return self._wrap_async(async_op, dev)
 
         pool = self._get_pool_resolved(pg, rk, ws, _key, dev)
+        if isinstance(pool, _IbgdaPool):
+            extra = {"group_dst": group_dst} if group_dst is not None else {}
+            return self._fallback(
+                "gather",
+                "ibgda_unsupported_op:gather",
+                tensor,
+                gather_list=gather_list,
+                dst=dst,
+                group=group,
+                async_op=async_op,
+                **extra,
+            )
 
         if "gather_bytes" in self._capabilities:
             blocks, threads = _choose_grid(ws * shard_bytes, ws)
@@ -3526,6 +4346,9 @@ class KCertDistributedBackend:
             self._stats.record_noop("batch_isend_irecv")
             return []
 
+        if self.transport == "ibgda":
+            return self._fallback("batch_isend_irecv", "ibgda_unsupported_op:batch_isend_irecv", p2p_op_list)
+
         if "p2p_exchange_bytes" not in self._capabilities:
             return self._fallback("batch_isend_irecv", "subcommand_unavailable:p2p_exchange_bytes", p2p_op_list)
 
@@ -3538,6 +4361,8 @@ class KCertDistributedBackend:
         if ws == 1:
             self._stats.record_noop("batch_isend_irecv")
             return [_KCertWork()]
+        if isinstance(self._pools.get(_key), _IbgdaPool):
+            return self._fallback("batch_isend_irecv", "ibgda_unsupported_op:batch_isend_irecv", p2p_op_list)
         if ws > 8:
             return self._fallback("batch_isend_irecv", "world_size_gt_8", p2p_op_list)
         if any(not op.tensor.is_cuda for op in p2p_op_list):
@@ -3545,6 +4370,8 @@ class KCertDistributedBackend:
 
         dev = int(p2p_op_list[0].tensor.device.index)
         pool = self._get_pool(pg, dev)
+        if isinstance(pool, _IbgdaPool):
+            return self._fallback("batch_isend_irecv", "ibgda_unsupported_op:batch_isend_irecv", p2p_op_list)
 
         isend_fns = {dist.isend, _ORIG_DIST_FUNCS.get("isend")}
         irecv_fns = {dist.irecv, _ORIG_DIST_FUNCS.get("irecv")}
@@ -3737,6 +4564,10 @@ class KCertDistributedBackend:
 
         dev = int(a_local.device.index)
         pool = self._get_pool_resolved(pg, rk, ws, _key, dev)
+        if isinstance(pool, _IbgdaPool):
+            raise RuntimeError(
+                "kcert.distributed: gemm_reduce_scatter_tf32 requires NVLink IPC transport (unsupported on IBGDA)"
+            )
         tiles_total = (m // bm) * (n // bn)
 
         art, loaded, _num_ch, _req_ep = self._get_hot_kernel(

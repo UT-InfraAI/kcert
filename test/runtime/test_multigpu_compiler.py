@@ -1281,3 +1281,466 @@ def test_live_2x_a100_varlen_a2a_and_vectorized_reduce(tmp_path: Path):
         nprocs=2,
         join=True,
     )
+
+
+def _worker_host_stream_bank_reuse_multi_stream(
+    rank: int, world_size: int, port: int, cache_dir: str
+) -> None:
+    import torch
+    import torch.distributed as dist
+
+    os.environ["MASTER_ADDR"] = "127.0.0.1"
+    os.environ["MASTER_PORT"] = str(port)
+    dist.init_process_group(backend="gloo", rank=rank, world_size=world_size)
+    try:
+        torch.cuda.set_device(rank)
+        dev = torch.device(f"cuda:{rank}")
+        s1 = torch.cuda.Stream(device=dev)
+        s2 = torch.cuda.Stream(device=dev)
+        assert int(s1.cuda_stream) != int(s2.cuda_stream)
+
+        with patch_torch_distributed(cache_dir=cache_dir, transport="nvlink") as backend:
+            # Phase A: Steady-state same-stream launches on s1 -> ZERO stream bridges!
+            n_ar = 4096
+            same_stream_outs = []
+            with torch.cuda.stream(s1):
+                for k in range(6):
+                    gen = torch.Generator(device="cpu").manual_seed(9100 + 13 * k + 5 * rank)
+                    t = torch.randn((n_ar,), generator=gen, dtype=torch.float32).to(dev)
+                    dist.all_reduce(t, op=dist.ReduceOp.SUM)
+                    same_stream_outs.append(t)
+
+            pool = next(iter(backend._pools.values()))
+            assert pool.stream_bridge_count == 0, (
+                f"Expected 0 stream bridges on steady-state same stream, got {pool.stream_bridge_count}"
+            )
+
+            # Phase B: Alternate collectives across s1 and s2 (zero CPU host sync in loop!)
+            ar_outs = []
+            ag_outs = []
+            a2a_outs = []
+            for k in range(8):
+                cur_s = s2 if (k % 2 == 0) else s1
+                with torch.cuda.stream(cur_s):
+                    # 1. all_reduce on cur_s
+                    g_ar = torch.Generator(device="cpu").manual_seed(9200 + 29 * k + 11 * rank)
+                    t_ar = torch.randn((n_ar,), generator=g_ar, dtype=torch.float32).to(dev)
+                    dist.all_reduce(t_ar, op=dist.ReduceOp.SUM)
+                    ar_outs.append(t_ar)
+
+                    # 2. all_gather_into_tensor on the OTHER stream (forces switch within iter!)
+                other_s = s1 if (k % 2 == 0) else s2
+                with torch.cuda.stream(other_s):
+                    g_ag = torch.Generator(device="cpu").manual_seed(9300 + 31 * k + 7 * rank)
+                    inp_ag = torch.randn((1024,), generator=g_ag, dtype=torch.float32).to(dev)
+                    out_ag = torch.empty((world_size, 1024), dtype=torch.float32, device=dev)
+                    dist.all_gather_into_tensor(out_ag, inp_ag)
+                    ag_outs.append(out_ag)
+
+                    # 3. all_to_all_single on cur_s (switches back!)
+                with torch.cuda.stream(cur_s):
+                    inp_a2a = (
+                        torch.arange(world_size * 512, dtype=torch.float32, device=dev)
+                        + float(1000 * rank + 10 * k)
+                    )
+                    out_a2a = torch.empty_like(inp_a2a)
+                    dist.all_to_all_single(out_a2a, inp_a2a)
+                    a2a_outs.append(out_a2a)
+
+            torch.cuda.synchronize(rank)
+
+            # Verify Phase A exact outputs
+            for k in range(6):
+                g0 = torch.Generator(device="cpu").manual_seed(9100 + 13 * k)
+                g1 = torch.Generator(device="cpu").manual_seed(9100 + 13 * k + 5)
+                ref = torch.randn((n_ar,), generator=g0) + torch.randn((n_ar,), generator=g1)
+                assert torch.equal(same_stream_outs[k].cpu().view(torch.int32), ref.view(torch.int32))
+
+            # Verify Phase B exact outputs across all 8 multi-stream iterations
+            for k in range(8):
+                g0 = torch.Generator(device="cpu").manual_seed(9200 + 29 * k)
+                g1 = torch.Generator(device="cpu").manual_seed(9200 + 29 * k + 11)
+                ref_ar = torch.randn((n_ar,), generator=g0) + torch.randn((n_ar,), generator=g1)
+                assert torch.equal(ar_outs[k].cpu().view(torch.int32), ref_ar.view(torch.int32)), (
+                    f"rank {rank} multi-stream all_reduce iter {k} mismatch"
+                )
+
+                ga0 = torch.Generator(device="cpu").manual_seed(9300 + 31 * k)
+                ga1 = torch.Generator(device="cpu").manual_seed(9300 + 31 * k + 7)
+                ref_ag = torch.stack([torch.randn((1024,), generator=ga0), torch.randn((1024,), generator=ga1)], dim=0)
+                assert torch.equal(ag_outs[k].cpu().view(torch.int32), ref_ag.view(torch.int32)), (
+                    f"rank {rank} multi-stream all_gather iter {k} mismatch"
+                )
+
+                base0 = torch.arange(world_size * 512, dtype=torch.float32) + float(10 * k)
+                base1 = torch.arange(world_size * 512, dtype=torch.float32) + float(1000 + 10 * k)
+                exp_a2a = torch.cat(
+                    [base0[rank * 512 : (rank + 1) * 512], base1[rank * 512 : (rank + 1) * 512]],
+                    dim=0,
+                )
+                assert torch.equal(a2a_outs[k].cpu(), exp_a2a), (
+                    f"rank {rank} multi-stream all_to_all iter {k} mismatch"
+                )
+
+            # Verify HostStreamBankReuse stream-switch bridge counter fired on switches!
+            assert pool.stream_bridge_count >= 16, (
+                f"Expected >= 16 stream-switch bridges across alternating s1/s2 launches, "
+                f"got {pool.stream_bridge_count}"
+            )
+            stats = backend.stats()
+            assert stats["nccl_fallback_calls"] == 0, f"Unexpected fallback: {stats}"
+            assert stats["kcert_certified_calls"] == 6 + 24, f"Unexpected stats: {stats}"
+    finally:
+        dist.destroy_process_group()
+
+
+def test_live_2x_a100_host_stream_bank_reuse_multi_stream(tmp_path: Path):
+    """Live 2x A100 test verifying HostStreamBankReuse cudaEvent bridge across two streams."""
+    _require_cuda_gpus(2)
+    if not MULTIGPU_CORE.is_file():
+        pytest.skip(f"multigpu_core not found at {MULTIGPU_CORE}")
+    import torch.multiprocessing as mp
+
+    port = _find_free_port()
+    mp.spawn(
+        _worker_host_stream_bank_reuse_multi_stream,
+        args=(2, port, str(tmp_path / "cache")),
+        nprocs=2,
+        join=True,
+    )
+
+
+def test_distributed_transport_auto_selection_and_ibgda_dispatch(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Unit tests for transport='auto'|'nvlink'|'ibgda', multi-node auto-fallback to _IbgdaPool,
+    certified IBGDA dispatch (all_gather, all_reduce, all_to_all), FP16 overflow guard, and
+    honest 'ibgda_unsupported_op:<op>' fallback accounting."""
+    import ctypes
+    import torch
+    import torch.distributed as dist
+    from kcert import distributed as kdist
+    from runtime.launch.multigpu import MultiGpuPlanRejected
+    from runtime.launch.multigpu_ibgda import MultiGpuIbgdaProcessContext
+
+    # 1. Transport validation & KCERT_MULTIGPU_TRANSPORT env default
+    monkeypatch.delenv("KCERT_MULTIGPU_TRANSPORT", raising=False)
+    assert KCertDistributedBackend(cache_dir=tmp_path / "c0").transport == "auto"
+    monkeypatch.setenv("KCERT_MULTIGPU_TRANSPORT", "ibgda")
+    assert KCertDistributedBackend(cache_dir=tmp_path / "c1").transport == "ibgda"
+    assert KCertDistributedBackend(cache_dir=tmp_path / "c2", transport="nvlink").transport == "nvlink"
+    with pytest.raises(ValueError, match="invalid transport"):
+        KCertDistributedBackend(cache_dir=tmp_path / "c3", transport="rdma_invalid")
+    monkeypatch.delenv("KCERT_MULTIGPU_TRANSPORT", raising=False)
+
+    # Mock IBGDA runtime infrastructure
+    class _FakeEvent:
+        def record(self, _stream: Any) -> None:
+            pass
+
+    class _FakeStream:
+        def __init__(self, sid: int) -> None:
+            self.cuda_stream = sid
+            self.waits = 0
+
+        def wait_event(self, _ev: Any) -> None:
+            self.waits += 1
+
+    class _MockHostLib:
+        def __init__(self) -> None:
+            self._ptr = 0x100000
+
+        def malloc(self, nbytes: int) -> int:
+            p = self._ptr
+            self._ptr += ((nbytes + 255) // 256) * 256
+            return p
+
+        def free(self, _ptr: int) -> None:
+            pass
+
+        def module_init(self, _mod: Any) -> None:
+            pass
+
+        def module_finalize(self, _mod: Any) -> None:
+            pass
+
+        def barrier_all(self) -> None:
+            pass
+
+        def barrier_all_on_stream(self, _st: Any) -> None:
+            pass
+
+        def my_pe(self) -> int:
+            return 0
+
+        def n_pes(self) -> int:
+            return 2
+
+    class _MockCuda:
+        def __init__(self) -> None:
+            self.d2d_copies: list[tuple[int, int, int]] = []
+            self.launches: list[tuple[int, tuple[int, ...]]] = []
+            self._next_mod = 0xA000
+            self._next_fn = 0xB000
+
+        def cuMemsetD8Async(self, _ptr: int, _val: int, _n: int, _st: Any) -> int:
+            return 0
+
+        def cuMemsetD32Async(self, _ptr: int, _val: int, _n: int, _st: Any) -> int:
+            return 0
+
+        def cuStreamSynchronize(self, _st: Any) -> int:
+            return 0
+
+        def cuMemcpyDtoDAsync_v2(self, dst: int, src: int, nbytes: int, _st: Any) -> int:
+            self.d2d_copies.append((int(dst), int(src), int(nbytes)))
+            return 0
+
+        def cuModuleLoadData(self, mod_out: Any, _raw: Any) -> int:
+            self._next_mod += 1
+            mod_out._obj.value = self._next_mod
+            return 0
+
+        def cuModuleGetFunction(self, fn_out: Any, _mod: Any, _name: bytes) -> int:
+            self._next_fn += 1
+            fn_out._obj.value = self._next_fn
+            return 0
+
+        def cuModuleUnload(self, _mod: Any) -> int:
+            return 0
+
+        def cuLaunchKernel(
+            self,
+            fn: Any,
+            _gx: int,
+            _gy: int,
+            _gz: int,
+            _bx: int,
+            _by: int,
+            _bz: int,
+            _smem: int,
+            _st: Any,
+            params: Any,
+            _ex: Any,
+        ) -> int:
+            vals = (
+                ctypes.c_uint64.from_address(params[0]).value,
+                ctypes.c_uint64.from_address(params[1]).value,
+                ctypes.c_uint64.from_address(params[2]).value,
+                ctypes.c_uint64.from_address(params[3]).value,
+                ctypes.c_int64.from_address(params[4]).value,
+                ctypes.c_int32.from_address(params[5]).value,
+                ctypes.c_int32.from_address(params[6]).value,
+                ctypes.c_int64.from_address(params[7]).value,
+            )
+            self.launches.append((int(fn.value), vals))
+            return 0
+
+    class _FakeCudaTensor:
+        """Minimal CUDA-like tensor double so unit test runs even without a live PG."""
+
+        def __init__(self, shape: tuple[int, ...], dtype: Any, ptr: int, dev_idx: int = 0) -> None:
+            self.shape = tuple(shape)
+            self.dtype = dtype
+            self._ptr = int(ptr)
+            self.is_cuda = True
+            self.device = type("_Dev", (), {"index": dev_idx})()
+
+        def numel(self) -> int:
+            n = 1
+            for d in self.shape:
+                n *= d
+            return n
+
+        def dim(self) -> int:
+            return len(self.shape)
+
+        def element_size(self) -> int:
+            return int(torch.empty((), dtype=self.dtype).element_size())
+
+        def is_contiguous(self) -> bool:
+            return True
+
+        def contiguous(self) -> Any:
+            return self
+
+        def data_ptr(self) -> int:
+            return self._ptr
+
+    mock_cuda = _MockCuda()
+    mock_host = _MockHostLib()
+
+    def _make_mock_pool(pg: Any, rk: int, ws: int, device_id: int) -> kdist._IbgdaPool:
+        ctx = MultiGpuIbgdaProcessContext(
+            rank=rk,
+            world_size=ws,
+            device_id=device_id,
+            group=pg,
+            sm="sm_90a",
+            cuda=mock_cuda,
+            host_lib=mock_host,
+            bootstrap=False,
+            event_factory=_FakeEvent,
+        )
+        return kdist._IbgdaPool(
+            group=pg,
+            rank=rk,
+            world_size=ws,
+            device_id=device_id,
+            ctx=ctx,
+            event_factory=_FakeEvent,
+        )
+
+    # 2. transport="auto" selects _IbgdaPool when multi-node OR when NVLink IPC fails
+    backend_auto = KCertDistributedBackend(cache_dir=tmp_path / "auto_cache", transport="auto")
+    monkeypatch.setattr(kdist, "is_ibgda_available", lambda: True)
+    monkeypatch.setattr(backend_auto, "_all_ranks_same_node", lambda _pg, _ws: False)
+    monkeypatch.setattr(backend_auto, "_create_ibgda_pool", _make_mock_pool)
+    pool_multi_node = backend_auto._get_pool_resolved(None, 0, 2, (0, 1), 0)
+    assert isinstance(pool_multi_node, kdist._IbgdaPool)
+    backend_auto.close(barrier=False)
+
+    backend_p2p_fail = KCertDistributedBackend(cache_dir=tmp_path / "p2p_cache", transport="auto")
+    monkeypatch.setattr(backend_p2p_fail, "_all_ranks_same_node", lambda _pg, _ws: True)
+
+    def _reject_nvlink(*_a: Any, **_kw: Any) -> Any:
+        raise MultiGpuPlanRejected("no intra-node P2P")
+
+    monkeypatch.setattr(kdist, "_SymmetricStagingPool", _reject_nvlink)
+    monkeypatch.setattr(backend_p2p_fail, "_create_ibgda_pool", _make_mock_pool)
+    pool_p2p_fb = backend_p2p_fail._get_pool_resolved(None, 0, 2, (0, 1), 0)
+    assert isinstance(pool_p2p_fb, kdist._IbgdaPool)
+    backend_p2p_fail.close(barrier=False)
+
+    # 3. End-to-end IBGDA dispatch + stream-switch guard + honest fallback accounting
+    compiled_keys: list[str] = []
+
+    def _fake_load_or_compile(
+        kernel_key: str,
+        entry_point: str,
+        cli_args: Any,
+        sm: str,
+        cache_dir: Any,
+        multigpu_core: Any = None,
+        verify: bool = True,
+        **_kw: Any,
+    ) -> tuple[bytes, dict[str, Any]]:
+        assert verify is True
+        compiled_keys.append(kernel_key)
+        cubin = f"\x7fELF_MOCK_{kernel_key}_{sm}".encode("utf-8")
+        return cubin, {"ok": True, "kernel_key": kernel_key, "entry_point": entry_point, "sm": sm}
+
+    monkeypatch.setattr(kdist, "load_or_compile_ibgda_cubin", _fake_load_or_compile)
+
+    backend = KCertDistributedBackend(cache_dir=tmp_path / "ibgda_cache", transport="ibgda")
+    monkeypatch.setattr(backend, "_resolve_group", lambda _g: ("fake_pg", 0, 2, (0, 1)))
+    monkeypatch.setattr(backend, "_create_ibgda_pool", _make_mock_pool)
+
+    # Alternate fake streams to verify HostStreamBankReuseGuard fires inside _IbgdaPool:
+    # Launch 0 (bank 0, S1) -> 0
+    # Launch 1 (bank 1, S2) -> switch #1 (pool S1->S2)
+    # Launch 2 (bank 0, S1) -> switch #2 (pool S2->S1)
+    # Launch 3 (bank 1, S1) -> switch #3 (bank 1 was last on S2 -> bank bridge!)
+    # Launch 4 (bank 0, S1) -> steady state (0 new switches!)
+    streams = [_FakeStream(101), _FakeStream(202), _FakeStream(101), _FakeStream(101), _FakeStream(101)]
+    stream_idx = {"i": 0}
+
+    def _next_stream(_dev: int) -> tuple[Any, int]:
+        s = streams[min(stream_idx["i"], len(streams) - 1)]
+        stream_idx["i"] += 1
+        return s, s.cuda_stream
+
+    monkeypatch.setattr(backend, "_current_cuda_stream", _next_stream)
+
+    # Intercept fallback calls so we don't need a real NCCL/Gloo PG
+    fallback_invoked: list[str] = []
+    for name in ("broadcast", "reduce", "scatter", "gather", "reduce_scatter_tensor", "reduce_scatter", "batch_isend_irecv", "all_to_all_single"):
+        monkeypatch.setitem(
+            kdist._ORIG_DIST_FUNCS,
+            name,
+            lambda *a, _n=name, **kw: fallback_invoked.append(_n),
+        )
+
+    # Certified all_gather_into_tensor (stream 101, bank 0, epoch 1)
+    ag_in = _FakeCudaTensor((256,), torch.float32, 0x500000)
+    ag_out = _FakeCudaTensor((2, 256), torch.float32, 0x600000)
+    backend.all_gather_into_tensor(ag_out, ag_in)
+
+    # Certified all_reduce f16 sum (stream 202 -> switch #1, bank 1, epoch 2)
+    ar_f16 = _FakeCudaTensor((512,), torch.float16, 0x700000)
+    backend.all_reduce(ar_f16, op=dist.ReduceOp.SUM)
+
+    # Certified all_reduce bf16 max (stream 101 -> switch #2, bank 0, epoch 3)
+    ar_bf16 = _FakeCudaTensor((512,), torch.bfloat16, 0x710000)
+    backend.all_reduce(ar_bf16, op=dist.ReduceOp.MAX)
+
+    # Certified equal-split all_to_all_single (stream 101, bank 1 -> bank-1 reuse bridge #3, epoch 4)
+    a2a_in = _FakeCudaTensor((2, 128), torch.float32, 0x800000)
+    a2a_out = _FakeCudaTensor((2, 128), torch.float32, 0x900000)
+    backend.all_to_all_single(a2a_out, a2a_in)
+
+    pool = backend._pools[(0, 1)]
+    assert isinstance(pool, kdist._IbgdaPool)
+    assert pool.stream_bridge_count == 3
+
+    # 5th launch: bank 0 on S1 (both pool & bank 0 already on S1 -> ZERO new bridge + cached kernel hit!)
+    backend.all_gather_into_tensor(ag_out, ag_in)
+    assert pool.stream_bridge_count == 3
+
+    # Verify exact 5 IBGDA launches with monotonic epochs 1..5, 2-bank ping-pong, and D2D copies
+    assert len(mock_cuda.launches) == 5
+    assert [vals[7] for _, vals in mock_cuda.launches] == [1, 2, 3, 4, 5]
+    assert [vals[4] for _, vals in mock_cuda.launches] == [1024, 512, 512, 512, 1024]
+    assert len(mock_cuda.d2d_copies) == 5
+    # Bank 0 != Bank 1 for sym_stg, and Launch 4 reuses Bank 0 from Launch 0
+    assert mock_cuda.launches[0][1][0] != mock_cuda.launches[1][1][0]
+    assert mock_cuda.launches[4][1][0] == mock_cuda.launches[0][1][0]
+    assert compiled_keys == [
+        "kcert_ibgda_allgather_bytes",
+        "kcert_ibgda_allreduce_f16_sum",
+        "kcert_ibgda_allreduce_bf16_max",
+        "kcert_ibgda_alltoall_bytes",
+    ]
+
+    # Verify FP16 overflow guard rejects invalid fp16_max_abs_sum > 65504
+    bad_fp16_backend = KCertDistributedBackend(
+        cache_dir=tmp_path / "fp16_bad", transport="ibgda", fp16_max_abs_sum=70000
+    )
+    monkeypatch.setattr(bad_fp16_backend, "_resolve_group", lambda _g: ("fake_pg", 0, 2, (0, 1)))
+    monkeypatch.setattr(bad_fp16_backend, "_create_ibgda_pool", _make_mock_pool)
+    with pytest.raises(ValueError, match="FP16 sum overflow guard"):
+        bad_fp16_backend.all_reduce(ar_f16, op=dist.ReduceOp.SUM)
+    bad_fp16_backend.close(barrier=False)
+
+    # Verify unsupported IBGDA ops fall back honestly with explicit ibgda_unsupported_op:<op>
+    backend.broadcast(ag_in, src=0)
+    backend.reduce(ag_in, dst=0, op=dist.ReduceOp.SUM)
+    backend.scatter(ag_in, scatter_list=[ag_in, ag_in], src=0)
+    backend.gather(ag_in, gather_list=[ag_in, ag_in], dst=0)
+    backend.reduce_scatter_tensor(ag_in, ag_out, op=dist.ReduceOp.SUM)
+    backend.reduce_scatter(ag_in, [ag_in, ag_in], op=dist.ReduceOp.SUM)
+    backend.all_to_all_single(a2a_out, a2a_in, output_split_sizes=[1, 1], input_split_sizes=[1, 1])
+    backend.batch_isend_irecv([object()])
+
+    st = backend.stats()
+    assert st["kcert_certified_calls"] == 5
+    assert st["nccl_fallback_calls"] == 8
+    for expected_reason in (
+        "broadcast:ibgda_unsupported_op:broadcast",
+        "reduce:ibgda_unsupported_op:reduce",
+        "scatter:ibgda_unsupported_op:scatter",
+        "gather:ibgda_unsupported_op:gather",
+        "reduce_scatter_tensor:ibgda_unsupported_op:reduce_scatter_tensor",
+        "reduce_scatter:ibgda_unsupported_op:reduce_scatter",
+        "all_to_all_single:ibgda_unsupported_op:all_to_all_single_varlen",
+        "batch_isend_irecv:ibgda_unsupported_op:batch_isend_irecv",
+    ):
+        assert st["fallback_reasons"].get(expected_reason) == 1, f"Missing {expected_reason} in {st['fallback_reasons']}"
+
+    f16_entries = [ck for ck in st["compiled_kernels"] if ck["entry_point"] == "kcert_ibgda_allreduce_f16_sum"]
+    assert len(f16_entries) == 1
+    assert f16_entries[0]["sync_verified"] is True
+    assert f16_entries[0]["transport"] == "ibgda"
+    assert f16_entries[0]["fp16_sum_precondition_max_abs"] == backend.fp16_max_abs_sum
+    backend.close(barrier=False)
