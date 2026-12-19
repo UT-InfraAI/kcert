@@ -110,11 +110,30 @@ class CollectivesMixin:
             return stream, int(stream.cuda_stream)
         return None, 0
 
-    def _aligned16_src_ptr(self, pool: _SymmetricStagingPool, tensor: Any) -> int:
+    def _aligned16_src_ptr(self, pool: _SymmetricStagingPool, tensor: Any) -> tuple[int, Any]:
         if tensor.is_contiguous() and (int(tensor.data_ptr()) % 16 == 0):
-            return int(tensor.data_ptr())
+            return int(tensor.data_ptr()), tensor
         src_u8 = _ensure_aligned16_u8(pool, tensor.contiguous().reshape(-1).view(torch.uint8))
-        return int(src_u8.data_ptr())
+        return int(src_u8.data_ptr()), src_u8
+
+    def _all_ranks_fit_varlen_cap(
+        self,
+        pool: _SymmetricStagingPool,
+        pg: Any,
+        fits_local: bool,
+    ) -> bool:
+        """All-rank consensus so every rank chooses the exact same varlen kernel protocol."""
+        if pool.world_size <= 1 or dist is None or not dist.is_initialized():
+            return bool(fits_local)
+        fit_t = getattr(pool, "_varlen_fit_t", None)
+        if fit_t is None:
+            fit_t = torch.empty((1,), dtype=torch.int32, device=f"cuda:{pool.device_id}")
+            pool._varlen_fit_t = fit_t
+        fit_t.fill_(1 if fits_local else 0)
+        with _internal_dist_guard():
+            orig_ar = _ORIG_DIST_FUNCS.get("all_reduce", dist.all_reduce)
+            orig_ar(fit_t, op=dist.ReduceOp.MIN, group=pg)
+        return bool(fit_t.item() == 1)
 
     # ------------------------------------------------------------------
     # Certified NVSHMEM IBGDA kernel cache & execution primitives
@@ -207,6 +226,8 @@ class CollectivesMixin:
         src_ptr: int,
         dst_ptr: int,
         shard_bytes: int,
+        *,
+        post_launch_copy: Any = None,
     ) -> None:
         ws = pool.world_size
         total_bytes = ws * shard_bytes
@@ -233,6 +254,7 @@ class CollectivesMixin:
             count=shard_bytes,
             blocks=blocks,
             threads=threads,
+            post_launch_copy=post_launch_copy,
         )
 
     def _exec_ibgda_chunked_bytes(
@@ -260,17 +282,30 @@ class CollectivesMixin:
                     if src_2d is not None
                     else src_u8[off : off + sz].contiguous()
                 )
-                ptr_exec(pool, int(sub_src.data_ptr()), int(tmp_chunk.data_ptr()), sz)
-                dst_2d[:, off : off + sz].copy_(tmp_chunk[: ws * sz].view(ws, sz), non_blocking=True)
+                ptr_exec(
+                    pool,
+                    int(sub_src.data_ptr()),
+                    int(tmp_chunk.data_ptr()),
+                    sz,
+                    post_launch_copy=lambda _off=off, _sz=sz: dst_2d[:, _off : _off + _sz].copy_(
+                        tmp_chunk[: ws * _sz].view(ws, _sz), non_blocking=True
+                    ),
+                )
                 off += sz
             return
         src_c = src_u8 if src_u8.is_contiguous() else src_u8.contiguous()
         if dst_u8.is_contiguous():
             ptr_exec(pool, int(src_c.data_ptr()), int(dst_u8.data_ptr()), unit_bytes)
         else:
-            tmp_dst = pool.get_local_scratch_u8(total_bytes)
-            ptr_exec(pool, int(src_c.data_ptr()), int(tmp_dst.data_ptr()), unit_bytes)
-            dst_u8[:total_bytes].copy_(tmp_dst[:total_bytes], non_blocking=True)
+            cur_stream, _ = self._current_cuda_stream(pool.device_id)
+            tmp_dst = pool.get_local_scratch_u8(total_bytes, stream=cur_stream)
+            ptr_exec(
+                pool,
+                int(src_c.data_ptr()),
+                int(tmp_dst.data_ptr()),
+                unit_bytes,
+                post_launch_copy=lambda: dst_u8[:total_bytes].copy_(tmp_dst[:total_bytes], non_blocking=True),
+            )
 
     def _exec_ibgda_allgather_bytes(
         self, pool: _IbgdaPool, src_u8: Any, dst_u8: Any, shard_bytes: int
@@ -286,13 +321,16 @@ class CollectivesMixin:
         dt_str: str,
         op_str: str,
     ) -> None:
-        is_f16_sum = dt_str == "f16" and op_str == "sum"
-        if is_f16_sum and not (0 < self.fp16_max_abs_sum <= 65504):
-            raise ValueError(
-                f"kcert.distributed: IBGDA FP16 sum overflow guard rejected "
-                f"fp16_max_abs_sum={self.fp16_max_abs_sum} (must be in 1..65504)"
-            )
         ws = pool.world_size
+        is_f16_sum = dt_str == "f16" and op_str == "sum"
+        if is_f16_sum:
+            max_abs = self.fp16_max_abs_sum
+            if not (0 < max_abs and (2048 * max_abs < (2048 - (ws - 1)) * 65504 - 1)):
+                raise ValueError(
+                    f"kcert.distributed: IBGDA FP16 sum overflow guard rejected "
+                    f"fp16_max_abs_sum={max_abs} for world_size={ws} "
+                    f"(must satisfy 0 < max_abs and 2048 * max_abs < (2048 - (W - 1)) * 65504 - 1)"
+                )
         n_elems = int(tensor.numel())
         elem_size = int(tensor.element_size())
         max_chunk_elems = max(1, (pool.max_stg_bytes // ws) // elem_size)
@@ -352,6 +390,8 @@ class CollectivesMixin:
         src_ptr: int,
         dst_ptr: int,
         slice_bytes: int,
+        *,
+        post_launch_copy: Any = None,
     ) -> None:
         ws = pool.world_size
         total_bytes = ws * slice_bytes
@@ -378,6 +418,7 @@ class CollectivesMixin:
             count=slice_bytes,
             blocks=blocks,
             threads=threads,
+            post_launch_copy=post_launch_copy,
         )
 
     def _exec_ibgda_alltoall_bytes(
@@ -709,10 +750,13 @@ class CollectivesMixin:
         op: Any = None,
         group: Any = None,
         async_op: bool = False,
+        *,
+        _record_stats: bool = True,
     ) -> Any:
         pg, _rk, ws, _key = self._resolve_group(group)
         if ws == 1 or int(tensor.numel()) == 0:
-            self._stats.record_noop("all_reduce")
+            if _record_stats:
+                self._stats.record_noop("all_reduce")
             return self._wrap_async(async_op, tensor.device.index if tensor.is_cuda else 0)
         if not self._ws_supported(ws, _key):
             return self._fallback("all_reduce", "world_size_gt_8", tensor, op=op, group=group, async_op=async_op)
@@ -731,7 +775,8 @@ class CollectivesMixin:
         pool = self._get_pool_resolved(pg, _rk, ws, _key, dev)
         if isinstance(pool, _IbgdaPool):
             self._exec_ibgda_allreduce(pool, tensor, dt_str, op_str)
-            self._stats.record_certified("all_reduce")
+            if _record_stats:
+                self._stats.record_certified("all_reduce")
             return self._wrap_async(async_op, dev)
 
         elem_size = int(tensor.element_size())
@@ -751,7 +796,8 @@ class CollectivesMixin:
                 and n_elems % (ws * vec_elems) == 0
             ):
                 self._exec_twoshot_allreduce_fastpath(pool, pg, tensor, n_elems, subcmd)
-                self._stats.record_certified("all_reduce")
+                if _record_stats:
+                    self._stats.record_certified("all_reduce")
                 return self._wrap_async(async_op, dev)
 
         if "allreduce_typed" not in self._capabilities:
@@ -770,10 +816,12 @@ class CollectivesMixin:
             off = 0
             while off < n_elems:
                 sz = min(max_chunk_elems, n_elems - off)
-                self.all_reduce(flat[off : off + sz], op=op, group=pg, async_op=False)
+                self.all_reduce(flat[off : off + sz], op=op, group=pg, async_op=False, _record_stats=False)
                 off += sz
             if not tensor_contig:
                 tensor.copy_(flat.view(tensor.shape), non_blocking=True)
+            if _record_stats:
+                self._stats.record_certified("all_reduce")
             return self._wrap_async(async_op, dev)
 
         total_bytes = n_elems * elem_size
@@ -823,7 +871,8 @@ class CollectivesMixin:
         if not tensor_contig:
             out_view = self._alloc_u8_view(out_alloc)[:total_bytes].view(tensor.dtype).view(tensor.shape)
             tensor.copy_(out_view, non_blocking=True)
-        self._stats.record_certified("all_reduce")
+        if _record_stats:
+            self._stats.record_certified("all_reduce")
         return self._wrap_async(async_op, dev)
 
     def all_gather_into_tensor(
@@ -978,7 +1027,7 @@ class CollectivesMixin:
                     tensor_list, tensor, group=group, async_op=async_op,
                 )
             if ws * shard_bytes <= 8 * 1024 * 1024:
-                src_ptr = self._aligned16_src_ptr(pool, tensor)
+                src_ptr, _src_keepalive = self._aligned16_src_ptr(pool, tensor)
                 stg = self._exec_allgather_bytes_ptrs(pool, pg, src_ptr, 0, shard_bytes)
                 gathered_u8 = self._alloc_u8_view(stg)[: ws * shard_bytes]
             else:
@@ -999,16 +1048,20 @@ class CollectivesMixin:
         op: Any = None,
         group: Any = None,
         async_op: bool = False,
+        *,
+        _record_stats: bool = True,
     ) -> Any:
         pg, rk, ws, _key = self._resolve_group(group)
         out_elems = int(output.numel())
         if ws == 1:
             if out_elems > 0:
                 output.copy_(input.reshape(output.shape), non_blocking=True)
-            self._stats.record_noop("reduce_scatter_tensor")
+            if _record_stats:
+                self._stats.record_noop("reduce_scatter_tensor")
             return self._wrap_async(async_op, output.device.index if output.is_cuda else 0)
         if out_elems == 0 or int(input.numel()) == 0:
-            self._stats.record_noop("reduce_scatter_tensor")
+            if _record_stats:
+                self._stats.record_noop("reduce_scatter_tensor")
             return self._wrap_async(async_op, output.device.index if output.is_cuda else 0)
         if self._is_ibgda_group(_key):
             return self._fallback(
@@ -1047,6 +1100,18 @@ class CollectivesMixin:
             )
 
         dev = int(output.device.index)
+        pool = self._get_pool_resolved(pg, rk, ws, _key, dev)
+        if isinstance(pool, _IbgdaPool):
+            return self._fallback(
+                "reduce_scatter_tensor", "ibgda_unsupported_op:reduce_scatter_tensor",
+                output, input, op=op, group=group, async_op=async_op,
+            )
+        if "reducescatter_typed" not in self._capabilities:
+            return self._fallback(
+                "reduce_scatter_tensor", f"subcommand_unavailable:reducescatter_typed({dt_str},{op_str})",
+                output, input, op=op, group=group, async_op=async_op,
+            )
+
         max_chunk_total = (4 * 1024 * 1024 // ws) * ws
         if total_elems > max_chunk_total:
             chunk_per_rank = max_chunk_total // ws
@@ -1062,24 +1127,14 @@ class CollectivesMixin:
                 sz = min(chunk_per_rank, out_elems - off)
                 self.reduce_scatter_tensor(
                     out_flat[off : off + sz], in_2d[:, off : off + sz].contiguous(),
-                    op=op, group=pg, async_op=False,
+                    op=op, group=pg, async_op=False, _record_stats=False,
                 )
                 off += sz
             if not out_contig:
                 output.copy_(out_flat.view(output.shape), non_blocking=True)
+            if _record_stats:
+                self._stats.record_certified("reduce_scatter_tensor")
             return self._wrap_async(async_op, dev)
-
-        pool = self._get_pool_resolved(pg, rk, ws, _key, dev)
-        if isinstance(pool, _IbgdaPool):
-            return self._fallback(
-                "reduce_scatter_tensor", "ibgda_unsupported_op:reduce_scatter_tensor",
-                output, input, op=op, group=group, async_op=async_op,
-            )
-        if "reducescatter_typed" not in self._capabilities:
-            return self._fallback(
-                "reduce_scatter_tensor", f"subcommand_unavailable:reducescatter_typed({dt_str},{op_str})",
-                output, input, op=op, group=group, async_op=async_op,
-            )
 
         elem_size = int(input.element_size())
         total_bytes = total_elems * elem_size
@@ -1101,7 +1156,8 @@ class CollectivesMixin:
             num_channels=num_ch,
             required_max_ep=req_ep,
         )
-        in_ptr = int(input.data_ptr()) if input.is_contiguous() else int(input.contiguous().view(-1).data_ptr())
+        in_t = input if input.is_contiguous() else input.contiguous()
+        in_ptr = int(in_t.data_ptr())
         out_contig = output.is_contiguous()
         out_start = int(output.data_ptr())
         no_alias = (out_start + out_bytes <= in_ptr) or (in_ptr + total_bytes <= out_start)
@@ -1126,7 +1182,8 @@ class CollectivesMixin:
                     scratch_out[:out_bytes].view(output.dtype).view(output.shape),
                     non_blocking=True,
                 )
-        self._stats.record_certified("reduce_scatter_tensor")
+        if _record_stats:
+            self._stats.record_certified("reduce_scatter_tensor")
         return self._wrap_async(async_op, dev)
 
     def reduce_scatter(
@@ -1169,6 +1226,7 @@ class CollectivesMixin:
         async_op: bool = False,
         *,
         _record_stats: bool = True,
+        _allow_varlen_fastpath: bool = True,
     ) -> Any:
         pg, rk, ws, _key = self._resolve_group(group)
         if ws == 1:
@@ -1262,17 +1320,20 @@ class CollectivesMixin:
                 self._stats.record_certified("all_to_all_single")
             return self._wrap_async(async_op, dev)
 
-        # Fast 2-sync single-shot certified varlen path for explicit splits
+        # Fast 2-sync single-shot certified varlen path for explicit splits (all-rank consensus)
         if (
-            (has_in_splits or has_out_splits)
+            _allow_varlen_fastpath
+            and (has_in_splits or has_out_splits)
             and "alltoall_varlen_bytes" in self._capabilities
-            and total_in_bytes <= pool.a2a_cap_bytes
-            and total_out_bytes <= pool.a2a_cap_bytes
+            and self._all_ranks_fit_varlen_cap(
+                pool, pg, total_in_bytes <= pool.a2a_cap_bytes and total_out_bytes <= pool.a2a_cap_bytes
+            )
         ):
             if total_in_bytes == 0:
-                src_ptr = int(pool.get_local_scratch_u8(16).data_ptr())
+                _src_keepalive = pool.get_local_scratch_u8(16)
+                src_ptr = int(_src_keepalive.data_ptr())
             else:
-                src_ptr = self._aligned16_src_ptr(pool, input)
+                src_ptr, _src_keepalive = self._aligned16_src_ptr(pool, input)
             out_contig = output.is_contiguous()
             if out_contig and total_out_bytes > 0:
                 self._exec_alltoall_varlen_bytes(
@@ -1453,14 +1514,16 @@ class CollectivesMixin:
             "alltoall_varlen_bytes" in self._capabilities
             and len(input_tensor_list) == ws
             and len(output_tensor_list) == ws
-            and total_in <= pool.a2a_cap_bytes
-            and total_out <= pool.a2a_cap_bytes
+            and self._all_ranks_fit_varlen_cap(
+                pool, pg, total_in <= pool.a2a_cap_bytes and total_out <= pool.a2a_cap_bytes
+            )
         ):
             if total_in > 0:
                 flat_in = _ensure_aligned16_u8(pool, torch.cat(in_u8_list, dim=0))
                 src_ptr = int(flat_in.data_ptr())
             else:
-                src_ptr = int(pool.get_local_scratch_u8(16).data_ptr())
+                _src_keepalive = pool.get_local_scratch_u8(16)
+                src_ptr = int(_src_keepalive.data_ptr())
             stg = self._exec_alltoall_varlen_bytes(pool, pg, src_ptr, in_splits)
             if total_out > 0:
                 out_u8 = self._alloc_u8_view(stg)
@@ -1489,6 +1552,7 @@ class CollectivesMixin:
             group=group,
             async_op=False,
             _record_stats=False,
+            _allow_varlen_fastpath=False,
         )
         off = 0
         for out_t, nbytes in zip(output_tensor_list, out_splits):
@@ -1505,11 +1569,14 @@ class CollectivesMixin:
         group: Any = None,
         async_op: bool = False,
         group_src: int | None = None,
+        *,
+        _record_stats: bool = True,
     ) -> Any:
         pg, rk, ws, _key = self._resolve_group(group)
         total_bytes = int(tensor.numel()) * int(tensor.element_size())
         if ws == 1 or total_bytes == 0:
-            self._stats.record_noop("broadcast")
+            if _record_stats:
+                self._stats.record_noop("broadcast")
             return self._wrap_async(async_op, tensor.device.index if tensor.is_cuda else 0)
         extra = {"group_src": group_src} if group_src is not None else {}
         if self._is_ibgda_group(_key):
@@ -1533,10 +1600,15 @@ class CollectivesMixin:
             off = 0
             while off < total_bytes:
                 sz = min(max_chunk_bytes, total_bytes - off)
-                self.broadcast(flat_u8[off : off + sz], src=src, group=pg, async_op=False, group_src=group_src)
+                self.broadcast(
+                    flat_u8[off : off + sz], src=src, group=pg, async_op=False,
+                    group_src=group_src, _record_stats=False,
+                )
                 off += sz
             if rk != root and not tensor.is_contiguous():
                 tensor.copy_(flat_u8.view(tensor.dtype).view(tensor.shape), non_blocking=True)
+            if _record_stats:
+                self._stats.record_certified("broadcast")
             return self._wrap_async(async_op, dev)
 
         blocks, threads = _choose_grid(total_bytes, ws)
@@ -1555,11 +1627,13 @@ class CollectivesMixin:
         )
         t_contig = tensor.is_contiguous()
         if t_contig and (int(tensor.data_ptr()) % 16 == 0):
+            _src_keepalive = tensor
             src_ptr = int(tensor.data_ptr())
         elif rk != root:
-            src_ptr = int(pool.get_local_scratch_u8(16).data_ptr())
+            _src_keepalive = pool.get_local_scratch_u8(16)
+            src_ptr = int(_src_keepalive.data_ptr())
         else:
-            src_ptr = self._aligned16_src_ptr(pool, tensor)
+            src_ptr, _src_keepalive = self._aligned16_src_ptr(pool, tensor)
         fused_copy = rk != root and t_contig
         self._fast_launch_5(
             pool, art, loaded, src_ptr, stg.peer_table_ptr, sig_alloc.peer_table_ptr,
@@ -1572,7 +1646,8 @@ class CollectivesMixin:
         if rk != root and not t_contig:
             out_view = self._alloc_u8_view(stg)[:total_bytes].view(tensor.dtype).view(tensor.shape)
             tensor.copy_(out_view, non_blocking=True)
-        self._stats.record_certified("broadcast")
+        if _record_stats:
+            self._stats.record_certified("broadcast")
         return self._wrap_async(async_op, dev)
 
     def reduce(
@@ -1583,11 +1658,14 @@ class CollectivesMixin:
         group: Any = None,
         async_op: bool = False,
         group_dst: int | None = None,
+        *,
+        _record_stats: bool = True,
     ) -> Any:
         pg, rk, ws, _key = self._resolve_group(group)
         n_elems = int(tensor.numel())
         if ws == 1 or n_elems == 0:
-            self._stats.record_noop("reduce")
+            if _record_stats:
+                self._stats.record_noop("reduce")
             return self._wrap_async(async_op, tensor.device.index if tensor.is_cuda else 0)
         extra = {"group_dst": group_dst} if group_dst is not None else {}
         if self._is_ibgda_group(_key):
@@ -1606,19 +1684,6 @@ class CollectivesMixin:
 
         root = int(group_dst) if group_dst is not None else self._to_group_rank(pg, dst)
         dev = int(tensor.device.index)
-
-        max_chunk_elems = 4 * 1024 * 1024
-        if n_elems > max_chunk_elems:
-            flat = tensor.contiguous().view(-1)
-            off = 0
-            while off < n_elems:
-                sz = min(max_chunk_elems, n_elems - off)
-                self.reduce(flat[off : off + sz], dst=dst, op=op, group=pg, async_op=False, group_dst=group_dst)
-                off += sz
-            if rk == root and not tensor.is_contiguous():
-                tensor.copy_(flat.view(tensor.shape), non_blocking=True)
-            return self._wrap_async(async_op, dev)
-
         pool = self._get_pool_resolved(pg, rk, ws, _key, dev)
         if isinstance(pool, _IbgdaPool):
             return self._fallback("reduce", "ibgda_unsupported_op:reduce", tensor, dst=dst, op=op, group=group, async_op=async_op, **extra)
@@ -1627,6 +1692,23 @@ class CollectivesMixin:
                 "reduce", f"subcommand_unavailable:reduce_typed({dt_str},{op_str})",
                 tensor, dst=dst, op=op, group=group, async_op=async_op,
             )
+
+        max_chunk_elems = 4 * 1024 * 1024
+        if n_elems > max_chunk_elems:
+            flat = tensor.contiguous().view(-1)
+            off = 0
+            while off < n_elems:
+                sz = min(max_chunk_elems, n_elems - off)
+                self.reduce(
+                    flat[off : off + sz], dst=dst, op=op, group=pg, async_op=False,
+                    group_dst=group_dst, _record_stats=False,
+                )
+                off += sz
+            if rk == root and not tensor.is_contiguous():
+                tensor.copy_(flat.view(tensor.shape), non_blocking=True)
+            if _record_stats:
+                self._stats.record_certified("reduce")
+            return self._wrap_async(async_op, dev)
 
         total_bytes = n_elems * int(tensor.element_size())
         blocks, threads = _choose_grid(total_bytes, ws)
@@ -1658,7 +1740,8 @@ class CollectivesMixin:
         )
         if rk == root and not t_contig:
             tensor.copy_(flat_in.view(tensor.shape), non_blocking=True)
-        self._stats.record_certified("reduce")
+        if _record_stats:
+            self._stats.record_certified("reduce")
         return self._wrap_async(async_op, dev)
 
     def scatter(
@@ -1669,16 +1752,20 @@ class CollectivesMixin:
         group: Any = None,
         async_op: bool = False,
         group_src: int | None = None,
+        *,
+        _record_stats: bool = True,
     ) -> Any:
         pg, rk, ws, _key = self._resolve_group(group)
         shard_bytes = int(tensor.numel()) * int(tensor.element_size())
         if ws == 1:
             if scatter_list is not None and len(scatter_list) > 0 and shard_bytes > 0:
                 tensor.copy_(scatter_list[0].reshape(tensor.shape), non_blocking=True)
-            self._stats.record_noop("scatter")
+            if _record_stats:
+                self._stats.record_noop("scatter")
             return self._wrap_async(async_op, tensor.device.index if tensor.is_cuda else 0)
         if shard_bytes == 0:
-            self._stats.record_noop("scatter")
+            if _record_stats:
+                self._stats.record_noop("scatter")
             return self._wrap_async(async_op, tensor.device.index if tensor.is_cuda else 0)
         extra = {"group_src": group_src} if group_src is not None else {}
         if self._is_ibgda_group(_key):
@@ -1690,6 +1777,11 @@ class CollectivesMixin:
 
         root = int(group_src) if group_src is not None else self._to_group_rank(pg, src)
         dev = int(tensor.device.index)
+        pool = self._get_pool_resolved(pg, rk, ws, _key, dev)
+        if isinstance(pool, _IbgdaPool):
+            return self._fallback("scatter", "ibgda_unsupported_op:scatter", tensor, scatter_list=scatter_list, src=src, group=group, async_op=async_op, **extra)
+        if "scatter_bytes" not in self._capabilities:
+            return self._fallback("scatter", "subcommand_unavailable:scatter_bytes", tensor, scatter_list=scatter_list, src=src, group=group, async_op=async_op, **extra)
 
         max_chunk_shard = max(16, ((8 * 1024 * 1024) // ws) & ~15)
         if shard_bytes > max_chunk_shard:
@@ -1708,17 +1800,16 @@ class CollectivesMixin:
             while off < shard_bytes:
                 sz = min(max_chunk_shard, shard_bytes - off)
                 sub_list = [s[off : off + sz] for s in src_u8_list] if src_u8_list is not None else None
-                self.scatter(out_u8[off : off + sz], scatter_list=sub_list, src=src, group=pg, async_op=False, group_src=group_src)
+                self.scatter(
+                    out_u8[off : off + sz], scatter_list=sub_list, src=src, group=pg,
+                    async_op=False, group_src=group_src, _record_stats=False,
+                )
                 off += sz
             if not out_contig:
                 tensor.copy_(out_u8.view(tensor.dtype).view(tensor.shape), non_blocking=True)
+            if _record_stats:
+                self._stats.record_certified("scatter")
             return self._wrap_async(async_op, dev)
-
-        pool = self._get_pool_resolved(pg, rk, ws, _key, dev)
-        if isinstance(pool, _IbgdaPool):
-            return self._fallback("scatter", "ibgda_unsupported_op:scatter", tensor, scatter_list=scatter_list, src=src, group=group, async_op=async_op, **extra)
-        if "scatter_bytes" not in self._capabilities:
-            return self._fallback("scatter", "subcommand_unavailable:scatter_bytes", tensor, scatter_list=scatter_list, src=src, group=group, async_op=async_op, **extra)
 
         blocks, threads = _choose_grid(ws * shard_bytes, ws)
         art, loaded, num_ch, req_ep = self._get_hot_kernel(
@@ -1754,7 +1845,8 @@ class CollectivesMixin:
         if not t_contig:
             out_view = self._alloc_u8_view(stg)[:shard_bytes].view(tensor.dtype).view(tensor.shape)
             tensor.copy_(out_view, non_blocking=True)
-        self._stats.record_certified("scatter")
+        if _record_stats:
+            self._stats.record_certified("scatter")
         return self._wrap_async(async_op, dev)
 
     def gather(
@@ -1765,16 +1857,20 @@ class CollectivesMixin:
         group: Any = None,
         async_op: bool = False,
         group_dst: int | None = None,
+        *,
+        _record_stats: bool = True,
     ) -> Any:
         pg, rk, ws, _key = self._resolve_group(group)
         shard_bytes = int(tensor.numel()) * int(tensor.element_size())
         if ws == 1:
             if gather_list is not None and len(gather_list) > 0 and shard_bytes > 0:
                 gather_list[0].copy_(tensor.reshape(gather_list[0].shape), non_blocking=True)
-            self._stats.record_noop("gather")
+            if _record_stats:
+                self._stats.record_noop("gather")
             return self._wrap_async(async_op, tensor.device.index if tensor.is_cuda else 0)
         if shard_bytes == 0:
-            self._stats.record_noop("gather")
+            if _record_stats:
+                self._stats.record_noop("gather")
             return self._wrap_async(async_op, tensor.device.index if tensor.is_cuda else 0)
         extra = {"group_dst": group_dst} if group_dst is not None else {}
         if self._is_ibgda_group(_key):
@@ -1786,6 +1882,11 @@ class CollectivesMixin:
 
         root = int(group_dst) if group_dst is not None else self._to_group_rank(pg, dst)
         dev = int(tensor.device.index)
+        pool = self._get_pool_resolved(pg, rk, ws, _key, dev)
+        if isinstance(pool, _IbgdaPool):
+            return self._fallback("gather", "ibgda_unsupported_op:gather", tensor, gather_list=gather_list, dst=dst, group=group, async_op=async_op, **extra)
+        if "gather_bytes" not in self._capabilities:
+            return self._fallback("gather", "subcommand_unavailable:gather_bytes", tensor, gather_list=gather_list, dst=dst, group=group, async_op=async_op, **extra)
 
         max_chunk_shard = max(16, ((8 * 1024 * 1024) // ws) & ~15)
         if shard_bytes > max_chunk_shard:
@@ -1805,19 +1906,18 @@ class CollectivesMixin:
             while off < shard_bytes:
                 sz = min(max_chunk_shard, shard_bytes - off)
                 sub_list = [dst_u8[off : off + sz] for _, _, dst_u8 in dst_entries] if dst_entries is not None else None
-                self.gather(src_u8_full[off : off + sz], gather_list=sub_list, dst=dst, group=pg, async_op=False, group_dst=group_dst)
+                self.gather(
+                    src_u8_full[off : off + sz], gather_list=sub_list, dst=dst, group=pg,
+                    async_op=False, group_dst=group_dst, _record_stats=False,
+                )
                 off += sz
             if dst_entries is not None:
                 for out_t, is_c, dst_u8 in dst_entries:
                     if not is_c:
                         out_t.copy_(dst_u8.view(out_t.dtype).view(out_t.shape), non_blocking=True)
+            if _record_stats:
+                self._stats.record_certified("gather")
             return self._wrap_async(async_op, dev)
-
-        pool = self._get_pool_resolved(pg, rk, ws, _key, dev)
-        if isinstance(pool, _IbgdaPool):
-            return self._fallback("gather", "ibgda_unsupported_op:gather", tensor, gather_list=gather_list, dst=dst, group=group, async_op=async_op, **extra)
-        if "gather_bytes" not in self._capabilities:
-            return self._fallback("gather", "subcommand_unavailable:gather_bytes", tensor, gather_list=gather_list, dst=dst, group=group, async_op=async_op, **extra)
 
         blocks, threads = _choose_grid(ws * shard_bytes, ws)
         art, loaded, num_ch, req_ep = self._get_hot_kernel(
@@ -1833,7 +1933,7 @@ class CollectivesMixin:
             num_channels=num_ch,
             required_max_ep=req_ep,
         )
-        src_ptr = self._aligned16_src_ptr(pool, tensor)
+        src_ptr, _src_keepalive = self._aligned16_src_ptr(pool, tensor)
         self._fast_launch_5(
             pool, art, loaded, src_ptr, stg.peer_table_ptr, sig_alloc.peer_table_ptr,
             pool.rank, ep_base, ep_mgr, bank_idx=bidx,
@@ -1843,7 +1943,8 @@ class CollectivesMixin:
             for p, out_t in enumerate(gather_list):
                 chunk = out_view[p * shard_bytes : (p + 1) * shard_bytes].view(out_t.dtype).view(out_t.shape)
                 out_t.copy_(chunk, non_blocking=True)
-        self._stats.record_certified("gather")
+        if _record_stats:
+            self._stats.record_certified("gather")
         return self._wrap_async(async_op, dev)
 
     def batch_isend_irecv(self, p2p_op_list: Sequence[Any]) -> list[Any]:

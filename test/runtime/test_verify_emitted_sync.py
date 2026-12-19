@@ -1453,3 +1453,356 @@ def test_multigpu_graphs_get_or_build_wires_fail_closed_tv(
         cache.clear()
 
 
+# ---------------------------------------------------------------------------
+# 7. P0-5 & P2-5 security hardening regression tests
+# ---------------------------------------------------------------------------
+
+
+def test_p0_5_predicated_bar_sync_before_sys_release_rejected() -> None:
+    """P0-5.1: predicated ``@%p0 bar.sync 0;`` MUST NOT clear settle taint or satisfy SETTLE_CTA."""
+    ptx = """
+    .version 8.0
+    .target sm_80
+    .visible .entry pred_bar_sync() {
+        .reg .pred %p0;
+        @%p0 bar.sync 0;
+        st.release.sys.global.u32 [%rd1], %r1;
+        ret;
+    }
+    """
+    manifest = [
+        {"kind": "gpu_settle_cta"},
+        {"kind": "sys_release"},
+    ]
+    report = verify_emitted_sync(manifest, ptx)
+    assert report.ok is False
+    assert any("PTX CFG safety violation" in v or "bar.sync 0" in v for v in report.violations)
+    with pytest.raises(SyncTranslationValidationError):
+        assert_emitted_sync_valid(manifest, ptx)
+
+
+def test_p0_5_predicated_ld_acquire_gpu_does_not_satisfy_settle_grid() -> None:
+    """P0-5.1b: predicated ``@%p0 ld.acquire.gpu`` MUST NOT satisfy SETTLE_GRID."""
+    ptx = """
+    .version 8.0
+    .target sm_80
+    .visible .entry pred_grid_settle() {
+        .reg .pred %p0;
+        atom.add.release.gpu.global.u32 %r1, [%rd1], 1;
+        @%p0 ld.acquire.gpu.global.u32 %r2, [%rd1];
+        st.release.sys.global.u32 [%rd2], %r3;
+        ret;
+    }
+    """
+    manifest = [
+        {"kind": "gpu_settle_grid"},
+        {"kind": "sys_release"},
+    ]
+    report = verify_emitted_sync(manifest, ptx)
+    assert report.ok is False
+    with pytest.raises(SyncTranslationValidationError):
+        assert_emitted_sync_valid(manifest, ptx)
+
+
+def test_p0_5_predicated_fence_proxy_async_global_rejected() -> None:
+    """P0-5.2: predicated ``@%p0 fence.proxy.async.global;`` MUST NOT clear async-fence taint."""
+    ptx = """
+    .version 8.0
+    .target sm_90a
+    .visible .entry pred_async_fence() {
+        .reg .pred %p0;
+        @%p0 fence.proxy.async.global;
+        bar.sync 0;
+        st.release.sys.global.u32 [%rd1], %r1;
+        ret;
+    }
+    """
+    manifest = [
+        {"kind": "async_fence"},
+        {"kind": "gpu_settle_cta"},
+        {"kind": "sys_release"},
+    ]
+    report = verify_emitted_sync(manifest, ptx)
+    assert report.ok is False
+    assert any("ASYNC_FENCE" in v or "fence.proxy.async.global" in v for v in report.violations)
+    with pytest.raises(SyncTranslationValidationError):
+        assert_emitted_sync_valid(manifest, ptx)
+
+
+@pytest.mark.parametrize(
+    "pred_fence",
+    [
+        "@%p0 fence.acq_rel.sys;",
+        "@%p0 fence.sc.sys;",
+        "@%p0 membar.sys;",
+    ],
+)
+def test_p0_5_predicated_sys_fence_with_relaxed_store_rejected(pred_fence: str) -> None:
+    """P0-5.3: predicated ``@%p0 fence.acq_rel.sys/fence.sc.sys/membar.sys`` MUST NOT
+    elevate a subsequent ``st.relaxed.sys`` to ``SYS_RELEASE``."""
+    ptx = f"""
+    .version 8.0
+    .target sm_80
+    .visible .entry pred_sys_fence() {{
+        .reg .pred %p0;
+        bar.sync 0;
+        {pred_fence}
+        st.relaxed.sys.global.u32 [%rd1], %r1;
+        ret;
+    }}
+    """
+    manifest = [
+        {"kind": "gpu_settle_cta"},
+        {"kind": "sys_release"},
+    ]
+    report = verify_emitted_sync(manifest, ptx)
+    assert report.ok is False
+    assert report.ptx_counts["sys_release"] == 0
+    with pytest.raises(SyncTranslationValidationError):
+        assert_emitted_sync_valid(manifest, ptx)
+
+
+def test_p0_5_unquieted_ibgda_put_nbi_reaching_kernel_exit_rejected() -> None:
+    """P0-5.4: unquieted ``IBGDA_PUT_NBI`` branching to ``ret`` / ``exit`` or falling off
+    the end of the kernel without ``IBGDA_QUIET`` MUST be rejected fail-closed."""
+    # 4a. Conditional branch from IBGDA_PUT_NBI straight to ret (bypassing quiet)
+    branch_to_ret_ptx = """
+    .version 8.0
+    .target sm_90a
+    .visible .entry ibgda_unquieted_branch_ret() {
+        .reg .pred %p0;
+        bar.sync 0;
+        call.uni kcert_ibgda_putmem_nbi_block, (p0, p1, p2, p3);
+        bar.sync 0;
+        @%p0 bra L_EARLY_RET;
+        call.uni kcert_ibgda_quiet, ();
+        call.uni kcert_ibgda_signal_op, (sp0, sp1, sp2, sp3);
+        ld.acquire.sys.global.u64 %rd1, [%rd2];
+        bar.sync 0;
+    L_EARLY_RET:
+        ret;
+    }
+    """
+    report = verify_emitted_sync(IBGDA_RING_MANIFEST, branch_to_ret_ptx)
+    assert report.ok is False
+    assert any("KERNEL_EXIT" in v and "IBGDA_PUT_NBI" in v for v in report.violations)
+    with pytest.raises(SyncTranslationValidationError):
+        assert_emitted_sync_valid(IBGDA_RING_MANIFEST, branch_to_ret_ptx)
+
+    # 4b. Unquieted put with explicit `exit;` and no quiet anywhere (even with minimal manifest)
+    exit_only_ptx = """
+    .version 8.0
+    .target sm_90a
+    .visible .entry ibgda_unquieted_exit() {
+        bar.sync 0;
+        call.uni kcert_ibgda_putmem_nbi_block, (p0, p1, p2, p3);
+        bar.sync 0;
+        exit;
+    }
+    """
+    rep_exit = verify_emitted_sync([{"kind": "gpu_settle_cta"}, {"kind": "ibgda_put_nbi"}], exit_only_ptx)
+    assert rep_exit.ok is False
+    assert any("KERNEL_EXIT" in v for v in rep_exit.violations)
+
+    # 4c. Unquieted put falling off the end of the last block without explicit ret/exit
+    fallthrough_ptx = """
+    .version 8.0
+    .target sm_90a
+    .visible .entry ibgda_unquieted_fallthrough() {
+        call.uni kcert_ibgda_putmem_nbi_block, (p0, p1, p2, p3);
+    }
+    """
+    rep_ft = verify_emitted_sync([{"kind": "ibgda_put_nbi"}], fallthrough_ptx)
+    assert rep_ft.ok is False
+    assert any("KERNEL_EXIT" in v for v in rep_ft.violations)
+
+
+@pytest.mark.parametrize(
+    "bad_wait_insn",
+    [
+        "cp.async.bulk.wait_group 1;",
+        "cp.async.bulk.wait_group 2;",
+        "cp.async.bulk.wait_group.read 0;",
+    ],
+)
+def test_p0_5_partial_or_read_only_cp_async_bulk_wait_group_rejected(
+    bad_wait_insn: str,
+) -> None:
+    """P0-5.5: ``cp.async.bulk.wait_group 1;`` and ``cp.async.bulk.wait_group.read 0;``
+    MUST NOT clear bulk-transfer taint or count as a full bulk drain."""
+    ptx = f"""
+    .version 8.0
+    .target sm_90a
+    .visible .entry partial_bulk_wait() {{
+        cp.async.bulk.commit_group;
+        {bad_wait_insn}
+        fence.proxy.async.global;
+        bar.sync 0;
+        st.release.sys.global.u32 [%rd1], %r1;
+        ret;
+    }}
+    """
+    manifest = [
+        {"kind": "async_fence"},
+        {"kind": "gpu_settle_cta"},
+        {"kind": "sys_release"},
+    ]
+    report = verify_emitted_sync(manifest, ptx)
+    assert report.ok is False
+    assert report.ptx_counts["cp_async_bulk_wait"] == 0
+    assert any("cp.async.bulk.wait_group" in v for v in report.violations)
+    with pytest.raises(SyncTranslationValidationError):
+        assert_emitted_sync_valid(manifest, ptx)
+
+
+def test_p0_5_cp_async_bulk_checked_even_when_manifest_has_zero_async_fence() -> None:
+    """P0-5.6: ``cp.async.bulk.*`` reaching ``st.release.sys`` without full wait+fence
+    MUST be rejected even when ``manifest_counts['async_fence'] == 0``."""
+    ptx = """
+    .version 8.0
+    .target sm_90a
+    .visible .entry bulk_without_manifest_async_fence() {
+        cp.async.bulk.tensor.2d.global.shared::cta.bulk_group [%rd0, {%r0, %r1}], [%rd1];
+        cp.async.bulk.commit_group;
+        cp.async.bulk.wait_group 0;
+        bar.sync 0;
+        st.release.sys.global.u32 [%rd2], %r2;
+        ret;
+    }
+    """
+    # Manifest intentionally omits async_fence (manifest_counts["async_fence"] == 0).
+    manifest = [
+        {"kind": "gpu_settle_cta"},
+        {"kind": "sys_release"},
+    ]
+    report = verify_emitted_sync(manifest, ptx)
+    assert report.ok is False
+    assert report.manifest_counts["async_fence"] == 0
+    assert any("cp.async.bulk" in v and "fence.proxy.async" in v for v in report.violations)
+    with pytest.raises(SyncTranslationValidationError):
+        assert_emitted_sync_valid(manifest, ptx)
+
+
+def test_p2_5_monotone_cfg_invariant_unvisited_blocks_do_not_trigger() -> None:
+    """P2-5: ``_check_monotone_cfg_invariant`` seeds only block 0 and tracks unvisited
+    blocks with an explicit sentinel so unreachable blocks (or blocks whose initial
+    bottom state would violate a future lattice) never trigger spurious violations."""
+    from runtime.backend.verify_emitted_sync import _check_monotone_cfg_invariant
+
+    # Block 0 reaches block 1 cleanly (state becomes "SAFE"); block 2 is unreachable.
+    # Lattice: bottom="UNSAFE", entry="SAFE", violation when state=="UNSAFE" on "CHECK".
+    block_events = [
+        [],         # B0 (entry, state="SAFE")
+        ["CHECK"],  # B1 (reachable from B0 -> receives "SAFE", NO violation!)
+        ["CHECK"],  # B2 (unreachable -> stays _UNVISITED, must NOT trigger on bottom="UNSAFE"!)
+    ]
+    block_edges = [[1], [], []]
+    assert (
+        _check_monotone_cfg_invariant(
+            block_events,
+            block_edges,
+            bottom="UNSAFE",
+            entry_state="SAFE",
+            join=lambda a, b: "UNSAFE" if (a == "UNSAFE" or b == "UNSAFE") else "SAFE",
+            transfer=lambda s, _ev: s,
+            is_violation=lambda s, ev: s == "UNSAFE" and ev == "CHECK",
+        )
+        is False
+    )
+
+
+def test_p0_5_cta_leader_quiet_reconverge_rejects_unquieted_put_in_w_and_escaping_sibling() -> None:
+    """Sign-off regression (bad_kernel2): sibling arm exits without visiting w AND w has
+    an unquieted IBGDA_PUT_NBI before its bar.sync 0 -> MUST BE REJECTED."""
+    ptx = """
+    .version 8.0
+    .target sm_90
+    .address_size 64
+    .visible .entry bad_kernel2() {
+        .reg .pred %p<2>;
+        bar.sync 0;
+        @%p1 bra L_exit;
+        call.uni kcert_ibgda_quiet, ();
+        bra L_w;
+    L_exit:
+        ret;
+    L_w:
+        call.uni kcert_ibgda_putmem_nbi_block, ();
+        bar.sync 0;
+    L_ret:
+        ret;
+    }
+    """
+    manifest = [
+        {"kind": "gpu_settle_cta"},
+        {"kind": "ibgda_put_nbi"},
+        {"kind": "branch", "then": [{"kind": "ibgda_quiet"}], "else": []},
+        {"kind": "gpu_settle_cta"},
+    ]
+    report = verify_emitted_sync(manifest, ptx)
+    assert report.ok is False
+    assert any("P_M4" in v and "IBGDA_QUIET" in v for v in report.violations)
+
+
+def test_p0_5_cta_leader_quiet_reconverge_rejects_unsettled_put_after_fork_settle() -> None:
+    """Sign-off regression (bad_kernel3): fork block u issues IBGDA_PUT_NBI AFTER its
+    bar.sync 0 before branching to tid==0 quiet -> MUST BE REJECTED."""
+    ptx = """
+    .version 8.0
+    .target sm_90
+    .address_size 64
+    .visible .entry bad_kernel3() {
+        .reg .pred %p<2>;
+        bar.sync 0;
+        call.uni kcert_ibgda_putmem_nbi_block, ();
+        @%p1 bra L_w;
+        call.uni kcert_ibgda_quiet, ();
+    L_w:
+        bar.sync 0;
+        ret;
+    }
+    """
+    manifest = [
+        {"kind": "gpu_settle_cta"},
+        {"kind": "ibgda_put_nbi"},
+        {"kind": "branch", "then": [{"kind": "ibgda_quiet"}], "else": []},
+        {"kind": "gpu_settle_cta"},
+    ]
+    report = verify_emitted_sync(manifest, ptx)
+    assert report.ok is False
+    assert any("P_M4" in v and "IBGDA_QUIET" in v for v in report.violations)
+
+
+def test_p0_5_cta_leader_quiet_reconverge_rejects_post_reconverge_put_with_second_settle() -> None:
+    """Sign-off regression: reconvergence block w has [SETTLE_CTA, IBGDA_PUT_NBI, SETTLE_CTA]
+    -> only the FIRST SETTLE_CTA clears pre-fork dirty state, NOT the second SETTLE_CTA."""
+    ptx = """
+    .version 8.0
+    .target sm_90
+    .address_size 64
+    .visible .entry bad_multi_settle_w() {
+        .reg .pred %p<2>;
+        call.uni kcert_ibgda_putmem_nbi_block, ();
+        bar.sync 0;
+        @%p1 bra L_w;
+        call.uni kcert_ibgda_quiet, ();
+    L_w:
+        bar.sync 0;
+        call.uni kcert_ibgda_putmem_nbi_block, ();
+        bar.sync 0;
+        ret;
+    }
+    """
+    manifest = [
+        {"kind": "ibgda_put_nbi"},
+        {"kind": "gpu_settle_cta"},
+        {"kind": "branch", "then": [{"kind": "ibgda_quiet"}], "else": []},
+        {"kind": "gpu_settle_cta"},
+    ]
+    report = verify_emitted_sync(manifest, ptx)
+    assert report.ok is False
+    assert any("P_M4" in v and "IBGDA_QUIET" in v for v in report.violations)
+
+
+
+

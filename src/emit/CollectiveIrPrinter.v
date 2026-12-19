@@ -512,16 +512,28 @@ Definition ckir_emit_copy_loop (ptr_ty elem_ty align_s indent src_ptr dst_ptr st
   kmgpu_line indent "}".
 
 Inductive ckir_byte_copy_mode : Type :=
-| CkCopyStatic (byte_len : nat) (aligned16 : bool)
-| CkCopyDynamicI32Align (cnt_idx align_i32 : string)
-| CkCopyDynamicPtrAlign (nbytes_i64 : string).
+| CkCopyStatic (byte_len : nat)
+| CkCopyDynamicIdx (cnt_idx : string)
+| CkCopyDynamicI64 (nbytes_i64 : string).
 
 (** Unified 128-bit [vector<4xi32>] + [i8] tail byte-copy emitter parameterized over
-    pointer type ([!llvm.ptr<1>] vs [!llvm.ptr]) and static vs dynamic length/alignment. *)
+    pointer type ([!llvm.ptr<1>] vs [!llvm.ptr]) and static vs dynamic length.
+    ALWAYS guards 16-byte aligned [vector<4xi32>] accesses with a runtime
+    [(ptrtoint(src) | ptrtoint(dst)) & 15 == 0] check, falling back cleanly to
+    an [i8] byte loop when either effective pointer is unaligned. *)
 Definition ckir_emit_byte_copy (ptr_ty : string) (mode : ckir_byte_copy_mode)
     (indent src_ptr dst_ptr tag : string) : string :=
+  let ind2 := indent ++ "  " in
+  let emit_ptr_a16 : string :=
+    kmgpu_line indent ("%" ++ tag ++ "_c15_i64 = arith.constant 15 : i64") ++
+    kmgpu_line indent ("%" ++ tag ++ "_c0_i64 = arith.constant 0 : i64") ++
+    kmgpu_line indent ("%" ++ tag ++ "_src_i = llvm.ptrtoint " ++ src_ptr ++ " : " ++ ptr_ty ++ " to i64") ++
+    kmgpu_line indent ("%" ++ tag ++ "_dst_i = llvm.ptrtoint " ++ dst_ptr ++ " : " ++ ptr_ty ++ " to i64") ++
+    kmgpu_line indent ("%" ++ tag ++ "_or = arith.ori %" ++ tag ++ "_src_i, %" ++ tag ++ "_dst_i : i64") ++
+    kmgpu_line indent ("%" ++ tag ++ "_rem16 = arith.andi %" ++ tag ++ "_or, %" ++ tag ++ "_c15_i64 : i64") ++
+    kmgpu_line indent ("%" ++ tag ++ "_is_a16 = arith.cmpi eq, %" ++ tag ++ "_rem16, %" ++ tag ++ "_c0_i64 : i64") in
   let emit_dyn (pre_code cnt_ssa : string) : string :=
-    let ind2 := indent ++ "  " in
+    emit_ptr_a16 ++
     pre_code ++
     kmgpu_line indent ("scf.if %" ++ tag ++ "_is_a16 {") ++
     kmgpu_line ind2 ("%" ++ tag ++ "_nv = arith.divui " ++ cnt_ssa ++ ", %c16_idx : index") ++
@@ -533,38 +545,33 @@ Definition ckir_emit_byte_copy (ptr_ty : string) (mode : ckir_byte_copy_mode)
     ckir_emit_copy_loop ptr_ty "i8" "1" ind2 src_ptr dst_ptr "%gid" cnt_ssa (tag ++ "_bi") ++
     kmgpu_line indent "}" in
   match mode with
-  | CkCopyStatic byte_len aligned16 =>
+  | CkCopyStatic byte_len =>
       if Nat.eqb byte_len 0 then ""
-      else if aligned16 then
+      else
         let n_vec16 := (byte_len / 16)%nat in
         let tail_off := (n_vec16 * 16)%nat in
-        (if Nat.eqb n_vec16 0 then ""
-         else
-           kmgpu_line indent ("%" ++ tag ++ "_nv = arith.constant " ++ kmgpu_nat n_vec16 ++ " : index") ++
-           ckir_emit_copy_loop ptr_ty "vector<4xi32>" "16" indent src_ptr dst_ptr "%gid" ("%" ++ tag ++ "_nv") (tag ++ "_vi")) ++
-        (if Nat.eqb tail_off byte_len then ""
-         else
-           kmgpu_line indent ("%" ++ tag ++ "_t0 = arith.constant " ++ kmgpu_nat tail_off ++ " : index") ++
-           kmgpu_line indent ("%" ++ tag ++ "_tb = arith.addi %" ++ tag ++ "_t0, %gid : index") ++
-           kmgpu_line indent ("%" ++ tag ++ "_tn = arith.constant " ++ kmgpu_nat byte_len ++ " : index") ++
-           ckir_emit_copy_loop ptr_ty "i8" "1" indent src_ptr dst_ptr ("%" ++ tag ++ "_tb") ("%" ++ tag ++ "_tn") (tag ++ "_bi"))
-      else
-        kmgpu_line indent ("%" ++ tag ++ "_bn = arith.constant " ++ kmgpu_nat byte_len ++ " : index") ++
-        ckir_emit_copy_loop ptr_ty "i8" "1" indent src_ptr dst_ptr "%gid" ("%" ++ tag ++ "_bn") (tag ++ "_bi")
-  | CkCopyDynamicI32Align cnt_idx align_i32 =>
+        if Nat.eqb n_vec16 0 then
+          kmgpu_line indent ("%" ++ tag ++ "_bn = arith.constant " ++ kmgpu_nat byte_len ++ " : index") ++
+          ckir_emit_copy_loop ptr_ty "i8" "1" indent src_ptr dst_ptr "%gid" ("%" ++ tag ++ "_bn") (tag ++ "_bi")
+        else
+          emit_ptr_a16 ++
+          kmgpu_line indent ("scf.if %" ++ tag ++ "_is_a16 {") ++
+          kmgpu_line ind2 ("%" ++ tag ++ "_nv = arith.constant " ++ kmgpu_nat n_vec16 ++ " : index") ++
+          ckir_emit_copy_loop ptr_ty "vector<4xi32>" "16" ind2 src_ptr dst_ptr "%gid" ("%" ++ tag ++ "_nv") (tag ++ "_vi") ++
+          (if Nat.eqb tail_off byte_len then ""
+           else
+             kmgpu_line ind2 ("%" ++ tag ++ "_t0 = arith.constant " ++ kmgpu_nat tail_off ++ " : index") ++
+             kmgpu_line ind2 ("%" ++ tag ++ "_tb = arith.addi %" ++ tag ++ "_t0, %gid : index") ++
+             kmgpu_line ind2 ("%" ++ tag ++ "_tn = arith.constant " ++ kmgpu_nat byte_len ++ " : index") ++
+             ckir_emit_copy_loop ptr_ty "i8" "1" ind2 src_ptr dst_ptr ("%" ++ tag ++ "_tb") ("%" ++ tag ++ "_tn") (tag ++ "_ti")) ++
+          kmgpu_line indent "} else {" ++
+          kmgpu_line ind2 ("%" ++ tag ++ "_bn = arith.constant " ++ kmgpu_nat byte_len ++ " : index") ++
+          ckir_emit_copy_loop ptr_ty "i8" "1" ind2 src_ptr dst_ptr "%gid" ("%" ++ tag ++ "_bn") (tag ++ "_bi") ++
+          kmgpu_line indent "}"
+  | CkCopyDynamicIdx cnt_idx =>
+      emit_dyn "" cnt_idx
+  | CkCopyDynamicI64 nbytes_i64 =>
       let pre :=
-        kmgpu_line indent ("%" ++ tag ++ "_c15 = arith.constant 15 : i32") ++
-        kmgpu_line indent ("%" ++ tag ++ "_c0_i32 = arith.constant 0 : i32") ++
-        kmgpu_line indent ("%" ++ tag ++ "_rem16 = arith.andi " ++ align_i32 ++ ", %" ++ tag ++ "_c15 : i32") ++
-        kmgpu_line indent ("%" ++ tag ++ "_is_a16 = arith.cmpi eq, %" ++ tag ++ "_rem16, %" ++ tag ++ "_c0_i32 : i32") in
-      emit_dyn pre cnt_idx
-  | CkCopyDynamicPtrAlign nbytes_i64 =>
-      let pre :=
-        kmgpu_line indent ("%" ++ tag ++ "_src_i = llvm.ptrtoint " ++ src_ptr ++ " : " ++ ptr_ty ++ " to i64") ++
-        kmgpu_line indent ("%" ++ tag ++ "_dst_i = llvm.ptrtoint " ++ dst_ptr ++ " : " ++ ptr_ty ++ " to i64") ++
-        kmgpu_line indent ("%" ++ tag ++ "_or = arith.ori %" ++ tag ++ "_src_i, %" ++ tag ++ "_dst_i : i64") ++
-        kmgpu_line indent ("%" ++ tag ++ "_rem16 = arith.andi %" ++ tag ++ "_or, %c15_i64 : i64") ++
-        kmgpu_line indent ("%" ++ tag ++ "_is_a16 = arith.cmpi eq, %" ++ tag ++ "_rem16, %c0_i64 : i64") ++
         kmgpu_line indent ("%" ++ tag ++ "_cnt = arith.index_cast " ++ nbytes_i64 ++ " : i64 to index") in
       emit_dyn pre ("%" ++ tag ++ "_cnt")
   end.
@@ -576,7 +583,6 @@ Definition ckir_emit_byte_copy (ptr_ty : string) (mode : ckir_byte_copy_mode)
 Definition ckir_allgather_bytes_stmts (W total_bytes blocks : nat) : list mlir_stmt :=
   let shard_bytes := (total_bytes / W)%nat in
   let m_shard := Nat.max 1 shard_bytes in
-  let aligned16 := Nat.eqb (shard_bytes mod 16) 0 in
   let w_s := kmgpu_nat W in
   let setup :=
     kmgpu_l6 ("// kcert.collective = allgather_bytes (W=" ++ w_s ++ ", total_bytes=" ++ kmgpu_nat total_bytes ++ ")") ++
@@ -592,7 +598,7 @@ Definition ckir_allgather_bytes_stmts (W total_bytes blocks : nat) : list mlir_s
       (map (fun p =>
          let ps := kmgpu_nat p in
          kmgpu_l6 ("%ag_dst_" ++ ps ++ " = llvm.getelementptr inbounds %peer_out_" ++ ps ++ "[%rank_boff] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i8") ++
-         ckir_emit_byte_copy "!llvm.ptr<1>" (CkCopyStatic shard_bytes aligned16) "      " "%in_ptr" ("%ag_dst_" ++ ps) ("ag" ++ ps))
+         ckir_emit_byte_copy "!llvm.ptr<1>" (CkCopyStatic shard_bytes) "      " "%in_ptr" ("%ag_dst_" ++ ps) ("ag" ++ ps))
        (seq 0 W)) in
   MsRawLocal (setup ++ push_all) :: ckir_sync_stmts W blocks true "ag" "%ep1".
 
@@ -641,10 +647,9 @@ Definition ckir_alltoall_bytes_stmts (W max_bytes blocks : nat) : list mlir_stmt
          kmgpu_l6 ("%a2a_so64_" ++ ps ++ " = arith.extui %a2a_so32_" ++ ps ++ " : i32 to i64") ++
          kmgpu_l6 ("%a2a_do64_" ++ ps ++ " = arith.extui %a2a_do32_" ++ ps ++ " : i32 to i64") ++
          kmgpu_l6 ("%a2a_cnt_" ++ ps ++ " = arith.index_cast %a2a_bc32_" ++ ps ++ " : i32 to index") ++
-         kmgpu_l6 ("%a2a_al_" ++ ps ++ " = arith.ori %a2a_so32_" ++ ps ++ ", %a2a_do32_" ++ ps ++ " : i32") ++
          kmgpu_l6 ("%a2a_sp_" ++ ps ++ " = llvm.getelementptr inbounds %send_ptr[%a2a_so64_" ++ ps ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i8") ++
          kmgpu_l6 ("%a2a_dp_" ++ ps ++ " = llvm.getelementptr inbounds %peer_recv_" ++ ps ++ "[%a2a_do64_" ++ ps ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i8") ++
-         ckir_emit_byte_copy "!llvm.ptr<1>" (CkCopyDynamicI32Align ("%a2a_cnt_" ++ ps) ("%a2a_al_" ++ ps)) "      " ("%a2a_sp_" ++ ps) ("%a2a_dp_" ++ ps) ("a2a" ++ ps))
+         ckir_emit_byte_copy "!llvm.ptr<1>" (CkCopyDynamicIdx ("%a2a_cnt_" ++ ps)) "      " ("%a2a_sp_" ++ ps) ("%a2a_dp_" ++ ps) ("a2a" ++ ps))
        (seq 0 W)) in
   MsRawLocal (setup ++ push_all) :: ckir_sync_stmts W blocks true "a2a" "%ep1".
 
@@ -715,8 +720,7 @@ Definition ckir_alltoall_varlen_bytes_stmts (W max_bytes blocks : nat) : list ml
     kmgpu_l6 "scf.if %is_leader {" ++
     phase0_loads ++
     phase0_stores ++
-    kmgpu_l6 "}" ++
-    kmgpu_l6 "gpu.barrier" in
+    kmgpu_l6 "}" in
   let emit_dst_off (p : nat) : string * string :=
     let ps := kmgpu_nat p in
     (fix go_dst (first : bool) (prev : string) (qs : list nat) : string * string :=
@@ -760,17 +764,16 @@ Definition ckir_alltoall_varlen_bytes_stmts (W max_bytes blocks : nat) : list ml
            kmgpu_l6 ("%a2av_do64_" ++ ps_s ++ " = arith.extui " ++ dst_off_ssa ++ " : i32 to i64") ++
            kmgpu_l6 ("%a2av_bc64_" ++ ps_s ++ " = arith.extui %a2av_bc32_" ++ ps_s ++ " : i32 to i64") ++
            kmgpu_l6 ("%a2av_cnt_" ++ ps_s ++ " = arith.index_cast %a2av_bc64_" ++ ps_s ++ " : i64 to index") ++
-           kmgpu_l6 ("%a2av_al_" ++ ps_s ++ " = arith.ori " ++ src_off_ssa ++ ", " ++ dst_off_ssa ++ " : i32") ++
            kmgpu_l6 ("%a2av_sp_" ++ ps_s ++ " = llvm.getelementptr inbounds %send_ptr[%a2av_so64_" ++ ps_s ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i8") ++
            kmgpu_l6 ("%a2av_dp_" ++ ps_s ++ " = llvm.getelementptr inbounds %peer_recv_" ++ ps_s ++ "[%a2av_do64_" ++ ps_s ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i8") ++
-           ckir_emit_byte_copy "!llvm.ptr<1>" (CkCopyDynamicI32Align ("%a2av_cnt_" ++ ps_s) ("%a2av_al_" ++ ps_s)) "      " ("%a2av_sp_" ++ ps_s) ("%a2av_dp_" ++ ps_s) ("a2av" ++ ps_s) ++
+           ckir_emit_byte_copy "!llvm.ptr<1>" (CkCopyDynamicIdx ("%a2av_cnt_" ++ ps_s)) "      " ("%a2av_sp_" ++ ps_s) ("%a2av_dp_" ++ ps_s) ("a2av" ++ ps_s) ++
            adv_src ++
            go_peers next_src_ssa rest
        end) "%a2av_c0_i32" (seq 0 W) in
   let phase1 :=
     kmgpu_l6 "%a2av_my_row_ptr = llvm.getelementptr inbounds %my_meta_ptr[%a2av_rank_row] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i32" ++
     phase1_peers in
-  app [MsRawLocal (setup ++ phase0)]
+  app [MsRawLocal (setup ++ phase0); MsSyncAtom (SaGpuSettle SettleCta)]
       (app (ckir_sync_stmts W blocks false "a2av1" "%ep1")
            (MsRawLocal phase1 :: ckir_sync_stmts W blocks true "a2av2" "%ep2")).
 
@@ -817,7 +820,7 @@ Definition ckir_broadcast_bytes_stmts (W total_bytes root blocks : nat) : list m
     kmgpu_concat
       (map (fun p =>
          let ps := kmgpu_nat p in
-         ckir_emit_byte_copy "!llvm.ptr<1>" (CkCopyStatic total_bytes true) "        " "%in_ptr" ("%peer_out_" ++ ps) ("bc" ++ ps))
+         ckir_emit_byte_copy "!llvm.ptr<1>" (CkCopyStatic total_bytes) "        " "%in_ptr" ("%peer_out_" ++ ps) ("bc" ++ ps))
        (seq 0 W)) ++
     kmgpu_l6 "}" in
   MsRawLocal (setup ++ root_push) :: ckir_sync_stmts W blocks true "bc" "%ep1".
@@ -848,7 +851,6 @@ Definition ckir_broadcast_bytes_labelled (W total_bytes root blocks threads : na
 
 Definition ckir_scatter_bytes_stmts (W shard_bytes root blocks : nat) : list mlir_stmt :=
   let m_in := Nat.max 1 (W * shard_bytes) in
-  let aligned16 := Nat.eqb (shard_bytes mod 16) 0 in
   let w_s := kmgpu_nat W in
   let setup :=
     kmgpu_l6 ("// kcert.collective = scatter_bytes (W=" ++ w_s ++ ", root=" ++ kmgpu_nat root ++ ", shard_bytes=" ++ kmgpu_nat shard_bytes ++ ")") ++
@@ -867,7 +869,7 @@ Definition ckir_scatter_bytes_stmts (W shard_bytes root blocks : nat) : list mli
          let off_s := kmgpu_nat (p * shard_bytes) in
          kmgpu_l8 ("%sc_off_" ++ ps ++ " = arith.constant " ++ off_s ++ " : i64") ++
          kmgpu_l8 ("%sc_src_" ++ ps ++ " = llvm.getelementptr inbounds %in_ptr[%sc_off_" ++ ps ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i8") ++
-         ckir_emit_byte_copy "!llvm.ptr<1>" (CkCopyStatic shard_bytes aligned16) "        " ("%sc_src_" ++ ps) ("%peer_out_" ++ ps) ("sc" ++ ps))
+         ckir_emit_byte_copy "!llvm.ptr<1>" (CkCopyStatic shard_bytes) "        " ("%sc_src_" ++ ps) ("%peer_out_" ++ ps) ("sc" ++ ps))
        (seq 0 W)) ++
     kmgpu_l6 "}" in
   MsRawLocal (setup ++ root_push) :: ckir_sync_stmts W blocks true "sc" "%ep1".
@@ -898,7 +900,6 @@ Definition ckir_scatter_bytes_labelled (W shard_bytes root blocks threads : nat)
 
 Definition ckir_gather_bytes_stmts (W shard_bytes root blocks : nat) : list mlir_stmt :=
   let m_shard := Nat.max 1 shard_bytes in
-  let aligned16 := Nat.eqb (shard_bytes mod 16) 0 in
   let w_s := kmgpu_nat W in
   let setup :=
     kmgpu_l6 ("// kcert.collective = gather_bytes (W=" ++ w_s ++ ", root=" ++ kmgpu_nat root ++ ", shard_bytes=" ++ kmgpu_nat shard_bytes ++ ")") ++
@@ -912,7 +913,7 @@ Definition ckir_gather_bytes_stmts (W shard_bytes root blocks : nat) : list mlir
     kmgpu_l6 ("%cShardB_i64 = arith.constant " ++ kmgpu_nat shard_bytes ++ " : i64") ++
     kmgpu_l6 "%rank_boff = arith.muli %rank_i64, %cShardB_i64 : i64" ++
     kmgpu_l6 "%ga_dst_ptr = llvm.getelementptr inbounds %root_out_ptr[%rank_boff] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i8" ++
-    ckir_emit_byte_copy "!llvm.ptr<1>" (CkCopyStatic shard_bytes aligned16) "      " "%in_ptr" "%ga_dst_ptr" "ga" in
+    ckir_emit_byte_copy "!llvm.ptr<1>" (CkCopyStatic shard_bytes) "      " "%in_ptr" "%ga_dst_ptr" "ga" in
   MsRawLocal setup :: ckir_sync_stmts W blocks true "ga" "%ep1".
 
 Definition ckir_gather_bytes_labelled (W shard_bytes root blocks threads : nat)
@@ -960,7 +961,7 @@ Definition ckir_p2p_exchange_bytes_stmts (W max_bytes blocks : nat) : list mlir_
     kmgpu_l8 ("%p2p_dst_raw = memref.load %peer_recvs[%sp_idx] : memref<" ++ w_s ++ "xi64>") ++
     kmgpu_l8 "%p2p_dst_ptr = llvm.inttoptr %p2p_dst_raw : i64 to !llvm.ptr<1>" ++
     kmgpu_l8 "%sb_idx = arith.index_cast %send_bytes : i32 to index" ++
-    ckir_emit_byte_copy "!llvm.ptr<1>" (CkCopyDynamicI32Align "%sb_idx" "%c0_i32") "        " "%send_ptr" "%p2p_dst_ptr" "p2p" ++
+    ckir_emit_byte_copy "!llvm.ptr<1>" (CkCopyDynamicIdx "%sb_idx") "        " "%send_ptr" "%p2p_dst_ptr" "p2p" ++
     kmgpu_l6 "}" in
   MsRawLocal setup :: ckir_sync_stmts W blocks true "p2p" "%ep1".
 
@@ -1791,7 +1792,7 @@ Definition ckir_ibgda_copy_remote_stmt (size_ssa tag : string) : mlir_stmt :=
      kmgpu_l12 ("%pr_off = arith.muli %pr_i64, " ++ size_ssa ++ " : i64") ++
      kmgpu_l12 "%stg_src = llvm.getelementptr inbounds %sym_stg[%pr_off] : (!llvm.ptr, i64) -> !llvm.ptr, i8" ++
      kmgpu_l12 "%dst_out = llvm.getelementptr inbounds %local_dst[%pr_off] : (!llvm.ptr, i64) -> !llvm.ptr, i8" ++
-     ckir_emit_byte_copy "!llvm.ptr" (CkCopyDynamicPtrAlign size_ssa) "            " "%stg_src" "%dst_out" tag ++
+     ckir_emit_byte_copy "!llvm.ptr" (CkCopyDynamicI64 size_ssa) "            " "%stg_src" "%dst_out" tag ++
      kmgpu_l10 "}" ++
      kmgpu_l8 "}" ++
      kmgpu_l6 "}").
@@ -1822,7 +1823,7 @@ Definition ckir_ibgda_allgather_bytes_stmts (W nbytes : nat) : list mlir_stmt :=
       [] in
   let self_copy :=
     MsRawLocal
-      (ckir_emit_byte_copy "!llvm.ptr" (CkCopyDynamicPtrAlign "%nbytes_per_rank") "      " "%local_src" "%dst_self_ptr" "ag_self") in
+      (ckir_emit_byte_copy "!llvm.ptr" (CkCopyDynamicI64 "%nbytes_per_rank") "      " "%local_src" "%dst_self_ptr" "ag_self") in
   app [MsRawLocal setup; push_phase; self_copy]
       (app ckir_ibgda_acquire_all_stmts [ckir_ibgda_copy_remote_stmt "%nbytes_per_rank" "ag_rem"]).
 
@@ -1872,7 +1873,7 @@ Definition ckir_ibgda_alltoall_bytes_stmts (W nbytes : nat) : list mlir_stmt :=
       [] in
   let self_copy :=
     MsRawLocal
-      (ckir_emit_byte_copy "!llvm.ptr" (CkCopyDynamicPtrAlign "%slice_bytes") "      " "%src_self_ptr" "%dst_self_ptr" "a2a_self") in
+      (ckir_emit_byte_copy "!llvm.ptr" (CkCopyDynamicI64 "%slice_bytes") "      " "%src_self_ptr" "%dst_self_ptr" "a2a_self") in
   app [MsRawLocal setup; push_phase; self_copy]
       (app ckir_ibgda_acquire_all_stmts [ckir_ibgda_copy_remote_stmt "%slice_bytes" "a2a_rem"]).
 

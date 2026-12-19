@@ -125,6 +125,15 @@ def atomic_file_build(
             if file_stamp_matches(target, stamp, expected_stamp):
                 return target
 
+            # Unlink any stale/mismatched sidecar stamp BEFORE rebuilding and
+            # replacing target so lock-free readers on the fast path can never
+            # observe a torn (new target + old stamp) cache hit.
+            if stamp is not None and expected_stamp is not None and stamp.exists():
+                try:
+                    stamp.unlink()
+                except FileNotFoundError:
+                    pass
+
             tmp_out = target.parent / (
                 f".{target.name}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp{suffix}"
             )

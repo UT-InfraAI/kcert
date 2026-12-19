@@ -363,6 +363,7 @@ class _SymmetricStagingPool(_BaseStagingPool):
         self._varlen_meta_banks: BankPair | None = None
         self._varlen_stg_banks: BankPair | None = None
         self._varlen_send_counts_dev: Any = None
+        self._varlen_fit_t: Any = None
         self._varlen_bank_seq: int = 0
         self._eq_a2a_meta_cache: dict[int, tuple[Any, Any, Any]] = {}
         # Streams that have enqueued work since their last recorded guard event.
@@ -403,7 +404,20 @@ class _SymmetricStagingPool(_BaseStagingPool):
         if self._dirty_streams:
             self._flush_dirty_streams(exclude_sid=stream_ptr)
         guard.before_launch(cur_stream, bidx, stream_id=stream_ptr)
-        guard.after_launch(cur_stream, bidx, stream_id=stream_ptr)
+        # Update stream ownership without allocating/recording a throwaway pre-launch
+        # cudaEvent: _flush_dirty_streams lazily records the post-launch tail event
+        # upon switching away to another stream.
+        guard._last_stream_id = stream_ptr
+        guard._last_event = None
+        guard._bank_last_stream_id[bidx] = stream_ptr
+        guard._bank_last_event[bidx] = None
+        if stream_ptr >= 0 and all(
+            sid is None or sid == stream_ptr for sid in guard._bank_last_stream_id
+        ):
+            guard._uniform_stream_id = stream_ptr
+        else:
+            guard._uniform_stream_id = -1
+        guard.launches += 1
         self._dirty_streams[stream_ptr] = cur_stream
 
     def _bridge_stream_switch(self, cur_stream: Any, stream_ptr: int) -> None:
@@ -594,6 +608,7 @@ class _SymmetricStagingPool(_BaseStagingPool):
                 self._varlen_meta_banks.close(barrier=barrier)
                 self._varlen_meta_banks = None
             self._varlen_send_counts_dev = None
+            self._varlen_fit_t = None
             for pair in self._banks.values():
                 pair.close(barrier=barrier)
             self._banks.clear()
@@ -699,7 +714,16 @@ class _IbgdaPool(_BaseStagingPool):
         stream_ptr = _stream_identity(stream)
         return self._stream_guard.after_launch(stream, bank_idx, stream_id=stream_ptr)
 
-    def get_local_scratch_u8(self, required_bytes: int) -> Any:
+    def get_local_scratch_u8(self, required_bytes: int, stream: Any = None) -> Any:
+        """Return a reusable local PyTorch CUDA ``uint8`` scratch buffer with stream-switch guard."""
+        guard = self._stream_guard
+        if guard.last_stream_id is not None:
+            if stream is None and torch is not None and torch.cuda.is_available():
+                stream = torch.cuda.current_stream(self.device_id)
+            if stream is not None:
+                cur_ptr = _stream_identity(stream)
+                if cur_ptr != guard._uniform_stream_id:
+                    guard.before_launch(stream, 0, stream_id=cur_ptr)
         return self._alloc_local_scratch_u8(required_bytes)
 
     def close(self, *, barrier: bool = True) -> None:

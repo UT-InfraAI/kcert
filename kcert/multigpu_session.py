@@ -100,6 +100,7 @@ class ShardedPlan:
     fused_stages: tuple[PlannedStage, ...]
     unfused_stages: tuple[PlannedStage, ...]
     fusion_refusals: tuple[dict[str, Any], ...] = ()
+    pipeline_ok: bool = True
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -107,6 +108,7 @@ class ShardedPlan:
             "world_size": self.world_size,
             "target": self.target,
             "verified_by": self.verified_by,
+            "pipeline_ok": self.pipeline_ok,
             "stages": [s.to_dict() for s in self.stages],
             "fused_stages": [s.to_dict() for s in self.fused_stages],
             "unfused_stages": [s.to_dict() for s in self.unfused_stages],
@@ -506,22 +508,34 @@ class ShardedSession:
             )
             for idx, s in enumerate(out_stages)
         ]
+        raw_pipeline_ok = out.get("pipeline_ok")
+        if raw_pipeline_ok is not None and not isinstance(raw_pipeline_ok, bool):
+            raise ShardedVerificationError(
+                "ShardedSession: multigpu_core compile-pipeline returned non-boolean 'pipeline_ok' (fail-closed)"
+            )
+        pipeline_ok = raw_pipeline_ok is not False
         fused = tuple(s for s in planned if s.kind == "fused")
-        if out.get("pipeline_ok") is False and fused:
+        if not pipeline_ok and fused:
             raise ShardedVerificationError(
                 "ShardedSession: multigpu_core compile-pipeline returned fused stages with "
                 "pipeline_ok=False (fail-closed)"
             )
+        verified_by = (
+            "multigpu_core:compile-pipeline"
+            if pipeline_ok
+            else "unverified:multigpu_core:compile-pipeline"
+        )
         unfused = tuple(s for s in planned if s.kind != "fused")
         refusals = existing_refusals + list(out_refusals)
         self._plan = ShardedPlan(
             world_size=self._world_size,
             target=self._target,
-            verified_by="multigpu_core:compile-pipeline",
+            verified_by=verified_by,
             stages=tuple(planned),
             fused_stages=fused,
             unfused_stages=unfused,
             fusion_refusals=tuple(refusals),
+            pipeline_ok=pipeline_ok,
         )
         return self._plan
 
@@ -616,30 +630,48 @@ class ShardedSession:
                 stage_dir,
                 profile=self._target,
                 disassemble=do_disasm,
+                require_sync_manifest=True,
             )
 
-            if assert_fn is None and verify_fn is None:
-                raise RuntimeError(f"ShardedSession: verify_emitted_sync unavailable on {stage.id} (fail-closed)")
             core_out = receipt.get("core_output") or {}
             manifest = core_out.get("sync_manifest")
             if manifest is None:
                 manifest = receipt.get("sync_manifest")
             if not isinstance(manifest, list) or len(manifest) == 0:
                 raise RuntimeError(f"ShardedSession: missing or empty sync_manifest on {stage.id} (fail-closed)")
-            ptx_text = Path(receipt["files"]["ptx"]["path"]).read_text(encoding="utf-8", errors="replace")
-            sass_text = (
-                Path(receipt["files"]["sass"]["path"]).read_text(encoding="utf-8", errors="replace")
-                if "sass" in receipt["files"]
-                else None
-            )
-            if assert_fn is not None:
-                assert_fn(manifest, ptx_text, sass_text=sass_text, resources=receipt.get("resources"))
+            sync_val = receipt.get("sync_validation")
+            if isinstance(sync_val, dict) and sync_val.get("ok") is True:
+                sync_verified = True
             else:
-                vres = verify_fn(manifest, ptx_text, sass_text=sass_text, resources=receipt.get("resources"))
-                ok = vres.ok if hasattr(vres, "ok") else (vres.get("valid", False) if isinstance(vres, dict) else bool(vres))
-                if not ok:
-                    raise RuntimeError(f"ShardedSession: verify_emitted_sync failed on {stage.id}: {vres}")
-            sync_verified = True
+                if assert_fn is None and verify_fn is None:
+                    raise RuntimeError(f"ShardedSession: verify_emitted_sync unavailable on {stage.id} (fail-closed)")
+                ptx_text = Path(receipt["files"]["ptx"]["path"]).read_text(encoding="utf-8", errors="replace")
+                sass_text = (
+                    Path(receipt["files"]["sass"]["path"]).read_text(encoding="utf-8", errors="replace")
+                    if "sass" in receipt["files"]
+                    else None
+                )
+                entry_point = receipt["binding"].get("entry_point")
+                if assert_fn is not None:
+                    assert_fn(
+                        manifest,
+                        ptx_text,
+                        entry_point=entry_point,
+                        sass_text=sass_text,
+                        resources=receipt.get("resources"),
+                    )
+                else:
+                    vres = verify_fn(
+                        manifest,
+                        ptx_text,
+                        entry_point=entry_point,
+                        sass_text=sass_text,
+                        resources=receipt.get("resources"),
+                    )
+                    ok = vres.ok if hasattr(vres, "ok") else (vres.get("valid", False) if isinstance(vres, dict) else bool(vres))
+                    if not ok:
+                        raise RuntimeError(f"ShardedSession: verify_emitted_sync failed on {stage.id}: {vres}")
+                sync_verified = True
 
             assurance = "fused_certified" if stage.kind == "fused" else "collective_certified"
             sass_audit = receipt.get("sass_audit")
@@ -725,6 +757,7 @@ class ShardedSession:
             "core_path": str(self._core_path),
             "overall_assurance": overall,
             "assurance_counts": assurance_counts,
+            "pipeline_ok": self._plan.pipeline_ok if self._plan is not None else None,
             "plan": self._plan.to_dict() if self._plan is not None else None,
             "stages": stage_dicts,
             "runtime_stats": runtime_stats,

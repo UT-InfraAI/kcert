@@ -7,6 +7,10 @@ Delegates rank-safe ``flock`` + atomic ``os.replace`` publication to
 from __future__ import annotations
 
 from dataclasses import dataclass
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - POSIX-only
+    fcntl = None  # type: ignore[assignment]
 import json
 import os
 from pathlib import Path
@@ -25,7 +29,12 @@ from runtime.backend.multigpu_build import (
     compile_certified_multigpu_kernel,
     verify_multigpu_receipt,
 )
-from runtime.cache import AtomicArtifactCache, sha256_digest
+from runtime.cache import (
+    AtomicArtifactCache,
+    atomic_write_text,
+    file_stamp_matches,
+    sha256_digest,
+)
 from runtime.launch.multigpu_ipc import IpcLoadedKernel
 from runtime.toolchain import ROOT
 
@@ -194,12 +203,15 @@ class CompilerMixin:
         )
         key = sha256_digest(key_payload)[:24]
         artifact_cache = AtomicArtifactCache(self.cache_dir)
+        artifact_cache.ensure_dir()
         dest_dir = artifact_cache.path_for(key)
+        lock_path = artifact_cache.path_for(f".lock_{key}")
 
         def _load_existing_meta(d: Path) -> dict[str, Any] | None:
             bp = d / "build.json"
             mp = d / "cache_meta.json"
-            if not bp.is_file() or not mp.is_file():
+            sp = d / ".cache_stamp"
+            if not file_stamp_matches(mp, sp, key) or not bp.is_file():
                 return None
             try:
                 cache_meta = json.loads(mp.read_text(encoding="utf-8"))
@@ -224,96 +236,99 @@ class CompilerMixin:
             except Exception:
                 return None
 
-        # Rank 0 checks the on-disk cache (and compiles atomically on miss), then
-        # broadcasts metadata to all ranks so every rank stays lockstep on broadcast_object_list.
+        # Rank 0 checks the on-disk cache (and compiles atomically on miss) strictly
+        # under fcntl.flock (LOCK_SH for reads, LOCK_EX for clean+compile+publish) so
+        # concurrent processes sharing KCERT_MULTIGPU_CACHE_DIR never race on rmtree
+        # or .cache_stamp, then broadcasts metadata to all ranks in lockstep.
         meta_box: list[Any] = [None]
         if pool.rank == 0:
             try:
-                existing = _load_existing_meta(dest_dir)
+                existing: dict[str, Any] | None = None
+                with open(lock_path, "a+b") as lock_file:
+                    if fcntl is not None:
+                        fcntl.flock(lock_file.fileno(), fcntl.LOCK_SH)
+                    try:
+                        existing = _load_existing_meta(dest_dir)
+                    finally:
+                        if fcntl is not None:
+                            fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+
                 if existing is not None:
                     meta_box[0] = existing
                 else:
-                    built_meta: dict[str, Any] | None = None
-
-                    def _build_cache_entry(tmp_meta_path: Path) -> None:
-                        nonlocal built_meta
-                        # Re-check in case a sibling process finished right before flock
-                        rechecked = _load_existing_meta(dest_dir)
-                        if rechecked is not None:
-                            built_meta = rechecked
-                            tmp_meta_path.write_text(
-                                (dest_dir / "cache_meta.json").read_text(encoding="utf-8"),
-                                encoding="utf-8",
-                            )
-                            return
-                        if dest_dir.exists():
-                            shutil.rmtree(dest_dir, ignore_errors=True)
+                    with open(lock_path, "a+b") as lock_file:
+                        if fcntl is not None:
+                            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
                         try:
-                            # Compile into dest_dir with mandatory fail-closed TV inside
-                            # build_multigpu_emission (require_sync_manifest=True).
-                            receipt = compile_certified_multigpu_kernel(
-                                self.core_path,
-                                list(args_tuple),
-                                dest_dir,
-                                profile=self.profile,
-                                disassemble=self.disassemble,
-                                require_sync_manifest=True,
-                            )
-                            core_out = receipt.get("core_output") or {}
-                            manifest = core_out.get("sync_manifest")
-                            if not isinstance(manifest, list) or len(manifest) == 0:
-                                raise RuntimeError(
-                                    f"kcert.distributed: missing or empty sync_manifest for {args_tuple} (fail-closed)"
-                                )
-                            sync_val = receipt.get("sync_validation")
-                            if not isinstance(sync_val, dict) or sync_val.get("ok") is not True:
-                                raise RuntimeError(
-                                    f"kcert.distributed: verify_emitted_sync failed: {sync_val}"
-                                )
-                            sass_has_sys = (
-                                receipt["sass_audit"].get("has_sys_scope_ops")
-                                if isinstance(receipt.get("sass_audit"), dict)
-                                else None
-                            )
-                            verify_multigpu_receipt(dest_dir / "build.json")
-                            cache_meta = {
-                                "sync_verified": True,
-                                "sass_has_sys_ops": sass_has_sys,
-                            }
-                            tmp_meta_path.write_text(
-                                json.dumps(cache_meta, indent=2) + "\n",
-                                encoding="utf-8",
-                            )
-                            built_meta = {
-                                "cubin_path": str(Path(receipt["files"]["cubin"]["path"])),
-                                "cubin_sha256": str(receipt["files"]["cubin"]["sha256"]),
-                                "binding": dict(receipt["binding"]),
-                                "compiler_provenance": dict(receipt.get("compiler_provenance", {})),
-                                "sync_verified": True,
-                                "sass_has_sys_ops": sass_has_sys,
-                            }
-                        except Exception:
-                            shutil.rmtree(dest_dir, ignore_errors=True)
-                            raise
-
-                    # If a stale/corrupt stamp existed while _load_existing_meta returned None,
-                    # pass expected_stamp=None only when needed? Using key stamp guarantees atomic publish.
-                    stamp_file = dest_dir / ".cache_stamp"
-                    if stamp_file.is_file():
-                        try:
-                            stamp_file.unlink()
-                        except OSError:
-                            pass
-                    artifact_cache.get_or_build(
-                        f"{key}/cache_meta.json",
-                        _build_cache_entry,
-                        expected_stamp=key,
-                        stamp_name=f"{key}/.cache_stamp",
-                        lock_name=f".lock_{key}",
-                    )
-                    if built_meta is None:
-                        built_meta = _load_existing_meta(dest_dir)
-                    meta_box[0] = built_meta
+                            # Re-check inside LOCK_EX in case a sibling process finished first
+                            rechecked = _load_existing_meta(dest_dir)
+                            if rechecked is not None:
+                                meta_box[0] = rechecked
+                            else:
+                                stamp_file = dest_dir / ".cache_stamp"
+                                if stamp_file.is_file():
+                                    try:
+                                        stamp_file.unlink()
+                                    except OSError:
+                                        pass
+                                if dest_dir.exists():
+                                    shutil.rmtree(dest_dir, ignore_errors=True)
+                                try:
+                                    # Compile into dest_dir with mandatory fail-closed TV inside
+                                    # build_multigpu_emission (require_sync_manifest=True).
+                                    receipt = compile_certified_multigpu_kernel(
+                                        self.core_path,
+                                        list(args_tuple),
+                                        dest_dir,
+                                        profile=self.profile,
+                                        disassemble=self.disassemble,
+                                        require_sync_manifest=True,
+                                    )
+                                    core_out = receipt.get("core_output") or {}
+                                    manifest = core_out.get("sync_manifest")
+                                    if not isinstance(manifest, list) or len(manifest) == 0:
+                                        raise RuntimeError(
+                                            f"kcert.distributed: missing or empty sync_manifest for {args_tuple} (fail-closed)"
+                                        )
+                                    sync_val = receipt.get("sync_validation")
+                                    if not isinstance(sync_val, dict) or sync_val.get("ok") is not True:
+                                        raise RuntimeError(
+                                            f"kcert.distributed: verify_emitted_sync failed: {sync_val}"
+                                        )
+                                    sass_has_sys = (
+                                        receipt["sass_audit"].get("has_sys_scope_ops")
+                                        if isinstance(receipt.get("sass_audit"), dict)
+                                        else None
+                                    )
+                                    verify_multigpu_receipt(dest_dir / "build.json")
+                                    cache_meta = {
+                                        "sync_verified": True,
+                                        "sass_has_sys_ops": sass_has_sys,
+                                    }
+                                    atomic_write_text(
+                                        dest_dir / "cache_meta.json",
+                                        json.dumps(cache_meta, indent=2) + "\n",
+                                        encoding="utf-8",
+                                    )
+                                    atomic_write_text(
+                                        dest_dir / ".cache_stamp",
+                                        key + "\n",
+                                        encoding="ascii",
+                                    )
+                                    meta_box[0] = {
+                                        "cubin_path": str(Path(receipt["files"]["cubin"]["path"])),
+                                        "cubin_sha256": str(receipt["files"]["cubin"]["sha256"]),
+                                        "binding": dict(receipt["binding"]),
+                                        "compiler_provenance": dict(receipt.get("compiler_provenance", {})),
+                                        "sync_verified": True,
+                                        "sass_has_sys_ops": sass_has_sys,
+                                    }
+                                except Exception:
+                                    shutil.rmtree(dest_dir, ignore_errors=True)
+                                    raise
+                        finally:
+                            if fcntl is not None:
+                                fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
             except Exception as exc:
                 meta_box[0] = {"error": f"{type(exc).__name__}: {exc}"}
 

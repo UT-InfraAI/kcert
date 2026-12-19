@@ -59,8 +59,7 @@ Definition render_sync_atom (a : sync_atom) : string :=
       "llvm.inline_asm has_side_effects """ ++ mgpu_tma_smem_proxy_fence_asm ++
       """, ""~{memory}"" : () -> ()"
   | SaGpuSettle SettleCta =>
-      "llvm.inline_asm has_side_effects """ ++ mgpu_settle_asm SettleCta ++
-      """, ""~{memory}"" : () -> ()"
+      "gpu.barrier"
   | SaGpuSettle SettleGrid =>
       "llvm.inline_asm has_side_effects """ ++ mgpu_settle_asm SettleGrid ++
       """, ""l,~{memory}"" %kgrid_p : (!llvm.ptr<1>) -> ()"
@@ -378,12 +377,8 @@ Proof.
 Qed.
 
 Theorem render_sync_atom_settle_cta_uses_bar0 :
-  exists p1 p2 : string,
-    render_sync_atom (SaGpuSettle SettleCta) =
-    p1 ++ "bar.sync 0;" ++ p2.
+  render_sync_atom (SaGpuSettle SettleCta) = "gpu.barrier".
 Proof.
-  exists "llvm.inline_asm has_side_effects """,
-         """, ""~{memory}"" : () -> ()".
   reflexivity.
 Qed.
 

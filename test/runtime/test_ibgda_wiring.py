@@ -1233,3 +1233,350 @@ def test_link_ptx_optional_cuobjdump_sass_verification_and_graceful_skip(
     assert rep_nosass["ok"] is True
     assert rep_nosass["sass_counts"] is None
     assert rep_nosass["ptx_counts"]["ibgda_quiet"] == 1
+
+
+# ---------------------------------------------------------------------------
+# 7. P0-4, P1-1, P1-6, and P1-4 (runtime/cache.py) regression tests
+# ---------------------------------------------------------------------------
+
+
+def test_p0_4_launch_ibgda_multiblock_disjoint_src_dst_contract(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """P0-4: multi-block 8-arg launch rejects local_src == local_dst and overlapping
+    byte ranges fail-closed with ValueError; single-block grid_dim=(1,1,1) is allowed."""
+    monkeypatch.setattr(ibgda, "_NVSHMEM_INITIALIZED", False)
+
+    class _MinHost:
+        def module_init(self, _m: Any) -> None:
+            pass
+
+        def module_finalize(self, _m: Any) -> None:
+            pass
+
+        def free(self, _p: int) -> None:
+            pass
+
+    class _StubCuda:
+        def __init__(self) -> None:
+            self.launches: list[tuple[int, int, int]] = []
+
+        def cuModuleLoadData(self, mod_out: Any, _raw: Any) -> int:
+            mod_out._obj.value = 0xAA10
+            return 0
+
+        def cuModuleGetFunction(self, fn_out: Any, _mod: Any, _name: bytes) -> int:
+            fn_out._obj.value = 0xBB10
+            return 0
+
+        def cuModuleUnload(self, _mod: Any) -> int:
+            return 0
+
+        def cuLaunchKernel(
+            self,
+            _fn: Any,
+            gx: int,
+            gy: int,
+            gz: int,
+            _bx: int,
+            _by: int,
+            _bz: int,
+            _smem: int,
+            _st: Any,
+            _params: Any,
+            _ex: Any,
+        ) -> int:
+            self.launches.append((gx, gy, gz))
+            return 0
+
+    cuda = _StubCuda()
+    ctx = MultiGpuIbgdaProcessContext(
+        rank=0,
+        world_size=2,
+        device_id=0,
+        sm="sm_90a",
+        cuda=cuda,
+        host_lib=_MinHost(),
+        bootstrap=False,
+        event_factory=_FakeEvent,
+    )
+    loaded = ctx.load_cubin(b"\x7fELF_FAKE_P04", "kcert_ibgda_allgather_bytes")
+    stream = _FakeStream(55)
+
+    # 1. Multi-block (grid_dim[0] > 1) with identical local_src == local_dst -> ValueError!
+    with pytest.raises(ValueError, match="disjoint local_src and local_dst"):
+        ctx.launch_ibgda(
+            loaded,
+            sym_stg=0x10000,
+            sym_sig=0x20000,
+            local_src=0x30000,
+            local_dst=0x30000,
+            count=4096,
+            epoch=1,
+            grid_dim=(4, 1, 1),
+            block_dim=(128, 1, 1),
+            stream=stream,
+        )
+
+    # 2. Multi-block with partially overlapping [src, src+count) vs [dst, dst+count) -> ValueError!
+    with pytest.raises(ValueError, match="non-overlapping local_src"):
+        ctx.launch_ibgda(
+            loaded,
+            sym_stg=0x10000,
+            sym_sig=0x20000,
+            local_src=0x30000,
+            local_dst=0x30800,
+            count=4096,
+            epoch=1,
+            grid_dim=(4, 1, 1),
+            block_dim=(128, 1, 1),
+            stream=stream,
+        )
+    assert cuda.launches == []
+
+    # 3. Single-block grid_dim=(1, 1, 1) with local_src == local_dst -> ALLOWED!
+    ctx.launch_ibgda(
+        loaded,
+        sym_stg=0x10000,
+        sym_sig=0x20000,
+        local_src=0x30000,
+        local_dst=0x30000,
+        count=4096,
+        epoch=1,
+        grid_dim=(1, 1, 1),
+        block_dim=(128, 1, 1),
+        stream=stream,
+    )
+    assert cuda.launches == [(1, 1, 1)]
+    ctx.close(barrier=False)
+
+
+def test_p1_1_device_id_resolution_local_rank_and_single_gpu_per_node(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """P1-1: when device_id is None, MultiGpuIbgdaProcessContext resolves LOCAL_RANK,
+    then torch.cuda.current_device(), then rank % available — never crashing on 1-GPU/node
+    clusters with rank=1 and device_count()==1."""
+    monkeypatch.setattr(ibgda, "_NVSHMEM_INITIALIZED", False)
+
+    class _FakeCudaNs:
+        def __init__(self, *, avail: bool = True, dev_count: int = 1, cur_dev: int = 0) -> None:
+            self._avail = avail
+            self._dev_count = dev_count
+            self._cur_dev = cur_dev
+            self.set_devices: list[int] = []
+
+        def is_available(self) -> bool:
+            return self._avail
+
+        def device_count(self) -> int:
+            return self._dev_count
+
+        def current_device(self) -> int:
+            return self._cur_dev
+
+        def set_device(self, dev: int) -> None:
+            self.set_devices.append(dev)
+
+        def get_device_capability(self, _dev: int) -> tuple[int, int]:
+            return (9, 0)
+
+    class _FakeTorch:
+        def __init__(self, cuda_ns: _FakeCudaNs) -> None:
+            self.cuda = cuda_ns
+
+        def empty(self, *_a: Any, **_kw: Any) -> object:
+            return object()
+
+    class _FakeDriver:
+        def cuCtxGetCurrent(self, out: Any) -> int:
+            out._obj.value = 0xC001
+            return 0
+
+    class _MinHost:
+        pass
+
+    # Case 1: LOCAL_RANK=0 with rank=1, world_size=2, device_count() == 1 -> succeeds!
+    fake_cuda_ns = _FakeCudaNs(avail=True, dev_count=1, cur_dev=0)
+    monkeypatch.setattr(ibgda, "torch", _FakeTorch(fake_cuda_ns))
+    monkeypatch.setattr(ibgda, "load_ipc_cuda_driver", lambda: _FakeDriver())
+    monkeypatch.setenv("LOCAL_RANK", "0")
+
+    ctx1 = MultiGpuIbgdaProcessContext(
+        rank=1,
+        world_size=2,
+        device_id=None,
+        sm="sm_90a",
+        host_lib=_MinHost(),
+        bootstrap=False,
+    )
+    assert ctx1.device_id == 0
+    assert fake_cuda_ns.set_devices == [0]
+
+    # Case 2: LOCAL_RANK unset -> falls back to torch.cuda.current_device()
+    monkeypatch.delenv("LOCAL_RANK", raising=False)
+    fake_cuda_ns2 = _FakeCudaNs(avail=True, dev_count=2, cur_dev=1)
+    monkeypatch.setattr(ibgda, "torch", _FakeTorch(fake_cuda_ns2))
+    ctx2 = MultiGpuIbgdaProcessContext(
+        rank=3,
+        world_size=4,
+        device_id=None,
+        sm="sm_90a",
+        host_lib=_MinHost(),
+        bootstrap=False,
+    )
+    assert ctx2.device_id == 1
+
+    # Case 3: LOCAL_RANK unset and current_device unavailable -> falls back to rank % available
+    fake_cuda_ns3 = _FakeCudaNs(avail=False, dev_count=1, cur_dev=0)
+    monkeypatch.setattr(ibgda, "torch", _FakeTorch(fake_cuda_ns3))
+    ctx3 = MultiGpuIbgdaProcessContext(
+        rank=1,
+        world_size=2,
+        device_id=None,
+        sm="sm_90a",
+        cuda=_FakeDriver(),
+        host_lib=_MinHost(),
+        bootstrap=False,
+    )
+    assert ctx3.device_id == 0
+
+
+def test_p1_6_launch_ibgda_calls_cu_ctx_set_current_on_fastlaunch_path(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """P1-6: launch_ibgda MUST call cuCtxSetCurrent(self.primary_context) BEFORE
+    _fastlaunch.launch_generic(...) on the C fastlaunch path."""
+    monkeypatch.setattr(ibgda, "_NVSHMEM_INITIALIZED", False)
+    call_order: list[str] = []
+
+    class _FakeCudaNs:
+        def is_available(self) -> bool:
+            return True
+
+        def device_count(self) -> int:
+            return 1
+
+        def current_device(self) -> int:
+            return 0
+
+        def set_device(self, _dev: int) -> None:
+            pass
+
+        def get_device_capability(self, _dev: int) -> tuple[int, int]:
+            return (9, 0)
+
+    class _FakeTorch:
+        cuda = _FakeCudaNs()
+
+        def empty(self, *_a: Any, **_kw: Any) -> object:
+            return object()
+
+    class _TrackingDriver:
+        def cuCtxGetCurrent(self, out: Any) -> int:
+            out._obj.value = 0xCAFE0001
+            return 0
+
+        def cuCtxSetCurrent(self, ctx_ptr: ctypes.c_void_p) -> int:
+            call_order.append(f"cuCtxSetCurrent:0x{int(ctx_ptr.value or 0):x}")
+            return 0
+
+        def cuModuleLoadData(self, mod_out: Any, _raw: Any) -> int:
+            mod_out._obj.value = 0xAA20
+            return 0
+
+        def cuModuleGetFunction(self, fn_out: Any, _mod: Any, _name: bytes) -> int:
+            fn_out._obj.value = 0xBB20
+            return 0
+
+        def cuModuleUnload(self, _mod: Any) -> int:
+            return 0
+
+    class _FakeFastlaunch:
+        def is_available(self) -> bool:
+            return True
+
+        def launch_generic(self, fn: int, *_args: Any) -> int:
+            call_order.append(f"fastlaunch.launch_generic:0x{fn:x}")
+            return 0
+
+    class _MinHost:
+        def module_init(self, _m: Any) -> None:
+            pass
+
+        def module_finalize(self, _m: Any) -> None:
+            pass
+
+    monkeypatch.setattr(ibgda, "torch", _FakeTorch())
+    monkeypatch.setattr(ibgda, "load_ipc_cuda_driver", lambda: _TrackingDriver())
+    monkeypatch.setattr(ibgda, "_fastlaunch", _FakeFastlaunch())
+
+    ctx = MultiGpuIbgdaProcessContext(
+        rank=0,
+        world_size=1,
+        device_id=0,
+        sm="sm_90a",
+        host_lib=_MinHost(),
+        bootstrap=False,
+    )
+    loaded = ctx.load_cubin(b"\x7fELF_FAKE_FAST", "kcert_ibgda_allgather_bytes")
+    call_order.clear()
+
+    ctx.launch_ibgda(
+        loaded,
+        sym_stg=0x10000,
+        sym_sig=0x20000,
+        local_src=0x30000,
+        local_dst=0x40000,
+        count=4096,
+        epoch=1,
+        grid_dim=(4, 1, 1),
+        block_dim=(128, 1, 1),
+        stream=_FakeStream(88),
+        use_fastlaunch=True,
+    )
+
+    assert "cuCtxSetCurrent:0xcafe0001" in call_order
+    assert "fastlaunch.launch_generic:0xbb20" in call_order
+    assert call_order.index("cuCtxSetCurrent:0xcafe0001") < call_order.index(
+        "fastlaunch.launch_generic:0xbb20"
+    )
+    ctx.close(barrier=False)
+
+
+def test_p1_4_atomic_file_build_unlinks_mismatched_stamp_before_replace(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """P1-4: atomic_file_build MUST unlink any mismatched sidecar stamp BEFORE
+    calling build_fn / os.replace so lock-free readers never observe a torn hit."""
+    import os
+    from runtime import cache as rcache
+
+    target = tmp_path / "artifact.bin"
+    stamp = tmp_path / ".artifact.bin.sha256"
+    target.write_bytes(b"old-payload")
+    stamp.write_text("old-stamp\n", encoding="ascii")
+
+    events: list[str] = []
+    real_replace = os.replace
+
+    def _spy_replace(src: Any, dst: Any) -> None:
+        if Path(dst) == target:
+            assert not stamp.exists(), "stale stamp must be unlinked BEFORE os.replace(tmp_out, target)!"
+            events.append("os.replace:stamp_absent")
+        real_replace(src, dst)
+
+    monkeypatch.setattr(rcache.os, "replace", _spy_replace)
+
+    def _build(tmp_out: Path) -> None:
+        assert not stamp.exists(), "stale stamp must be unlinked BEFORE build_fn runs!"
+        events.append("build_fn:stamp_absent")
+        tmp_out.write_bytes(b"new-payload")
+
+    out = rcache.atomic_file_build(target, stamp, "new-stamp", _build)
+    assert out == target
+    assert target.read_bytes() == b"new-payload"
+    assert stamp.read_text(encoding="ascii").strip() == "new-stamp"
+    assert events == ["build_fn:stamp_absent", "os.replace:stamp_absent"]
+

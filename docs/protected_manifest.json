@@ -395,7 +395,7 @@
   "ci/check_layers.py": "cf22cf6b266e148a77d62cb4bf37a9f92b62fbf10ecf08fd7648f9e7f7dde6ca",
   "ci/check_protected_paths.py": "703d033a2ca30c0811e81fa0d24380d4c913d78dc2a6afabe81c3ffbeb2aaef3",
   "ci/check_public_hygiene.py": "0024516e5153d26cd9a49746d91f8bdcd163f11385888049742988059b22b5f0",
-  "ci/core_snapshot.sha256": "3687bed5e5a6a28fa83a447a557fd192a5e50bea22a90dfe4d41f5245d5a750c",
+  "ci/core_snapshot.sha256": "4e47eece86c13c80f639b3bb53e10b0b40f48783a3e1237ae5f05afa7347fbb9",
   "ci/floating_foundation_policy.json": "1eacf19726fa48787bcf1ac7a61b53afdb98db067b9a491afa4b0279fd2e77c5",
   "ci/floating_foundations.py": "c85505be10b1cda8abcd3cb3bea1ff17245670c998adde6c143a4d1fe2aece1c",
   "ci/freeze_core.py": "1dae5f465745158bbe8b457d7a85e46333e814a88ec2fe11ae852a2262bae887",
@@ -412,8 +412,8 @@
   "src/emit/AsyncKernelExtPrinter.v": "6855929958770943e0fb50f71eb4a3a58baa9edb81211d661b2047664d646040",
   "src/emit/AtomicsClusterSyncPrinter.v": "a03d2f347c4590b18844942b7cdfe3842a18b58ae1c5e8d96442d01f7e77003e",
   "src/emit/CacheHintPrinter.v": "0fb88ead4d1954d89c2f84e8747e52af42165f88238e788dd8bd6b9b35218394",
-  "src/emit/CollectiveIrPrinter.v": "0bea11a146f7e65b92cea55979d141e2879117966addbe06544c77e75d298cbf",
-  "src/emit/CollectiveSyncAtoms.v": "2e50d685b739c371e2869174c174146b51c8f97bfca468508442347a6d858c3a",
+  "src/emit/CollectiveIrPrinter.v": "e041ff5cc2462e5dcb6e5c64c8ada42d6a7f4d7a7054d5dee34b0a6998dd41c4",
+  "src/emit/CollectiveSyncAtoms.v": "6488bd09edf1c3b16405f01b92a97938525946c3c1d75016b47fd2a39e8d1a99",
   "src/emit/CompactVolumeChannelGate.v": "23684d47628cfb66d98e271ad4dc9b711e6ef9439d9745d053dfd9ccccf69553",
   "src/emit/CompactVolumePlan.v": "4eeb6e264b9333470793a77e87d35bae09e128b9f2c4ac3efcfb3b977e4b7fe3",
   "src/emit/ContractBoundsPrinter.v": "615c31299b51562a6167ffbb6fa95c9ba0a578b37fcdfdde34dbb776589c508a",
@@ -505,7 +505,7 @@
   "runtime/launch/launch_wrapper.py": "4d5f79457d6046a4f8a9dd97f905ea39c691ad4baac7e44ffefabfc0a814df55",
   "runtime/launch/multigpu.py": "28b843fdae0758166ab1b766508bd41c649e00844e7ac8e5e38b1a2b73cdb968",
   "runtime/launch/multigpu_graphs.py": "d64328c7ad3563bb6d65dec295f0aec4c01cf5ac1646fa6b74463a9d10406c56",
-  "runtime/launch/multigpu_ibgda.py": "87d31a5e03544541d7271f4ca7d6336674a927573dc27e809018261953735182",
+  "runtime/launch/multigpu_ibgda.py": "b6aa609350dc83c2ce90beff7bc5ec38252b562424b7e94766c72d282257e36b",
   "runtime/launch/multigpu_ipc.py": "a0935fc770a5ea5534bf65eea5f1c244bf2716140f029b275e2442d4a443064b",
   "runtime/launch/multigpu_torch.py": "8ab6aa2fe65e1f625a36d446d56d8f25244f6e2ae962cd64397c1133555aef4a",
   "runtime/launch/numerical_observation.py": "faafb1cc4fe024b8d238bd089653066bb2f7fb0820ddb40e09147e9c6f1999cb",
@@ -514,5 +514,5 @@
   "runtime/backend/mlir_nvvm.py": "8bce4c3706683c4a42e71d349f60f7538a02b374cb230c96938bc3cbfbcac796",
   "runtime/backend/multigpu_build.py": "b095b1c04ff4228022edc986be1879004315545a592c958b43f3528144b63fa0",
   "runtime/backend/multigpu_hopper_build.py": "d3d6388207c1276d6e1f77842318db21985550ebe1205f37e6e7a19f44c44b92",
-  "runtime/backend/verify_emitted_sync.py": "4b246d4fb3eefc1233635a8e5fc1ea562fd22107f759646a2daae4075971e38e"
+  "runtime/backend/verify_emitted_sync.py": "1769891503f73779e466c91fd70b361c7eda1e341d325146d096018792f4dfac"
 }

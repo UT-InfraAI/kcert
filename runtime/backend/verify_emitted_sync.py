@@ -495,12 +495,20 @@ def _is_bar_sync_0(opcode: str, operands: str) -> bool:
     return first_op == "0"
 
 
-def _classify_cp_async_bulk(opcode: str) -> str | None:
-    """Classify PTX ``cp.async.bulk*`` instructions."""
+def _classify_cp_async_bulk(opcode: str, operands: str = "") -> str | None:
+    """Classify PTX ``cp.async.bulk*`` instructions.
+
+    Only exact ``cp.async.bulk.wait_group`` (no ``.read`` modifier) with
+    operand ``0`` counts as a full bulk drain (``"wait"``); partial waits
+    (e.g. ``cp.async.bulk.wait_group 1`` or ``cp.async.bulk.wait_group.read 0``)
+    return ``"wait_partial"`` and MUST NOT clear bulk-transfer taint.
+    """
     if opcode == "cp.async.bulk.commit_group":
         return "commit"
-    if opcode.startswith("cp.async.bulk.wait_group"):
+    if opcode == "cp.async.bulk.wait_group" and operands.strip() == "0":
         return "wait"
+    if opcode.startswith("cp.async.bulk.wait_group"):
+        return "wait_partial"
     if opcode.startswith("cp.async.bulk."):
         return "transfer"
     return None
@@ -609,42 +617,54 @@ def _parse_entry_body_sync_ops(
         if ibgda_tok is not None:
             if ibgda_tok == "IBGDA_PUT_NBI":
                 counts["ibgda_put_nbi"] += 1
+                tokens.append(ibgda_tok)
             elif ibgda_tok == "IBGDA_QUIET":
-                counts["ibgda_quiet"] += 1
+                if not st.is_predicated:
+                    counts["ibgda_quiet"] += 1
+                    tokens.append(ibgda_tok)
             elif ibgda_tok == "IBGDA_SIGNAL":
                 counts["ibgda_signal"] += 1
-            tokens.append(ibgda_tok)
+                tokens.append(ibgda_tok)
             pending_sys_fence = False
             continue
 
         # 0b. cp.async.bulk tracking (Hopper TMA async bulk copies)
-        bulk_kind = _classify_cp_async_bulk(opcode)
+        bulk_kind = _classify_cp_async_bulk(opcode, operands)
         if bulk_kind is not None:
             if bulk_kind == "commit":
                 counts["cp_async_bulk_commit"] += 1
             elif bulk_kind == "wait":
-                counts["cp_async_bulk_wait"] += 1
-            else:
+                if not st.is_predicated:
+                    counts["cp_async_bulk_wait"] += 1
+            elif bulk_kind == "transfer":
                 counts["cp_async_bulk_ops"] += 1
             pending_sys_fence = False
             continue
 
         # 1. Async proxy fences
         if _is_async_fence_global(opcode):
-            counts["async_fence"] += 1
-            tokens.append("ASYNC_FENCE")
+            if not st.is_predicated:
+                counts["async_fence"] += 1
+                tokens.append("ASYNC_FENCE")
             pending_sys_fence = False
             continue
         if _is_async_fence_shared(opcode):
-            counts["async_fence_shared"] += 1
-            tokens.append("ASYNC_FENCE_SHARED")
+            if not st.is_predicated:
+                counts["async_fence_shared"] += 1
+                tokens.append("ASYNC_FENCE_SHARED")
             pending_sys_fence = False
             continue
 
         # 2. System-scoped fences and release/acquire operations
-        if base == "fence" and "sys" in mods and ("acq_rel" in mods or "sc" in mods):
-            counts["fence_sys"] += 1
-            pending_sys_fence = True
+        if (
+            (base == "fence" and "sys" in mods and ("acq_rel" in mods or "sc" in mods))
+            or opcode == "membar.sys"
+        ):
+            if not st.is_predicated:
+                counts["fence_sys"] += 1
+                pending_sys_fence = True
+            else:
+                pending_sys_fence = False
             continue
 
         if base == "st" and "sys" in mods and "release" in mods:
@@ -688,8 +708,9 @@ def _parse_entry_body_sync_ops(
 
         # 3. Intra-CTA barrier (bar.sync 0)
         if _is_bar_sync_0(opcode, operands):
-            counts["gpu_settle_cta"] += 1
-            tokens.append("SETTLE_CTA")
+            if not st.is_predicated:
+                counts["gpu_settle_cta"] += 1
+                tokens.append("SETTLE_CTA")
             pending_sys_fence = False
             continue
 
@@ -697,7 +718,7 @@ def _parse_entry_body_sync_ops(
         if base == "atom" and "gpu" in mods:
             counts["gpu_sync_ops"] += 1
             all_gpu_sync_stmts.append(stmt)
-            if "add" in mods and "release" in mods:
+            if "add" in mods and "release" in mods and not st.is_predicated:
                 counts["gpu_atom_add_release"] += 1
                 if pending_grid_barrier_atom is not None:
                     rogue_non_grid_gpu_stmts.append(pending_grid_barrier_atom)
@@ -711,7 +732,7 @@ def _parse_entry_body_sync_ops(
             counts["gpu_sync_ops"] += 1
             counts["gpu_ld_acquire"] += 1
             all_gpu_sync_stmts.append(stmt)
-            if pending_grid_barrier_atom is not None:
+            if pending_grid_barrier_atom is not None and not st.is_predicated:
                 counts["gpu_settle_grid"] += 1
                 tokens.append("SETTLE_GRID")
                 pending_grid_barrier_atom = None
@@ -830,19 +851,21 @@ def _collapse_canonical_grid_barrier_scopes(stmts: list[_PtxStmt]) -> list[_PtxS
                 return False
             if "sys" in mods or _is_async_fence_global(st.opcode) or _is_async_fence_shared(st.opcode):
                 return False
-            if _classify_cp_async_bulk(st.opcode) is not None:
+            if _classify_cp_async_bulk(st.opcode, st.operands) is not None:
                 return False
             if _classify_ibgda_call(st.opcode, st.operands) is not None:
                 return False
 
             if _is_bar_sync_0(st.opcode, st.operands):
+                if st.is_predicated:
+                    return False
                 bar_positions.append(rel_i)
             elif base == "atom" and "gpu" in mods and "add" in mods and "release" in mods:
-                if atom_pos is not None:
+                if st.is_predicated or atom_pos is not None:
                     return False
                 atom_pos = rel_i
             elif base == "ld" and "gpu" in mods and "acquire" in mods:
-                if ld_pos is not None:
+                if st.is_predicated or ld_pos is not None:
                     return False
                 ld_pos = rel_i
             elif base == "bra":
@@ -976,6 +999,7 @@ def _build_ptx_sync_cfg_from_stmts(
     block_edges: list[list[int]] = [[] for _ in range(num_blocks)]
     block_sets_grid_atom = [False] * num_blocks
     block_clears_grid_atom = [False] * num_blocks
+    last_block_falls_off_end = False
 
     # Pass 2: Resolve scoped branch edges and identify per-block grid-atom gen/kill.
     for idx, (_lbls, insns) in enumerate(blocks):
@@ -1004,14 +1028,29 @@ def _build_ptx_sync_cfg_from_stmts(
                 if not st.is_predicated:
                     uncond_term = True
                 continue
-            if base == "atom" and "gpu" in mods and "add" in mods and "release" in mods:
+            if (
+                base == "atom"
+                and "gpu" in mods
+                and "add" in mods
+                and "release" in mods
+                and not st.is_predicated
+            ):
                 pending_grid_atom = True
-            elif base == "ld" and "gpu" in mods and "acquire" in mods:
+            elif (
+                base == "ld"
+                and "gpu" in mods
+                and "acquire" in mods
+                and not st.is_predicated
+            ):
                 pending_grid_atom = False
                 block_clears_grid_atom[idx] = True
 
-        if not uncond_term and idx + 1 < num_blocks and (idx + 1) not in edges:
-            edges.append(idx + 1)
+        if not uncond_term:
+            if idx + 1 < num_blocks:
+                if (idx + 1) not in edges:
+                    edges.append(idx + 1)
+            else:
+                last_block_falls_off_end = True
 
         block_edges[idx] = edges
         block_sets_grid_atom[idx] = pending_grid_atom
@@ -1063,6 +1102,7 @@ def _build_ptx_sync_cfg_from_stmts(
             mods = set(parts[1:])
 
             if base in ("ret", "exit"):
+                evts.append("KERNEL_EXIT")
                 pending_sys_fence = False
                 pending_grid_atom = False
                 continue
@@ -1079,25 +1119,31 @@ def _build_ptx_sync_cfg_from_stmts(
                 pending_sys_fence = False
                 continue
 
-            bulk_kind = _classify_cp_async_bulk(opcode)
+            bulk_kind = _classify_cp_async_bulk(opcode, operands)
             if bulk_kind is not None:
-                if bulk_kind == "wait" and not st.is_predicated:
-                    evts.append("CP_ASYNC_BULK_WAIT")
-                else:
+                if bulk_kind == "wait":
+                    if not st.is_predicated:
+                        evts.append("CP_ASYNC_BULK_WAIT")
+                elif bulk_kind in ("commit", "transfer"):
                     evts.append("CP_ASYNC_BULK")
                 pending_sys_fence = False
                 continue
 
             if _is_async_fence_global(opcode):
-                toks.append("ASYNC_FENCE")
-                evts.append("ASYNC_FENCE")
+                if not st.is_predicated:
+                    toks.append("ASYNC_FENCE")
+                    evts.append("ASYNC_FENCE")
                 pending_sys_fence = False
             elif _is_async_fence_shared(opcode):
-                toks.append("ASYNC_FENCE_SHARED")
-                evts.append("ASYNC_FENCE_SHARED")
+                if not st.is_predicated:
+                    toks.append("ASYNC_FENCE_SHARED")
+                    evts.append("ASYNC_FENCE_SHARED")
                 pending_sys_fence = False
-            elif base == "fence" and "sys" in mods and ("acq_rel" in mods or "sc" in mods):
-                pending_sys_fence = True
+            elif (
+                (base == "fence" and "sys" in mods and ("acq_rel" in mods or "sc" in mods))
+                or opcode == "membar.sys"
+            ):
+                pending_sys_fence = not st.is_predicated
             elif base == "st" and "sys" in mods and "release" in mods:
                 toks.append("SYS_RELEASE")
                 evts.append("SYS_RELEASE")
@@ -1123,17 +1169,23 @@ def _build_ptx_sync_cfg_from_stmts(
                 evts.append("SYS_ACQUIRE")
                 pending_sys_fence = False
             elif _is_bar_sync_0(opcode, operands):
-                toks.append("SETTLE_CTA")
-                evts.append("SETTLE_CTA")
+                if not st.is_predicated:
+                    toks.append("SETTLE_CTA")
+                    evts.append("SETTLE_CTA")
                 pending_sys_fence = False
             elif base == "atom" and "gpu" in mods and "add" in mods and "release" in mods:
-                pending_grid_atom = True
+                if not st.is_predicated:
+                    pending_grid_atom = True
                 pending_sys_fence = False
             elif base == "ld" and "gpu" in mods and "acquire" in mods and pending_grid_atom:
-                toks.append("SETTLE_GRID")
-                evts.append("SETTLE_GRID")
-                pending_grid_atom = False
+                if not st.is_predicated:
+                    toks.append("SETTLE_GRID")
+                    evts.append("SETTLE_GRID")
+                    pending_grid_atom = False
                 pending_sys_fence = False
+
+        if idx == num_blocks - 1 and last_block_falls_off_end:
+            evts.append("KERNEL_EXIT")
 
         block_tokens.append(toks)
         block_events.append(evts)
@@ -1479,6 +1531,7 @@ def _analyze_manifest_safety_obligations(
 
 
 _StateT = TypeVar("_StateT")
+_UNVISITED: Any = object()
 
 
 def _compute_reachable_blocks(block_edges: list[list[int]]) -> list[bool]:
@@ -1512,25 +1565,28 @@ def _check_monotone_cfg_invariant(
     """Generic monotone forward CFG fixed-point worklist invariant checker.
 
     Computes the least fixed point over reachable blocks starting from
-    ``entry_state`` at block ``0`` (and ``bottom`` at all other blocks),
-    applying ``transfer(state, ev)`` across each block's events and joining
-    into successors with ``join``. Returns ``True`` immediately if
-    ``is_violation(state, ev)`` holds at any reachable event.
+    ``entry_state`` at block ``0`` (using an explicit unvisited sentinel for
+    all other blocks so unvisited/unreachable blocks are never evaluated on
+    arbitrary lattices), applying ``transfer(state, ev)`` across each block's
+    events and joining into successors with ``join``. Returns ``True``
+    immediately if ``is_violation(state, ev)`` holds at any reachable event.
     """
     n = len(block_events)
     if n == 0:
         return False
 
     reach = reachable if reachable is not None else _compute_reachable_blocks(block_edges)
-    state_in: list[_StateT] = [bottom] * n
+    if not reach[0]:
+        return False
+    state_in: list[Any] = [_UNVISITED] * n
     state_in[0] = entry_state
-    worklist: deque[int] = deque(b for b in range(n) if reach[b])
-    in_queue: set[int] = set(worklist)
+    worklist: deque[int] = deque([0])
+    in_queue: set[int] = {0}
 
     while worklist:
         b = worklist.popleft()
         in_queue.discard(b)
-        state = state_in[b]
+        state: _StateT = state_in[b]
         for ev in block_events[b]:
             if is_violation(state, ev):
                 return True
@@ -1538,14 +1594,194 @@ def _check_monotone_cfg_invariant(
         for nxt in block_edges[b]:
             if not reach[nxt]:
                 continue
-            joined = join(state_in[nxt], state)
-            if joined != state_in[nxt]:
-                state_in[nxt] = joined
+            prev = state_in[nxt]
+            if prev is _UNVISITED:
+                state_in[nxt] = state
                 if nxt not in in_queue:
                     worklist.append(nxt)
                     in_queue.add(nxt)
+            else:
+                joined = join(prev, state)
+                if joined != prev:
+                    state_in[nxt] = joined
+                    if nxt not in in_queue:
+                        worklist.append(nxt)
+                        in_queue.add(nxt)
 
     return False
+
+
+def _manifest_allows_cta_leader_quiet(sync_manifest: list[dict[str, Any]]) -> bool:
+    """Return True iff ``sync_manifest`` explicitly models a CTA-leader quiet pattern:
+    ``gpu_settle_cta`` -> one-sided ``branch`` containing ``ibgda_quiet`` ->
+    reconvergent ``gpu_settle_cta`` (CUDA ``if (tid == 0) { quiet(); ... } bar.sync 0;``).
+    """
+
+    def _contains_quiet(entries: list[dict[str, Any]]) -> bool:
+        for e in entries:
+            k = e["kind"]
+            if k == "ibgda_quiet":
+                return True
+            if k == "branch":
+                if _contains_quiet(e.get("then", [])) or _contains_quiet(e.get("else", [])):
+                    return True
+            elif k == "loop":
+                if _contains_quiet(e.get("entries", [])):
+                    return True
+        return False
+
+    def _walk(
+        entries: list[dict[str, Any]],
+        saw_pre_settle: bool,
+        saw_leader_quiet_branch: bool,
+    ) -> tuple[bool, bool, bool]:
+        found = False
+        for e in entries:
+            k = e["kind"]
+            if k == "gpu_settle_cta":
+                if saw_leader_quiet_branch:
+                    found = True
+                    saw_leader_quiet_branch = False
+                saw_pre_settle = True
+            elif k == "branch":
+                th = e.get("then", [])
+                el = e.get("else", [])
+                if saw_pre_settle and (
+                    (_contains_quiet(th) and not el) or (_contains_quiet(el) and not th)
+                ):
+                    saw_leader_quiet_branch = True
+                f_t, sp_t, sl_t = _walk(th, saw_pre_settle, saw_leader_quiet_branch)
+                f_e, sp_e, sl_e = _walk(el, saw_pre_settle, saw_leader_quiet_branch)
+                found = found or f_t or f_e
+                saw_pre_settle = saw_pre_settle or sp_t or sp_e
+                saw_leader_quiet_branch = saw_leader_quiet_branch or sl_t or sl_e
+            elif k == "loop":
+                f_l, sp_l, sl_l = _walk(e.get("entries", []), saw_pre_settle, saw_leader_quiet_branch)
+                found = found or f_l
+                saw_pre_settle = saw_pre_settle or sp_l
+                saw_leader_quiet_branch = saw_leader_quiet_branch or sl_l
+        return found, saw_pre_settle, saw_leader_quiet_branch
+
+    found, _sp, _sl = _walk(sync_manifest, False, False)
+    return found
+
+
+def _find_cta_leader_quiet_reconverge_blocks(
+    block_events: list[list[str]],
+    block_edges: list[list[int]],
+    reachable: list[bool],
+) -> set[int]:
+    """Identify ``SETTLE_CTA`` blocks that soundly reconverge a CTA-leader
+    ``if (tid == 0) { kcert_ibgda_quiet(); ... } bar.sync 0;`` pattern.
+
+    A ``SETTLE_CTA`` block ``w`` is returned iff there exists a reachable
+    ``SETTLE_CTA`` fork block ``u`` (with >= 2 successors) where:
+      - one successor ``v_q`` executes unpredicated ``IBGDA_QUIET`` on every
+        path to ``w`` (with no subsequent ``IBGDA_PUT_NBI`` and no unquieted
+        ``KERNEL_EXIT``), AND
+      - no ``IBGDA_PUT_NBI`` occurs along any path from ``u``'s successors
+        before reaching ``w``.
+    """
+    n = len(block_events)
+    reconverge: set[int] = set()
+    settle_blocks = {b for b in range(n) if reachable[b] and "SETTLE_CTA" in block_events[b]}
+    if not settle_blocks:
+        return reconverge
+
+    for u in settle_blocks:
+        succs = [v for v in block_edges[u] if reachable[v]]
+        if len(succs) < 2:
+            continue
+        # Fork block u must not emit a new IBGDA_PUT_NBI after its last SETTLE_CTA
+        # (otherwise threads could enter the leader quiet arm before that put settles).
+        last_settle_u = max(i for i, e in enumerate(block_events[u]) if e == "SETTLE_CTA")
+        if "IBGDA_PUT_NBI" in block_events[u][last_settle_u + 1 :]:
+            continue
+
+        # Check whether any IBGDA_PUT_NBI is reachable from u's successors
+        # before hitting a SETTLE_CTA block.
+        for v_q in succs:
+            # Forward monotone dataflow from v_q tracking whether IBGDA_QUIET
+            # is still pending (True = unquieted, False = quieted).
+            st_in: list[Any] = [_UNVISITED] * n
+            st_in[v_q] = True
+            wl: deque[int] = deque([v_q])
+            in_q: set[int] = {v_q}
+            quiet_arm_exited_dirty = False
+
+            while wl:
+                b = wl.popleft()
+                in_q.discard(b)
+                dirty = bool(st_in[b])
+                for ev in block_events[b]:
+                    if ev == "IBGDA_QUIET":
+                        dirty = False
+                    elif ev == "IBGDA_PUT_NBI":
+                        dirty = True
+                    elif ev == "KERNEL_EXIT" and dirty:
+                        quiet_arm_exited_dirty = True
+                # Stop propagating past a reconvergent SETTLE_CTA block != u
+                if b != u and b in settle_blocks:
+                    continue
+                for nxt in block_edges[b]:
+                    if not reachable[nxt] or nxt == u:
+                        continue
+                    prev = st_in[nxt]
+                    if prev is _UNVISITED:
+                        st_in[nxt] = dirty
+                        if nxt not in in_q:
+                            wl.append(nxt)
+                            in_q.add(nxt)
+                    else:
+                        joined = bool(prev) or dirty
+                        if joined != prev:
+                            st_in[nxt] = joined
+                            if nxt not in in_q:
+                                wl.append(nxt)
+                                in_q.add(nxt)
+
+            if quiet_arm_exited_dirty:
+                continue
+
+            # Candidate reconvergence blocks w: visited from v_q with st_in[w] == False
+            # and NO IBGDA_PUT_NBI before w's first SETTLE_CTA.
+            cand_w = [
+                w
+                for w in settle_blocks
+                if w != u
+                and st_in[w] is False
+                and "IBGDA_PUT_NBI" not in block_events[w][: block_events[w].index("SETTLE_CTA")]
+            ]
+            if not cand_w:
+                continue
+
+            # Verify no sibling arm issues a new IBGDA_PUT_NBI or exits before reaching w,
+            # and restrict reconvergence to candidate blocks actually visited by the sibling arm.
+            put_on_sibling = False
+            vis_sib: set[int] = set()
+            q_sib: deque[int] = deque(s for s in succs if s != v_q)
+            while q_sib:
+                b = q_sib.popleft()
+                if b in vis_sib:
+                    continue
+                vis_sib.add(b)
+                if b != u and b in settle_blocks:
+                    first_settle_b = block_events[b].index("SETTLE_CTA")
+                    if "IBGDA_PUT_NBI" in block_events[b][:first_settle_b]:
+                        put_on_sibling = True
+                        break
+                    continue
+                if "IBGDA_PUT_NBI" in block_events[b] or "KERNEL_EXIT" in block_events[b]:
+                    put_on_sibling = True
+                    break
+                for nxt in block_edges[b]:
+                    if reachable[nxt] and nxt != u and nxt not in vis_sib:
+                        q_sib.append(nxt)
+
+            if not put_on_sibling:
+                reconverge.update(w for w in cand_w if w in vis_sib)
+
+    return reconverge
 
 
 def _check_ptx_cfg_safety(
@@ -1632,49 +1868,52 @@ def _check_ptx_cfg_safety(
             violations.append(msg)
 
     # 3. Unwaited / unfenced cp.async.bulk before ASYNC_FENCE / SYS_RELEASE
-    if manifest_counts["async_fence"] > 0:
-        has_bulk = (
-            ptx_counts["cp_async_bulk_ops"] > 0
-            or ptx_counts["cp_async_bulk_commit"] > 0
-            or ptx_counts["cp_async_bulk_wait"] > 0
-        )
-        if has_bulk:
-            if ptx_counts["cp_async_bulk_wait"] < ptx_counts["cp_async_bulk_commit"]:
-                violations.append(
-                    f"PTX cp.async.bulk.wait_group ({ptx_counts['cp_async_bulk_wait']}) < "
-                    f"cp.async.bulk.commit_group ({ptx_counts['cp_async_bulk_commit']})"
-                )
-            elif ptx_counts["cp_async_bulk_ops"] > 0 and ptx_counts["cp_async_bulk_wait"] < 1:
-                violations.append(
-                    "PTX contains cp.async.bulk transfer(s) without cp.async.bulk.wait_group"
-                )
-            if _taint_violates(
-                entry_tainted=False,
-                set_on=frozenset({"CP_ASYNC_BULK"}),
-                clear_on=frozenset({"CP_ASYNC_BULK_WAIT"}),
-                violate_on=frozenset({"ASYNC_FENCE", "SYS_RELEASE"}),
-            ):
-                violations.append(
-                    "PTX CFG safety violation: reachable path executes ASYNC_FENCE/SYS_RELEASE "
-                    "after cp.async.bulk without an intervening cp.async.bulk.wait_group"
-                )
-            if _taint_violates(
-                entry_tainted=False,
-                set_on=frozenset({"CP_ASYNC_BULK", "CP_ASYNC_BULK_WAIT"}),
-                clear_on=frozenset({"ASYNC_FENCE"}),
-                violate_on=frozenset({"SYS_RELEASE"}),
-            ):
-                violations.append(
-                    "PTX CFG safety violation: reachable path executes SYS_RELEASE after "
-                    "cp.async.bulk without an intervening fence.proxy.async.global / "
-                    "fence.proxy.async (manifest sync order violated)"
-                )
+    # Always run whenever PTX contains any cp.async.bulk ops (even if
+    # manifest_counts["async_fence"] == 0).
+    has_bulk = (
+        ptx_counts["cp_async_bulk_ops"] > 0
+        or ptx_counts["cp_async_bulk_commit"] > 0
+        or ptx_counts["cp_async_bulk_wait"] > 0
+    )
+    if has_bulk:
+        if ptx_counts["cp_async_bulk_wait"] < ptx_counts["cp_async_bulk_commit"]:
+            violations.append(
+                f"PTX cp.async.bulk.wait_group ({ptx_counts['cp_async_bulk_wait']}) < "
+                f"cp.async.bulk.commit_group ({ptx_counts['cp_async_bulk_commit']})"
+            )
+        elif ptx_counts["cp_async_bulk_ops"] > 0 and ptx_counts["cp_async_bulk_wait"] < 1:
+            violations.append(
+                "PTX contains cp.async.bulk transfer(s) without cp.async.bulk.wait_group"
+            )
+        if _taint_violates(
+            entry_tainted=False,
+            set_on=frozenset({"CP_ASYNC_BULK"}),
+            clear_on=frozenset({"CP_ASYNC_BULK_WAIT"}),
+            violate_on=frozenset({"ASYNC_FENCE", "SYS_RELEASE"}),
+        ):
+            violations.append(
+                "PTX CFG safety violation: reachable path executes ASYNC_FENCE/SYS_RELEASE "
+                "after cp.async.bulk without an intervening cp.async.bulk.wait_group"
+            )
+        if _taint_violates(
+            entry_tainted=False,
+            set_on=frozenset({"CP_ASYNC_BULK", "CP_ASYNC_BULK_WAIT"}),
+            clear_on=frozenset({"ASYNC_FENCE"}),
+            violate_on=frozenset({"SYS_RELEASE"}),
+        ):
+            violations.append(
+                "PTX CFG safety violation: reachable path executes SYS_RELEASE after "
+                "cp.async.bulk without an intervening fence.proxy.async.global / "
+                "fence.proxy.async (manifest sync order violated)"
+            )
 
     # 4. Universal P_M4 (ProxyRdma ordering) CFG dataflow check:
     # IBGDA_PUT_NBI sets rdma_dirty=True; ONLY unpredicated IBGDA_QUIET clears
-    # rdma_dirty=False. SETTLE_CTA, SETTLE_GRID, ASYNC_FENCE, membar.sys, and
-    # fence.sc.sys do NOT clear rdma_dirty (enforcing ProxyRdma != ProxyGeneric
-    # and ProxyRdma != ProxyTmaAsync).
+    # rdma_dirty=False before IBGDA_SIGNAL. SETTLE_CTA, SETTLE_GRID, ASYNC_FENCE,
+    # membar.sys, and fence.sc.sys do NOT clear rdma_dirty (enforcing
+    # ProxyRdma != ProxyGeneric and ProxyRdma != ProxyTmaAsync).
+    # In addition, exiting a kernel (KERNEL_EXIT via ret/exit/fallthrough) with
+    # unquieted in-flight RDMA writes is rejected fail-closed.
     if (
         ptx_counts["ibgda_put_nbi"] > 0
         or manifest_counts["ibgda_put_nbi"] > 0
@@ -1689,6 +1928,54 @@ def _check_ptx_cfg_safety(
         ):
             violations.append(
                 "P_M4 violation: IBGDA_SIGNAL reachable after IBGDA_PUT_NBI "
+                "without intervening IBGDA_QUIET"
+            )
+
+        reconverge_blocks: set[int] = set()
+        if _manifest_allows_cta_leader_quiet(sync_manifest):
+            reconverge_blocks = _find_cta_leader_quiet_reconverge_blocks(
+                block_events, block_edges, reachable
+            )
+
+        if reconverge_blocks:
+            exit_block_events: list[list[str]] = []
+            for idx, evs in enumerate(block_events):
+                if idx in reconverge_blocks:
+                    aug: list[str] = []
+                    injected = False
+                    for ev in evs:
+                        aug.append(ev)
+                        if ev == "SETTLE_CTA" and not injected:
+                            aug.append("CTA_QUIET_RECONVERGE")
+                            injected = True
+                    exit_block_events.append(aug)
+                else:
+                    exit_block_events.append(evs)
+            exit_violates = _check_monotone_cfg_invariant(
+                exit_block_events,
+                block_edges,
+                bottom=False,
+                entry_state=False,
+                join=lambda a, b: a or b,
+                transfer=lambda s, ev: (
+                    False
+                    if ev in ("IBGDA_QUIET", "CTA_QUIET_RECONVERGE")
+                    else (True if ev == "IBGDA_PUT_NBI" else s)
+                ),
+                is_violation=lambda s, ev: s and ev in ("IBGDA_SIGNAL", "KERNEL_EXIT"),
+                reachable=reachable,
+            )
+        else:
+            exit_violates = _taint_violates(
+                entry_tainted=False,
+                set_on=frozenset({"IBGDA_PUT_NBI"}),
+                clear_on=frozenset({"IBGDA_QUIET"}),
+                violate_on=frozenset({"IBGDA_SIGNAL", "KERNEL_EXIT"}),
+            )
+
+        if exit_violates:
+            violations.append(
+                "P_M4 violation: KERNEL_EXIT reachable after IBGDA_PUT_NBI "
                 "without intervening IBGDA_QUIET"
             )
 

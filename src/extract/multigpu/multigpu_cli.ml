@@ -1078,6 +1078,16 @@ let parse_flag_kv (args : string list) : (string * string) list =
   in
   go [] args
 
+let validate_flags (allowed : string list) (kvs : (string * string) list) : unit =
+  List.iter
+    (fun (flag, _) ->
+       if not (List.mem flag allowed) then begin
+         Printf.eprintf "Error: unknown flag '%s' (allowed: %s)\n%s"
+           flag (String.concat ", " allowed) usage_text;
+         exit 2
+       end)
+    kvs
+
 let require_flag (kvs : (string * string) list) (name : string) : string =
   match List.assoc_opt name kvs with
   | Some v -> v
@@ -1090,9 +1100,12 @@ let opt_flag (kvs : (string * string) list) (name : string) (def : string) : str
   | Some v -> v
   | None -> def
 
-let run_emit_ibgda (args : string list)
+let ibgda_common_flags = [ "--world-size"; "--blocks"; "--threads"; "--arch" ]
+
+let run_emit_ibgda (extra_flags : string list) (args : string list)
     (build : (string * string) list -> int -> int -> int -> string * (unit -> K.mgpu_compile_label * K.string * string)) =
   let kvs = parse_flag_kv args in
+  validate_flags (ibgda_common_flags @ extra_flags) kvs;
   let w = parse_nonneg "world-size" (require_flag kvs "--world-size") in
   let blocks = parse_nonneg "blocks" (opt_flag kvs "--blocks" "1") in
   let threads = parse_nonneg "threads" (opt_flag kvs "--threads" "256") in
@@ -1107,12 +1120,12 @@ let run_emit_ibgda (args : string list)
     compile_fn
 
 let run_emit_ibgda_bytes entry_point fn args =
-  run_emit_ibgda args (fun kvs w blocks threads ->
+  run_emit_ibgda [ "--bytes" ] args (fun kvs w blocks threads ->
     let nbytes = parse_nonneg "bytes" (require_flag kvs "--bytes") in
     (entry_point, fun () -> of_ckir (fn w nbytes blocks threads)))
 
 let run_emit_ibgda_allreduce args =
-  run_emit_ibgda args (fun kvs w blocks threads ->
+  run_emit_ibgda [ "--elems"; "--dtype"; "--op"; "--fp16-max" ] args (fun kvs w blocks threads ->
     let nelems = parse_nonneg "elems" (require_flag kvs "--elems") in
     let dt = parse_ckir_dtype (require_flag kvs "--dtype") in
     let rop = parse_ckir_reduce_op (require_flag kvs "--op") in

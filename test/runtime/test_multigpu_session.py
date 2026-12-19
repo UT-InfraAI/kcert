@@ -191,4 +191,51 @@ def test_verify_and_fuse_real_multigpu_core_positive_and_refusal(tmp_path: Path)
     rec = sess_refused.receipt()
     assert rec["schema"] == RECEIPT_SCHEMA
     assert rec["overall_assurance"] == "uncompiled"
+    assert rec["pipeline_ok"] is True
+    assert rec["plan"]["pipeline_ok"] is True
     assert rec["plan"]["verified_by"] == "multigpu_core:compile-pipeline"
+
+
+def test_verify_and_fuse_surfaces_unverified_when_pipeline_ok_false(tmp_path: Path):
+    """P1-5 regression: pipeline_ok=False with unfused stages must be marked unverified."""
+    payload = json.dumps(
+        {
+            "status": "unverified",
+            "pipeline_ok": False,
+            "stages": [
+                {
+                    "id": "s0_mm",
+                    "kind": "compute",
+                    "op": "matmul",
+                    "params": {},
+                    "source_stages": ["s0_mm"],
+                },
+                {
+                    "id": "s1_rs",
+                    "kind": "collective",
+                    "op": "reduce_scatter_tensor",
+                    "params": {"reduce_op": "SUM"},
+                    "source_stages": ["s1_rs"],
+                },
+            ],
+            "fusion_refusals": [{"stage": "s0_mm", "reason": "pipeline check failed"}],
+        }
+    )
+    core = _write_fake_core(
+        tmp_path / "core_unverified_unfused.sh",
+        'if [ "$1" = "--help" ]; then echo "multigpu_core compile-pipeline"; exit 0; fi\n'
+        f"printf '%s\\n' '{payload}'\n"
+        "exit 0\n",
+    )
+    sess = ShardedSession.from_pipeline(FUSABLE_SPEC, world_size=2, core_path=core)
+    plan = sess.verify_and_fuse()
+    assert plan.pipeline_ok is False
+    assert plan.verified_by.startswith("unverified:")
+    assert plan.verified_by == "unverified:multigpu_core:compile-pipeline"
+    assert plan.fused_stages == ()
+    assert len(plan.unfused_stages) == 2
+
+    rec = sess.receipt()
+    assert rec["pipeline_ok"] is False
+    assert rec["plan"]["pipeline_ok"] is False
+    assert rec["plan"]["verified_by"].startswith("unverified:")

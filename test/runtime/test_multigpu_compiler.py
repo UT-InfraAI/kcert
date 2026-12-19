@@ -1744,3 +1744,701 @@ def test_distributed_transport_auto_selection_and_ibgda_dispatch(
     assert f16_entries[0]["transport"] == "ibgda"
     assert f16_entries[0]["fp16_sum_precondition_max_abs"] == backend.fp16_max_abs_sum
     backend.close(barrier=False)
+
+
+# ---------------------------------------------------------------------------
+# 4. PR #26 Review Regression Tests (P0-1, P0-2, P0-3, P1-3, P2-6)
+# ---------------------------------------------------------------------------
+
+
+def _worker_p0_1_noncontiguous_keepalive(
+    rank: int, world_size: int, port: int, cache_dir: str
+) -> None:
+    import torch
+    import torch.distributed as dist
+
+    os.environ["MASTER_ADDR"] = "127.0.0.1"
+    os.environ["MASTER_PORT"] = str(port)
+    dist.init_process_group(backend="gloo", rank=rank, world_size=world_size)
+    try:
+        torch.cuda.set_device(rank)
+        dev = torch.device(f"cuda:{rank}")
+        with patch_torch_distributed(cache_dir=cache_dir, transport="nvlink") as backend:
+            # Transposed non-contiguous inputs (is_contiguous() == False)
+            # 1. all_gather_into_tensor with transposed input & transposed output
+            ag_src_base = (
+                torch.arange(64 * 32, dtype=torch.float32, device=dev).view(32, 64)
+                + float(rank * 10000)
+            )
+            ag_src = ag_src_base.t()
+            assert not ag_src.is_contiguous()
+            ag_out = torch.empty((world_size, 64, 32), dtype=torch.float32, device=dev)
+            dist.all_gather_into_tensor(ag_out, ag_src)
+
+            # 2. all_gather (list form -> hits _aligned16_src_ptr!) with transposed input
+            agl_list = [torch.empty((64, 32), dtype=torch.float32, device=dev) for _ in range(world_size)]
+            dist.all_gather(agl_list, ag_src)
+
+            # 3. reduce_scatter_tensor with transposed input (formerly UAF on input.contiguous().view(-1).data_ptr())
+            rs_src_base = (
+                torch.arange(128 * 32, dtype=torch.float32, device=dev).view(32, 128)
+                + float(rank * 5000)
+            )
+            rs_src = rs_src_base.t()
+            assert not rs_src.is_contiguous()
+            rs_out = torch.empty((64, 32), dtype=torch.float32, device=dev)
+            dist.reduce_scatter_tensor(rs_out, rs_src, op=dist.ReduceOp.SUM)
+
+            # 4. broadcast with transposed src & transposed dst (hits _aligned16_src_ptr on root!)
+            bc_base = (
+                torch.arange(48 * 24, dtype=torch.float32, device=dev).view(24, 48)
+                + float(rank * 7000 + 13)
+            )
+            bc_t = bc_base.t()
+            assert not bc_t.is_contiguous()
+            dist.broadcast(bc_t, src=0)
+
+            # 5. gather with transposed input (hits _aligned16_src_ptr!)
+            g_src_base = (
+                torch.arange(32 * 16, dtype=torch.float32, device=dev).view(16, 32)
+                + float(rank * 3000)
+            )
+            g_src = g_src_base.t()
+            assert not g_src.is_contiguous()
+            g_list = (
+                [torch.empty((32, 16), dtype=torch.float32, device=dev) for _ in range(world_size)]
+                if rank == 1
+                else None
+            )
+            dist.gather(g_src, gather_list=g_list, dst=1)
+
+            # 6. all_to_all_single varlen with transposed input (hits _aligned16_src_ptr!)
+            if rank == 0:
+                in_sp, out_sp = [5, 3], [5, 2]
+                a2a_src = (
+                    torch.arange(8 * 16, dtype=torch.float32, device=dev).view(16, 8) + 100.0
+                ).t()
+                a2a_out = torch.empty((7, 16), dtype=torch.float32, device=dev)
+            else:
+                in_sp, out_sp = [2, 6], [3, 6]
+                a2a_src = (
+                    torch.arange(8 * 16, dtype=torch.float32, device=dev).view(16, 8) + 900.0
+                ).t()
+                a2a_out = torch.empty((9, 16), dtype=torch.float32, device=dev)
+            assert not a2a_src.is_contiguous()
+            dist.all_to_all_single(a2a_out, a2a_src, output_split_sizes=out_sp, input_split_sizes=in_sp)
+
+            torch.cuda.synchronize(rank)
+
+            # Verify exact outputs (zero UAF corruption!)
+            ag_exp0 = torch.arange(64 * 32, dtype=torch.float32).view(32, 64).t()
+            ag_exp1 = (torch.arange(64 * 32, dtype=torch.float32).view(32, 64) + 10000.0).t()
+            assert torch.equal(ag_out[0].cpu(), ag_exp0)
+            assert torch.equal(ag_out[1].cpu(), ag_exp1)
+            assert torch.equal(agl_list[0].cpu(), ag_exp0)
+            assert torch.equal(agl_list[1].cpu(), ag_exp1)
+
+            rs_full = (
+                torch.arange(128 * 32, dtype=torch.float32).view(32, 128).t()
+                + (torch.arange(128 * 32, dtype=torch.float32).view(32, 128) + 5000.0).t()
+            )
+            assert torch.equal(rs_out.cpu(), rs_full[rank * 64 : (rank + 1) * 64])
+
+            bc_exp = (torch.arange(48 * 24, dtype=torch.float32).view(24, 48) + 13.0).t()
+            assert torch.equal(bc_t.cpu(), bc_exp)
+
+            if rank == 1:
+                g_exp0 = torch.arange(32 * 16, dtype=torch.float32).view(16, 32).t()
+                g_exp1 = (torch.arange(32 * 16, dtype=torch.float32).view(16, 32) + 3000.0).t()
+                assert torch.equal(g_list[0].cpu(), g_exp0)
+                assert torch.equal(g_list[1].cpu(), g_exp1)
+
+            a2a_r0 = (torch.arange(8 * 16, dtype=torch.float32).view(16, 8) + 100.0).t().contiguous()
+            a2a_r1 = (torch.arange(8 * 16, dtype=torch.float32).view(16, 8) + 900.0).t().contiguous()
+            if rank == 0:
+                assert torch.equal(a2a_out.cpu(), torch.cat([a2a_r0[:5], a2a_r1[:2]], dim=0))
+            else:
+                assert torch.equal(a2a_out.cpu(), torch.cat([a2a_r0[5:], a2a_r1[2:]], dim=0))
+
+            stats = backend.stats()
+            assert stats["nccl_fallback_calls"] == 0, f"Unexpected fallback: {stats}"
+            assert stats["kcert_certified_calls"] == 6, f"Unexpected stats: {stats}"
+    finally:
+        dist.destroy_process_group()
+
+
+def test_live_2x_a100_p0_1_noncontiguous_transposed_keepalive(tmp_path: Path):
+    """P0-1 live 2x A100 regression: non-contiguous x.t() across collectives has zero UAF."""
+    _require_cuda_gpus(2)
+    if not MULTIGPU_CORE.is_file():
+        pytest.skip(f"multigpu_core not found at {MULTIGPU_CORE}")
+    import torch.multiprocessing as mp
+
+    port = _find_free_port()
+    mp.spawn(
+        _worker_p0_1_noncontiguous_keepalive,
+        args=(2, port, str(tmp_path / "cache")),
+        nprocs=2,
+        join=True,
+    )
+
+
+def _worker_p0_2_skewed_varlen_consensus(
+    rank: int, world_size: int, port: int, cache_dir: str
+) -> None:
+    import torch
+    import torch.distributed as dist
+
+    os.environ["MASTER_ADDR"] = "127.0.0.1"
+    os.environ["MASTER_PORT"] = str(port)
+    dist.init_process_group(backend="gloo", rank=rank, world_size=world_size)
+    try:
+        torch.cuda.set_device(rank)
+        dev = torch.device(f"cuda:{rank}")
+        with patch_torch_distributed(cache_dir=cache_dir, transport="nvlink") as backend:
+            # Warmup call so the NVLink IPC pool is initialized, then shrink a2a_cap_bytes
+            # to 256 bytes so Rank 0 fits <= cap while Rank 1 exceeds > cap!
+            warm = torch.ones((16,), dtype=torch.float32, device=dev)
+            dist.all_reduce(warm)
+            pool = next(iter(backend._pools.values()))
+            pool.a2a_cap_bytes = 256
+
+            # Case 1: skewed all_to_all_single
+            # Row = 8 float32 = 32 bytes.
+            # Rank 0 sends [2 rows to r0, 5 rows to r1] -> in=224B <= 256, out=[2, 1]=96B <= 256 (fits_local=True!)
+            # Rank 1 sends [1 row to r0, 8 rows to r1] -> in=288B > 256, out=[5, 8]=416B > 256 (fits_local=False!)
+            hidden = 8
+            if rank == 0:
+                in_sp, out_sp = [2, 5], [2, 1]
+                inp = torch.arange(7 * hidden, dtype=torch.float32, device=dev).view(7, hidden) + 10.0
+                out = torch.empty((3, hidden), dtype=torch.float32, device=dev)
+            else:
+                in_sp, out_sp = [1, 8], [5, 8]
+                inp = torch.arange(9 * hidden, dtype=torch.float32, device=dev).view(9, hidden) + 500.0
+                out = torch.empty((13, hidden), dtype=torch.float32, device=dev)
+
+            dist.all_to_all_single(out, inp, output_split_sizes=out_sp, input_split_sizes=in_sp)
+
+            # Case 2: skewed list-form all_to_all where Rank 0 fits <= 256B and Rank 1 exceeds > 256B
+            if rank == 0:
+                a2a_in = [
+                    torch.full((16,), 1.0, dtype=torch.float32, device=dev),   # 64B -> r0
+                    torch.full((40,), 2.0, dtype=torch.float32, device=dev),   # 160B -> r1 (total_in=224B <= 256)
+                ]
+                a2a_out = [
+                    torch.empty((16,), dtype=torch.float32, device=dev),       # 64B <- r0
+                    torch.empty((16,), dtype=torch.float32, device=dev),       # 64B <- r1 (total_out=128B <= 256)
+                ]
+            else:
+                a2a_in = [
+                    torch.full((16,), 3.0, dtype=torch.float32, device=dev),   # 64B -> r0
+                    torch.full((64,), 4.0, dtype=torch.float32, device=dev),   # 256B -> r1 (total_in=320B > 256)
+                ]
+                a2a_out = [
+                    torch.empty((40,), dtype=torch.float32, device=dev),       # 160B <- r0
+                    torch.empty((64,), dtype=torch.float32, device=dev),       # 256B <- r1 (total_out=416B > 256)
+                ]
+
+            dist.all_to_all(a2a_out, a2a_in)
+
+            torch.cuda.synchronize(rank)
+
+            r0_cpu = torch.arange(7 * hidden, dtype=torch.float32).view(7, hidden) + 10.0
+            r1_cpu = torch.arange(9 * hidden, dtype=torch.float32).view(9, hidden) + 500.0
+            if rank == 0:
+                assert torch.equal(out.cpu(), torch.cat([r0_cpu[:2], r1_cpu[:1]], dim=0))
+                assert torch.all(a2a_out[0].cpu() == 1.0).item()
+                assert torch.all(a2a_out[1].cpu() == 3.0).item()
+            else:
+                assert torch.equal(out.cpu(), torch.cat([r0_cpu[2:], r1_cpu[1:]], dim=0))
+                assert torch.all(a2a_out[0].cpu() == 2.0).item()
+                assert torch.all(a2a_out[1].cpu() == 4.0).item()
+
+            # Both ranks must have taken windowed alltoall_bytes (never allocated varlen banks!)
+            assert pool._varlen_stg_banks is None
+            stats = backend.stats()
+            assert stats["nccl_fallback_calls"] == 0, f"Unexpected fallback: {stats}"
+            assert stats["kcert_certified_calls"] == 3, f"Unexpected stats: {stats}"
+    finally:
+        dist.destroy_process_group()
+
+
+def test_live_2x_a100_p0_2_skewed_varlen_alltoall_no_deadlock(tmp_path: Path):
+    """P0-2 live 2x A100 regression: Rank 0 <= a2a_cap_bytes, Rank 1 > cap never deadlocks."""
+    _require_cuda_gpus(2)
+    if not MULTIGPU_CORE.is_file():
+        pytest.skip(f"multigpu_core not found at {MULTIGPU_CORE}")
+    import torch.multiprocessing as mp
+
+    port = _find_free_port()
+    mp.spawn(
+        _worker_p0_2_skewed_varlen_consensus,
+        args=(2, port, str(tmp_path / "cache")),
+        nprocs=2,
+        join=True,
+    )
+
+
+def test_p0_3_ibgda_noncontiguous_copy_before_record_bank_and_scratch_bridge(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """P0-3 unit test: post_launch_copy runs strictly BEFORE pool.record_bank, and
+    _IbgdaPool.get_local_scratch_u8 bridges cross-stream transitions."""
+    import torch
+    from kcert import distributed as kdist
+    from runtime.launch.multigpu_ibgda import MultiGpuIbgdaProcessContext
+
+    events: list[str] = []
+
+    class _FakeEvent:
+        def record(self, _stream: Any) -> None:
+            events.append("event_record")
+
+    class _FakeStream:
+        def __init__(self, sid: int) -> None:
+            self.cuda_stream = sid
+            self.waits = 0
+
+        def wait_event(self, _ev: Any) -> None:
+            self.waits += 1
+            events.append(f"wait_event:{self.cuda_stream}")
+
+    class _MockHostLib:
+        def __init__(self) -> None:
+            self._ptr = 0x200000
+
+        def malloc(self, nbytes: int) -> int:
+            p = self._ptr
+            self._ptr += ((nbytes + 255) // 256) * 256
+            return p
+
+        def free(self, _ptr: int) -> None:
+            pass
+
+        def module_init(self, _mod: Any) -> None:
+            pass
+
+        def module_finalize(self, _mod: Any) -> None:
+            pass
+
+        def barrier_all(self) -> None:
+            pass
+
+        def barrier_all_on_stream(self, _st: Any) -> None:
+            pass
+
+        def my_pe(self) -> int:
+            return 0
+
+        def n_pes(self) -> int:
+            return 2
+
+    class _MockCuda:
+        def __init__(self) -> None:
+            self._next_mod = 0xC000
+            self._next_fn = 0xD000
+
+        def cuMemsetD8Async(self, *_a: Any) -> int:
+            return 0
+
+        def cuMemsetD32Async(self, *_a: Any) -> int:
+            return 0
+
+        def cuStreamSynchronize(self, *_a: Any) -> int:
+            return 0
+
+        def cuMemcpyDtoDAsync_v2(self, *_a: Any) -> int:
+            return 0
+
+        def cuModuleLoadData(self, mod_out: Any, _raw: Any) -> int:
+            self._next_mod += 1
+            mod_out._obj.value = self._next_mod
+            return 0
+
+        def cuModuleGetFunction(self, fn_out: Any, _mod: Any, _name: bytes) -> int:
+            self._next_fn += 1
+            fn_out._obj.value = self._next_fn
+            return 0
+
+        def cuModuleUnload(self, _mod: Any) -> int:
+            return 0
+
+        def cuLaunchKernel(self, *_a: Any) -> int:
+            events.append("launch_ibgda")
+            return 0
+
+    class _MockU8Buf:
+        def __init__(self, nbytes: int, ptr: int, *, contiguous: bool) -> None:
+            self._n = nbytes
+            self._ptr = ptr
+            self._contig = contiguous
+            self.device = "cpu"
+
+        def is_contiguous(self) -> bool:
+            return self._contig
+
+        def contiguous(self) -> Any:
+            return self
+
+        def data_ptr(self) -> int:
+            return self._ptr
+
+        def __getitem__(self, _sl: Any) -> Any:
+            return self
+
+        def copy_(self, _src: Any, non_blocking: bool = False) -> Any:
+            assert non_blocking is True
+            events.append("post_launch_copy")
+            return self
+
+    ctx = MultiGpuIbgdaProcessContext(
+        rank=0,
+        world_size=2,
+        device_id=0,
+        group=None,
+        sm="sm_90a",
+        cuda=_MockCuda(),
+        host_lib=_MockHostLib(),
+        bootstrap=False,
+        event_factory=_FakeEvent,
+    )
+    pool = kdist._IbgdaPool(
+        group=None,
+        rank=0,
+        world_size=2,
+        device_id=0,
+        ctx=ctx,
+        event_factory=_FakeEvent,
+    )
+    orig_record_bank = pool.record_bank
+
+    def _traced_record_bank(stream: Any, bidx: int) -> Any:
+        events.append("record_bank")
+        return orig_record_bank(stream, bidx)
+
+    monkeypatch.setattr(pool, "record_bank", _traced_record_bank)
+    scratch_buf = _MockU8Buf(4096, 0x990000, contiguous=True)
+    monkeypatch.setattr(pool, "_alloc_local_scratch_u8", lambda _n: scratch_buf)
+    monkeypatch.setattr(
+        kdist,
+        "load_or_compile_ibgda_cubin",
+        lambda kernel_key, entry_point, cli_args, sm, cache_dir, **_kw: (
+            f"\x7fELF_{kernel_key}".encode("utf-8"),
+            {"ok": True},
+        ),
+    )
+
+    backend = KCertDistributedBackend(cache_dir=tmp_path / "p0_3_cache", transport="ibgda")
+    s1, s2 = _FakeStream(101), _FakeStream(202)
+    active = {"s": s1}
+    monkeypatch.setattr(backend, "_current_cuda_stream", lambda _d: (active["s"], active["s"].cuda_stream))
+
+    src_u8 = _MockU8Buf(64, 0x550000, contiguous=True)
+    dst_noncontig = _MockU8Buf(128, 0x660000, contiguous=False)
+    backend._exec_ibgda_allgather_bytes(pool, src_u8, dst_noncontig, 64)
+
+    # Launch 1 on S1: launch_ibgda -> post_launch_copy -> record_bank (STRICT order!)
+    idx_launch = events.index("launch_ibgda")
+    idx_copy = events.index("post_launch_copy")
+    idx_record = events.index("record_bank")
+    assert idx_launch < idx_copy < idx_record, f"Bad ordering: {events}"
+
+    # Switch to S2 and call get_local_scratch_u8 -> must bridge S1 -> S2 BEFORE reuse!
+    events.clear()
+    active["s"] = s2
+    _ = pool.get_local_scratch_u8(128, stream=s2)
+    assert s2.waits == 1, f"Expected stream-switch wait_event on S2, got {s2.waits}"
+    assert "wait_event:202" in events
+
+    pool.close(barrier=False)
+    backend.close(barrier=False)
+
+
+def test_p1_3_ibgda_fp16_exact_rocq_overflow_guard(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """P1-3 unit test: exact Rocq inequality 2048 * max_abs < (2048 - (W - 1)) * 65504 - 1."""
+    import torch
+    import torch.distributed as dist
+    from kcert import distributed as kdist
+    from runtime.launch.multigpu_ibgda import MultiGpuIbgdaProcessContext
+
+    class _FakeEvent:
+        def record(self, _s: Any) -> None:
+            pass
+
+    class _FakeStream:
+        cuda_stream = 777
+
+        def wait_event(self, _e: Any) -> None:
+            pass
+
+    class _MockHostLib:
+        def __init__(self, ws: int) -> None:
+            self._ptr = 0x300000
+            self._ws = ws
+
+        def malloc(self, n: int) -> int:
+            p = self._ptr
+            self._ptr += ((n + 255) // 256) * 256
+            return p
+
+        def free(self, _p: int) -> None:
+            pass
+
+        def module_init(self, _m: Any) -> None:
+            pass
+
+        def module_finalize(self, _m: Any) -> None:
+            pass
+
+        def barrier_all(self) -> None:
+            pass
+
+        def barrier_all_on_stream(self, _s: Any) -> None:
+            pass
+
+        def my_pe(self) -> int:
+            return 0
+
+        def n_pes(self) -> int:
+            return self._ws
+
+    class _MockCuda:
+        def __init__(self) -> None:
+            self._m = 1
+            self._f = 1
+
+        def cuMemsetD8Async(self, *_a: Any) -> int:
+            return 0
+
+        def cuMemsetD32Async(self, *_a: Any) -> int:
+            return 0
+
+        def cuStreamSynchronize(self, *_a: Any) -> int:
+            return 0
+
+        def cuMemcpyDtoDAsync_v2(self, *_a: Any) -> int:
+            return 0
+
+        def cuModuleLoadData(self, m: Any, _r: Any) -> int:
+            self._m += 1
+            m._obj.value = self._m
+            return 0
+
+        def cuModuleGetFunction(self, f: Any, _m: Any, _n: bytes) -> int:
+            self._f += 1
+            f._obj.value = self._f
+            return 0
+
+        def cuModuleUnload(self, _m: Any) -> int:
+            return 0
+
+        def cuLaunchKernel(self, *_a: Any) -> int:
+            return 0
+
+    class _FakeF16Tensor:
+        dtype = torch.float16
+        is_cuda = True
+        shape = (64,)
+        device = type("_D", (), {"index": 0})()
+
+        def numel(self) -> int:
+            return 64
+
+        def element_size(self) -> int:
+            return 2
+
+        def is_contiguous(self) -> bool:
+            return True
+
+        def contiguous(self) -> Any:
+            return self
+
+        def data_ptr(self) -> int:
+            return 0x440000
+
+    monkeypatch.setattr(
+        kdist,
+        "load_or_compile_ibgda_cubin",
+        lambda kernel_key, entry_point, cli_args, sm, cache_dir, **_kw: (
+            f"\x7fELF_{kernel_key}".encode("utf-8"),
+            {"ok": True},
+        ),
+    )
+
+    def _run_case(ws: int, max_abs: int) -> None:
+        ctx = MultiGpuIbgdaProcessContext(
+            rank=0, world_size=ws, device_id=0, group=None, sm="sm_90a",
+            cuda=_MockCuda(), host_lib=_MockHostLib(ws), bootstrap=False, event_factory=_FakeEvent,
+        )
+        pool = kdist._IbgdaPool(
+            group=None, rank=0, world_size=ws, device_id=0, ctx=ctx, event_factory=_FakeEvent,
+        )
+        b = KCertDistributedBackend(
+            cache_dir=tmp_path / f"p1_3_{ws}_{max_abs}",
+            transport="ibgda",
+            fp16_max_abs_sum=max_abs,
+        )
+        monkeypatch.setattr(b, "_resolve_group", lambda _g: ("pg", 0, ws, tuple(range(ws))))
+        monkeypatch.setattr(b, "_create_ibgda_pool", lambda *_a: pool)
+        monkeypatch.setattr(b, "_current_cuda_stream", lambda _d: (_FakeStream(), 777))
+        try:
+            b.all_reduce(_FakeF16Tensor(), op=dist.ReduceOp.SUM)
+        finally:
+            b.close(barrier=False)
+
+    # For W=2: (2048 - 1) * 65504 - 1 = 134086687; 2048 * 65472 = 134086656 < 134086687 < 2048 * 65473 = 134088704
+    for bad in (0, -1, 65473, 65504):
+        with pytest.raises(ValueError, match="FP16 sum overflow guard"):
+            _run_case(2, bad)
+    for good in (1, 65471, 65472):
+        _run_case(2, good)
+
+    # For W=8: (2048 - 7) * 65504 - 1 = 133693663; 2048 * 65280 = 133693440 < 133693663 < 2048 * 65281 = 133695488
+    with pytest.raises(ValueError, match="FP16 sum overflow guard"):
+        _run_case(8, 65281)
+    _run_case(8, 65280)
+
+
+def test_p2_6_chunked_collectives_count_one_logical_call(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """P2-6 unit test: recursive chunked collectives increment kcert_certified_calls by 1."""
+    import torch
+    import torch.distributed as dist
+
+    class _FakeCudaFlat:
+        def __init__(self, n: int, dtype: Any, ptr: int = 0x1000000) -> None:
+            self._n = n
+            self.dtype = dtype
+            self.shape = (n,)
+            self._ptr = ptr
+            self.is_cuda = True
+            self.device = type("_D", (), {"index": 0})()
+
+        def numel(self) -> int:
+            return self._n
+
+        def element_size(self) -> int:
+            return int(torch.empty((), dtype=self.dtype).element_size())
+
+        def is_contiguous(self) -> bool:
+            return True
+
+        def contiguous(self) -> Any:
+            return self
+
+        def reshape(self, *shape: Any) -> Any:
+            return self
+
+        def view(self, *args: Any) -> Any:
+            if len(args) == 1 and args[0] == torch.uint8:
+                return _FakeCudaFlat(self._n * self.element_size(), torch.uint8, self._ptr)
+            return self
+
+        def data_ptr(self) -> int:
+            return self._ptr
+
+        def __getitem__(self, sl: Any) -> Any:
+            if isinstance(sl, slice):
+                start = sl.start or 0
+                stop = sl.stop if sl.stop is not None else self._n
+                return _FakeCudaFlat(max(0, stop - start), self.dtype, self._ptr + start * self.element_size())
+            return self
+
+    class _FakeAlloc:
+        def __init__(self, ptr: int) -> None:
+            self.local_ptr = ptr
+            self.peer_table_ptr = ptr
+
+    class _FakePair:
+        def __init__(self) -> None:
+            self.stg_allocs = (_FakeAlloc(0x2000), _FakeAlloc(0x3000))
+            self.out_allocs = (_FakeAlloc(0x4000), _FakeAlloc(0x5000))
+            self.combined_tables = (_FakeCudaFlat(8, torch.int64, 0x6000), _FakeCudaFlat(8, torch.int64, 0x7000))
+
+    class _FakePool:
+        rank = 0
+        world_size = 2
+        device_id = 0
+
+        def get_bank_pair(self, _b: int) -> tuple[Any, int]:
+            return _FakePair(), 0
+
+        def get_stg_bank_pair(self, _b: int) -> tuple[Any, int]:
+            return _FakePair(), 0
+
+        def acquire_signal_epoch(self, **_kw: Any) -> tuple[Any, Any, int]:
+            return _FakeAlloc(0x8000), object(), 0
+
+        def get_local_scratch_u8(self, _b: int) -> Any:
+            return _FakeCudaFlat(64, torch.uint8, 0x9000)
+
+    backend = KCertDistributedBackend(cache_dir=tmp_path / "p2_6_cache", transport="nvlink")
+    backend._capabilities = frozenset({"allreduce_typed", "broadcast_bytes", "reduce_typed", "reducescatter_typed"})
+    pool = _FakePool()
+    monkeypatch.setattr(backend, "_resolve_group", lambda _g: ("pg", 0, 2, (0, 1)))
+    monkeypatch.setattr(backend, "_get_pool_resolved", lambda *_a: pool)
+    monkeypatch.setattr(backend, "_get_hot_kernel", lambda *_a, **_kw: (object(), object(), 1, 2))
+
+    launch_counts = {"n": 0}
+
+    def _count_launch(*_a: Any, **_kw: Any) -> None:
+        launch_counts["n"] += 1
+
+    monkeypatch.setattr(backend, "_fast_launch_5", _count_launch)
+    monkeypatch.setattr(backend, "_fast_launch_6", _count_launch)
+
+    # 1. Chunked all_reduce: 9M f32 elems -> 3 chunks (4M + 4M + 1M), MUST count as 1 logical call!
+    backend.all_reduce(_FakeCudaFlat(9 * 1024 * 1024, torch.float32), op=dist.ReduceOp.SUM)
+    assert launch_counts["n"] == 3
+    assert backend.stats()["kcert_certified_calls"] == 1
+
+    # 2. Chunked broadcast: 20 MiB -> 3 chunks (8M + 8M + 4M), MUST count as +1 logical call!
+    launch_counts["n"] = 0
+    backend.broadcast(_FakeCudaFlat(20 * 1024 * 1024, torch.uint8), src=0)
+    assert launch_counts["n"] == 3
+    assert backend.stats()["kcert_certified_calls"] == 2
+
+    # 3. Chunked reduce: 9M f32 elems -> 3 chunks, MUST count as +1 logical call!
+    launch_counts["n"] = 0
+    backend.reduce(_FakeCudaFlat(9 * 1024 * 1024, torch.float32), dst=0, op=dist.ReduceOp.SUM)
+    assert launch_counts["n"] == 3
+    assert backend.stats()["kcert_certified_calls"] == 3
+
+    # 4. Chunked reduce_scatter_tensor: 9M f32 elems (4.5M out) -> 3 chunks, MUST count as +1 logical call!
+    launch_counts["n"] = 0
+    rs_in = _FakeCudaFlat(9 * 1024 * 1024, torch.float32, ptr=0x2000000)
+    rs_out = _FakeCudaFlat(9 * 1024 * 1024 // 2, torch.float32, ptr=0x8000000)
+    # 2D view helper for chunked reduce_scatter_tensor: input.contiguous().view(ws, out_elems)
+    class _Fake2DView:
+        def __init__(self, ws: int, cols: int) -> None:
+            self._ws = ws
+            self._cols = cols
+
+        def __getitem__(self, key: Any) -> Any:
+            _, col_sl = key
+            sz = (col_sl.stop - col_sl.start)
+            return _FakeCudaFlat(self._ws * sz, torch.float32, ptr=0x2000000 + col_sl.start * 4)
+
+    orig_view = rs_in.view
+
+    def _rs_view(*args: Any) -> Any:
+        if len(args) == 2:
+            return _Fake2DView(int(args[0]), int(args[1]))
+        return orig_view(*args)
+
+    rs_in.view = _rs_view  # type: ignore[method-assign]
+    backend.reduce_scatter_tensor(rs_out, rs_in, op=dist.ReduceOp.SUM)
+    assert launch_counts["n"] == 3
+    assert backend.stats()["kcert_certified_calls"] == 4
+    assert backend.stats()["ops_by_kind"] == {
+        "all_reduce": 1,
+        "broadcast": 1,
+        "reduce": 1,
+        "reduce_scatter_tensor": 1,
+    }

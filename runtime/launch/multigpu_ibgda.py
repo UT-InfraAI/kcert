@@ -1227,7 +1227,26 @@ class MultiGpuIbgdaProcessContext:
 
         self.rank = int(rank)
         self.world_size = int(world_size)
-        self.device_id = int(rank) if device_id is None else int(device_id)
+        if device_id is not None:
+            resolved_device_id = int(device_id)
+        elif "LOCAL_RANK" in os.environ and os.environ["LOCAL_RANK"].strip() != "":
+            resolved_device_id = int(os.environ["LOCAL_RANK"])
+        else:
+            resolved_device_id = None
+            if torch is not None and torch.cuda.is_available():
+                try:
+                    resolved_device_id = int(torch.cuda.current_device())
+                except Exception:
+                    resolved_device_id = None
+            if resolved_device_id is None:
+                available_gpus = 0
+                if torch is not None and hasattr(torch, "cuda") and hasattr(torch.cuda, "device_count"):
+                    try:
+                        available_gpus = int(torch.cuda.device_count())
+                    except Exception:
+                        available_gpus = 0
+                resolved_device_id = int(rank) % available_gpus if available_gpus > 0 else int(rank)
+        self.device_id = resolved_device_id
         self.group = group
         self.cache_dir = (
             Path(cache_dir).expanduser().resolve()
@@ -1530,6 +1549,17 @@ class MultiGpuIbgdaProcessContext:
         Supports both generic ``(loaded, binding, kernel_args)`` launches and the exact
         8-arg ``CollectiveIrPrinter.v`` ABI via keyword args:
         ``(sym_stg, sym_sig, local_src, local_dst, count, rank, world_size, epoch)``.
+
+        Buffer Disjointness Contract
+        ----------------------------
+        When launching a multi-block collective (``grid_dim[0] > 1``) via the 8-arg
+        ABI kwargs, ``local_src`` and ``local_dst`` MUST be disjoint (non-equal and,
+        when ``count > 0`` and both pointers are non-zero, non-overlapping over
+        ``[ptr, ptr + count)``). CTA 0 reads ``local_src`` during ``putmem_nbi_block``
+        concurrently with other CTAs writing ``local_dst`` (self-copy / remote copy),
+        so in-place aliasing on multi-block grids is a data race and is rejected
+        fail-closed with ``ValueError``. Single-block launches (``grid_dim[0] == 1``)
+        do not exhibit cross-CTA aliasing and are permitted.
         """
         if self._closed:
             raise RuntimeError("multigpu_ibgda: cannot launch on closed context")
@@ -1593,6 +1623,29 @@ class MultiGpuIbgdaProcessContext:
 
         if len(g_tuple) != 3 or len(b_tuple) != 3:
             raise ValueError("multigpu_ibgda: binding grid_dim and block_dim must have 3 elements")
+
+        # P0-4: Fail-closed disjointness guard for multi-block 8-arg collective launches.
+        if g_tuple[0] > 1 and local_src is not None and local_dst is not None:
+            src_addr = int(local_src)
+            dst_addr = int(local_dst)
+            if src_addr == dst_addr:
+                raise ValueError(
+                    f"multigpu_ibgda: multi-block launch (grid_dim[0]={g_tuple[0]} > 1) "
+                    "requires disjoint local_src and local_dst buffers "
+                    f"(got identical pointer 0x{src_addr:x}); pass separate buffers or "
+                    "use grid_dim=(1, 1, 1)"
+                )
+            span_bytes = int(count) if count is not None else 0
+            if span_bytes > 0 and src_addr != 0 and dst_addr != 0:
+                if src_addr < dst_addr + span_bytes and dst_addr < src_addr + span_bytes:
+                    raise ValueError(
+                        f"multigpu_ibgda: multi-block launch (grid_dim[0]={g_tuple[0]} > 1) "
+                        f"requires non-overlapping local_src [0x{src_addr:x}, "
+                        f"0x{src_addr + span_bytes:x}) and local_dst [0x{dst_addr:x}, "
+                        f"0x{dst_addr + span_bytes:x}); pass disjoint buffers or "
+                        "use grid_dim=(1, 1, 1)"
+                    )
+
         dynamic_smem = int(binding.get("dynamic_smem_bytes", dynamic_smem_bytes))
         uses_coop = bool(binding.get("cooperative", False))
 
@@ -1631,6 +1684,11 @@ class MultiGpuIbgdaProcessContext:
                 and loaded.get_function().value
                 and all(t in ("pointer", "u64", "i64", "i32", "u32", "f32", "f64") for t, _ in kernel_args)
             ):
+                if hasattr(self.cuda, "cuCtxSetCurrent"):
+                    _check_cuda(
+                        self.cuda.cuCtxSetCurrent(self.primary_context),
+                        f"cuCtxSetCurrent(dev={self.device_id})",
+                    )
                 rc = _fastlaunch.launch_generic(
                     int(loaded.get_function().value),
                     gx,

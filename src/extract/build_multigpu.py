@@ -68,9 +68,14 @@ def main() -> None:
     OUT_MGPU.mkdir(parents=True, exist_ok=True)
     OUT_PUBLIC.mkdir(parents=True, exist_ok=True)
 
+    any_rebuilt = False
     for dep_v in (
         ROOT / "src" / "spec" / "ir" / "ShardedPipelineProgram.v",
+        ROOT / "src" / "analyses" / "collective" / "CollectiveProtocolLib.v",
+        ROOT / "src" / "analyses" / "collective" / "BoundedRingPipelineProtocol.v",
         ROOT / "src" / "analyses" / "collective" / "CollectiveKernelIR.v",
+        ROOT / "src" / "analyses" / "collective" / "IbgdaCollectiveBridge.v",
+        ROOT / "src" / "analyses" / "collective" / "HostStreamBankReuse.v",
         ROOT / "src" / "analyses" / "collective" / "ShardedFusionPass.v",
         ROOT / "src" / "emit" / "MultiGpuCollectivePrinter.v",
         ROOT / "src" / "emit" / "CollectiveSyncAtoms.v",
@@ -80,8 +85,9 @@ def main() -> None:
         ROOT / "src" / "emit" / "MultiGpuHopperKernels.v",
         ROOT / "src" / "emit" / "CollectiveIrPrinter.v",
     ):
-        if needs_compile(dep_v):
+        if any_rebuilt or needs_compile(dep_v):
             run(rocq, "c", *qflags, str(dep_v.relative_to(ROOT)))
+            any_rebuilt = True
 
     export_v = ROOT / "src" / "extract" / "MultiGpuExport.v"
     run(rocq, "c", *qflags, str(export_v.relative_to(ROOT)))
