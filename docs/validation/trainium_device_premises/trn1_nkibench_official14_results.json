@@ -1,0 +1,121 @@
+{
+  "source": "Genghan/NKIBench (all 14 official tasks on live AWS trn1.2xlarge NCv2)",
+  "all_passed": true,
+  "tasks": {
+    "matmul": {
+      "ms": 9.604,
+      "tf": 53.66,
+      "pct_nom": 58.5,
+      "pt_ms": 10.1387,
+      "speedup": 1.06,
+      "err": 0.0
+    },
+    "transpose_matmul": {
+      "ms": 4.7628,
+      "tf": 38.55,
+      "pct_nom": 42.0,
+      "pt_ms": 5.3996,
+      "speedup": 1.13,
+      "err": 0.000977
+    },
+    "bmm": {
+      "passed": true,
+      "shape": [
+        16,
+        4096,
+        4096,
+        64
+      ],
+      "latency_ms": 10.9003,
+      "tflops": 3.15,
+      "eager_latency_ms": 10.735,
+      "speedup_vs_eager": 0.98,
+      "max_diff_vs_pt": 0.0
+    },
+    "bmm_softmax": {
+      "ms": 24.0412,
+      "pt_ms": 38.7593,
+      "speedup": 1.61,
+      "err": 8e-06
+    },
+    "add_rmsnorm_matmul": {
+      "passed": true,
+      "shape": [
+        4096,
+        1024,
+        2048
+      ],
+      "latency_ms": 0.3418,
+      "tflops": 50.26,
+      "pct_peak_nominal": 54.8,
+      "eager_latency_ms": 1.5202,
+      "speedup_vs_eager": 4.45,
+      "max_diff_vs_pt": 0.0625
+    },
+    "rmsnorm_matmul": {
+      "ms": 0.4084,
+      "tf": 42.06,
+      "pct_nom": 45.8,
+      "pt_ms": 1.4477,
+      "speedup": 3.54,
+      "err": 0.0625
+    },
+    "matmul_add_rmsnorm": {
+      "ms": 0.6406,
+      "tf": 53.64,
+      "pct_nom": 58.5,
+      "pt_ms": 2.6426,
+      "speedup": 4.13,
+      "err": 0.03125
+    },
+    "swiglu": {
+      "ms": 1.68,
+      "tf": 46.02,
+      "pct_nom": 50.2,
+      "pt_ms": 3.19,
+      "speedup": 1.9,
+      "err": 0.00024
+    },
+    "lora": {
+      "ms": 9.5387,
+      "tf": 55.95,
+      "pct_nom": 61.0,
+      "pt_ms": 12.2042,
+      "speedup": 1.28,
+      "err": 0.000977
+    },
+    "gqa_full": {
+      "ms": 9.036,
+      "tf": 15.21,
+      "pct_nom": 16.6,
+      "pt_ms": 33.8954,
+      "speedup": 3.75,
+      "err": 6.1e-05
+    },
+    "rope_single_freq_apply": {
+      "ms": 3.3409,
+      "gbps": 60.3,
+      "pt_ms": 4.9049,
+      "speedup": 1.47,
+      "err": 0.0
+    },
+    "silu": {
+      "ms": 1.9097,
+      "gbps": 61.5,
+      "pt_ms": 1.8869,
+      "speedup": 0.99,
+      "err": 0.0
+    },
+    "adamw": {
+      "ms": 12.075,
+      "gbps": 52.0,
+      "pt_ms": 20.1616,
+      "speedup": 1.67,
+      "err": 0.0
+    },
+    "mamba": {
+      "ms": 4.1698,
+      "err": 0.0
+    }
+  }
+}

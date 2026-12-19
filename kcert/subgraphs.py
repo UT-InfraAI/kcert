@@ -695,7 +695,7 @@ SUBGRAPH_REGISTRY: dict[str, SubgraphSpec] = {
         variants=("nki_beta2",),
         stage_arity=(1,),
         default_policy="trn1-bf16-matmul/v1",
-        allowed_params=frozenset({"variant", "m", "n", "k", "symbol", "version"}),
+        allowed_params=frozenset({"variant", "m", "n", "k", "out_dtype", "symbol", "version"}),
         infer_defaults=_make_trn_nki_infer("trn1-bf16-matmul/v1"),
     ),
     "trn.rmsnorm": SubgraphSpec(
@@ -703,7 +703,7 @@ SUBGRAPH_REGISTRY: dict[str, SubgraphSpec] = {
         variants=("nki_beta2",),
         stage_arity=(1,),
         default_policy="trn1-rmsnorm-lut/v1",
-        allowed_params=frozenset({"variant", "m", "n", "eps_num", "eps_den", "symbol", "version"}),
+        allowed_params=frozenset({"variant", "m", "n", "eps_num", "eps_den", "out_dtype", "symbol", "version"}),
         infer_defaults=_make_trn_nki_infer("trn1-rmsnorm-lut/v1"),
     ),
     "trn.online_softmax": SubgraphSpec(
@@ -711,7 +711,7 @@ SUBGRAPH_REGISTRY: dict[str, SubgraphSpec] = {
         variants=("nki_beta2",),
         stage_arity=(1,),
         default_policy="trn1-online-softmax-lut/v1",
-        allowed_params=frozenset({"variant", "m", "n", "symbol", "version"}),
+        allowed_params=frozenset({"variant", "m", "n", "out_dtype", "symbol", "version"}),
         infer_defaults=_make_trn_nki_infer("trn1-online-softmax-lut/v1"),
     ),
     "trn.fused_online_sdpa": SubgraphSpec(
@@ -719,7 +719,7 @@ SUBGRAPH_REGISTRY: dict[str, SubgraphSpec] = {
         variants=("nki_beta2",),
         stage_arity=(1,),
         default_policy="trn1-fused-sdpa/v1",
-        allowed_params=frozenset({"variant", "m", "n", "k", "scale_num", "scale_den", "symbol", "version"}),
+        allowed_params=frozenset({"variant", "m", "n", "k", "scale_num", "scale_den", "out_dtype", "symbol", "version"}),
         infer_defaults=_make_trn_nki_infer("trn1-fused-sdpa/v1"),
     ),
     "trn.lnc2_bf16_gemm": SubgraphSpec(
@@ -727,7 +727,7 @@ SUBGRAPH_REGISTRY: dict[str, SubgraphSpec] = {
         variants=("nki_beta2",),
         stage_arity=(1,),
         default_policy="trn2-lnc2-bf16-matmul/v1",
-        allowed_params=frozenset({"variant", "m", "n", "k", "symbol", "version"}),
+        allowed_params=frozenset({"variant", "m", "n", "k", "out_dtype", "symbol", "version"}),
         infer_defaults=_make_trn_nki_infer("trn2-lnc2-bf16-matmul/v1"),
     ),
     "trn.fp8_double_row_gemm": SubgraphSpec(
@@ -735,8 +735,24 @@ SUBGRAPH_REGISTRY: dict[str, SubgraphSpec] = {
         variants=("nki_beta2",),
         stage_arity=(1,),
         default_policy="trn2-fp8-double-row/v1",
-        allowed_params=frozenset({"variant", "m", "n", "k", "symbol", "version"}),
+        allowed_params=frozenset({"variant", "m", "n", "k", "out_dtype", "symbol", "version"}),
         infer_defaults=_make_trn_nki_infer("trn2-fp8-double-row/v1"),
+    ),
+    "trn.add_rmsnorm_gemm": SubgraphSpec(
+        family="trn.add_rmsnorm_gemm",
+        variants=("nki_beta2",),
+        stage_arity=(1,),
+        default_policy="trn1-add-rmsnorm-matmul/v1",
+        allowed_params=frozenset({"variant", "m", "n", "k", "eps_num", "eps_den", "out_dtype", "symbol", "version"}),
+        infer_defaults=_make_trn_nki_infer("trn1-add-rmsnorm-matmul/v1"),
+    ),
+    "trn.bmm_softmax": SubgraphSpec(
+        family="trn.bmm_softmax",
+        variants=("nki_beta2",),
+        stage_arity=(1,),
+        default_policy="trn1-bmm-softmax/v1",
+        allowed_params=frozenset({"variant", "batch", "m", "n", "k", "scale_num", "scale_den", "out_dtype", "symbol", "version"}),
+        infer_defaults=_make_trn_nki_infer("trn1-bmm-softmax/v1"),
     ),
     "tpu.bf16_gemm": SubgraphSpec(
         family="tpu.bf16_gemm",

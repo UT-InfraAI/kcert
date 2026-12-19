@@ -1975,7 +1975,8 @@ let check_subgraph_lower (cache : Program.admitted_stage Cache.t) (req : J.t) : 
             ~emission ~discarded ~plan_key ~source_identities ~params ()])
 
     | ("trn.bf16_gemm" | "trn.rmsnorm" | "trn.online_softmax" | "trn.fused_online_sdpa"
-      | "trn.lnc2_bf16_gemm" | "trn.fp8_double_row_gemm") as trn_family ->
+      | "trn.lnc2_bf16_gemm" | "trn.fp8_double_row_gemm"
+      | "trn.add_rmsnorm_gemm" | "trn.bmm_softmax") as trn_family ->
       let trn2_only = trn_family = "trn.lnc2_bf16_gemm" || trn_family = "trn.fp8_double_row_gemm" in
       if trn2_only && profile <> "trn2@v0" then
         Program.fail_diag ~stages:(Some slice_ids) ~code:"template_refused"
@@ -2004,18 +2005,33 @@ let check_subgraph_lower (cache : Program.admitted_stage Cache.t) (req : J.t) : 
         | K.TrnKindFusedOnlineSdpa -> "trn1-fused-sdpa/v1"
         | K.TrnKindLnc2Bf16Gemm -> "trn2-lnc2-bf16-matmul/v1"
         | K.TrnKindFp8DoubleRowGemm -> "trn2-fp8-double-row/v1"
+        | K.TrnKindAddRmsnormGemm -> "trn1-add-rmsnorm-matmul/v1"
+        | K.TrnKindBmmSoftmax -> "trn1-bmm-softmax/v1"
       in
       let pol = check_policy trn_policy in
+      if pol <> trn_policy then
+        Program.fail_diag ~stages:(Some slice_ids) ~code:"policy_not_allowed"
+          ~detail:(trn_family ^ " is accepted only under policy '" ^ trn_policy ^ "' (got '" ^ pol ^ "')")
+          ~extra:[("required_policy", J.String trn_policy); ("policy", J.String pol)]
+          ("policy not allowed: " ^ pol);
       let m_dim = pint "m" 0 in
       let n_dim = pint "n" 0 in
       let k_dim = pint "k" 0 in
+      let batch_dim = pint "batch" 1 in
       let eps_num = pint "eps_num" 1 in
       let eps_den = pint "eps_den" 1000000 in
+      let default_scale_den = match kind with K.TrnKindBmmSoftmax -> 1 | _ -> 8 in
       let scale_num = pint "scale_num" 1 in
-      let scale_den = pint "scale_den" 8 in
-      if m_dim < 0 || n_dim < 0 || k_dim < 0 then
+      let scale_den = pint "scale_den" default_scale_den in
+      let out_dtype = pstr "out_dtype" "f32" in
+      if out_dtype <> "f32" && out_dtype <> "bf16" then
         Program.fail_diag ~stages:(Some slice_ids) ~code:"invalid_params"
-          ~detail:"Trainium kernel dimensions m, n, k must be non-negative integers"
+          ~detail:("Trainium out_dtype must be 'f32' or 'bf16' (got '" ^ out_dtype ^ "')")
+          "invalid trainium out_dtype";
+      let bf16_out = (out_dtype = "bf16") in
+      if m_dim < 0 || n_dim < 0 || k_dim < 0 || batch_dim < 0 then
+        Program.fail_diag ~stages:(Some slice_ids) ~code:"invalid_params"
+          ~detail:"Trainium kernel dimensions batch, m, n, k must be non-negative integers"
           "invalid trainium dimensions";
       let raw_args = J.array (J.get "args" first_st_json) in
       let raw_writes = List.map J.int (J.array (J.get "writes" first_st_json)) in
@@ -2023,6 +2039,28 @@ let check_subgraph_lower (cache : Program.admitted_stage Cache.t) (req : J.t) : 
         if J.field_s "kind" arg = "buffer" then "pointer" else "index64"
       ) raw_args in
       let all_bufs = J.array (J.get "buffers" prog_json) in
+      let all_bufs_arr = Array.of_list all_bufs in
+      let rec resolve_buf_elem fuel idx =
+        if fuel <= 0 || idx < 0 || idx >= Array.length all_bufs_arr then None
+        else
+          let b = all_bufs_arr.(idx) in
+          if J.field_s "kind" b = "subview" then
+            (match J.optional "base" b with
+             | Some (J.Integer bi) -> resolve_buf_elem (fuel - 1) (Int64.to_int bi)
+             | _ ->
+               (match J.optional "parent" b with
+                | Some (J.Integer pi) -> resolve_buf_elem (fuel - 1) (Int64.to_int pi)
+                | _ -> None))
+          else
+            (match J.optional "elem" b with
+             | Some (J.String e) -> Some e
+             | _ -> None)
+      in
+      let actual_elems = List.filter_map (fun arg ->
+        if J.field_s "kind" arg = "buffer" then
+          Some (resolve_buf_elem 16 (J.field_int "buf" arg))
+        else None
+      ) raw_args in
       let actual_extents = List.filter_map (fun arg ->
         if J.field_s "kind" arg = "buffer" then
           let b = List.nth all_bufs (J.field_int "buf" arg) in
@@ -2044,7 +2082,8 @@ let check_subgraph_lower (cache : Program.admitted_stage Cache.t) (req : J.t) : 
       in
       let ops = collect_region_ops (J.get "body" norm_src) in
       let has_op name = List.mem name ops in
-      let m64 = Int64.of_int m_dim and n64 = Int64.of_int n_dim and k64 = Int64.of_int k_dim in
+      let b64 = Int64.of_int batch_dim and m64 = Int64.of_int m_dim
+      and n64 = Int64.of_int n_dim and k64 = Int64.of_int k_dim in
       let expected_abi, expected_extents, expected_writes, ops_ok, ops_desc = match kind with
         | K.TrnKindBf16Gemm | K.TrnKindLnc2Bf16Gemm | K.TrnKindFp8DoubleRowGemm ->
           ["pointer"; "pointer"; "pointer"],
@@ -2070,12 +2109,65 @@ let check_subgraph_lower (cache : Program.admitted_stage Cache.t) (req : J.t) : 
           [3],
           (has_op "arith.mulf" && has_op "arith.addf" && has_op "math.exp"),
           "arith.mulf + arith.addf + math.exp"
+        | K.TrnKindAddRmsnormGemm ->
+          ["pointer"; "pointer"; "pointer"; "pointer"; "pointer"],
+          [Int64.mul m64 k64; Int64.mul m64 k64; k64; Int64.mul k64 n64; Int64.mul m64 n64],
+          [4],
+          (has_op "scf.for" && has_op "arith.addf" && has_op "arith.mulf"
+           && (has_op "math.sqrt" || has_op "math.rsqrt")),
+          "scf.for + arith.addf + arith.mulf + (math.sqrt or math.rsqrt)"
+        | K.TrnKindBmmSoftmax ->
+          ["pointer"; "pointer"; "pointer"],
+          [Int64.mul b64 (Int64.mul m64 k64);
+           Int64.mul b64 (Int64.mul k64 n64);
+           Int64.mul b64 (Int64.mul m64 n64)],
+          [2],
+          (has_op "scf.for" && has_op "arith.mulf" && has_op "arith.addf"
+           && has_op "math.exp" && has_op "arith.divf"),
+          "scf.for + arith.mulf + arith.addf + math.exp + arith.divf"
       in
       if abi <> expected_abi then
         Program.fail_diag ~stages:(Some slice_ids) ~code:"template_refused"
           ~detail:(trn_family ^ " ABI mismatch: expected [" ^ String.concat ", " expected_abi ^ "], got [" ^ String.concat ", " abi ^ "]")
           ~extra:[("family", J.String trn_family); ("reason", J.String "abi_mismatch")]
           "trainium stage abi mismatch";
+      let elem_in allowed = function
+        | Some e -> List.mem e allowed
+        | None -> false
+      in
+      let out_allowed = [out_dtype] in
+      let elems_ok, elems_desc = match kind, actual_elems with
+        | (K.TrnKindBf16Gemm | K.TrnKindLnc2Bf16Gemm), [ea; eb; ec] ->
+          (elem_in ["f32"; "bf16"] ea && elem_in ["f32"; "bf16"] eb && elem_in out_allowed ec),
+          "[f32|bf16, f32|bf16, " ^ out_dtype ^ "]"
+        | K.TrnKindFp8DoubleRowGemm, [ea; eb; ec] ->
+          (elem_in ["f32"; "bf16"; "f8E4M3FN"] ea && elem_in ["f32"; "bf16"; "f8E4M3FN"] eb && elem_in out_allowed ec),
+          "[f32|bf16|f8E4M3FN, f32|bf16|f8E4M3FN, " ^ out_dtype ^ "]"
+        | K.TrnKindRmsnorm, [ex; ew; ey] ->
+          (elem_in ["f32"; "bf16"] ex && elem_in ["f32"; "bf16"] ew && elem_in out_allowed ey),
+          "[f32|bf16, f32|bf16, " ^ out_dtype ^ "]"
+        | K.TrnKindOnlineSoftmax, [ex; ey] ->
+          (elem_in ["f32"; "bf16"] ex && elem_in out_allowed ey),
+          "[f32|bf16, " ^ out_dtype ^ "]"
+        | K.TrnKindFusedOnlineSdpa, [eq; ek; ev; eo] ->
+          (elem_in ["f32"; "bf16"] eq && elem_in ["f32"; "bf16"] ek && elem_in ["f32"; "bf16"] ev && elem_in out_allowed eo),
+          "[f32|bf16, f32|bf16, f32|bf16, " ^ out_dtype ^ "]"
+        | K.TrnKindAddRmsnormGemm, [ea; eb; ew_rms; ew_mat; eo] ->
+          (elem_in ["f32"; "bf16"] ea && elem_in ["f32"; "bf16"] eb
+           && elem_in ["f32"; "bf16"] ew_rms && elem_in ["f32"; "bf16"] ew_mat
+           && elem_in out_allowed eo),
+          "[f32|bf16, f32|bf16, f32|bf16, f32|bf16, " ^ out_dtype ^ "]"
+        | K.TrnKindBmmSoftmax, [eq; ek; eo] ->
+          (elem_in ["f32"; "bf16"] eq && elem_in ["f32"; "bf16"] ek && elem_in out_allowed eo),
+          "[f32|bf16, f32|bf16, " ^ out_dtype ^ "]"
+        | _ -> false, "matching element types"
+      in
+      if not elems_ok then
+        Program.fail_diag ~stages:(Some slice_ids) ~code:"template_refused"
+          ~detail:(trn_family ^ " buffer element type mismatch: expected " ^ elems_desc
+                   ^ ", got [" ^ String.concat ", " (List.map (function Some s -> s | None -> "<missing>") actual_elems) ^ "]")
+          ~extra:[("family", J.String trn_family); ("reason", J.String "elem_type_mismatch")]
+          "trainium buffer element type mismatch";
       if actual_extents <> expected_extents then
         Program.fail_diag ~stages:(Some slice_ids) ~code:"template_refused"
           ~detail:(trn_family ^ " buffer extent mismatch: expected ["
@@ -2105,6 +2197,8 @@ let check_subgraph_lower (cache : Program.admitted_stage Cache.t) (req : J.t) : 
         tkc_eps_den = Coq_conv.z_of_int64 (Int64.of_int eps_den);
         tkc_scale_num = Coq_conv.z_of_int64 (Int64.of_int scale_num);
         tkc_scale_den = Coq_conv.z_of_int64 (Int64.of_int scale_den);
+        tkc_bf16_out = bf16_out;
+        tkc_batch = batch_dim;
       } in
       let theorem, dev_premises = match kind with
         | K.TrnKindBf16Gemm ->
@@ -2120,7 +2214,10 @@ let check_subgraph_lower (cache : Program.admitted_stage Cache.t) (req : J.t) : 
           "Kcert.Numerics.output.TrnNativeRefinement.trn1_online_softmax_emit_refined",
           ["trn_activation_conformance"]
         | K.TrnKindFusedOnlineSdpa ->
-          "Kcert.Numerics.output.TrnNativeRefinement.trn1_fused_online_sdpa_emit_refined",
+          (if K.trn_sdpa_512_fast_pathb cfg then
+             "Kcert.Numerics.output.TrnNativeRefinement.trn1_sdpa_512_emit_refined"
+           else
+             "Kcert.Numerics.output.TrnNativeRefinement.trn1_fused_online_sdpa_emit_refined"),
           ["trn_nc_matmul_bf16_conformance"; "trn_activation_conformance"]
         | K.TrnKindLnc2Bf16Gemm ->
           "Kcert.Numerics.output.TrnNativeRefinement.trn2_lnc2_bf16_gemm_emit_refined",
@@ -2128,6 +2225,12 @@ let check_subgraph_lower (cache : Program.admitted_stage Cache.t) (req : J.t) : 
         | K.TrnKindFp8DoubleRowGemm ->
           "Kcert.Numerics.output.TrnNativeRefinement.trn2_fp8_double_row_gemm_emit_refined",
           ["trn2_nc_matmul_fp8_conformance"]
+        | K.TrnKindAddRmsnormGemm ->
+          "Kcert.Numerics.output.TrnNativeRefinement.trn1_add_rmsnorm_gemm_emit_refined",
+          ["trn_nc_matmul_bf16_conformance"; "trn_activation_conformance"]
+        | K.TrnKindBmmSoftmax ->
+          "Kcert.Numerics.output.TrnNativeRefinement.trn1_bmm_softmax_emit_refined",
+          ["trn_nc_matmul_bf16_conformance"; "trn_activation_conformance"]
       in
       let nki_code = match K.print_trn_nki_kernel target cfg with
         | Some text ->
