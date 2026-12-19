@@ -1,0 +1,843 @@
+{
+  "gpu": "NVIDIA GH200 120GB",
+  "capability": [
+    9,
+    0
+  ],
+  "world_size": 2,
+  "transport": "ibgda (auto-selected over 400 Gb/s NDR InfiniBand)",
+  "nvshmem_ib_enable_ibgda": "1",
+  "suite_a_count": 31,
+  "suite_a_all_ok": true,
+  "suite_a": [
+    {
+      "name": "auto_select_ibgda_allreduce_f32_sum",
+      "ok": true,
+      "detail": 0.0
+    },
+    {
+      "name": "allreduce_f32_sum",
+      "ok": true,
+      "detail": 0.0
+    },
+    {
+      "name": "allreduce_f32_max",
+      "ok": true,
+      "detail": 0.0
+    },
+    {
+      "name": "allreduce_f32_min",
+      "ok": true,
+      "detail": 0.0
+    },
+    {
+      "name": "allreduce_bf16_sum",
+      "ok": true,
+      "detail": 0.0
+    },
+    {
+      "name": "allreduce_bf16_max",
+      "ok": true,
+      "detail": 0.0
+    },
+    {
+      "name": "allreduce_bf16_min",
+      "ok": true,
+      "detail": 0.0
+    },
+    {
+      "name": "allreduce_f16_sum",
+      "ok": true,
+      "detail": 0.0
+    },
+    {
+      "name": "allreduce_f16_max",
+      "ok": true,
+      "detail": 0.0
+    },
+    {
+      "name": "allreduce_f16_min",
+      "ok": true,
+      "detail": 0.0
+    },
+    {
+      "name": "allreduce_i32_sum",
+      "ok": true,
+      "detail": 0.0
+    },
+    {
+      "name": "allreduce_i32_max",
+      "ok": true,
+      "detail": 0.0
+    },
+    {
+      "name": "allreduce_i32_min",
+      "ok": true,
+      "detail": 0.0
+    },
+    {
+      "name": "allreduce_i64_sum",
+      "ok": true,
+      "detail": 0.0
+    },
+    {
+      "name": "allreduce_i64_max",
+      "ok": true,
+      "detail": 0.0
+    },
+    {
+      "name": "allreduce_i64_min",
+      "ok": true,
+      "detail": 0.0
+    },
+    {
+      "name": "allgather_into_tensor_bf16_1024",
+      "ok": true,
+      "detail": 0.0
+    },
+    {
+      "name": "allgather_into_tensor_f32_1024",
+      "ok": true,
+      "detail": 0.0
+    },
+    {
+      "name": "allgather_into_tensor_u8_1024",
+      "ok": true,
+      "detail": 0.0
+    },
+    {
+      "name": "allgather_into_tensor_bf16_16384",
+      "ok": true,
+      "detail": 0.0
+    },
+    {
+      "name": "allgather_into_tensor_f32_16384",
+      "ok": true,
+      "detail": 0.0
+    },
+    {
+      "name": "allgather_into_tensor_u8_16384",
+      "ok": true,
+      "detail": 0.0
+    },
+    {
+      "name": "allgather_into_tensor_bf16_262144",
+      "ok": true,
+      "detail": 0.0
+    },
+    {
+      "name": "allgather_into_tensor_f32_262144",
+      "ok": true,
+      "detail": 0.0
+    },
+    {
+      "name": "allgather_into_tensor_u8_262144",
+      "ok": true,
+      "detail": 0.0
+    },
+    {
+      "name": "alltoall_single_bf16_1024",
+      "ok": true,
+      "detail": 0.0
+    },
+    {
+      "name": "alltoall_single_bf16_16384",
+      "ok": true,
+      "detail": 0.0
+    },
+    {
+      "name": "alltoall_single_bf16_262144",
+      "ok": true,
+      "detail": 0.0
+    },
+    {
+      "name": "same_stream_zero_bridges",
+      "ok": true,
+      "detail": 0.0
+    },
+    {
+      "name": "multi_stream_alternating_exact",
+      "ok": true,
+      "detail": 0.0
+    },
+    {
+      "name": "pingpong_100iter_zero_host_sync_anti_aba",
+      "ok": true,
+      "detail": 0.0
+    }
+  ],
+  "suite_b_total": 24,
+  "suite_b_passed": 24,
+  "suite_b_geomean_speedup": 1.2510417986410323,
+  "suite_b_median_speedup": 1.1567666941818049,
+  "suite_b": [
+    {
+      "id": 1,
+      "problem": "1_allreduce",
+      "ok": true,
+      "detail": 0.0,
+      "kcert_calls": 1,
+      "nccl_fallbacks": 0,
+      "ref_ms": 0.36503936767578127,
+      "kcert_ms": 0.1058249568939209,
+      "speedup": 3.449463891978688
+    },
+    {
+      "id": 2,
+      "problem": "2_allgather",
+      "ok": true,
+      "detail": 0.0,
+      "kcert_calls": 1,
+      "nccl_fallbacks": 0,
+      "ref_ms": 0.08672415733337402,
+      "kcert_ms": 0.07973120212554932,
+      "speedup": 1.087706632051191
+    },
+    {
+      "id": 8,
+      "problem": "8_alltoall",
+      "ok": true,
+      "detail": 0.0,
+      "kcert_calls": 1,
+      "nccl_fallbacks": 0,
+      "ref_ms": 0.10288991928100585,
+      "kcert_ms": 0.08064576148986817,
+      "speedup": 1.2758255037858661
+    },
+    {
+      "id": 9,
+      "problem": "9_layernorm_backward",
+      "ok": true,
+      "detail": 0.0,
+      "kcert_calls": 2,
+      "nccl_fallbacks": 0,
+      "ref_ms": 0.19226079940795898,
+      "kcert_ms": 0.14503904342651366,
+      "speedup": 1.3255796154321093
+    },
+    {
+      "id": 11,
+      "problem": "11_allgather_gemm_AT",
+      "ok": true,
+      "detail": 0.0,
+      "kcert_calls": 1,
+      "nccl_fallbacks": 0,
+      "ref_ms": 0.159716157913208,
+      "kcert_ms": 0.13611807823181152,
+      "speedup": 1.1733647726146157
+    },
+    {
+      "id": 12,
+      "problem": "12_allgather_gemm",
+      "ok": true,
+      "detail": 0.0,
+      "kcert_calls": 1,
+      "nccl_fallbacks": 0,
+      "ref_ms": 0.19685152053833008,
+      "kcert_ms": 0.20541696548461913,
+      "speedup": 0.958302154225278
+    },
+    {
+      "id": 13,
+      "problem": "13_gemm_allreduce",
+      "ok": true,
+      "detail": 0.0,
+      "kcert_calls": 1,
+      "nccl_fallbacks": 0,
+      "ref_ms": 0.36616737365722657,
+      "kcert_ms": 0.1109222412109375,
+      "speedup": 3.301117698847223
+    },
+    {
+      "id": 14,
+      "problem": "14_gemm_allgather",
+      "ok": true,
+      "detail": 0.0,
+      "kcert_calls": 1,
+      "nccl_fallbacks": 0,
+      "ref_ms": 0.21463167190551757,
+      "kcert_ms": 0.21245759963989258,
+      "speedup": 1.0102329701046702
+    },
+    {
+      "id": 15,
+      "problem": "15_combined_sharded_gemms",
+      "ok": true,
+      "detail": 0.0,
+      "kcert_calls": 1,
+      "nccl_fallbacks": 1,
+      "ref_ms": 0.37013534545898436,
+      "kcert_ms": 0.37834495544433594,
+      "speedup": 0.9783012569159009
+    },
+    {
+      "id": 17,
+      "problem": "17_rope_allgather",
+      "ok": true,
+      "detail": 0.0,
+      "kcert_calls": 2,
+      "nccl_fallbacks": 0,
+      "ref_ms": 0.3931510543823242,
+      "kcert_ms": 0.3844249725341797,
+      "speedup": 1.0226990504561164
+    },
+    {
+      "id": 18,
+      "problem": "18_tp_rms_norm",
+      "ok": true,
+      "detail": 0.0,
+      "kcert_calls": 1,
+      "nccl_fallbacks": 0,
+      "ref_ms": 0.18867359161376954,
+      "kcert_ms": 0.15936448097229003,
+      "speedup": 1.1839124406057315
+    },
+    {
+      "id": 19,
+      "problem": "19_blocked_fp8_quantize",
+      "ok": true,
+      "detail": 0.0,
+      "kcert_calls": 2,
+      "nccl_fallbacks": 0,
+      "ref_ms": 0.4034073638916016,
+      "kcert_ms": 0.32338302612304687,
+      "speedup": 1.2474599199838818
+    },
+    {
+      "id": 20,
+      "problem": "20_blocked_fp8_dequantize",
+      "ok": true,
+      "detail": 0.0,
+      "kcert_calls": 1,
+      "nccl_fallbacks": 0,
+      "ref_ms": 0.19238815307617188,
+      "kcert_ms": 0.14324416160583497,
+      "speedup": 1.3430784956218074
+    },
+    {
+      "id": 21,
+      "problem": "21_clip_grad_norm_no_ep",
+      "ok": true,
+      "detail": 0.0,
+      "kcert_calls": 1,
+      "nccl_fallbacks": 0,
+      "ref_ms": 0.36358783721923826,
+      "kcert_ms": 0.33570816040039064,
+      "speedup": 1.0830473610936244
+    },
+    {
+      "id": 22,
+      "problem": "22_clip_grad_norm_ep",
+      "ok": true,
+      "detail": 0.0,
+      "kcert_calls": 2,
+      "nccl_fallbacks": 0,
+      "ref_ms": 0.4470009613037109,
+      "kcert_ms": 0.35809566497802736,
+      "speedup": 1.2482724730307437
+    },
+    {
+      "id": 23,
+      "problem": "23_grad_acc_loss",
+      "ok": true,
+      "detail": 0.0,
+      "kcert_calls": 1,
+      "nccl_fallbacks": 0,
+      "ref_ms": 0.18599168777465822,
+      "kcert_ms": 0.10502559661865235,
+      "speedup": 1.7709176978065024
+    },
+    {
+      "id": 24,
+      "problem": "24_load_balancing_loss_fn",
+      "ok": true,
+      "detail": 0.0,
+      "kcert_calls": 1,
+      "nccl_fallbacks": 0,
+      "ref_ms": 0.25772384643554686,
+      "kcert_ms": 0.23761119842529296,
+      "speedup": 1.0846452025137927
+    },
+    {
+      "id": 34,
+      "problem": "34_ulysses_all_gather_into_tensor_primitive",
+      "ok": true,
+      "detail": 0.0,
+      "kcert_calls": 1,
+      "nccl_fallbacks": 0,
+      "ref_ms": 0.08656671524047851,
+      "kcert_ms": 0.07956352233886718,
+      "speedup": 1.0880201466167396
+    },
+    {
+      "id": 40,
+      "problem": "40_ddp",
+      "ok": true,
+      "detail": 0.0,
+      "kcert_calls": 1,
+      "nccl_fallbacks": 3,
+      "ref_ms": 1.3497669982910157,
+      "kcert_ms": 1.3792962646484375,
+      "speedup": 0.9785910633456631
+    },
+    {
+      "id": 43,
+      "problem": "43_fused_adam_grad_unshard_allgather",
+      "ok": true,
+      "detail": 0.0,
+      "kcert_calls": 1,
+      "nccl_fallbacks": 0,
+      "ref_ms": 0.21685247421264647,
+      "kcert_ms": 0.18746431350708007,
+      "speedup": 1.1567666941818049
+    },
+    {
+      "id": 44,
+      "problem": "44_quantized_grad_allreduce",
+      "ok": true,
+      "detail": 0.0,
+      "kcert_calls": 1,
+      "nccl_fallbacks": 0,
+      "ref_ms": 0.3026265525817871,
+      "kcert_ms": 0.2699564743041992,
+      "speedup": 1.1210197990686963
+    },
+    {
+      "id": 46,
+      "problem": "46_gemv_decode",
+      "ok": true,
+      "detail": 0.0,
+      "kcert_calls": 1,
+      "nccl_fallbacks": 0,
+      "ref_ms": 0.23348031997680663,
+      "kcert_ms": 0.2203206443786621,
+      "speedup": 1.0597296528214903
+    },
+    {
+      "id": 47,
+      "problem": "47_fsdp_step_e2e",
+      "ok": true,
+      "detail": 0.0,
+      "kcert_calls": 1,
+      "nccl_fallbacks": 1,
+      "ref_ms": 0.8929682922363281,
+      "kcert_ms": 0.9030550384521484,
+      "speedup": 0.9888304192033421
+    },
+    {
+      "id": 53,
+      "problem": "53_fp8_allgather_params",
+      "ok": true,
+      "detail": 0.0,
+      "kcert_calls": 1,
+      "nccl_fallbacks": 0,
+      "ref_ms": 0.2934886360168457,
+      "kcert_ms": 0.2410300827026367,
+      "speedup": 1.2176431785028599
+    }
+  ],
+  "provenance_stats": {
+    "kcert_certified_calls": 16996,
+    "kcert_fused_calls": 0,
+    "local_noop_calls": 0,
+    "nccl_fallback_calls": 3005,
+    "fallback_reasons": {
+      "reduce_scatter_tensor:ibgda_unsupported_op:reduce_scatter_tensor": 1202,
+      "broadcast:ibgda_unsupported_op:broadcast": 1803
+    },
+    "ops_by_kind": {
+      "all_reduce": 7368,
+      "all_gather_into_tensor": 3615,
+      "all_to_all_single": 1205,
+      "all_gather": 4808
+    },
+    "compiled_kernels": [
+      {
+        "kernel_args": [
+          "emit-ibgda-allreduce",
+          "--world-size",
+          "2",
+          "--elems",
+          "256",
+          "--dtype",
+          "f32",
+          "--op",
+          "sum",
+          "--blocks",
+          "4",
+          "--threads",
+          "128"
+        ],
+        "entry_point": "kcert_ibgda_allreduce_f32_sum",
+        "cubin_sha256": "a30f72f993dcdd481e4d25b028c13e1b9f48e28baee1378d7cac249d345fc6b9",
+        "sync_verified": true,
+        "sass_has_sys_ops": null,
+        "transport": "ibgda",
+        "sm": "sm_90a"
+      },
+      {
+        "kernel_args": [
+          "emit-ibgda-allreduce",
+          "--world-size",
+          "2",
+          "--elems",
+          "2048",
+          "--dtype",
+          "f32",
+          "--op",
+          "max",
+          "--blocks",
+          "4",
+          "--threads",
+          "128"
+        ],
+        "entry_point": "kcert_ibgda_allreduce_f32_max",
+        "cubin_sha256": "89e85310a8796a12a749405af035a3cbc433fa23cdc16e5445f5219f0ceb0c50",
+        "sync_verified": true,
+        "sass_has_sys_ops": null,
+        "transport": "ibgda",
+        "sm": "sm_90a"
+      },
+      {
+        "kernel_args": [
+          "emit-ibgda-allreduce",
+          "--world-size",
+          "2",
+          "--elems",
+          "2048",
+          "--dtype",
+          "f32",
+          "--op",
+          "min",
+          "--blocks",
+          "4",
+          "--threads",
+          "128"
+        ],
+        "entry_point": "kcert_ibgda_allreduce_f32_min",
+        "cubin_sha256": "80d1b6195c688fee271956d2e1f5bd1ad733e85a3418c32882017265afffe738",
+        "sync_verified": true,
+        "sass_has_sys_ops": null,
+        "transport": "ibgda",
+        "sm": "sm_90a"
+      },
+      {
+        "kernel_args": [
+          "emit-ibgda-allreduce",
+          "--world-size",
+          "2",
+          "--elems",
+          "2048",
+          "--dtype",
+          "bf16",
+          "--op",
+          "sum",
+          "--blocks",
+          "4",
+          "--threads",
+          "128"
+        ],
+        "entry_point": "kcert_ibgda_allreduce_bf16_sum",
+        "cubin_sha256": "dff51ec148caa92988ac94065236926669618f7bc049c315f43d4f0e2fea877a",
+        "sync_verified": true,
+        "sass_has_sys_ops": null,
+        "transport": "ibgda",
+        "sm": "sm_90a"
+      },
+      {
+        "kernel_args": [
+          "emit-ibgda-allreduce",
+          "--world-size",
+          "2",
+          "--elems",
+          "2048",
+          "--dtype",
+          "bf16",
+          "--op",
+          "max",
+          "--blocks",
+          "4",
+          "--threads",
+          "128"
+        ],
+        "entry_point": "kcert_ibgda_allreduce_bf16_max",
+        "cubin_sha256": "25b3213b0ecce8dbc2e6f9f9a6627d29de13364c17efac8d559f2621310996d9",
+        "sync_verified": true,
+        "sass_has_sys_ops": null,
+        "transport": "ibgda",
+        "sm": "sm_90a"
+      },
+      {
+        "kernel_args": [
+          "emit-ibgda-allreduce",
+          "--world-size",
+          "2",
+          "--elems",
+          "2048",
+          "--dtype",
+          "bf16",
+          "--op",
+          "min",
+          "--blocks",
+          "4",
+          "--threads",
+          "128"
+        ],
+        "entry_point": "kcert_ibgda_allreduce_bf16_min",
+        "cubin_sha256": "04e792d2eaf4e14da4e990e56a12e9c6686233a07cabacf7bbbd0d514b2ee504",
+        "sync_verified": true,
+        "sass_has_sys_ops": null,
+        "transport": "ibgda",
+        "sm": "sm_90a"
+      },
+      {
+        "kernel_args": [
+          "emit-ibgda-allreduce",
+          "--world-size",
+          "2",
+          "--elems",
+          "2048",
+          "--dtype",
+          "f16",
+          "--op",
+          "sum",
+          "--blocks",
+          "4",
+          "--threads",
+          "128",
+          "--fp16-max",
+          "32768"
+        ],
+        "entry_point": "kcert_ibgda_allreduce_f16_sum",
+        "cubin_sha256": "fd52e7d6c314af996da9050b957cc91a07ecf5faa38f88cfe0f931a3f8f5f0b7",
+        "sync_verified": true,
+        "sass_has_sys_ops": null,
+        "transport": "ibgda",
+        "sm": "sm_90a",
+        "fp16_sum_precondition_max_abs": 32768
+      },
+      {
+        "kernel_args": [
+          "emit-ibgda-allreduce",
+          "--world-size",
+          "2",
+          "--elems",
+          "2048",
+          "--dtype",
+          "f16",
+          "--op",
+          "max",
+          "--blocks",
+          "4",
+          "--threads",
+          "128"
+        ],
+        "entry_point": "kcert_ibgda_allreduce_f16_max",
+        "cubin_sha256": "7d23ac132f30f0a11cbfc0fe0e695ebf454c217da978990420b94b182424736c",
+        "sync_verified": true,
+        "sass_has_sys_ops": null,
+        "transport": "ibgda",
+        "sm": "sm_90a"
+      },
+      {
+        "kernel_args": [
+          "emit-ibgda-allreduce",
+          "--world-size",
+          "2",
+          "--elems",
+          "2048",
+          "--dtype",
+          "f16",
+          "--op",
+          "min",
+          "--blocks",
+          "4",
+          "--threads",
+          "128"
+        ],
+        "entry_point": "kcert_ibgda_allreduce_f16_min",
+        "cubin_sha256": "3ec1f49e34ad713d12ef55231c6f1ba33883178de06f081c8f3efd0ad5d6c07c",
+        "sync_verified": true,
+        "sass_has_sys_ops": null,
+        "transport": "ibgda",
+        "sm": "sm_90a"
+      },
+      {
+        "kernel_args": [
+          "emit-ibgda-allreduce",
+          "--world-size",
+          "2",
+          "--elems",
+          "2048",
+          "--dtype",
+          "i32",
+          "--op",
+          "sum",
+          "--blocks",
+          "4",
+          "--threads",
+          "128"
+        ],
+        "entry_point": "kcert_ibgda_allreduce_i32_sum",
+        "cubin_sha256": "03fb0620069c12be0f0896cd71680adc0bd16406189960ecbc8bae736643d467",
+        "sync_verified": true,
+        "sass_has_sys_ops": null,
+        "transport": "ibgda",
+        "sm": "sm_90a"
+      },
+      {
+        "kernel_args": [
+          "emit-ibgda-allreduce",
+          "--world-size",
+          "2",
+          "--elems",
+          "2048",
+          "--dtype",
+          "i32",
+          "--op",
+          "max",
+          "--blocks",
+          "4",
+          "--threads",
+          "128"
+        ],
+        "entry_point": "kcert_ibgda_allreduce_i32_max",
+        "cubin_sha256": "856c6efd00d36f7ce68df2a755ef259d490a8abbd621e54ed25e0d9a2966a097",
+        "sync_verified": true,
+        "sass_has_sys_ops": null,
+        "transport": "ibgda",
+        "sm": "sm_90a"
+      },
+      {
+        "kernel_args": [
+          "emit-ibgda-allreduce",
+          "--world-size",
+          "2",
+          "--elems",
+          "2048",
+          "--dtype",
+          "i32",
+          "--op",
+          "min",
+          "--blocks",
+          "4",
+          "--threads",
+          "128"
+        ],
+        "entry_point": "kcert_ibgda_allreduce_i32_min",
+        "cubin_sha256": "6db1fc47570e22269a8d1366afb041a7d3c00735ee63122a29f2c8c4c5c6f5b1",
+        "sync_verified": true,
+        "sass_has_sys_ops": null,
+        "transport": "ibgda",
+        "sm": "sm_90a"
+      },
+      {
+        "kernel_args": [
+          "emit-ibgda-allreduce",
+          "--world-size",
+          "2",
+          "--elems",
+          "2048",
+          "--dtype",
+          "i64",
+          "--op",
+          "sum",
+          "--blocks",
+          "16",
+          "--threads",
+          "256"
+        ],
+        "entry_point": "kcert_ibgda_allreduce_i64_sum",
+        "cubin_sha256": "1465b12d77d7f17ade94dc5df8cd78ff2713c7fa18af1ea725235d20be505f87",
+        "sync_verified": true,
+        "sass_has_sys_ops": null,
+        "transport": "ibgda",
+        "sm": "sm_90a"
+      },
+      {
+        "kernel_args": [
+          "emit-ibgda-allreduce",
+          "--world-size",
+          "2",
+          "--elems",
+          "2048",
+          "--dtype",
+          "i64",
+          "--op",
+          "max",
+          "--blocks",
+          "16",
+          "--threads",
+          "256"
+        ],
+        "entry_point": "kcert_ibgda_allreduce_i64_max",
+        "cubin_sha256": "ddc25ec2a76e9187c1e0da44d385b59878e6aa78dd4e22c43884e5a72095931e",
+        "sync_verified": true,
+        "sass_has_sys_ops": null,
+        "transport": "ibgda",
+        "sm": "sm_90a"
+      },
+      {
+        "kernel_args": [
+          "emit-ibgda-allreduce",
+          "--world-size",
+          "2",
+          "--elems",
+          "2048",
+          "--dtype",
+          "i64",
+          "--op",
+          "min",
+          "--blocks",
+          "16",
+          "--threads",
+          "256"
+        ],
+        "entry_point": "kcert_ibgda_allreduce_i64_min",
+        "cubin_sha256": "cf4f6d4b6f60c7d61fd448c8b4ea627b0221e532f9c196bd9e676cfb0f16fcfe",
+        "sync_verified": true,
+        "sass_has_sys_ops": null,
+        "transport": "ibgda",
+        "sm": "sm_90a"
+      },
+      {
+        "kernel_args": [
+          "emit-ibgda-allgather-bytes",
+          "--world-size",
+          "2",
+          "--bytes",
+          "2048",
+          "--blocks",
+          "4",
+          "--threads",
+          "128"
+        ],
+        "entry_point": "kcert_ibgda_allgather_bytes",
+        "cubin_sha256": "2bcb8c8d85aa7660231d196b4bc9c069d87b61c208ec65c1a9088fb8de5992cb",
+        "sync_verified": true,
+        "sass_has_sys_ops": null,
+        "transport": "ibgda",
+        "sm": "sm_90a"
+      },
+      {
+        "kernel_args": [
+          "emit-ibgda-alltoall-bytes",
+          "--world-size",
+          "2",
+          "--bytes",
+          "2048",
+          "--blocks",
+          "4",
+          "--threads",
+          "128"
+        ],
+        "entry_point": "kcert_ibgda_alltoall_bytes",
+        "cubin_sha256": "fd27dd6740358803a6dab7b421c46506bcc63be927844e5f26e6a863d7ba461b",
+        "sync_verified": true,
+        "sass_has_sys_ops": null,
+        "transport": "ibgda",
+        "sm": "sm_90a"
+      }
+    ]
+  }
+}

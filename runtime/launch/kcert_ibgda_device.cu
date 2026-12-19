@@ -93,7 +93,7 @@ extern "C" int kcert_ibgda_init_uniqueid(const void* uid, int rank, int world_si
   std::memset(&attr, 0, sizeof(attr));
 #endif
   nvshmemx_set_attr_uniqueid_args(rank, world_size, &local_uid, &attr);
-  return nvshmemx_init_attr(NVSHMEMX_INIT_WITH_UNIQUEID, &attr);
+  return nvshmemx_hostlib_init_attr(NVSHMEMX_INIT_WITH_UNIQUEID, &attr);
 }
 
 extern "C" void* kcert_ibgda_malloc(size_t nbytes) {
@@ -137,5 +137,5 @@ extern "C" int kcert_ibgda_n_pes(void) {
 }
 
 extern "C" void kcert_ibgda_finalize(void) {
-  nvshmem_finalize();
+  nvshmemx_hostlib_finalize();
 }

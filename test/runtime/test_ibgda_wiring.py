@@ -309,6 +309,7 @@ def test_kcert_ibgda_device_cu_compiles_with_real_nvcc_against_stub_headers(
         int nvshmem_my_pe(void);
         int nvshmem_n_pes(void);
         void nvshmem_finalize(void);
+        void nvshmemx_hostlib_finalize(void);
         #ifdef __cplusplus
         }
         #endif
@@ -334,6 +335,7 @@ def test_kcert_ibgda_device_cu_compiles_with_real_nvcc_against_stub_headers(
         int nvshmemx_get_uniqueid(nvshmemx_uniqueid_t* id);
         int nvshmemx_set_attr_uniqueid_args(int myrank, int nranks, nvshmemx_uniqueid_t* id, nvshmemx_init_attr_t* attr);
         int nvshmemx_init_attr(unsigned int flags, nvshmemx_init_attr_t* attributes);
+        int nvshmemx_hostlib_init_attr(unsigned int flags, nvshmemx_init_attr_t* attributes);
         int nvshmemx_cumodule_init(CUmodule module);
         int nvshmemx_cumodule_finalize(CUmodule module);
         void nvshmemx_barrier_all_on_stream(cudaStream_t stream);
@@ -355,9 +357,11 @@ def test_kcert_ibgda_device_cu_compiles_with_real_nvcc_against_stub_headers(
         int nvshmem_my_pe(void) { return 0; }
         int nvshmem_n_pes(void) { return 1; }
         void nvshmem_finalize(void) {}
+        void nvshmemx_hostlib_finalize(void) {}
         int nvshmemx_get_uniqueid(void* id) { (void)id; return 0; }
         int nvshmemx_set_attr_uniqueid_args(int r, int n, void* id, void* a) { (void)r;(void)n;(void)id;(void)a; return 0; }
         int nvshmemx_init_attr(unsigned int f, void* a) { (void)f;(void)a; return 0; }
+        int nvshmemx_hostlib_init_attr(unsigned int f, void* a) { (void)f;(void)a; return 0; }
         int nvshmemx_cumodule_init(void* m) { (void)m; return 0; }
         int nvshmemx_cumodule_finalize(void* m) { (void)m; return 0; }
         void nvshmemx_barrier_all_on_stream(void* s) { (void)s; }

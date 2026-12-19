@@ -133,3 +133,41 @@
 | 85 | `85_distributed_sample_sort` | `path_b_dynamic_collective` | `passed_kcert_certified` | 9 | 0 | 5/5 | 2.099 | 1.987 | 1.06x |  |
 | 86 | `86_tp_muon_orthogonalization` | `path_b_dynamic_collective` | `passed_kcert_certified` | 6 | 0 | 2/2 | 0.994 | 0.827 | 1.20x |  |
 | 87 | `87_conv2d_boundary_exchange` | `path_b_dynamic_collective` | `passed_kcert_certified` | 1 | 0 | 1/1 | 2.744 | 2.710 | 1.01x |  |
+
+---
+
+## Multi-Node GH200 (`sm_90a`) IBGDA Validation on TACC Vista (400 Gb/s NDR InfiniBand, Including Hopper-Only `#19`)
+
+Executed live on **2× NVIDIA GH200 120GB (`sm_90a`)** nodes (`c642-[052,061]`, 1 GH200 per node over 400 Gb/s NDR InfiniBand, `NVSHMEM_IB_ENABLE_IBGDA=1`, `NVSHMEM_IBGDA_NUM_RC_PER_PE=4`, `NVSHMEM_IBGDA_NUM_DCI=4`, `torch 2.6.0+cu126`, `triton 3.5.0`, `transport="auto"` auto-selecting `_IbgdaPool`). Raw capture: [results_vista_2xgh200_ibgda.json](results_vista_2xgh200_ibgda.json).
+
+- **Suite A (Core IBGDA & `HostStreamBankReuse` Verification):** **`31 / 31` PASSED** with exact `0.0` error across all **17** MLIR-emitted, `verify_emitted_sync`-checked, `nvlink`-linked `sm_90a` IBGDA CUBINs (`allreduce` `{f32,bf16,f16,i32,i64} × {sum,max,min}`, `allgather_into_tensor`, `alltoall_single`), live multi-stream `HostStreamBankReuseGuard` (`0` bridges on 20 same-stream calls; `20` GPU-side `wait_event` bridges on 20 alternating-stream calls), and 100-iter zero-host-sync anti-ABA ping-pong stress.
+- **Suite B (2× GH200 ParallelKernelBench, 500 warmup + 100 timed iters, `wall_time_ms_max`, KCert IBGDA vs. PyTorch + NCCL over NDR InfiniBand):**
+  - **Passed:** **`24 / 24` (`100%`)**, including **Hopper-only `#19_blocked_fp8_quantize` (`1.25x` vs. NCCL, 2 certified IBGDA calls, 0 fallbacks)** — bringing combined A100 + GH200 verified coverage to **`86 / 87`** PKB problems (`#48` passes 1-shot eval cleanly).
+  - **Geometric Mean Speedup:** **`1.251x`** (Median **`1.157x`**, **20 / 24** beating PyTorch+NCCL, **24 / 24** `>= 0.96x`, max **`3.45x`** on `#1_allreduce`).
+
+| # | Problem | KCert IBGDA Calls | NCCL Fallbacks | Ref ms (NCCL IB) | KCert ms (IBGDA) | Speedup |
+|---:|---|---:|---:|---:|---:|---:|
+| 1 | `1_allreduce` | 1 | 0 | 0.365 | 0.106 | **3.45x** |
+| 2 | `2_allgather` | 1 | 0 | 0.087 | 0.080 | **1.09x** |
+| 8 | `8_alltoall` | 1 | 0 | 0.103 | 0.081 | **1.28x** |
+| 9 | `9_layernorm_backward` | 2 | 0 | 0.192 | 0.145 | **1.33x** |
+| 11 | `11_allgather_gemm_AT` | 1 | 0 | 0.160 | 0.136 | **1.17x** |
+| 12 | `12_allgather_gemm` | 1 | 0 | 0.197 | 0.205 | 0.96x |
+| 13 | `13_gemm_allreduce` | 1 | 0 | 0.366 | 0.111 | **3.30x** |
+| 14 | `14_gemm_allgather` | 1 | 0 | 0.215 | 0.212 | **1.01x** |
+| 15 | `15_combined_sharded_gemms` | 1 | 1 | 0.370 | 0.378 | 0.98x |
+| 17 | `17_rope_allgather` | 2 | 0 | 0.393 | 0.384 | **1.02x** |
+| 18 | `18_tp_rms_norm` | 1 | 0 | 0.189 | 0.159 | **1.18x** |
+| 19 | `19_blocked_fp8_quantize` *(Hopper-only FP8)* | 2 | 0 | 0.403 | 0.323 | **1.25x** |
+| 20 | `20_blocked_fp8_dequantize` | 1 | 0 | 0.192 | 0.143 | **1.34x** |
+| 21 | `21_clip_grad_norm_no_ep` | 1 | 0 | 0.364 | 0.336 | **1.08x** |
+| 22 | `22_clip_grad_norm_ep` | 2 | 0 | 0.447 | 0.358 | **1.25x** |
+| 23 | `23_grad_acc_loss` | 1 | 0 | 0.186 | 0.105 | **1.77x** |
+| 24 | `24_load_balancing_loss_fn` | 1 | 0 | 0.258 | 0.238 | **1.08x** |
+| 34 | `34_ulysses_all_gather_into_tensor_primitive` | 1 | 0 | 0.087 | 0.080 | **1.09x** |
+| 40 | `40_ddp` | 1 | 3 | 1.350 | 1.379 | 0.98x |
+| 43 | `43_fused_adam_grad_unshard_allgather` | 1 | 0 | 0.217 | 0.187 | **1.16x** |
+| 44 | `44_quantized_grad_allreduce` | 1 | 0 | 0.303 | 0.270 | **1.12x** |
+| 46 | `46_gemv_decode` | 1 | 0 | 0.233 | 0.220 | **1.06x** |
+| 47 | `47_fsdp_step_e2e` | 1 | 1 | 0.893 | 0.903 | 0.99x |
+| 53 | `53_fp8_allgather_params` | 1 | 0 | 0.293 | 0.241 | **1.22x** |
