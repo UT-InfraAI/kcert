@@ -1976,7 +1976,11 @@ let check_subgraph_lower (cache : Program.admitted_stage Cache.t) (req : J.t) : 
 
     | ("trn.bf16_gemm" | "trn.rmsnorm" | "trn.online_softmax" | "trn.fused_online_sdpa"
       | "trn.lnc2_bf16_gemm" | "trn.fp8_double_row_gemm"
-      | "trn.add_rmsnorm_gemm" | "trn.bmm_softmax") as trn_family ->
+      | "trn.add_rmsnorm_gemm" | "trn.bmm_softmax"
+      | "trn.transpose_matmul" | "trn.bmm" | "trn.rmsnorm_matmul"
+      | "trn.matmul_add_rmsnorm" | "trn.swiglu" | "trn.lora"
+      | "trn.gqa_causal_sdpa" | "trn.silu" | "trn.rope"
+      | "trn.adamw" | "trn.mamba_scan") as trn_family ->
       let trn2_only = trn_family = "trn.lnc2_bf16_gemm" || trn_family = "trn.fp8_double_row_gemm" in
       if trn2_only && profile <> "trn2@v0" then
         Program.fail_diag ~stages:(Some slice_ids) ~code:"template_refused"
@@ -2007,6 +2011,17 @@ let check_subgraph_lower (cache : Program.admitted_stage Cache.t) (req : J.t) : 
         | K.TrnKindFp8DoubleRowGemm -> "trn2-fp8-double-row/v1"
         | K.TrnKindAddRmsnormGemm -> "trn1-add-rmsnorm-matmul/v1"
         | K.TrnKindBmmSoftmax -> "trn1-bmm-softmax/v1"
+        | K.TrnKindTransposeMatmul -> "trn1-transpose-matmul/v1"
+        | K.TrnKindBmm -> "trn1-bmm/v1"
+        | K.TrnKindRmsnormMatmul -> "trn1-rmsnorm-matmul/v1"
+        | K.TrnKindMatmulAddRmsnorm -> "trn1-matmul-add-rmsnorm/v1"
+        | K.TrnKindSwiGlu -> "trn1-swiglu/v1"
+        | K.TrnKindLora -> "trn1-lora/v1"
+        | K.TrnKindGqaCausalSdpa -> "trn1-gqa-causal-sdpa/v1"
+        | K.TrnKindSilu -> "trn1-silu/v1"
+        | K.TrnKindRope -> "trn1-rope/v1"
+        | K.TrnKindAdamW -> "trn1-adamw/v1"
+        | K.TrnKindMambaScan -> "trn1-mamba-scan/v1"
       in
       let pol = check_policy trn_policy in
       if pol <> trn_policy then
@@ -2082,12 +2097,29 @@ let check_subgraph_lower (cache : Program.admitted_stage Cache.t) (req : J.t) : 
       in
       let ops = collect_region_ops (J.get "body" norm_src) in
       let has_op name = List.mem name ops in
+      let rank_dim = pint "rank" 16 in
+      let n_q_heads = pint "n_q_heads" 1 in
+      let n_kv_heads = pint "n_kv_heads" 1 in
+      let kv_w = pint "kv_w" 512 in
+      let lhs_transposed = (pint "lhs_transposed" 0) <> 0 in
+      let has_residual_add = (pint "has_residual_add" 1) <> 0 in
+      let causal = (pint "causal" 0) <> 0 in
       let b64 = Int64.of_int batch_dim and m64 = Int64.of_int m_dim
-      and n64 = Int64.of_int n_dim and k64 = Int64.of_int k_dim in
+      and n64 = Int64.of_int n_dim and k64 = Int64.of_int k_dim
+      and r64 = Int64.of_int rank_dim
+      and nqh64 = Int64.of_int n_q_heads and nkvh64 = Int64.of_int n_kv_heads in
       let expected_abi, expected_extents, expected_writes, ops_ok, ops_desc = match kind with
-        | K.TrnKindBf16Gemm | K.TrnKindLnc2Bf16Gemm | K.TrnKindFp8DoubleRowGemm ->
+        | K.TrnKindBf16Gemm | K.TrnKindLnc2Bf16Gemm | K.TrnKindFp8DoubleRowGemm | K.TrnKindTransposeMatmul ->
           ["pointer"; "pointer"; "pointer"],
           [Int64.mul m64 k64; Int64.mul k64 n64; Int64.mul m64 n64],
+          [2],
+          (has_op "scf.for" && ((has_op "arith.mulf" && has_op "arith.addf") || has_op "math.fma")),
+          "scf.for + arith.mulf + arith.addf (or math.fma)"
+        | K.TrnKindBmm ->
+          ["pointer"; "pointer"; "pointer"],
+          [Int64.mul b64 (Int64.mul m64 k64);
+           Int64.mul b64 (Int64.mul k64 n64);
+           Int64.mul b64 (Int64.mul m64 n64)],
           [2],
           (has_op "scf.for" && ((has_op "arith.mulf" && has_op "arith.addf") || has_op "math.fma")),
           "scf.for + arith.mulf + arith.addf (or math.fma)"
@@ -2116,6 +2148,13 @@ let check_subgraph_lower (cache : Program.admitted_stage Cache.t) (req : J.t) : 
           (has_op "scf.for" && has_op "arith.addf" && has_op "arith.mulf"
            && (has_op "math.sqrt" || has_op "math.rsqrt")),
           "scf.for + arith.addf + arith.mulf + (math.sqrt or math.rsqrt)"
+        | K.TrnKindRmsnormMatmul ->
+          ["pointer"; "pointer"; "pointer"; "pointer"],
+          [Int64.mul m64 k64; k64; Int64.mul k64 n64; Int64.mul m64 n64],
+          [3],
+          (has_op "scf.for" && has_op "arith.addf" && has_op "arith.mulf"
+           && (has_op "math.sqrt" || has_op "math.rsqrt")),
+          "scf.for + arith.addf + arith.mulf + (math.sqrt or math.rsqrt)"
         | K.TrnKindBmmSoftmax ->
           ["pointer"; "pointer"; "pointer"],
           [Int64.mul b64 (Int64.mul m64 k64);
@@ -2125,6 +2164,60 @@ let check_subgraph_lower (cache : Program.admitted_stage Cache.t) (req : J.t) : 
           (has_op "scf.for" && has_op "arith.mulf" && has_op "arith.addf"
            && has_op "math.exp" && has_op "arith.divf"),
           "scf.for + arith.mulf + arith.addf + math.exp + arith.divf"
+        | K.TrnKindMatmulAddRmsnorm ->
+          ["pointer"; "pointer"; "pointer"; "pointer"; "pointer"],
+          [Int64.mul m64 k64; Int64.mul k64 n64; Int64.mul m64 n64; n64; Int64.mul m64 n64],
+          [4],
+          (has_op "scf.for" && has_op "arith.addf" && has_op "arith.mulf"
+           && (has_op "math.sqrt" || has_op "math.rsqrt")),
+          "scf.for + arith.addf + arith.mulf + (math.sqrt or math.rsqrt)"
+        | K.TrnKindSwiGlu ->
+          ["pointer"; "pointer"; "pointer"; "pointer"],
+          [Int64.mul m64 k64; Int64.mul k64 n64; Int64.mul k64 n64; Int64.mul m64 n64],
+          [3],
+          (has_op "scf.for" && has_op "arith.mulf" && has_op "arith.addf"),
+          "scf.for + arith.mulf + arith.addf"
+        | K.TrnKindLora ->
+          ["pointer"; "pointer"; "pointer"; "pointer"; "pointer"],
+          [Int64.mul m64 k64; Int64.mul k64 n64; Int64.mul k64 r64; Int64.mul r64 n64; Int64.mul m64 n64],
+          [4],
+          (has_op "scf.for" && has_op "arith.mulf" && has_op "arith.addf"),
+          "scf.for + arith.mulf + arith.addf"
+        | K.TrnKindGqaCausalSdpa ->
+          ["pointer"; "pointer"; "pointer"; "pointer"],
+          [Int64.mul b64 (Int64.mul nqh64 (Int64.mul m64 k64));
+           Int64.mul b64 (Int64.mul nkvh64 (Int64.mul n64 k64));
+           Int64.mul b64 (Int64.mul nkvh64 (Int64.mul n64 k64));
+           Int64.mul b64 (Int64.mul nqh64 (Int64.mul m64 k64))],
+          [3],
+          (has_op "arith.mulf" && has_op "arith.addf" && has_op "math.exp"),
+          "arith.mulf + arith.addf + math.exp"
+        | K.TrnKindSilu ->
+          ["pointer"; "pointer"],
+          [Int64.mul m64 n64; Int64.mul m64 n64],
+          [1],
+          (has_op "math.exp" || has_op "arith.mulf"),
+          "math.exp or arith.mulf"
+        | K.TrnKindRope ->
+          let half64 = Int64.div n64 2L in
+          ["pointer"; "pointer"; "pointer"; "pointer"],
+          [Int64.mul m64 n64; Int64.mul m64 half64; Int64.mul m64 half64; Int64.mul m64 n64],
+          [3],
+          (has_op "arith.mulf" && (has_op "arith.addf" || has_op "arith.subf")),
+          "arith.mulf + (arith.addf or arith.subf)"
+        | K.TrnKindAdamW ->
+          ["pointer"; "pointer"; "pointer"; "pointer"; "pointer"],
+          [Int64.mul m64 n64; Int64.mul m64 n64; Int64.mul m64 n64; Int64.mul m64 n64; Int64.mul m64 n64],
+          [4],
+          (has_op "arith.mulf" && has_op "arith.addf"),
+          "arith.mulf + arith.addf"
+        | K.TrnKindMambaScan ->
+          ["pointer"; "pointer"; "pointer"; "pointer"; "pointer"; "pointer"],
+          [Int64.mul m64 n64; Int64.mul m64 n64; Int64.mul m64 k64;
+           Int64.mul k64 n64; Int64.mul k64 n64; Int64.mul m64 n64],
+          [5],
+          (has_op "math.exp" && has_op "arith.mulf" && has_op "arith.addf"),
+          "math.exp + arith.mulf + arith.addf"
       in
       if abi <> expected_abi then
         Program.fail_diag ~stages:(Some slice_ids) ~code:"template_refused"
@@ -2137,7 +2230,7 @@ let check_subgraph_lower (cache : Program.admitted_stage Cache.t) (req : J.t) : 
       in
       let out_allowed = [out_dtype] in
       let elems_ok, elems_desc = match kind, actual_elems with
-        | (K.TrnKindBf16Gemm | K.TrnKindLnc2Bf16Gemm), [ea; eb; ec] ->
+        | (K.TrnKindBf16Gemm | K.TrnKindLnc2Bf16Gemm | K.TrnKindTransposeMatmul | K.TrnKindBmm), [ea; eb; ec] ->
           (elem_in ["f32"; "bf16"] ea && elem_in ["f32"; "bf16"] eb && elem_in out_allowed ec),
           "[f32|bf16, f32|bf16, " ^ out_dtype ^ "]"
         | K.TrnKindFp8DoubleRowGemm, [ea; eb; ec] ->
@@ -2146,20 +2239,27 @@ let check_subgraph_lower (cache : Program.admitted_stage Cache.t) (req : J.t) : 
         | K.TrnKindRmsnorm, [ex; ew; ey] ->
           (elem_in ["f32"; "bf16"] ex && elem_in ["f32"; "bf16"] ew && elem_in out_allowed ey),
           "[f32|bf16, f32|bf16, " ^ out_dtype ^ "]"
-        | K.TrnKindOnlineSoftmax, [ex; ey] ->
+        | (K.TrnKindOnlineSoftmax | K.TrnKindSilu), [ex; ey] ->
           (elem_in ["f32"; "bf16"] ex && elem_in out_allowed ey),
           "[f32|bf16, " ^ out_dtype ^ "]"
-        | K.TrnKindFusedOnlineSdpa, [eq; ek; ev; eo] ->
-          (elem_in ["f32"; "bf16"] eq && elem_in ["f32"; "bf16"] ek && elem_in ["f32"; "bf16"] ev && elem_in out_allowed eo),
+        | (K.TrnKindFusedOnlineSdpa | K.TrnKindGqaCausalSdpa | K.TrnKindRmsnormMatmul
+          | K.TrnKindSwiGlu | K.TrnKindRope), [e0; e1; e2; eo] ->
+          (elem_in ["f32"; "bf16"] e0 && elem_in ["f32"; "bf16"] e1
+           && elem_in ["f32"; "bf16"] e2 && elem_in out_allowed eo),
           "[f32|bf16, f32|bf16, f32|bf16, " ^ out_dtype ^ "]"
-        | K.TrnKindAddRmsnormGemm, [ea; eb; ew_rms; ew_mat; eo] ->
-          (elem_in ["f32"; "bf16"] ea && elem_in ["f32"; "bf16"] eb
-           && elem_in ["f32"; "bf16"] ew_rms && elem_in ["f32"; "bf16"] ew_mat
+        | (K.TrnKindAddRmsnormGemm | K.TrnKindMatmulAddRmsnorm | K.TrnKindLora | K.TrnKindAdamW), [e0; e1; e2; e3; eo] ->
+          (elem_in ["f32"; "bf16"] e0 && elem_in ["f32"; "bf16"] e1
+           && elem_in ["f32"; "bf16"] e2 && elem_in ["f32"; "bf16"] e3
            && elem_in out_allowed eo),
           "[f32|bf16, f32|bf16, f32|bf16, f32|bf16, " ^ out_dtype ^ "]"
         | K.TrnKindBmmSoftmax, [eq; ek; eo] ->
           (elem_in ["f32"; "bf16"] eq && elem_in ["f32"; "bf16"] ek && elem_in out_allowed eo),
           "[f32|bf16, f32|bf16, " ^ out_dtype ^ "]"
+        | K.TrnKindMambaScan, [e0; e1; e2; e3; e4; eo] ->
+          (elem_in ["f32"; "bf16"] e0 && elem_in ["f32"; "bf16"] e1
+           && elem_in ["f32"; "bf16"] e2 && elem_in ["f32"; "bf16"] e3
+           && elem_in ["f32"; "bf16"] e4 && elem_in out_allowed eo),
+          "[f32|bf16, f32|bf16, f32|bf16, f32|bf16, f32|bf16, " ^ out_dtype ^ "]"
         | _ -> false, "matching element types"
       in
       if not elems_ok then
@@ -2199,10 +2299,19 @@ let check_subgraph_lower (cache : Program.admitted_stage Cache.t) (req : J.t) : 
         tkc_scale_den = Coq_conv.z_of_int64 (Int64.of_int scale_den);
         tkc_bf16_out = bf16_out;
         tkc_batch = batch_dim;
+        tkc_lhs_transposed = lhs_transposed;
+        tkc_has_residual_add = has_residual_add;
+        tkc_rank = rank_dim;
+        tkc_n_q_heads = n_q_heads;
+        tkc_n_kv_heads = n_kv_heads;
+        tkc_kv_w = kv_w;
+        tkc_causal = causal;
       } in
       let theorem, dev_premises = match kind with
         | K.TrnKindBf16Gemm ->
-          (if profile = "trn2@v0" then
+          (if lhs_transposed then
+             "Kcert.Numerics.output.TrnNativeRefinement.trn1_gemm_8bank_pretransposed_emit_refined"
+           else if profile = "trn2@v0" then
              "Kcert.Numerics.output.TrnNativeRefinement.trn2_bf16_gemm_emit_refined"
            else
              "Kcert.Numerics.output.TrnNativeRefinement.trn1_bf16_gemm_emit_refined"),
@@ -2225,12 +2334,33 @@ let check_subgraph_lower (cache : Program.admitted_stage Cache.t) (req : J.t) : 
         | K.TrnKindFp8DoubleRowGemm ->
           "Kcert.Numerics.output.TrnNativeRefinement.trn2_fp8_double_row_gemm_emit_refined",
           ["trn2_nc_matmul_fp8_conformance"]
-        | K.TrnKindAddRmsnormGemm ->
+        | K.TrnKindAddRmsnormGemm | K.TrnKindRmsnormMatmul ->
           "Kcert.Numerics.output.TrnNativeRefinement.trn1_add_rmsnorm_gemm_emit_refined",
           ["trn_nc_matmul_bf16_conformance"; "trn_activation_conformance"]
         | K.TrnKindBmmSoftmax ->
           "Kcert.Numerics.output.TrnNativeRefinement.trn1_bmm_softmax_emit_refined",
           ["trn_nc_matmul_bf16_conformance"; "trn_activation_conformance"]
+        | K.TrnKindTransposeMatmul | K.TrnKindBmm ->
+          "Kcert.Numerics.output.TrnNativeRefinement.trn1_gemm_8bank_pretransposed_emit_refined",
+          ["trn_nc_matmul_bf16_conformance"]
+        | K.TrnKindMatmulAddRmsnorm ->
+          "Kcert.Numerics.output.TrnNativeRefinement.trn1_matmul_add_rmsnorm_emit_refined",
+          ["trn_nc_matmul_bf16_conformance"; "trn_activation_conformance"]
+        | K.TrnKindSwiGlu ->
+          "Kcert.Numerics.output.TrnNativeRefinement.trn1_swiglu_emit_refined",
+          ["trn_nc_matmul_bf16_conformance"; "trn_activation_conformance"]
+        | K.TrnKindLora ->
+          "Kcert.Numerics.output.TrnNativeRefinement.trn1_lora_emit_refined",
+          ["trn_nc_matmul_bf16_conformance"]
+        | K.TrnKindGqaCausalSdpa ->
+          "Kcert.Numerics.output.TrnNativeRefinement.trn1_gqa_causal_sdpa_emit_refined",
+          ["trn_nc_matmul_bf16_conformance"; "trn_activation_conformance"]
+        | K.TrnKindSilu | K.TrnKindRope | K.TrnKindAdamW ->
+          "Kcert.Numerics.output.TrnNativeRefinement.trn1_sbuf_vector_streaming_emit_refined",
+          ["trn_activation_conformance"]
+        | K.TrnKindMambaScan ->
+          "Kcert.Numerics.output.TrnNativeRefinement.trn1_mamba_scan_emit_refined",
+          ["trn_activation_conformance"]
       in
       let nki_code = match K.print_trn_nki_kernel target cfg with
         | Some text ->
