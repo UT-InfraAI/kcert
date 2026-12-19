@@ -267,6 +267,7 @@ def validate_nki_source(
     *,
     nc_arch: str = "nc_v2",
     allow_non_bit_exact_transpose: bool = False,
+    allow_unpinned_sbuf: bool = False,
 ) -> dict[str, Any]:
     """Validate NKI Beta 2 Python source against the strict deterministic subset.
 
@@ -359,20 +360,24 @@ def validate_nki_source(
                     )
 
             if buf_chain in ("nl.sbuf", "nl.psum"):
-                if "address" not in kw:
-                    raise NkiValidationError(
-                        f"line {call.lineno}: {buf_chain} allocation must specify explicit constant address=(p_off, f_byte_off)"
-                    )
-                addr = _eval_int_tuple(kw["address"], const_env)
-                if addr is None or len(addr) != 2:
-                    raise NkiValidationError(
-                        f"line {call.lineno}: {buf_chain} address must be a constant 2-tuple (p_off, f_byte_off)"
-                    )
-                p_off, f_byte_off = addr
-                if p_off < 0 or f_byte_off < 0:
-                    raise NkiValidationError(
-                        f"line {call.lineno}: {buf_chain} address ({p_off}, {f_byte_off}) must be non-negative"
-                    )
+                unpinned_sbuf = (buf_chain == "nl.sbuf" and allow_unpinned_sbuf and "address" not in kw)
+                if unpinned_sbuf:
+                    p_off, f_byte_off = 0, 0
+                else:
+                    if "address" not in kw:
+                        raise NkiValidationError(
+                            f"line {call.lineno}: {buf_chain} allocation must specify explicit constant address=(p_off, f_byte_off)"
+                        )
+                    addr = _eval_int_tuple(kw["address"], const_env)
+                    if addr is None or len(addr) != 2:
+                        raise NkiValidationError(
+                            f"line {call.lineno}: {buf_chain} address must be a constant 2-tuple (p_off, f_byte_off)"
+                        )
+                    p_off, f_byte_off = addr
+                    if p_off < 0 or f_byte_off < 0:
+                        raise NkiValidationError(
+                            f"line {call.lineno}: {buf_chain} address ({p_off}, {f_byte_off}) must be non-negative"
+                        )
 
                 shape_node = call.args[0] if call.args else kw.get("shape")
                 if shape_node is None:
@@ -406,7 +411,7 @@ def validate_nki_source(
                         "line": call.lineno,
                         "shape": list(shape),
                         "dtype": dtype_name,
-                        "address": [p_off, f_byte_off],
+                        "address": None if unpinned_sbuf else [p_off, f_byte_off],
                         "p_len": p_len,
                         "f_byte_len": f_byte_len,
                     })
@@ -591,6 +596,7 @@ def compile_nki_source(
     *,
     profile: str = "trn1@v0",
     out_dir: Path | None = None,
+    allow_unpinned_sbuf: bool = False,
 ) -> dict[str, Any]:
     """Validate and (when neuronx-cc is installed) compile an NKI Beta 2 source file."""
     prof = profiles.profile(profile)
@@ -598,7 +604,7 @@ def compile_nki_source(
         raise ValueError(f"profile {profile!r} is not a neuron-nki profile")
 
     nc_arch = prof["nc_arch"]
-    validation = validate_nki_source(code, nc_arch=nc_arch)
+    validation = validate_nki_source(code, nc_arch=nc_arch, allow_unpinned_sbuf=allow_unpinned_sbuf)
     cc_flags = " ".join(prof["cc_flags"])
 
     neuronx_cc = shutil.which("neuronx-cc")

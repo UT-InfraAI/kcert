@@ -27,7 +27,8 @@ From Stdlib Require Import Strings.String Strings.Ascii Lists.List ZArith.ZArith
 From Kcert.Spec.target Require Import Baseline TrnScratchpad TrnTileLifecycle Trn2Extensions.
 From Kcert.Spec.profiles.trn1_v0 Require Import Limits Baseline.
 From Kcert.Spec.profiles.trn2_v0 Require Import Limits Baseline.
-From Kcert.Analyses.trainium Require Import TrnLifecycleTheory TrnLayoutAndPaddingTheory Trn2ExtensionsTheory TrnPerfLifecycleTheory.
+From Kcert.Analyses.trainium Require Import TrnLifecycleTheory TrnLayoutAndPaddingTheory
+  Trn2ExtensionsTheory TrnPerfLifecycleTheory TrnNkibenchComputeTheory TrnNkibenchSeqTheory.
 From Kcert.Emit Require Import NormalizedPrinter.
 Import ListNotations.
 Open Scope string_scope.
@@ -42,7 +43,18 @@ Inductive trn_kernel_kind : Type :=
 | TrnKindLnc2Bf16Gemm
 | TrnKindFp8DoubleRowGemm
 | TrnKindAddRmsnormGemm
-| TrnKindBmmSoftmax.
+| TrnKindBmmSoftmax
+| TrnKindTransposeMatmul
+| TrnKindBmm
+| TrnKindRmsnormMatmul
+| TrnKindMatmulAddRmsnorm
+| TrnKindSwiGlu
+| TrnKindLora
+| TrnKindGqaCausalSdpa
+| TrnKindSilu
+| TrnKindRope
+| TrnKindAdamW
+| TrnKindMambaScan.
 
 Record trn_kernel_config : Type := mk_trn_kernel_config {
   tkc_kind : trn_kernel_kind;
@@ -55,7 +67,15 @@ Record trn_kernel_config : Type := mk_trn_kernel_config {
   tkc_scale_num : Z;
   tkc_scale_den : Z;
   tkc_bf16_out : bool;
-  tkc_batch : nat
+  tkc_batch : nat;
+  tkc_lhs_transposed : bool;
+  tkc_has_residual_add : bool;
+  tkc_rank : nat;
+  tkc_n_q_heads : nat;
+  tkc_n_kv_heads : nat;
+  tkc_kv_w : nat;
+  tkc_causal : bool;
+  tkc_sbuf_ssa_unpin : bool
 }.
 
 Definition parse_trn_kernel_kind (s : string) : option trn_kernel_kind :=
@@ -67,6 +87,17 @@ Definition parse_trn_kernel_kind (s : string) : option trn_kernel_kind :=
   else if String.eqb s "trn.fp8_double_row_gemm" then Some TrnKindFp8DoubleRowGemm
   else if String.eqb s "trn.add_rmsnorm_gemm" then Some TrnKindAddRmsnormGemm
   else if String.eqb s "trn.bmm_softmax" then Some TrnKindBmmSoftmax
+  else if String.eqb s "trn.transpose_matmul" then Some TrnKindTransposeMatmul
+  else if String.eqb s "trn.bmm" then Some TrnKindBmm
+  else if String.eqb s "trn.rmsnorm_matmul" then Some TrnKindRmsnormMatmul
+  else if String.eqb s "trn.matmul_add_rmsnorm" then Some TrnKindMatmulAddRmsnorm
+  else if String.eqb s "trn.swiglu" then Some TrnKindSwiGlu
+  else if String.eqb s "trn.lora" then Some TrnKindLora
+  else if String.eqb s "trn.gqa_causal_sdpa" then Some TrnKindGqaCausalSdpa
+  else if String.eqb s "trn.silu" then Some TrnKindSilu
+  else if String.eqb s "trn.rope" then Some TrnKindRope
+  else if String.eqb s "trn.adamw" then Some TrnKindAdamW
+  else if String.eqb s "trn.mamba_scan" then Some TrnKindMambaScan
   else None.
 
 Definition trn_kernel_kind_name (k : trn_kernel_kind) : string :=
@@ -79,6 +110,17 @@ Definition trn_kernel_kind_name (k : trn_kernel_kind) : string :=
   | TrnKindFp8DoubleRowGemm => "trn.fp8_double_row_gemm"
   | TrnKindAddRmsnormGemm => "trn.add_rmsnorm_gemm"
   | TrnKindBmmSoftmax => "trn.bmm_softmax"
+  | TrnKindTransposeMatmul => "trn.transpose_matmul"
+  | TrnKindBmm => "trn.bmm"
+  | TrnKindRmsnormMatmul => "trn.rmsnorm_matmul"
+  | TrnKindMatmulAddRmsnorm => "trn.matmul_add_rmsnorm"
+  | TrnKindSwiGlu => "trn.swiglu"
+  | TrnKindLora => "trn.lora"
+  | TrnKindGqaCausalSdpa => "trn.gqa_causal_sdpa"
+  | TrnKindSilu => "trn.silu"
+  | TrnKindRope => "trn.rope"
+  | TrnKindAdamW => "trn.adamw"
+  | TrnKindMambaScan => "trn.mamba_scan"
   end.
 
 Theorem parse_trn_kernel_kind_roundtrip : forall k,
@@ -236,10 +278,14 @@ Definition trn_gemm_2x2_fast_pathb (cfg : trn_kernel_config) : bool :=
 Definition trn_sdpa_512_fast_pathb (cfg : trn_kernel_config) : bool :=
   (512 <=? tkc_n cfg)%nat && (tkc_n cfg mod 512 =? 0)%nat && (tkc_k cfg <=? 128)%nat.
 
+Definition trn_gqa_kv_w_validb (kv_w : nat) : bool :=
+  Nat.eqb kv_w 512 || Nat.eqb kv_w 1024 || Nat.eqb kv_w 2048.
+
 Definition trn_kernel_lifecycle_ops (cfg : trn_kernel_config) : list trn_lifecycle_op :=
   match tkc_kind cfg with
   | TrnKindBf16Gemm =>
-      if trn_gemm_2x2_fast_pathb cfg then trn_gemm_2x2_pingpong_ops
+      if tkc_lhs_transposed cfg then trn_gemm_8bank_pretransposed_ops
+      else if trn_gemm_2x2_fast_pathb cfg then trn_gemm_2x2_pingpong_ops
       else trn_bf16_gemm_lifecycle_ops
   | TrnKindRmsnorm => trn_rmsnorm_lifecycle_ops
   | TrnKindOnlineSoftmax => trn_online_softmax_lifecycle_ops
@@ -250,6 +296,20 @@ Definition trn_kernel_lifecycle_ops (cfg : trn_kernel_config) : list trn_lifecyc
   | TrnKindFp8DoubleRowGemm => trn_fp8_double_row_gemm_lifecycle_ops
   | TrnKindAddRmsnormGemm => trn_add_rmsnorm_gemm_lifecycle_ops
   | TrnKindBmmSoftmax => trn_bmm_softmax_lifecycle_ops
+  | TrnKindTransposeMatmul => trn_gemm_8bank_pretransposed_ops
+  | TrnKindBmm => trn_bf16_gemm_lifecycle_ops
+  | TrnKindRmsnormMatmul => trn_add_rmsnorm_gemm_lifecycle_ops
+  | TrnKindMatmulAddRmsnorm => trn_matmul_add_rmsnorm_ops
+  | TrnKindSwiGlu => trn_swiglu_dual_proj_ops
+  | TrnKindLora => trn_lora_fused_ops
+  | TrnKindGqaCausalSdpa =>
+      if Nat.eqb (tkc_kv_w cfg) 512 then trn_gqa_wide_kv_ops_for 512
+      else if Nat.eqb (tkc_kv_w cfg) 1024 then trn_gqa_wide_kv_ops_for 1024
+      else trn_gqa_wide_kv_ops_for 2048
+  | TrnKindSilu => trn_silu_streaming_ops
+  | TrnKindRope => trn_rope_streaming_ops
+  | TrnKindAdamW => trn_adamw_inplace_ops
+  | TrnKindMambaScan => trn_mamba_scan_ops
   end.
 
 Definition trn_target_gen (target : baseline_target) : option trn_nc_gen :=
@@ -267,7 +327,10 @@ Definition trn_target_sbuf_bytes (gen : trn_nc_gen) : Z :=
 Definition trn_kind_supported_on_genb (gen : trn_nc_gen) (k : trn_kernel_kind) : bool :=
   match k with
   | TrnKindBf16Gemm | TrnKindRmsnorm | TrnKindOnlineSoftmax | TrnKindFusedOnlineSdpa
-  | TrnKindAddRmsnormGemm | TrnKindBmmSoftmax => true
+  | TrnKindAddRmsnormGemm | TrnKindBmmSoftmax
+  | TrnKindTransposeMatmul | TrnKindBmm | TrnKindRmsnormMatmul
+  | TrnKindMatmulAddRmsnorm | TrnKindSwiGlu | TrnKindLora
+  | TrnKindGqaCausalSdpa | TrnKindSilu | TrnKindRope | TrnKindAdamW | TrnKindMambaScan => true
   | TrnKindLnc2Bf16Gemm | TrnKindFp8DoubleRowGemm =>
       match gen with
       | TrnNCv3 => true
@@ -280,16 +343,27 @@ Theorem trn_all_kernel_lifecycles_ok : forall gen cfg,
   trn_lifecycle_checkb gen (trn_target_sbuf_bytes gen) trn_lifecycle_init
     (trn_kernel_lifecycle_ops cfg) = true.
 Proof.
-  intros gen [kind sym m n k en ed sn sd bf16 b] Hsup.
+  intros gen [kind sym m n k en ed sn sd bf16 b lt hr rk nqh nkvh kvw cs unpin] Hsup.
   destruct gen, kind; cbn in Hsup; try discriminate;
-    unfold trn_kernel_lifecycle_ops; cbn [tkc_kind].
-  - destruct (trn_gemm_2x2_fast_pathb _); vm_compute; reflexivity.
+    unfold trn_kernel_lifecycle_ops; cbn [tkc_kind tkc_lhs_transposed tkc_kv_w].
+  - destruct lt; [exact trn_gemm_8bank_pretransposed_ok | destruct (trn_gemm_2x2_fast_pathb _); vm_compute; reflexivity].
   - vm_compute; reflexivity.
   - vm_compute; reflexivity.
   - destruct (trn_sdpa_512_fast_pathb _); vm_compute; reflexivity.
   - vm_compute; reflexivity.
   - vm_compute; reflexivity.
-  - destruct (trn_gemm_2x2_fast_pathb _); vm_compute; reflexivity.
+  - exact trn_gemm_8bank_pretransposed_ok.
+  - vm_compute; reflexivity.
+  - vm_compute; reflexivity.
+  - exact trn_matmul_add_rmsnorm_lifecycle_ok.
+  - exact trn_swiglu_dual_proj_lifecycle_ok.
+  - exact trn_lora_fused_lifecycle_ok.
+  - destruct (Nat.eqb kvw 512); [vm_compute; reflexivity | destruct (Nat.eqb kvw 1024); vm_compute; reflexivity].
+  - exact trn_silu_streaming_ok.
+  - exact trn_rope_streaming_ok.
+  - exact trn_adamw_inplace_ok.
+  - exact trn_mamba_scan_lifecycle_ok.
+  - destruct lt; [exact trn_gemm_8bank_pretransposed_valid_on_trn2 | destruct (trn_gemm_2x2_fast_pathb _); vm_compute; reflexivity].
   - vm_compute; reflexivity.
   - vm_compute; reflexivity.
   - destruct (trn_sdpa_512_fast_pathb _); vm_compute; reflexivity.
@@ -297,6 +371,17 @@ Proof.
   - vm_compute; reflexivity.
   - vm_compute; reflexivity.
   - vm_compute; reflexivity.
+  - exact trn_gemm_8bank_pretransposed_valid_on_trn2.
+  - vm_compute; reflexivity.
+  - vm_compute; reflexivity.
+  - exact trn_matmul_add_rmsnorm_valid_on_trn2.
+  - exact trn_swiglu_dual_proj_valid_on_trn2.
+  - exact trn_lora_fused_valid_on_trn2.
+  - destruct (Nat.eqb kvw 512); [vm_compute; reflexivity | destruct (Nat.eqb kvw 1024); vm_compute; reflexivity].
+  - exact trn_silu_streaming_valid_on_trn2.
+  - exact trn_rope_streaming_valid_on_trn2.
+  - exact trn_adamw_inplace_valid_on_trn2.
+  - exact trn_mamba_scan_lifecycle_valid_on_trn2.
 Qed.
 
 (** ** 4. Target & Configuration Validation Gate *)
@@ -332,6 +417,39 @@ Definition trn_kernel_dims_validb (cfg : trn_kernel_config) : bool :=
       Nat.ltb 0 (tkc_batch cfg) && Nat.ltb 0 (tkc_m cfg) &&
       Nat.ltb 0 (tkc_n cfg) && Nat.ltb 0 (tkc_k cfg) &&
       (0 <? tkc_scale_num cfg) && (0 <? tkc_scale_den cfg)
+  | TrnKindTransposeMatmul =>
+      Nat.ltb 0 (tkc_m cfg) && Nat.ltb 0 (tkc_n cfg) && Nat.ltb 0 (tkc_k cfg)
+  | TrnKindBmm =>
+      Nat.ltb 0 (tkc_batch cfg) && Nat.ltb 0 (tkc_m cfg) &&
+      Nat.ltb 0 (tkc_n cfg) && Nat.ltb 0 (tkc_k cfg)
+  | TrnKindRmsnormMatmul =>
+      Nat.ltb 0 (tkc_m cfg) && Nat.ltb 0 (tkc_n cfg) && Nat.ltb 0 (tkc_k cfg) &&
+      (0 <? tkc_eps_num cfg) && (0 <? tkc_eps_den cfg)
+  | TrnKindMatmulAddRmsnorm =>
+      Nat.ltb 0 (tkc_m cfg) && Nat.ltb 0 (tkc_n cfg) && Nat.ltb 0 (tkc_k cfg) &&
+      (0 <? tkc_eps_num cfg) && (0 <? tkc_eps_den cfg)
+  | TrnKindSwiGlu =>
+      Nat.ltb 0 (tkc_m cfg) && Nat.ltb 0 (tkc_n cfg) && Nat.ltb 0 (tkc_k cfg)
+  | TrnKindLora =>
+      Nat.ltb 0 (tkc_m cfg) && Nat.ltb 0 (tkc_n cfg) &&
+      Nat.ltb 0 (tkc_k cfg) && Nat.ltb 0 (tkc_rank cfg)
+  | TrnKindGqaCausalSdpa =>
+      Nat.ltb 0 (tkc_batch cfg) && Nat.ltb 0 (tkc_m cfg) &&
+      Nat.ltb 0 (tkc_n cfg) && Nat.ltb 0 (tkc_k cfg) && Nat.leb (tkc_k cfg) 128 &&
+      Nat.ltb 0 (tkc_n_kv_heads cfg) && Nat.ltb 0 (tkc_n_q_heads cfg) &&
+      Nat.eqb (tkc_n_q_heads cfg mod tkc_n_kv_heads cfg) 0 &&
+      trn_gqa_kv_w_validb (tkc_kv_w cfg) &&
+      (0 <? tkc_scale_num cfg) && (0 <? tkc_scale_den cfg)
+  | TrnKindSilu =>
+      Nat.ltb 0 (tkc_m cfg) && Nat.ltb 0 (tkc_n cfg)
+  | TrnKindRope =>
+      Nat.ltb 0 (tkc_m cfg) && Nat.ltb 0 (tkc_n cfg) &&
+      Nat.eqb (tkc_n cfg mod 2) 0
+  | TrnKindAdamW =>
+      Nat.ltb 0 (tkc_m cfg) && Nat.ltb 0 (tkc_n cfg) &&
+      (0 <? tkc_eps_num cfg) && (0 <? tkc_eps_den cfg)
+  | TrnKindMambaScan =>
+      Nat.ltb 0 (tkc_m cfg) && Nat.ltb 0 (tkc_n cfg) && Nat.ltb 0 (tkc_k cfg)
   end.
 
 Definition trn_kernel_config_validb (target : baseline_target) (cfg : trn_kernel_config) : bool :=
@@ -369,7 +487,22 @@ Definition trn_header (kind_tag : string) : list string :=
 Definition trn_out_dtype_str (cfg : trn_kernel_config) : string :=
   if tkc_bf16_out cfg then "nl.bfloat16" else "nl.float32".
 
+Definition trn_sbuf_addr_suffix (unpin : bool) (byte_off : nat) : string :=
+  if unpin then ""
+  else ", address=(0, " ++ trn_nat_s byte_off ++ ")".
+
+Definition trn_sbuf_addr_suffix_z (unpin : bool) (byte_off : Z) : string :=
+  if unpin then ""
+  else ", address=(0, " ++ trn_z_s byte_off ++ ")".
+
+Lemma trn_sbuf_addr_suffix_z_eq : forall unpin n,
+  trn_sbuf_addr_suffix unpin n = trn_sbuf_addr_suffix_z unpin (Z.of_nat n).
+Proof.
+  intros unpin n. reflexivity.
+Qed.
+
 Definition emit_bf16_gemm_2x2_blocked_source (cfg : trn_kernel_config) : string :=
+  let sbuf_addr := trn_sbuf_addr_suffix_z (tkc_sbuf_ssa_unpin cfg) in
   let sym := tkc_symbol cfg in
   let ms := trn_nat_s (tkc_m cfg) in
   let ns := trn_nat_s (tkc_n cfg) in
@@ -382,19 +515,19 @@ Definition emit_bf16_gemm_2x2_blocked_source (cfg : trn_kernel_config) : string 
     "    n_total = " ++ ns;
     "    k_total = " ++ ks;
     "    c_hbm = nl.ndarray((m_total, n_total), dtype=" ++ out_dt ++ ", buffer=nl.shared_hbm)";
-    "    a_raw_00 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 0))";
-    "    a_raw_01 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 256))";
-    "    a_t_00 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 512))";
-    "    a_t_01 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 768))";
-    "    b_00 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 1024))";
-    "    b_01 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 2048))";
-    "    a_raw_10 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 3072))";
-    "    a_raw_11 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 3328))";
-    "    a_t_10 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 3584))";
-    "    a_t_11 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 3840))";
-    "    b_10 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 4096))";
-    "    b_11 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 5120))";
-    "    c_sbuf = nl.ndarray((128, 512), dtype=" ++ out_dt ++ ", buffer=nl.sbuf, address=(0, 6144))";
+    "    a_raw_00 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 0%Z ++ ")";
+    "    a_raw_01 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 256%Z ++ ")";
+    "    a_t_00 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 512%Z ++ ")";
+    "    a_t_01 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 768%Z ++ ")";
+    "    b_00 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 1024%Z ++ ")";
+    "    b_01 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 2048%Z ++ ")";
+    "    a_raw_10 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 3072%Z ++ ")";
+    "    a_raw_11 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 3328%Z ++ ")";
+    "    a_t_10 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 3584%Z ++ ")";
+    "    a_t_11 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 3840%Z ++ ")";
+    "    b_10 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 4096%Z ++ ")";
+    "    b_11 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 5120%Z ++ ")";
+    "    c_sbuf = nl.ndarray((128, 512), dtype=" ++ out_dt ++ ", buffer=nl.sbuf" ++ sbuf_addr 6144%Z ++ ")";
     "    a_raw_0_stages = [a_raw_00, a_raw_10]";
     "    a_raw_1_stages = [a_raw_01, a_raw_11]";
     "    a_t_0_stages = [a_t_00, a_t_10]";
@@ -453,8 +586,81 @@ Definition emit_bf16_gemm_2x2_blocked_source (cfg : trn_kernel_config) : string 
     "    return c_hbm"
   ]).
 
+Definition emit_transpose_matmul_source (cfg : trn_kernel_config) : string :=
+  let sbuf_addr := trn_sbuf_addr_suffix_z (tkc_sbuf_ssa_unpin cfg) in
+  let sym := tkc_symbol cfg in
+  let ms := trn_nat_s (tkc_m cfg) in
+  let ns := trn_nat_s (tkc_n cfg) in
+  let ks := trn_nat_s (tkc_k cfg) in
+  let out_dt := trn_out_dtype_str cfg in
+  trn_lines (trn_header "trn.transpose_matmul (8-bank pre-transposed, 0 transpose banks)" ++ [
+    "@nki.jit";
+    "def " ++ sym ++ "(a_t_hbm, b_hbm):";
+    "    m_total = " ++ ms;
+    "    n_total = " ++ ns;
+    "    k_total = " ++ ks;
+    "    c_hbm = nl.ndarray((m_total, n_total), dtype=" ++ out_dt ++ ", buffer=nl.shared_hbm)";
+    "    tile_m = 128";
+    "    tile_k = 128";
+    "    tile_n = 512";
+    "    a_t_0 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 0%Z ++ ")";
+    "    b_0 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 1024%Z ++ ")";
+    "    a_t_1 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 2048%Z ++ ")";
+    "    b_1 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 3072%Z ++ ")";
+    "    c_sbuf = nl.ndarray((128, 512), dtype=" ++ out_dt ++ ", buffer=nl.sbuf" ++ sbuf_addr 8192%Z ++ ")";
+    "    a_t_stages = [a_t_0, a_t_1]";
+    "    b_stages = [b_0, b_1]";
+    "    psum_0 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 0))";
+    "    psum_1 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 2048))";
+    "    psum_2 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 4096))";
+    "    psum_3 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 6144))";
+    "    psum_4 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 8192))";
+    "    psum_5 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 10240))";
+    "    psum_6 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 12288))";
+    "    psum_7 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 14336))";
+    "    psum_banks = [psum_0, psum_1, psum_2, psum_3, psum_4, psum_5, psum_6, psum_7]";
+    "    m_tiles = (m_total + tile_m - 1) // tile_m";
+    "    n_tiles = (n_total + tile_n - 1) // tile_n";
+    "    k_tiles = (k_total + tile_k - 1) // tile_k";
+    "    tile_idx = 0";
+    "    for mi in nl.affine_range(m_tiles):";
+    "        m0 = mi * tile_m";
+    "        m_cur = min(tile_m, m_total - m0)";
+    "        for ni in nl.affine_range(n_tiles):";
+    "            n0 = ni * tile_n";
+    "            n_cur = min(tile_n, n_total - n0)";
+    "            c_psum = psum_banks[tile_idx % 8]";
+    "            tile_idx = tile_idx + 1";
+    "            for ki in nl.affine_range(k_tiles):";
+    "                k0 = ki * tile_k";
+    "                k_cur = min(tile_k, k_total - k0)";
+    "                stage = ki % 2";
+    "                a_t = a_t_stages[stage]";
+    "                b_tile = b_stages[stage]";
+    "                if k_cur < tile_k or m_cur < tile_m:";
+    "                    nisa.memset(a_t, value=0.0)";
+    "                    nisa.dma_copy(a_t[0:k_cur, 0:m_cur], a_t_hbm[k0:k0 + k_cur, m0:m0 + m_cur])";
+    "                else:";
+    "                    nisa.dma_copy(a_t, a_t_hbm[k0:k0 + tile_k, m0:m0 + tile_m])";
+    "                if k_cur < tile_k or n_cur < tile_n:";
+    "                    nisa.memset(b_tile, value=0.0)";
+    "                    nisa.dma_copy(b_tile[0:k_cur, 0:n_cur], b_hbm[k0:k0 + k_cur, n0:n0 + n_cur])";
+    "                else:";
+    "                    nisa.dma_copy(b_tile, b_hbm[k0:k0 + tile_k, n0:n0 + tile_n])";
+    "                if ki == 0:";
+    "                    nisa.nc_matmul(c_psum, a_t, b_tile, accumulate=False)";
+    "                else:";
+    "                    nisa.nc_matmul(c_psum, a_t, b_tile, accumulate=True)";
+    "            nisa.tensor_copy(c_sbuf, c_psum, engine=nisa.engine.vector)";
+    "            nisa.dma_copy(c_hbm[m0:m0 + m_cur, n0:n0 + n_cur], c_sbuf[0:m_cur, 0:n_cur])";
+    "    return c_hbm"
+  ]).
+
 Definition emit_bf16_gemm_source (cfg : trn_kernel_config) : string :=
-  if trn_gemm_2x2_fast_pathb cfg
+  let sbuf_addr := trn_sbuf_addr_suffix_z (tkc_sbuf_ssa_unpin cfg) in
+  if tkc_lhs_transposed cfg
+  then emit_transpose_matmul_source cfg
+  else if trn_gemm_2x2_fast_pathb cfg
   then emit_bf16_gemm_2x2_blocked_source cfg
   else
   let sym := tkc_symbol cfg in
@@ -472,13 +678,13 @@ Definition emit_bf16_gemm_source (cfg : trn_kernel_config) : string :=
     "    tile_m = 128";
     "    tile_k = 128";
     "    tile_n = 512";
-    "    a_raw_0 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 0))";
-    "    a_t_0 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 512))";
-    "    b_0 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 1024))";
-    "    a_raw_1 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 2048))";
-    "    a_t_1 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 2560))";
-    "    b_1 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 3072))";
-    "    c_sbuf = nl.ndarray((128, 512), dtype=" ++ out_dt ++ ", buffer=nl.sbuf, address=(0, 8192))";
+    "    a_raw_0 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 0%Z ++ ")";
+    "    a_t_0 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 512%Z ++ ")";
+    "    b_0 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 1024%Z ++ ")";
+    "    a_raw_1 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 2048%Z ++ ")";
+    "    a_t_1 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 2560%Z ++ ")";
+    "    b_1 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 3072%Z ++ ")";
+    "    c_sbuf = nl.ndarray((128, 512), dtype=" ++ out_dt ++ ", buffer=nl.sbuf" ++ sbuf_addr 8192%Z ++ ")";
     "    a_raw_stages = [a_raw_0, a_raw_1]";
     "    a_t_stages = [a_t_0, a_t_1]";
     "    b_stages = [b_0, b_1]";
@@ -532,6 +738,7 @@ Definition emit_bf16_gemm_source (cfg : trn_kernel_config) : string :=
   ]).
 
 Definition emit_rmsnorm_source (cfg : trn_kernel_config) : string :=
+  let sbuf_addr := trn_sbuf_addr_suffix_z (tkc_sbuf_ssa_unpin cfg) in
   let sym := tkc_symbol cfg in
   let ms := trn_nat_s (tkc_m cfg) in
   let ns := trn_nat_s (tkc_n cfg) in
@@ -540,7 +747,7 @@ Definition emit_rmsnorm_source (cfg : trn_kernel_config) : string :=
   let out_dt := trn_out_dtype_str cfg in
   let bf16_alloc :=
     if tkc_bf16_out cfg then
-      [ "    y_bf16 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 12288))" ]
+      [ "    y_bf16 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 12288%Z ++ ")" ]
     else [] in
   let store_lines :=
     if tkc_bf16_out cfg then
@@ -558,15 +765,15 @@ Definition emit_rmsnorm_source (cfg : trn_kernel_config) : string :=
     "    inv_n = 1.0 / float(n_total)";
     "    tile_m = 128";
     "    tile_n = 512";
-    "    x_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf, address=(0, 0))";
-    "    sq_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf, address=(0, 2048))";
-    "    part_sum = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 4096))";
-    "    tot_sum = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 4160))";
-    "    rms_sbuf = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 4224))";
-    "    inv_rms = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 4288))";
-    "    g_sbuf = nl.ndarray((1, 512), dtype=nl.float32, buffer=nl.sbuf, address=(0, 6144))";
-    "    y_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf, address=(0, 8192))";
-    "    g_bcast = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf, address=(0, 10240))"
+    "    x_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 0%Z ++ ")";
+    "    sq_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 2048%Z ++ ")";
+    "    part_sum = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 4096%Z ++ ")";
+    "    tot_sum = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 4160%Z ++ ")";
+    "    rms_sbuf = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 4224%Z ++ ")";
+    "    inv_rms = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 4288%Z ++ ")";
+    "    g_sbuf = nl.ndarray((1, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 6144%Z ++ ")";
+    "    y_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 8192%Z ++ ")";
+    "    g_bcast = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 10240%Z ++ ")"
   ] ++ bf16_alloc ++ [
     "    m_tiles = (m_total + tile_m - 1) // tile_m";
     "    n_tiles = (n_total + tile_n - 1) // tile_n";
@@ -602,13 +809,14 @@ Definition emit_rmsnorm_source (cfg : trn_kernel_config) : string :=
   ]).
 
 Definition emit_online_softmax_source (cfg : trn_kernel_config) : string :=
+  let sbuf_addr := trn_sbuf_addr_suffix_z (tkc_sbuf_ssa_unpin cfg) in
   let sym := tkc_symbol cfg in
   let ms := trn_nat_s (tkc_m cfg) in
   let ns := trn_nat_s (tkc_n cfg) in
   let out_dt := trn_out_dtype_str cfg in
   let bf16_alloc :=
     if tkc_bf16_out cfg then
-      [ "    out_bf16 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 6144))" ]
+      [ "    out_bf16 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 6144%Z ++ ")" ]
     else [] in
   let store_lines :=
     if tkc_bf16_out cfg then
@@ -624,17 +832,17 @@ Definition emit_online_softmax_source (cfg : trn_kernel_config) : string :=
     "    out_hbm = nl.ndarray((m_total, n_total), dtype=" ++ out_dt ++ ", buffer=nl.shared_hbm)";
     "    tile_m = 128";
     "    tile_n = 128";
-    "    x_sbuf = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf, address=(0, 0))";
-    "    exp_sbuf = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf, address=(0, 2048))";
-    "    m_cur_buf = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 4096))";
-    "    m_run = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 4160))";
-    "    m_new = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 4224))";
-    "    m_diff = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 4288))";
-    "    alpha = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 4352))";
-    "    l_tile = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 4416))";
-    "    l_run = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 4480))";
-    "    inv_l = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 4544))";
-    "    neg_m = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 4608))"
+    "    x_sbuf = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 0%Z ++ ")";
+    "    exp_sbuf = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 2048%Z ++ ")";
+    "    m_cur_buf = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 4096%Z ++ ")";
+    "    m_run = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 4160%Z ++ ")";
+    "    m_new = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 4224%Z ++ ")";
+    "    m_diff = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 4288%Z ++ ")";
+    "    alpha = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 4352%Z ++ ")";
+    "    l_tile = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 4416%Z ++ ")";
+    "    l_run = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 4480%Z ++ ")";
+    "    inv_l = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 4544%Z ++ ")";
+    "    neg_m = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 4608%Z ++ ")"
   ] ++ bf16_alloc ++ [
     "    m_tiles = (m_total + tile_m - 1) // tile_m";
     "    n_tiles = (n_total + tile_n - 1) // tile_n";
@@ -672,6 +880,7 @@ Definition emit_online_softmax_source (cfg : trn_kernel_config) : string :=
   ]).
 
 Definition emit_fused_online_sdpa_512_source (cfg : trn_kernel_config) : string :=
+  let sbuf_addr := trn_sbuf_addr_suffix_z (tkc_sbuf_ssa_unpin cfg) in
   let sym := tkc_symbol cfg in
   let ms := trn_nat_s (tkc_m cfg) in
   let ns := trn_nat_s (tkc_n cfg) in
@@ -681,7 +890,7 @@ Definition emit_fused_online_sdpa_512_source (cfg : trn_kernel_config) : string 
   let out_dt := trn_out_dtype_str cfg in
   let bf16_alloc :=
     if tkc_bf16_out cfg then
-      [ "    o_bf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 16384))" ]
+      [ "    o_bf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 16384%Z ++ ")" ]
     else [] in
   let store_lines :=
     if tkc_bf16_out cfg then
@@ -700,26 +909,26 @@ Definition emit_fused_online_sdpa_512_source (cfg : trn_kernel_config) : string 
     "    tile_m = 128";
     "    tile_n = 512";
     "    sub_n = 128";
-    "    q_sbuf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 0))";
-    "    q_t_sbuf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 512))";
-    "    k_sub = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 1024))";
-    "    k_t_sbuf = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 2048))";
-    "    v_sub = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 4096))";
-    "    s_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf, address=(0, 6144))";
-    "    p_bf = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 8192))";
-    "    p_t_sub = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 10240))";
-    "    pv_sbuf = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf, address=(0, 12288))";
-    "    o_acc = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf, address=(0, 14336))"
+    "    q_sbuf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 0%Z ++ ")";
+    "    q_t_sbuf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 512%Z ++ ")";
+    "    k_sub = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 1024%Z ++ ")";
+    "    k_t_sbuf = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 2048%Z ++ ")";
+    "    v_sub = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 4096%Z ++ ")";
+    "    s_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 6144%Z ++ ")";
+    "    p_bf = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 8192%Z ++ ")";
+    "    p_t_sub = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 10240%Z ++ ")";
+    "    pv_sbuf = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 12288%Z ++ ")";
+    "    o_acc = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 14336%Z ++ ")"
   ] ++ bf16_alloc ++ [
-    "    m_run = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 18432))";
-    "    m_cur = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 18496))";
-    "    m_new = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 18560))";
-    "    m_diff = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 18624))";
-    "    alpha = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 18688))";
-    "    l_tile = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 18752))";
-    "    l_run = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 18816))";
-    "    inv_l = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 18880))";
-    "    neg_m = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 18944))";
+    "    m_run = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 18432%Z ++ ")";
+    "    m_cur = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 18496%Z ++ ")";
+    "    m_new = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 18560%Z ++ ")";
+    "    m_diff = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 18624%Z ++ ")";
+    "    alpha = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 18688%Z ++ ")";
+    "    l_tile = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 18752%Z ++ ")";
+    "    l_run = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 18816%Z ++ ")";
+    "    inv_l = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 18880%Z ++ ")";
+    "    neg_m = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 18944%Z ++ ")";
     "    s_psum = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 0))";
     "    pv_psum = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.psum, address=(0, 2048))";
     "    t_psum = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.psum, address=(0, 4096))";
@@ -778,6 +987,7 @@ Definition emit_fused_online_sdpa_512_source (cfg : trn_kernel_config) : string 
   ]).
 
 Definition emit_fused_online_sdpa_source (cfg : trn_kernel_config) : string :=
+  let sbuf_addr := trn_sbuf_addr_suffix_z (tkc_sbuf_ssa_unpin cfg) in
   if trn_sdpa_512_fast_pathb cfg
   then emit_fused_online_sdpa_512_source cfg
   else
@@ -790,7 +1000,7 @@ Definition emit_fused_online_sdpa_source (cfg : trn_kernel_config) : string :=
   let out_dt := trn_out_dtype_str cfg in
   let bf16_alloc :=
     if tkc_bf16_out cfg then
-      [ "    o_bf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 14336))" ]
+      [ "    o_bf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 14336%Z ++ ")" ]
     else [] in
   let store_lines :=
     if tkc_bf16_out cfg then
@@ -808,25 +1018,25 @@ Definition emit_fused_online_sdpa_source (cfg : trn_kernel_config) : string :=
     "    scale = float(" ++ sn ++ ") / float(" ++ sd ++ ")";
     "    tile_m = 128";
     "    tile_n = 128";
-    "    q_sbuf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 0))";
-    "    q_t_sbuf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 512))";
-    "    k_sbuf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 1024))";
-    "    k_t_sbuf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 1536))";
-    "    v_sbuf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 2048))";
-    "    s_sbuf = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf, address=(0, 4096))";
-    "    p_sbuf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 6144))";
-    "    p_t_sbuf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 7168))";
-    "    pv_sbuf = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf, address=(0, 8192))";
-    "    o_acc = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf, address=(0, 10240))";
-    "    m_run = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 12288))";
-    "    m_cur = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 12352))";
-    "    m_new = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 12416))";
-    "    m_diff = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 12480))";
-    "    alpha = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 12544))";
-    "    l_tile = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 12608))";
-    "    l_run = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 12672))";
-    "    inv_l = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 12736))";
-    "    neg_m = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 12800))"
+    "    q_sbuf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 0%Z ++ ")";
+    "    q_t_sbuf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 512%Z ++ ")";
+    "    k_sbuf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 1024%Z ++ ")";
+    "    k_t_sbuf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 1536%Z ++ ")";
+    "    v_sbuf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 2048%Z ++ ")";
+    "    s_sbuf = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 4096%Z ++ ")";
+    "    p_sbuf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 6144%Z ++ ")";
+    "    p_t_sbuf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 7168%Z ++ ")";
+    "    pv_sbuf = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 8192%Z ++ ")";
+    "    o_acc = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 10240%Z ++ ")";
+    "    m_run = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 12288%Z ++ ")";
+    "    m_cur = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 12352%Z ++ ")";
+    "    m_new = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 12416%Z ++ ")";
+    "    m_diff = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 12480%Z ++ ")";
+    "    alpha = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 12544%Z ++ ")";
+    "    l_tile = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 12608%Z ++ ")";
+    "    l_run = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 12672%Z ++ ")";
+    "    inv_l = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 12736%Z ++ ")";
+    "    neg_m = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 12800%Z ++ ")"
   ] ++ bf16_alloc ++ [
     "    s_psum = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.psum, address=(0, 0))";
     "    pv_psum = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.psum, address=(0, 2048))";
@@ -890,6 +1100,7 @@ Definition trn2_header (kind_tag : string) : list string :=
     "" ].
 
 Definition emit_lnc2_bf16_gemm_source (cfg : trn_kernel_config) : string :=
+  let sbuf_addr := trn_sbuf_addr_suffix_z (tkc_sbuf_ssa_unpin cfg) in
   let sym := tkc_symbol cfg in
   let ms := trn_nat_s (tkc_m cfg) in
   let ns := trn_nat_s (tkc_n cfg) in
@@ -909,13 +1120,13 @@ Definition emit_lnc2_bf16_gemm_source (cfg : trn_kernel_config) : string :=
     "    tile_m = 128";
     "    tile_k = 128";
     "    tile_n = 512";
-    "    a_raw_0 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 0))";
-    "    a_t_0 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 512))";
-    "    b_0 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 1024))";
-    "    a_raw_1 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 2048))";
-    "    a_t_1 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 2560))";
-    "    b_1 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 3072))";
-    "    c_sbuf = nl.ndarray((128, 512), dtype=" ++ out_dt ++ ", buffer=nl.sbuf, address=(0, 8192))";
+    "    a_raw_0 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 0%Z ++ ")";
+    "    a_t_0 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 512%Z ++ ")";
+    "    b_0 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 1024%Z ++ ")";
+    "    a_raw_1 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 2048%Z ++ ")";
+    "    a_t_1 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 2560%Z ++ ")";
+    "    b_1 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 3072%Z ++ ")";
+    "    c_sbuf = nl.ndarray((128, 512), dtype=" ++ out_dt ++ ", buffer=nl.sbuf" ++ sbuf_addr 8192%Z ++ ")";
     "    a_raw_stages = [a_raw_0, a_raw_1]";
     "    a_t_stages = [a_t_0, a_t_1]";
     "    b_stages = [b_0, b_1]";
@@ -970,6 +1181,7 @@ Definition emit_lnc2_bf16_gemm_source (cfg : trn_kernel_config) : string :=
   ]).
 
 Definition emit_fp8_double_row_gemm_source (cfg : trn_kernel_config) : string :=
+  let sbuf_addr := trn_sbuf_addr_suffix_z (tkc_sbuf_ssa_unpin cfg) in
   let sym := tkc_symbol cfg in
   let ms := trn_nat_s (tkc_m cfg) in
   let ns := trn_nat_s (tkc_n cfg) in
@@ -985,11 +1197,11 @@ Definition emit_fp8_double_row_gemm_source (cfg : trn_kernel_config) : string :=
     "    tile_m = 128";
     "    tile_k = 256";
     "    tile_n = 512";
-    "    a_raw_lo = nl.ndarray((128, 128), dtype=nl.float8_e4m3fn, buffer=nl.sbuf, address=(0, 0))";
-    "    a_raw_hi = nl.ndarray((128, 128), dtype=nl.float8_e4m3fn, buffer=nl.sbuf, address=(0, 256))";
-    "    a_t = nl.ndarray((128, 2, 128), dtype=nl.float8_e4m3fn, buffer=nl.sbuf, address=(0, 512))";
-    "    b_tile = nl.ndarray((128, 2, 512), dtype=nl.float8_e4m3fn, buffer=nl.sbuf, address=(0, 1024))";
-    "    c_sbuf = nl.ndarray((128, 512), dtype=" ++ out_dt ++ ", buffer=nl.sbuf, address=(0, 4096))";
+    "    a_raw_lo = nl.ndarray((128, 128), dtype=nl.float8_e4m3fn, buffer=nl.sbuf" ++ sbuf_addr 0%Z ++ ")";
+    "    a_raw_hi = nl.ndarray((128, 128), dtype=nl.float8_e4m3fn, buffer=nl.sbuf" ++ sbuf_addr 256%Z ++ ")";
+    "    a_t = nl.ndarray((128, 2, 128), dtype=nl.float8_e4m3fn, buffer=nl.sbuf" ++ sbuf_addr 512%Z ++ ")";
+    "    b_tile = nl.ndarray((128, 2, 512), dtype=nl.float8_e4m3fn, buffer=nl.sbuf" ++ sbuf_addr 1024%Z ++ ")";
+    "    c_sbuf = nl.ndarray((128, 512), dtype=" ++ out_dt ++ ", buffer=nl.sbuf" ++ sbuf_addr 4096%Z ++ ")";
     "    psum_0 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 0))";
     "    psum_1 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 2048))";
     "    psum_2 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 4096))";
@@ -1031,6 +1243,7 @@ Definition emit_fp8_double_row_gemm_source (cfg : trn_kernel_config) : string :=
   ]).
 
 Definition emit_add_rmsnorm_bf16_gemm_source (cfg : trn_kernel_config) : string :=
+  let sbuf_addr := trn_sbuf_addr_suffix_z (tkc_sbuf_ssa_unpin cfg) in
   let sym := tkc_symbol cfg in
   let ms := trn_nat_s (tkc_m cfg) in
   let ns := trn_nat_s (tkc_n cfg) in
@@ -1050,22 +1263,22 @@ Definition emit_add_rmsnorm_bf16_gemm_source (cfg : trn_kernel_config) : string 
     "    tile_m = 128";
     "    tile_k = 128";
     "    tile_n = 512";
-    "    a_sbuf = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf, address=(0, 0))";
-    "    b_sbuf = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf, address=(0, 512))";
-    "    h_fp32 = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf, address=(0, 1024))";
-    "    sq_fp32 = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf, address=(0, 1536))";
-    "    x_norm_bf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 2048))";
-    "    x_t_bf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 2560))";
-    "    g_sbuf = nl.ndarray((1, 128), dtype=nl.float32, buffer=nl.sbuf, address=(0, 3072))";
-    "    g_bcast = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf, address=(0, 3584))";
-    "    w_stage_0 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 4096))";
-    "    w_stage_1 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 5120))";
+    "    a_sbuf = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 0%Z ++ ")";
+    "    b_sbuf = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 512%Z ++ ")";
+    "    h_fp32 = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 1024%Z ++ ")";
+    "    sq_fp32 = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 1536%Z ++ ")";
+    "    x_norm_bf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 2048%Z ++ ")";
+    "    x_t_bf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 2560%Z ++ ")";
+    "    g_sbuf = nl.ndarray((1, 128), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 3072%Z ++ ")";
+    "    g_bcast = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 3584%Z ++ ")";
+    "    w_stage_0 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 4096%Z ++ ")";
+    "    w_stage_1 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 5120%Z ++ ")";
     "    w_stages = [w_stage_0, w_stage_1]";
-    "    c_sbuf = nl.ndarray((128, 512), dtype=" ++ out_dt ++ ", buffer=nl.sbuf, address=(0, 6144))";
-    "    part_sum = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 8192))";
-    "    tot_sum = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 8256))";
-    "    rms_sbuf = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 8320))";
-    "    inv_rms = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 8384))";
+    "    c_sbuf = nl.ndarray((128, 512), dtype=" ++ out_dt ++ ", buffer=nl.sbuf" ++ sbuf_addr 6144%Z ++ ")";
+    "    part_sum = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 8192%Z ++ ")";
+    "    tot_sum = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 8256%Z ++ ")";
+    "    rms_sbuf = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 8320%Z ++ ")";
+    "    inv_rms = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 8384%Z ++ ")";
     "    psum_0 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 0))";
     "    psum_1 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 2048))";
     "    psum_2 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 4096))";
@@ -1148,6 +1361,7 @@ Definition emit_add_rmsnorm_bf16_gemm_source (cfg : trn_kernel_config) : string 
   ]).
 
 Definition emit_bmm_online_softmax_source (cfg : trn_kernel_config) : string :=
+  let sbuf_addr := trn_sbuf_addr_suffix_z (tkc_sbuf_ssa_unpin cfg) in
   let sym := tkc_symbol cfg in
   let bs := trn_nat_s (tkc_batch cfg) in
   let ms := trn_nat_s (tkc_m cfg) in
@@ -1158,7 +1372,7 @@ Definition emit_bmm_online_softmax_source (cfg : trn_kernel_config) : string :=
   let out_dt := trn_out_dtype_str cfg in
   let bf16_alloc :=
     if tkc_bf16_out cfg then
-      [ "    out_bf = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 8192))" ]
+      [ "    out_bf = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 8192%Z ++ ")" ]
     else [] in
   let store_single :=
     if tkc_bf16_out cfg then
@@ -1184,21 +1398,21 @@ Definition emit_bmm_online_softmax_source (cfg : trn_kernel_config) : string :=
     "    tile_m = 128";
     "    tile_k = 128";
     "    tile_n = 512";
-    "    q_raw = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 0))";
-    "    q_t = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 512))";
-    "    k_tile = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf, address=(0, 1024))";
-    "    s_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf, address=(0, 4096))";
-    "    exp_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf, address=(0, 6144))"
+    "    q_raw = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 0%Z ++ ")";
+    "    q_t = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 512%Z ++ ")";
+    "    k_tile = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 1024%Z ++ ")";
+    "    s_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 4096%Z ++ ")";
+    "    exp_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 6144%Z ++ ")"
   ] ++ bf16_alloc ++ [
-    "    m_run = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 10240))";
-    "    m_cur_buf = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 10304))";
-    "    m_new = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 10368))";
-    "    m_diff = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 10432))";
-    "    alpha = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 10496))";
-    "    l_tile = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 10560))";
-    "    l_run = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 10624))";
-    "    inv_l = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 10688))";
-    "    neg_m = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf, address=(0, 10752))";
+    "    m_run = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 10240%Z ++ ")";
+    "    m_cur_buf = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 10304%Z ++ ")";
+    "    m_new = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 10368%Z ++ ")";
+    "    m_diff = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 10432%Z ++ ")";
+    "    alpha = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 10496%Z ++ ")";
+    "    l_tile = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 10560%Z ++ ")";
+    "    l_run = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 10624%Z ++ ")";
+    "    inv_l = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 10688%Z ++ ")";
+    "    neg_m = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 10752%Z ++ ")";
     "    s_psum = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 0))";
     "    t_psum = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.psum, address=(0, 2048))";
     "    m_tiles = (m_total + tile_m - 1) // tile_m";
@@ -1289,6 +1503,953 @@ Definition emit_bmm_online_softmax_source (cfg : trn_kernel_config) : string :=
     "    return out_hbm"
   ]).
 
+Definition emit_bmm_source (cfg : trn_kernel_config) : string :=
+  let sbuf_addr := trn_sbuf_addr_suffix_z (tkc_sbuf_ssa_unpin cfg) in
+  let sym := tkc_symbol cfg in
+  let bs := trn_nat_s (tkc_batch cfg) in
+  let ms := trn_nat_s (tkc_m cfg) in
+  let ns := trn_nat_s (tkc_n cfg) in
+  let ks := trn_nat_s (tkc_k cfg) in
+  let out_dt := trn_out_dtype_str cfg in
+  trn_lines (trn_header "trn.bmm" ++ [
+    "@nki.jit";
+    "def " ++ sym ++ "(a_hbm, b_hbm):";
+    "    batch_size = " ++ bs;
+    "    m_total = " ++ ms;
+    "    n_total = " ++ ns;
+    "    k_total = " ++ ks;
+    "    c_hbm = nl.ndarray((batch_size, m_total, n_total), dtype=" ++ out_dt ++ ", buffer=nl.shared_hbm)";
+    "    tile_m = 128";
+    "    tile_k = 128";
+    "    tile_n = 512";
+    "    a_raw_0 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 0%Z ++ ")";
+    "    a_t_0 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 512%Z ++ ")";
+    "    b_0 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 1024%Z ++ ")";
+    "    a_raw_1 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 2048%Z ++ ")";
+    "    a_t_1 = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 2560%Z ++ ")";
+    "    b_1 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 3072%Z ++ ")";
+    "    c_sbuf = nl.ndarray((128, 512), dtype=" ++ out_dt ++ ", buffer=nl.sbuf" ++ sbuf_addr 8192%Z ++ ")";
+    "    a_raw_stages = [a_raw_0, a_raw_1]";
+    "    a_t_stages = [a_t_0, a_t_1]";
+    "    b_stages = [b_0, b_1]";
+    "    psum_0 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 0))";
+    "    psum_1 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 2048))";
+    "    psum_2 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 4096))";
+    "    psum_3 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 6144))";
+    "    psum_4 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 8192))";
+    "    psum_5 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 10240))";
+    "    psum_6 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 12288))";
+    "    t_psum = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.psum, address=(0, 14336))";
+    "    psum_banks = [psum_0, psum_1, psum_2, psum_3, psum_4, psum_5, psum_6]";
+    "    m_tiles = (m_total + tile_m - 1) // tile_m";
+    "    n_tiles = (n_total + tile_n - 1) // tile_n";
+    "    k_tiles = (k_total + tile_k - 1) // tile_k";
+    "    tile_idx = 0";
+    "    for bi in nl.affine_range(batch_size):";
+    "        for mi in nl.affine_range(m_tiles):";
+    "            m0 = mi * tile_m";
+    "            m_cur = min(tile_m, m_total - m0)";
+    "            for ni in nl.affine_range(n_tiles):";
+    "                n0 = ni * tile_n";
+    "                n_cur = min(tile_n, n_total - n0)";
+    "                c_psum = psum_banks[tile_idx % 7]";
+    "                tile_idx = tile_idx + 1";
+    "                for ki in nl.affine_range(k_tiles):";
+    "                    k0 = ki * tile_k";
+    "                    k_cur = min(tile_k, k_total - k0)";
+    "                    stage = ki % 2";
+    "                    a_raw = a_raw_stages[stage]";
+    "                    a_t = a_t_stages[stage]";
+    "                    b_tile = b_stages[stage]";
+    "                    if m_cur < tile_m or k_cur < tile_k:";
+    "                        nisa.memset(a_raw, value=0.0)";
+    "                        nisa.dma_copy(a_raw[0:m_cur, 0:k_cur], a_hbm[bi, m0:m0 + m_cur, k0:k0 + k_cur])";
+    "                    else:";
+    "                        nisa.dma_copy(a_raw, a_hbm[bi, m0:m0 + tile_m, k0:k0 + tile_k])";
+    "                    if k_cur < tile_k or n_cur < tile_n:";
+    "                        nisa.memset(b_tile, value=0.0)";
+    "                        nisa.dma_copy(b_tile[0:k_cur, 0:n_cur], b_hbm[bi, k0:k0 + k_cur, n0:n0 + n_cur])";
+    "                    else:";
+    "                        nisa.dma_copy(b_tile, b_hbm[bi, k0:k0 + tile_k, n0:n0 + tile_n])";
+    "                    nisa.nc_transpose(dst=t_psum, data=a_raw, engine=nisa.engine.tensor)  # non-bit-exact";
+    "                    nisa.tensor_copy(dst=a_t, src=t_psum, engine=nisa.engine.vector)";
+    "                    if ki == 0:";
+    "                        nisa.nc_matmul(c_psum, a_t, b_tile, accumulate=False)";
+    "                    else:";
+    "                        nisa.nc_matmul(c_psum, a_t, b_tile, accumulate=True)";
+    "                nisa.tensor_copy(c_sbuf, c_psum, engine=nisa.engine.vector)";
+    "                nisa.dma_copy(c_hbm[bi, m0:m0 + m_cur, n0:n0 + n_cur], c_sbuf[0:m_cur, 0:n_cur])";
+    "    return c_hbm"
+  ]).
+
+Definition emit_rmsnorm_matmul_source (cfg : trn_kernel_config) : string :=
+  let sbuf_addr := trn_sbuf_addr_suffix_z (tkc_sbuf_ssa_unpin cfg) in
+  let sym := tkc_symbol cfg in
+  let ms := trn_nat_s (tkc_m cfg) in
+  let ns := trn_nat_s (tkc_n cfg) in
+  let ks := trn_nat_s (tkc_k cfg) in
+  let en := trn_z_s (tkc_eps_num cfg) in
+  let ed := trn_z_s (tkc_eps_den cfg) in
+  let out_dt := trn_out_dtype_str cfg in
+  trn_lines (trn_header "trn.rmsnorm_matmul" ++ [
+    "@nki.jit";
+    "def " ++ sym ++ "(x_hbm, w_rms_hbm, w_mat_hbm):";
+    "    m_total = " ++ ms;
+    "    n_total = " ++ ns;
+    "    k_total = " ++ ks;
+    "    out_hbm = nl.ndarray((m_total, n_total), dtype=" ++ out_dt ++ ", buffer=nl.shared_hbm)";
+    "    eps_val = float(" ++ en ++ ") / float(" ++ ed ++ ")";
+    "    inv_k = 1.0 / float(k_total)";
+    "    tile_m = 128";
+    "    tile_k = 128";
+    "    tile_n = 512";
+    "    x_sbuf = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 0%Z ++ ")";
+    "    sq_fp32 = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 1024%Z ++ ")";
+    "    x_norm_bf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 2048%Z ++ ")";
+    "    x_t_bf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 2560%Z ++ ")";
+    "    g_sbuf = nl.ndarray((1, 128), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 3072%Z ++ ")";
+    "    g_bcast = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 3584%Z ++ ")";
+    "    w_stage_0 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 4096%Z ++ ")";
+    "    w_stage_1 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 5120%Z ++ ")";
+    "    w_stages = [w_stage_0, w_stage_1]";
+    "    c_sbuf = nl.ndarray((128, 512), dtype=" ++ out_dt ++ ", buffer=nl.sbuf" ++ sbuf_addr 6144%Z ++ ")";
+    "    part_sum = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 8192%Z ++ ")";
+    "    tot_sum = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 8256%Z ++ ")";
+    "    rms_sbuf = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 8320%Z ++ ")";
+    "    inv_rms = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 8384%Z ++ ")";
+    "    psum_0 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 0))";
+    "    psum_1 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 2048))";
+    "    psum_2 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 4096))";
+    "    psum_3 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 6144))";
+    "    psum_4 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 8192))";
+    "    psum_5 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 10240))";
+    "    psum_6 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 12288))";
+    "    t_psum = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.psum, address=(0, 14336))";
+    "    psum_banks = [psum_0, psum_1, psum_2, psum_3, psum_4, psum_5, psum_6]";
+    "    m_tiles = (m_total + tile_m - 1) // tile_m";
+    "    k_tiles = (k_total + tile_k - 1) // tile_k";
+    "    n_tiles = (n_total + tile_n - 1) // tile_n";
+    "    tile_idx = 0";
+    "    for mi in nl.affine_range(m_tiles):";
+    "        m0 = mi * tile_m";
+    "        m_cur = min(tile_m, m_total - m0)";
+    "        nisa.memset(tot_sum, value=0.0)";
+    "        for ki in nl.affine_range(k_tiles):";
+    "            k0 = ki * tile_k";
+    "            k_cur = min(tile_k, k_total - k0)";
+    "            if m_cur < tile_m or k_cur < tile_k:";
+    "                nisa.memset(x_sbuf, value=0.0)";
+    "                nisa.dma_copy(x_sbuf[0:m_cur, 0:k_cur], x_hbm[m0:m0 + m_cur, k0:k0 + k_cur])";
+    "            else:";
+    "                nisa.dma_copy(x_sbuf, x_hbm[m0:m0 + tile_m, k0:k0 + tile_k])";
+    "            nisa.tensor_tensor(sq_fp32, x_sbuf, x_sbuf, op=nl.multiply)";
+    "            nisa.tensor_reduce(part_sum, op=nl.add, data=sq_fp32, axis=1, keepdims=True)";
+    "            nisa.tensor_tensor(tot_sum, tot_sum, part_sum, op=nl.add)";
+    "        nisa.tensor_scalar(rms_sbuf, tot_sum, op0=nl.multiply, operand0=inv_k, op1=nl.add, operand1=eps_val)";
+    "        nisa.activation(inv_rms, op=nl.rsqrt, data=rms_sbuf, engine=nisa.engine.scalar)";
+    "        for ni in nl.affine_range(n_tiles):";
+    "            n0 = ni * tile_n";
+    "            n_cur = min(tile_n, n_total - n0)";
+    "            c_psum = psum_banks[tile_idx % 7]";
+    "            tile_idx = tile_idx + 1";
+    "            for ki in nl.affine_range(k_tiles):";
+    "                k0 = ki * tile_k";
+    "                k_cur = min(tile_k, k_total - k0)";
+    "                stage = ki % 2";
+    "                w_tile = w_stages[stage]";
+    "                if m_cur < tile_m or k_cur < tile_k:";
+    "                    nisa.memset(x_sbuf, value=0.0)";
+    "                    nisa.dma_copy(x_sbuf[0:m_cur, 0:k_cur], x_hbm[m0:m0 + m_cur, k0:k0 + k_cur])";
+    "                else:";
+    "                    nisa.dma_copy(x_sbuf, x_hbm[m0:m0 + tile_m, k0:k0 + tile_k])";
+    "                if k_cur < tile_k:";
+    "                    nisa.memset(g_sbuf, value=0.0)";
+    "                    nisa.dma_copy(g_sbuf[0:1, 0:k_cur], w_rms_hbm[0:1, k0:k0 + k_cur])";
+    "                else:";
+    "                    nisa.dma_copy(g_sbuf, w_rms_hbm[0:1, k0:k0 + tile_k])";
+    "                nisa.nc_stream_shuffle(dst=g_bcast[0:32, 0:128], src=g_sbuf, shuffle_mask=[0] * 32)";
+    "                nisa.nc_stream_shuffle(dst=g_bcast[32:64, 0:128], src=g_sbuf, shuffle_mask=[0] * 32)";
+    "                nisa.nc_stream_shuffle(dst=g_bcast[64:96, 0:128], src=g_sbuf, shuffle_mask=[0] * 32)";
+    "                nisa.nc_stream_shuffle(dst=g_bcast[96:128, 0:128], src=g_sbuf, shuffle_mask=[0] * 32)";
+    "                nisa.tensor_scalar(x_sbuf, x_sbuf, op0=nl.multiply, operand0=inv_rms)";
+    "                nisa.tensor_tensor(x_sbuf, x_sbuf, g_bcast, op=nl.multiply)";
+    "                nisa.tensor_copy(x_norm_bf, x_sbuf, engine=nisa.engine.vector)";
+    "                nisa.nc_transpose(dst=t_psum, data=x_norm_bf, engine=nisa.engine.tensor)  # non-bit-exact";
+    "                nisa.tensor_copy(dst=x_t_bf, src=t_psum, engine=nisa.engine.vector)";
+    "                if k_cur < tile_k or n_cur < tile_n:";
+    "                    nisa.memset(w_tile, value=0.0)";
+    "                    nisa.dma_copy(w_tile[0:k_cur, 0:n_cur], w_mat_hbm[k0:k0 + k_cur, n0:n0 + n_cur])";
+    "                else:";
+    "                    nisa.dma_copy(w_tile, w_mat_hbm[k0:k0 + tile_k, n0:n0 + tile_n])";
+    "                if ki == 0:";
+    "                    nisa.nc_matmul(c_psum, x_t_bf, w_tile, accumulate=False)";
+    "                else:";
+    "                    nisa.nc_matmul(c_psum, x_t_bf, w_tile, accumulate=True)";
+    "            nisa.tensor_copy(c_sbuf, c_psum, engine=nisa.engine.vector)";
+    "            nisa.dma_copy(out_hbm[m0:m0 + m_cur, n0:n0 + n_cur], c_sbuf[0:m_cur, 0:n_cur])";
+    "    return out_hbm"
+  ]).
+
+Definition emit_matmul_add_rmsnorm_source (cfg : trn_kernel_config) : string :=
+  let sbuf_addr := trn_sbuf_addr_suffix_z (tkc_sbuf_ssa_unpin cfg) in
+  let sym := tkc_symbol cfg in
+  let ms := trn_nat_s (tkc_m cfg) in
+  let ns := trn_nat_s (tkc_n cfg) in
+  let ks := trn_nat_s (tkc_k cfg) in
+  let en := trn_z_s (tkc_eps_num cfg) in
+  let ed := trn_z_s (tkc_eps_den cfg) in
+  let out_dt := trn_out_dtype_str cfg in
+  let bf16_alloc :=
+    if tkc_bf16_out cfg then
+      [ "    y_bf16 = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 18432%Z ++ ")" ]
+    else [] in
+  let store_lines :=
+    if tkc_bf16_out cfg then
+      [ "            nisa.tensor_copy(y_bf16[0:m_cur, 0:n_cur], y_sbuf[0:m_cur, 0:n_cur], engine=nisa.engine.vector)";
+        "            nisa.dma_copy(out_hbm[m0:m0 + m_cur, n0:n0 + n_cur], y_bf16[0:m_cur, 0:n_cur])" ]
+    else
+      [ "            nisa.dma_copy(out_hbm[m0:m0 + m_cur, n0:n0 + n_cur], y_sbuf[0:m_cur, 0:n_cur])" ] in
+  trn_lines (trn_header "trn.matmul_add_rmsnorm (Pass 2 fused epilogue)" ++ [
+    "@nki.jit";
+    "def " ++ sym ++ "(a_hbm, b_hbm, c_hbm, w_rms_hbm):";
+    "    m_total = " ++ ms;
+    "    n_total = " ++ ns;
+    "    k_total = " ++ ks;
+    "    out_hbm = nl.ndarray((m_total, n_total), dtype=" ++ out_dt ++ ", buffer=nl.shared_hbm)";
+    "    eps_val = float(" ++ en ++ ") / float(" ++ ed ++ ")";
+    "    inv_n = 1.0 / float(n_total)";
+    "    tile_m = 128";
+    "    tile_k = 128";
+    "    tile_n = 512";
+    "    a_raw = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 0%Z ++ ")";
+    "    a_t = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 512%Z ++ ")";
+    "    b_tile = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 1024%Z ++ ")";
+    "    ab_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 4096%Z ++ ")";
+    "    c_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 6144%Z ++ ")";
+    "    h_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 8192%Z ++ ")";
+    "    sq_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 10240%Z ++ ")";
+    "    g_sbuf = nl.ndarray((1, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 12288%Z ++ ")";
+    "    g_bcast = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 14336%Z ++ ")";
+    "    y_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 16384%Z ++ ")"
+  ] ++ bf16_alloc ++ [
+    "    part_sum = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 20480%Z ++ ")";
+    "    tot_sum = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 20544%Z ++ ")";
+    "    rms_sbuf = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 20608%Z ++ ")";
+    "    inv_rms = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 20672%Z ++ ")";
+    "    c_psum = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 0))";
+    "    t_psum = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.psum, address=(0, 2048))";
+    "    m_tiles = (m_total + tile_m - 1) // tile_m";
+    "    k_tiles = (k_total + tile_k - 1) // tile_k";
+    "    n_tiles = (n_total + tile_n - 1) // tile_n";
+    "    for mi in nl.affine_range(m_tiles):";
+    "        m0 = mi * tile_m";
+    "        m_cur = min(tile_m, m_total - m0)";
+    "        nisa.memset(tot_sum, value=0.0)";
+    "        for ni in nl.affine_range(n_tiles):";
+    "            n0 = ni * tile_n";
+    "            n_cur = min(tile_n, n_total - n0)";
+    "            for ki in nl.affine_range(k_tiles):";
+    "                k0 = ki * tile_k";
+    "                k_cur = min(tile_k, k_total - k0)";
+    "                if m_cur < tile_m or k_cur < tile_k:";
+    "                    nisa.memset(a_raw, value=0.0)";
+    "                    nisa.dma_copy(a_raw[0:m_cur, 0:k_cur], a_hbm[m0:m0 + m_cur, k0:k0 + k_cur])";
+    "                else:";
+    "                    nisa.dma_copy(a_raw, a_hbm[m0:m0 + tile_m, k0:k0 + tile_k])";
+    "                if k_cur < tile_k or n_cur < tile_n:";
+    "                    nisa.memset(b_tile, value=0.0)";
+    "                    nisa.dma_copy(b_tile[0:k_cur, 0:n_cur], b_hbm[k0:k0 + k_cur, n0:n0 + n_cur])";
+    "                else:";
+    "                    nisa.dma_copy(b_tile, b_hbm[k0:k0 + tile_k, n0:n0 + tile_n])";
+    "                nisa.nc_transpose(dst=t_psum, data=a_raw, engine=nisa.engine.tensor)  # non-bit-exact";
+    "                nisa.tensor_copy(dst=a_t, src=t_psum, engine=nisa.engine.vector)";
+    "                if ki == 0:";
+    "                    nisa.nc_matmul(c_psum, a_t, b_tile, accumulate=False)";
+    "                else:";
+    "                    nisa.nc_matmul(c_psum, a_t, b_tile, accumulate=True)";
+    "            nisa.tensor_copy(ab_sbuf, c_psum, engine=nisa.engine.vector)";
+    "            nisa.memset(c_sbuf, value=0.0)";
+    "            nisa.dma_copy(c_sbuf[0:m_cur, 0:n_cur], c_hbm[m0:m0 + m_cur, n0:n0 + n_cur])";
+    "            nisa.memset(h_sbuf, value=0.0)";
+    "            nisa.tensor_tensor(h_sbuf[0:m_cur, 0:n_cur], ab_sbuf[0:m_cur, 0:n_cur], c_sbuf[0:m_cur, 0:n_cur], op=nl.add)";
+    "            nisa.activation_reduce(sq_sbuf, op=nl.square, data=h_sbuf, reduce_op=nl.add, reduce_res=part_sum)";
+    "            nisa.tensor_tensor(tot_sum, tot_sum, part_sum, op=nl.add)";
+    "        nisa.tensor_scalar(rms_sbuf, tot_sum, op0=nl.multiply, operand0=inv_n, op1=nl.add, operand1=eps_val)";
+    "        nisa.activation(inv_rms, op=nl.rsqrt, data=rms_sbuf, engine=nisa.engine.scalar)";
+    "        for ni in nl.affine_range(n_tiles):";
+    "            n0 = ni * tile_n";
+    "            n_cur = min(tile_n, n_total - n0)";
+    "            if n_tiles > 1:";
+    "                for ki in nl.affine_range(k_tiles):";
+    "                    k0 = ki * tile_k";
+    "                    k_cur = min(tile_k, k_total - k0)";
+    "                    if m_cur < tile_m or k_cur < tile_k:";
+    "                        nisa.memset(a_raw, value=0.0)";
+    "                        nisa.dma_copy(a_raw[0:m_cur, 0:k_cur], a_hbm[m0:m0 + m_cur, k0:k0 + k_cur])";
+    "                    else:";
+    "                        nisa.dma_copy(a_raw, a_hbm[m0:m0 + tile_m, k0:k0 + tile_k])";
+    "                    if k_cur < tile_k or n_cur < tile_n:";
+    "                        nisa.memset(b_tile, value=0.0)";
+    "                        nisa.dma_copy(b_tile[0:k_cur, 0:n_cur], b_hbm[k0:k0 + k_cur, n0:n0 + n_cur])";
+    "                    else:";
+    "                        nisa.dma_copy(b_tile, b_hbm[k0:k0 + tile_k, n0:n0 + tile_n])";
+    "                    nisa.nc_transpose(dst=t_psum, data=a_raw, engine=nisa.engine.tensor)  # non-bit-exact";
+    "                    nisa.tensor_copy(dst=a_t, src=t_psum, engine=nisa.engine.vector)";
+    "                    if ki == 0:";
+    "                        nisa.nc_matmul(c_psum, a_t, b_tile, accumulate=False)";
+    "                    else:";
+    "                        nisa.nc_matmul(c_psum, a_t, b_tile, accumulate=True)";
+    "                nisa.tensor_copy(ab_sbuf, c_psum, engine=nisa.engine.vector)";
+    "                nisa.memset(c_sbuf, value=0.0)";
+    "                nisa.dma_copy(c_sbuf[0:m_cur, 0:n_cur], c_hbm[m0:m0 + m_cur, n0:n0 + n_cur])";
+    "                nisa.memset(h_sbuf, value=0.0)";
+    "                nisa.tensor_tensor(h_sbuf[0:m_cur, 0:n_cur], ab_sbuf[0:m_cur, 0:n_cur], c_sbuf[0:m_cur, 0:n_cur], op=nl.add)";
+    "            nisa.memset(g_sbuf, value=0.0)";
+    "            nisa.dma_copy(g_sbuf[0:1, 0:n_cur], w_rms_hbm[0:1, n0:n0 + n_cur])";
+    "            nisa.nc_stream_shuffle(dst=g_bcast[0:32, 0:512], src=g_sbuf, shuffle_mask=[0] * 32)";
+    "            nisa.nc_stream_shuffle(dst=g_bcast[32:64, 0:512], src=g_sbuf, shuffle_mask=[0] * 32)";
+    "            nisa.nc_stream_shuffle(dst=g_bcast[64:96, 0:512], src=g_sbuf, shuffle_mask=[0] * 32)";
+    "            nisa.nc_stream_shuffle(dst=g_bcast[96:128, 0:512], src=g_sbuf, shuffle_mask=[0] * 32)";
+    "            nisa.tensor_scalar(y_sbuf, h_sbuf, op0=nl.multiply, operand0=inv_rms)";
+    "            nisa.tensor_tensor(y_sbuf[0:m_cur, 0:n_cur], y_sbuf[0:m_cur, 0:n_cur], g_bcast[0:m_cur, 0:n_cur], op=nl.multiply)"
+  ] ++ store_lines ++ [
+    "    return out_hbm"
+  ]).
+
+Definition emit_swiglu_source (cfg : trn_kernel_config) : string :=
+  let sbuf_addr := trn_sbuf_addr_suffix_z (tkc_sbuf_ssa_unpin cfg) in
+  let sym := tkc_symbol cfg in
+  let ms := trn_nat_s (tkc_m cfg) in
+  let ns := trn_nat_s (tkc_n cfg) in
+  let ks := trn_nat_s (tkc_k cfg) in
+  let out_dt := trn_out_dtype_str cfg in
+  trn_lines (trn_header "trn.swiglu (Pass 3 dual-projection SwiGLU)" ++ [
+    "@nki.jit";
+    "def " ++ sym ++ "(x_hbm, w_gate_hbm, w_up_hbm):";
+    "    m_total = " ++ ms;
+    "    n_total = " ++ ns;
+    "    k_total = " ++ ks;
+    "    out_hbm = nl.ndarray((m_total, n_total), dtype=" ++ out_dt ++ ", buffer=nl.shared_hbm)";
+    "    tile_m = 128";
+    "    tile_k = 128";
+    "    tile_n = 512";
+    "    x_raw = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 0%Z ++ ")";
+    "    x_t = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 512%Z ++ ")";
+    "    w_gate = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 1024%Z ++ ")";
+    "    w_up = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 2048%Z ++ ")";
+    "    gate_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 4096%Z ++ ")";
+    "    up_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 6144%Z ++ ")";
+    "    silu_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 8192%Z ++ ")";
+    "    out_sbuf = nl.ndarray((128, 512), dtype=" ++ out_dt ++ ", buffer=nl.sbuf" ++ sbuf_addr 10240%Z ++ ")";
+    "    t_psum = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.psum, address=(0, 0))";
+    "    gate_psum = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 2048))";
+    "    up_psum = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 4096))";
+    "    m_tiles = (m_total + tile_m - 1) // tile_m";
+    "    n_tiles = (n_total + tile_n - 1) // tile_n";
+    "    k_tiles = (k_total + tile_k - 1) // tile_k";
+    "    for mi in nl.affine_range(m_tiles):";
+    "        m0 = mi * tile_m";
+    "        m_cur = min(tile_m, m_total - m0)";
+    "        for ni in nl.affine_range(n_tiles):";
+    "            n0 = ni * tile_n";
+    "            n_cur = min(tile_n, n_total - n0)";
+    "            for ki in nl.affine_range(k_tiles):";
+    "                k0 = ki * tile_k";
+    "                k_cur = min(tile_k, k_total - k0)";
+    "                if m_cur < tile_m or k_cur < tile_k:";
+    "                    nisa.memset(x_raw, value=0.0)";
+    "                    nisa.dma_copy(x_raw[0:m_cur, 0:k_cur], x_hbm[m0:m0 + m_cur, k0:k0 + k_cur])";
+    "                else:";
+    "                    nisa.dma_copy(x_raw, x_hbm[m0:m0 + tile_m, k0:k0 + tile_k])";
+    "                nisa.nc_transpose(dst=t_psum, data=x_raw, engine=nisa.engine.tensor)  # non-bit-exact";
+    "                nisa.tensor_copy(dst=x_t, src=t_psum, engine=nisa.engine.vector)";
+    "                if k_cur < tile_k or n_cur < tile_n:";
+    "                    nisa.memset(w_gate, value=0.0)";
+    "                    nisa.memset(w_up, value=0.0)";
+    "                    nisa.dma_copy(w_gate[0:k_cur, 0:n_cur], w_gate_hbm[k0:k0 + k_cur, n0:n0 + n_cur])";
+    "                    nisa.dma_copy(w_up[0:k_cur, 0:n_cur], w_up_hbm[k0:k0 + k_cur, n0:n0 + n_cur])";
+    "                else:";
+    "                    nisa.dma_copy(w_gate, w_gate_hbm[k0:k0 + tile_k, n0:n0 + tile_n])";
+    "                    nisa.dma_copy(w_up, w_up_hbm[k0:k0 + tile_k, n0:n0 + tile_n])";
+    "                if ki == 0:";
+    "                    nisa.nc_matmul(gate_psum, x_t, w_gate, accumulate=False)";
+    "                    nisa.nc_matmul(up_psum, x_t, w_up, accumulate=False)";
+    "                else:";
+    "                    nisa.nc_matmul(gate_psum, x_t, w_gate, accumulate=True)";
+    "                    nisa.nc_matmul(up_psum, x_t, w_up, accumulate=True)";
+    "            nisa.tensor_copy(gate_sbuf, gate_psum, engine=nisa.engine.vector)";
+    "            nisa.tensor_copy(up_sbuf, up_psum, engine=nisa.engine.vector)";
+    "            nisa.activation(silu_sbuf, op=nl.silu, data=gate_sbuf, engine=nisa.engine.scalar)";
+    "            nisa.tensor_tensor(silu_sbuf, silu_sbuf, up_sbuf, op=nl.multiply)";
+    "            nisa.tensor_copy(out_sbuf, silu_sbuf, engine=nisa.engine.vector)";
+    "            nisa.dma_copy(out_hbm[m0:m0 + m_cur, n0:n0 + n_cur], out_sbuf[0:m_cur, 0:n_cur])";
+    "    return out_hbm"
+  ]).
+
+Definition emit_lora_source (cfg : trn_kernel_config) : string :=
+  let sbuf_addr := trn_sbuf_addr_suffix_z (tkc_sbuf_ssa_unpin cfg) in
+  let sym := tkc_symbol cfg in
+  let ms := trn_nat_s (tkc_m cfg) in
+  let ns := trn_nat_s (tkc_n cfg) in
+  let ks := trn_nat_s (tkc_k cfg) in
+  let rs := trn_nat_s (tkc_rank cfg) in
+  let out_dt := trn_out_dtype_str cfg in
+  trn_lines (trn_header "trn.lora (Pass 4 fused low-rank LoRA)" ++ [
+    "@nki.jit";
+    "def " ++ sym ++ "(x_hbm, w_hbm, a_hbm, b_hbm):";
+    "    m_total = " ++ ms;
+    "    n_total = " ++ ns;
+    "    k_total = " ++ ks;
+    "    rank_total = " ++ rs;
+    "    out_hbm = nl.ndarray((m_total, n_total), dtype=" ++ out_dt ++ ", buffer=nl.shared_hbm)";
+    "    tile_m = 128";
+    "    tile_k = 128";
+    "    tile_n = 512";
+    "    tile_r = 128";
+    "    x_raw = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 0%Z ++ ")";
+    "    x_t = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 512%Z ++ ")";
+    "    a_tile = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 1024%Z ++ ")";
+    "    h_sbuf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 1536%Z ++ ")";
+    "    h_t = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 2048%Z ++ ")";
+    "    b_tile = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 3072%Z ++ ")";
+    "    w_tile = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 4096%Z ++ ")";
+    "    out_sbuf = nl.ndarray((128, 512), dtype=" ++ out_dt ++ ", buffer=nl.sbuf" ++ sbuf_addr 6144%Z ++ ")";
+    "    h_psum = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.psum, address=(0, 0))";
+    "    y_psum = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.psum, address=(0, 2048))";
+    "    t_psum = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.psum, address=(0, 4096))";
+    "    m_tiles = (m_total + tile_m - 1) // tile_m";
+    "    n_tiles = (n_total + tile_n - 1) // tile_n";
+    "    k_tiles = (k_total + tile_k - 1) // tile_k";
+    "    r_tiles = (rank_total + tile_r - 1) // tile_r";
+    "    for mi in nl.affine_range(m_tiles):";
+    "        m0 = mi * tile_m";
+    "        m_cur = min(tile_m, m_total - m0)";
+    "        for ni in nl.affine_range(n_tiles):";
+    "            n0 = ni * tile_n";
+    "            n_cur = min(tile_n, n_total - n0)";
+    "            for ri in nl.affine_range(r_tiles):";
+    "                r0 = ri * tile_r";
+    "                r_cur = min(tile_r, rank_total - r0)";
+    "                for ki in nl.affine_range(k_tiles):";
+    "                    k0 = ki * tile_k";
+    "                    k_cur = min(tile_k, k_total - k0)";
+    "                    if m_cur < tile_m or k_cur < tile_k:";
+    "                        nisa.memset(x_raw, value=0.0)";
+    "                        nisa.dma_copy(x_raw[0:m_cur, 0:k_cur], x_hbm[m0:m0 + m_cur, k0:k0 + k_cur])";
+    "                    else:";
+    "                        nisa.dma_copy(x_raw, x_hbm[m0:m0 + tile_m, k0:k0 + tile_k])";
+    "                    if k_cur < tile_k or r_cur < tile_r:";
+    "                        nisa.memset(a_tile, value=0.0)";
+    "                        nisa.dma_copy(a_tile[0:k_cur, 0:r_cur], a_hbm[k0:k0 + k_cur, r0:r0 + r_cur])";
+    "                    else:";
+    "                        nisa.dma_copy(a_tile, a_hbm[k0:k0 + tile_k, r0:r0 + tile_r])";
+    "                    nisa.nc_transpose(dst=t_psum, data=x_raw, engine=nisa.engine.tensor)  # non-bit-exact";
+    "                    nisa.tensor_copy(dst=x_t, src=t_psum, engine=nisa.engine.vector)";
+    "                    if ki == 0:";
+    "                        nisa.nc_matmul(h_psum, x_t, a_tile, accumulate=False)";
+    "                    else:";
+    "                        nisa.nc_matmul(h_psum, x_t, a_tile, accumulate=True)";
+    "                nisa.tensor_copy(h_sbuf, h_psum, engine=nisa.engine.vector)";
+    "                nisa.nc_transpose(dst=t_psum, data=h_sbuf, engine=nisa.engine.tensor)  # non-bit-exact";
+    "                nisa.tensor_copy(dst=h_t, src=t_psum, engine=nisa.engine.vector)";
+    "                if r_cur < tile_r or n_cur < tile_n:";
+    "                    nisa.memset(b_tile, value=0.0)";
+    "                    nisa.dma_copy(b_tile[0:r_cur, 0:n_cur], b_hbm[r0:r0 + r_cur, n0:n0 + n_cur])";
+    "                else:";
+    "                    nisa.dma_copy(b_tile, b_hbm[r0:r0 + tile_r, n0:n0 + tile_n])";
+    "                if ri == 0:";
+    "                    nisa.nc_matmul(y_psum, h_t, b_tile, accumulate=False)";
+    "                else:";
+    "                    nisa.nc_matmul(y_psum, h_t, b_tile, accumulate=True)";
+    "            for ki in nl.affine_range(k_tiles):";
+    "                k0 = ki * tile_k";
+    "                k_cur = min(tile_k, k_total - k0)";
+    "                if m_cur < tile_m or k_cur < tile_k:";
+    "                    nisa.memset(x_raw, value=0.0)";
+    "                    nisa.dma_copy(x_raw[0:m_cur, 0:k_cur], x_hbm[m0:m0 + m_cur, k0:k0 + k_cur])";
+    "                else:";
+    "                    nisa.dma_copy(x_raw, x_hbm[m0:m0 + tile_m, k0:k0 + tile_k])";
+    "                if k_cur < tile_k or n_cur < tile_n:";
+    "                    nisa.memset(w_tile, value=0.0)";
+    "                    nisa.dma_copy(w_tile[0:k_cur, 0:n_cur], w_hbm[k0:k0 + k_cur, n0:n0 + n_cur])";
+    "                else:";
+    "                    nisa.dma_copy(w_tile, w_hbm[k0:k0 + tile_k, n0:n0 + tile_n])";
+    "                nisa.nc_transpose(dst=t_psum, data=x_raw, engine=nisa.engine.tensor)  # non-bit-exact";
+    "                nisa.tensor_copy(dst=x_t, src=t_psum, engine=nisa.engine.vector)";
+    "                nisa.nc_matmul(y_psum, x_t, w_tile, accumulate=True)";
+    "            nisa.tensor_copy(out_sbuf, y_psum, engine=nisa.engine.vector)";
+    "            nisa.dma_copy(out_hbm[m0:m0 + m_cur, n0:n0 + n_cur], out_sbuf[0:m_cur, 0:n_cur])";
+    "    return out_hbm"
+  ]).
+
+Definition emit_gqa_causal_sdpa_source (cfg : trn_kernel_config) : string :=
+  let sbuf_addr := trn_sbuf_addr_suffix_z (tkc_sbuf_ssa_unpin cfg) in
+  let sym := tkc_symbol cfg in
+  let bs := trn_nat_s (tkc_batch cfg) in
+  let nqhs := trn_nat_s (tkc_n_q_heads cfg) in
+  let nkvhs := trn_nat_s (tkc_n_kv_heads cfg) in
+  let ms := trn_nat_s (tkc_m cfg) in
+  let ns := trn_nat_s (tkc_n cfg) in
+  let ds := trn_nat_s (tkc_k cfg) in
+  let kvws := trn_nat_s (tkc_kv_w cfg) in
+  let causal_s := if tkc_causal cfg then "True" else "False" in
+  let sn := trn_z_s (tkc_scale_num cfg) in
+  let sd := trn_z_s (tkc_scale_den cfg) in
+  let out_dt := trn_out_dtype_str cfg in
+  let bf16_alloc :=
+    if tkc_bf16_out cfg then
+      [ "    o_bf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 32768%Z ++ ")" ]
+    else [] in
+  let store_lines :=
+    if tkc_bf16_out cfg then
+      [ "                nisa.tensor_copy(o_bf[0:m_len, 0:d_head], o_acc[0:m_len, 0:d_head], engine=nisa.engine.vector)";
+        "                nisa.dma_copy(out_hbm[bi, qh, m0:m0 + m_len, 0:d_head], o_bf[0:m_len, 0:d_head])" ]
+    else
+      [ "                nisa.dma_copy(out_hbm[bi, qh, m0:m0 + m_len, 0:d_head], o_acc[0:m_len, 0:d_head])" ] in
+  trn_lines (trn_header "trn.gqa_causal_sdpa (Pass 5 wide-KV GQA & causal SDPA)" ++ [
+    "@nki.jit";
+    "def " ++ sym ++ "(q_hbm, k_hbm, v_hbm):";
+    "    batch_size = " ++ bs;
+    "    n_q_heads = " ++ nqhs;
+    "    n_kv_heads = " ++ nkvhs;
+    "    group_size = n_q_heads // n_kv_heads";
+    "    m_total = " ++ ms;
+    "    n_total = " ++ ns;
+    "    d_head = " ++ ds;
+    "    kv_w = " ++ kvws;
+    "    is_causal = " ++ causal_s;
+    "    out_hbm = nl.ndarray((batch_size, n_q_heads, m_total, d_head), dtype=" ++ out_dt ++ ", buffer=nl.shared_hbm)";
+    "    scale = float(" ++ sn ++ ") / float(" ++ sd ++ ")";
+    "    tile_m = 128";
+    "    sub_n = 128";
+    "    num_subs = kv_w // sub_n";
+    "    q_sbuf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 0%Z ++ ")";
+    "    q_t_sbuf = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 512%Z ++ ")";
+    "    k_sub = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 1024%Z ++ ")";
+    "    k_t_sub = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 1536%Z ++ ")";
+    "    v_sub = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 2048%Z ++ ")";
+    "    p_t_sub = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 2560%Z ++ ")";
+    "    pv_sbuf = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 3072%Z ++ ")";
+    "    o_acc = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 4096%Z ++ ")";
+    "    s_sbuf = nl.ndarray((128, kv_w), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 8192%Z ++ ")";
+    "    p_bf = nl.ndarray((128, kv_w), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 16384%Z ++ ")";
+    "    m_run = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 24576%Z ++ ")";
+    "    m_cur = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 24640%Z ++ ")";
+    "    m_new = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 24704%Z ++ ")";
+    "    m_diff = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 24768%Z ++ ")";
+    "    alpha = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 24832%Z ++ ")";
+    "    l_tile = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 24896%Z ++ ")";
+    "    l_run = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 24960%Z ++ ")";
+    "    inv_l = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 25024%Z ++ ")";
+    "    neg_m = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 25088%Z ++ ")"
+  ] ++ bf16_alloc ++ [
+    "    s_psum = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.psum, address=(0, 0))";
+    "    pv_psum = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.psum, address=(0, 2048))";
+    "    t_psum = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.psum, address=(0, 4096))";
+    "    m_tiles = (m_total + tile_m - 1) // tile_m";
+    "    n_tiles = (n_total + kv_w - 1) // kv_w";
+    "    for bi in nl.affine_range(batch_size):";
+    "        for qh in nl.affine_range(n_q_heads):";
+    "            kvh = qh // group_size";
+    "            for mi in nl.affine_range(m_tiles):";
+    "                m0 = mi * tile_m";
+    "                m_len = min(tile_m, m_total - m0)";
+    "                nisa.memset(q_sbuf, value=0.0)";
+    "                nisa.dma_copy(q_sbuf[0:m_len, 0:d_head], q_hbm[bi, qh, m0:m0 + m_len, 0:d_head])";
+    "                nisa.nc_transpose(dst=t_psum, data=q_sbuf, engine=nisa.engine.tensor)  # non-bit-exact";
+    "                nisa.tensor_copy(dst=q_t_sbuf, src=t_psum, engine=nisa.engine.vector)";
+    "                nisa.memset(m_run, value=-1e30)";
+    "                nisa.memset(l_run, value=0.0)";
+    "                nisa.memset(o_acc, value=0.0)";
+    "                for ni in nl.affine_range(n_tiles):";
+    "                    n0 = ni * kv_w";
+    "                    n_len = min(kv_w, n_total - n0)";
+    "                    if is_causal and n0 > m0 + m_len - 1:";
+    "                        continue";
+    "                    nisa.memset(s_sbuf, value=-1e30)";
+    "                    for j in range(num_subs):";
+    "                        sub_n0 = n0 + j * sub_n";
+    "                        if sub_n0 >= n_total:";
+    "                            break";
+    "                        sub_len = min(sub_n, n_total - sub_n0)";
+    "                        nisa.memset(k_sub, value=0.0)";
+    "                        nisa.dma_copy(k_sub[0:sub_len, 0:d_head], k_hbm[bi, kvh, sub_n0:sub_n0 + sub_len, 0:d_head])";
+    "                        nisa.nc_transpose(dst=t_psum, data=k_sub, engine=nisa.engine.tensor)  # non-bit-exact";
+    "                        nisa.tensor_copy(dst=k_t_sub, src=t_psum, engine=nisa.engine.vector)";
+    "                        nisa.nc_matmul(s_psum, q_t_sbuf, k_t_sub, accumulate=False)";
+    "                        nisa.tensor_copy(s_sbuf[0:128, j * sub_n:(j + 1) * sub_n], s_psum, engine=nisa.engine.vector)";
+    "                    nisa.tensor_scalar(s_sbuf, s_sbuf, op0=nl.multiply, operand0=scale)";
+    "                    if n_len < kv_w:";
+    "                        nisa.memset(s_sbuf[0:tile_m, n_len:kv_w], value=-1e30)";
+    "                    if is_causal and n0 + n_len - 1 > m0:";
+    "                        for r in range(m_len):";
+    "                            c_start = (m0 + r + 1) - n0";
+    "                            if c_start < 0:";
+    "                                c_start = 0";
+    "                            if c_start < kv_w:";
+    "                                nisa.memset(s_sbuf[r:r + 1, c_start:kv_w], value=-1e30)";
+    "                    nisa.tensor_reduce(m_cur, op=nl.max, data=s_sbuf, axis=1, keepdims=True)";
+    "                    nisa.tensor_tensor(m_new, m_run, m_cur, op=nl.maximum)";
+    "                    nisa.tensor_tensor(m_diff, m_run, m_new, op=nl.subtract)";
+    "                    nisa.activation(alpha, op=nl.exp, data=m_diff, engine=nisa.engine.scalar)";
+    "                    nisa.tensor_scalar(dst=neg_m, data=m_new, op0=nl.multiply, operand0=-1.0)";
+    "                    nisa.activation(dst=s_sbuf, op=nl.exp, data=s_sbuf, bias=neg_m, engine=nisa.engine.scalar)";
+    "                    if n_len < kv_w:";
+    "                        nisa.memset(s_sbuf[0:tile_m, n_len:kv_w], value=0.0)";
+    "                    if is_causal and n0 + n_len - 1 > m0:";
+    "                        for r in range(m_len):";
+    "                            c_start = (m0 + r + 1) - n0";
+    "                            if c_start < 0:";
+    "                                c_start = 0";
+    "                            if c_start < kv_w:";
+    "                                nisa.memset(s_sbuf[r:r + 1, c_start:kv_w], value=0.0)";
+    "                    nisa.tensor_reduce(l_tile, op=nl.add, data=s_sbuf, axis=1, keepdims=True)";
+    "                    nisa.tensor_tensor(l_run, l_run, alpha, op=nl.multiply)";
+    "                    nisa.tensor_tensor(l_run, l_run, l_tile, op=nl.add)";
+    "                    nisa.tensor_copy(m_run, m_new, engine=nisa.engine.vector)";
+    "                    nisa.tensor_copy(p_bf, s_sbuf, engine=nisa.engine.vector)";
+    "                    first_pv = True";
+    "                    for j in range(num_subs):";
+    "                        sub_n0 = n0 + j * sub_n";
+    "                        if sub_n0 >= n_total:";
+    "                            break";
+    "                        sub_len = min(sub_n, n_total - sub_n0)";
+    "                        p_sub = p_bf[0:128, j * sub_n:(j + 1) * sub_n]";
+    "                        nisa.nc_transpose(dst=t_psum, data=p_sub, engine=nisa.engine.tensor)  # non-bit-exact";
+    "                        nisa.tensor_copy(dst=p_t_sub, src=t_psum, engine=nisa.engine.vector)";
+    "                        nisa.memset(v_sub, value=0.0)";
+    "                        nisa.dma_copy(v_sub[0:sub_len, 0:d_head], v_hbm[bi, kvh, sub_n0:sub_n0 + sub_len, 0:d_head])";
+    "                        if first_pv:";
+    "                            nisa.nc_matmul(pv_psum, p_t_sub, v_sub, accumulate=False)";
+    "                            first_pv = False";
+    "                        else:";
+    "                            nisa.nc_matmul(pv_psum, p_t_sub, v_sub, accumulate=True)";
+    "                    nisa.tensor_copy(pv_sbuf, pv_psum, engine=nisa.engine.vector)";
+    "                    nisa.tensor_scalar(o_acc, o_acc, op0=nl.multiply, operand0=alpha)";
+    "                    nisa.tensor_tensor(o_acc, o_acc, pv_sbuf, op=nl.add)";
+    "                nisa.reciprocal(inv_l[0:m_len, 0:1], l_run[0:m_len, 0:1])";
+    "                nisa.tensor_scalar(o_acc[0:m_len, 0:d_head], o_acc[0:m_len, 0:d_head], op0=nl.multiply, operand0=inv_l[0:m_len, 0:1])"
+  ] ++ store_lines ++ [
+    "    return out_hbm"
+  ]).
+
+Definition emit_silu_source (cfg : trn_kernel_config) : string :=
+  let sbuf_addr := trn_sbuf_addr_suffix_z (tkc_sbuf_ssa_unpin cfg) in
+  let sym := tkc_symbol cfg in
+  let ms := trn_nat_s (tkc_m cfg) in
+  let ns := trn_nat_s (tkc_n cfg) in
+  let out_dt := trn_out_dtype_str cfg in
+  let bf16_alloc :=
+    if tkc_bf16_out cfg then
+      [ "    y_bf = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 8192%Z ++ ")" ]
+    else [] in
+  let store_lines :=
+    if tkc_bf16_out cfg then
+      [ "            nisa.tensor_copy(y_bf[0:m_cur, 0:n_cur], y_tile[0:m_cur, 0:n_cur], engine=nisa.engine.vector)";
+        "            nisa.dma_copy(out_hbm[m0:m0 + m_cur, n0:n0 + n_cur], y_bf[0:m_cur, 0:n_cur])" ]
+    else
+      [ "            nisa.dma_copy(out_hbm[m0:m0 + m_cur, n0:n0 + n_cur], y_tile[0:m_cur, 0:n_cur])" ] in
+  trn_lines (trn_header "trn.silu (Pass 6 0-PSUM 2-stage SBUF streaming)" ++ [
+    "@nki.jit";
+    "def " ++ sym ++ "(x_hbm):";
+    "    m_total = " ++ ms;
+    "    n_total = " ++ ns;
+    "    out_hbm = nl.ndarray((m_total, n_total), dtype=" ++ out_dt ++ ", buffer=nl.shared_hbm)";
+    "    tile_m = 128";
+    "    tile_n = 512";
+    "    x_s0 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 0%Z ++ ")";
+    "    y_s0 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 2048%Z ++ ")";
+    "    x_s1 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 4096%Z ++ ")";
+    "    y_s1 = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 6144%Z ++ ")";
+    "    x_stages = [x_s0, x_s1]";
+    "    y_stages = [y_s0, y_s1]"
+  ] ++ bf16_alloc ++ [
+    "    m_tiles = (m_total + tile_m - 1) // tile_m";
+    "    n_tiles = (n_total + tile_n - 1) // tile_n";
+    "    tile_idx = 0";
+    "    for mi in nl.affine_range(m_tiles):";
+    "        m0 = mi * tile_m";
+    "        m_cur = min(tile_m, m_total - m0)";
+    "        for ni in nl.affine_range(n_tiles):";
+    "            n0 = ni * tile_n";
+    "            n_cur = min(tile_n, n_total - n0)";
+    "            stage = tile_idx % 2";
+    "            tile_idx = tile_idx + 1";
+    "            x_tile = x_stages[stage]";
+    "            y_tile = y_stages[stage]";
+    "            if m_cur < tile_m or n_cur < tile_n:";
+    "                nisa.memset(x_tile, value=0.0)";
+    "                nisa.dma_copy(x_tile[0:m_cur, 0:n_cur], x_hbm[m0:m0 + m_cur, n0:n0 + n_cur])";
+    "            else:";
+    "                nisa.dma_copy(x_tile, x_hbm[m0:m0 + tile_m, n0:n0 + tile_n])";
+    "            nisa.activation(y_tile, op=nl.silu, data=x_tile, engine=nisa.engine.scalar)"
+  ] ++ store_lines ++ [
+    "    return out_hbm"
+  ]).
+
+Definition emit_rope_source (cfg : trn_kernel_config) : string :=
+  let sbuf_addr := trn_sbuf_addr_suffix_z (tkc_sbuf_ssa_unpin cfg) in
+  let sym := tkc_symbol cfg in
+  let ms := trn_nat_s (tkc_m cfg) in
+  let ds := trn_nat_s (tkc_n cfg) in
+  let out_dt := trn_out_dtype_str cfg in
+  let bf16_alloc :=
+    if tkc_bf16_out cfg then
+      [ "    y_lo_bf = nl.ndarray((128, 256), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 16384%Z ++ ")";
+        "    y_hi_bf = nl.ndarray((128, 256), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 16896%Z ++ ")" ]
+    else [] in
+  let store_lines :=
+    if tkc_bf16_out cfg then
+      [ "            nisa.tensor_copy(y_lo_bf[0:m_cur, 0:h_cur], y_lo[0:m_cur, 0:h_cur], engine=nisa.engine.vector)";
+        "            nisa.tensor_copy(y_hi_bf[0:m_cur, 0:h_cur], y_hi[0:m_cur, 0:h_cur], engine=nisa.engine.vector)";
+        "            nisa.dma_copy(out_hbm[m0:m0 + m_cur, h0:h0 + h_cur], y_lo_bf[0:m_cur, 0:h_cur])";
+        "            nisa.dma_copy(out_hbm[m0:m0 + m_cur, half_d + h0:half_d + h0 + h_cur], y_hi_bf[0:m_cur, 0:h_cur])" ]
+    else
+      [ "            nisa.dma_copy(out_hbm[m0:m0 + m_cur, h0:h0 + h_cur], y_lo[0:m_cur, 0:h_cur])";
+        "            nisa.dma_copy(out_hbm[m0:m0 + m_cur, half_d + h0:half_d + h0 + h_cur], y_hi[0:m_cur, 0:h_cur])" ] in
+  trn_lines (trn_header "trn.rope (Pass 6 0-PSUM 2-stage SBUF streaming RoPE)" ++ [
+    "@nki.jit";
+    "def " ++ sym ++ "(x_hbm, cos_hbm, sin_hbm):";
+    "    m_total = " ++ ms;
+    "    d_total = " ++ ds;
+    "    half_d = d_total // 2";
+    "    out_hbm = nl.ndarray((m_total, d_total), dtype=" ++ out_dt ++ ", buffer=nl.shared_hbm)";
+    "    tile_m = 128";
+    "    tile_h = 256";
+    "    x_lo_0 = nl.ndarray((128, 256), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 0%Z ++ ")";
+    "    x_hi_0 = nl.ndarray((128, 256), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 1024%Z ++ ")";
+    "    cos_0 = nl.ndarray((128, 256), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 2048%Z ++ ")";
+    "    sin_0 = nl.ndarray((128, 256), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 3072%Z ++ ")";
+    "    t1_0 = nl.ndarray((128, 256), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 4096%Z ++ ")";
+    "    t2_0 = nl.ndarray((128, 256), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 5120%Z ++ ")";
+    "    y_lo_0 = nl.ndarray((128, 256), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 6144%Z ++ ")";
+    "    y_hi_0 = nl.ndarray((128, 256), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 7168%Z ++ ")";
+    "    x_lo_1 = nl.ndarray((128, 256), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 8192%Z ++ ")";
+    "    x_hi_1 = nl.ndarray((128, 256), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 9216%Z ++ ")";
+    "    cos_1 = nl.ndarray((128, 256), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 10240%Z ++ ")";
+    "    sin_1 = nl.ndarray((128, 256), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 11264%Z ++ ")";
+    "    t1_1 = nl.ndarray((128, 256), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 12288%Z ++ ")";
+    "    t2_1 = nl.ndarray((128, 256), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 13312%Z ++ ")";
+    "    y_lo_1 = nl.ndarray((128, 256), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 14336%Z ++ ")";
+    "    y_hi_1 = nl.ndarray((128, 256), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 15360%Z ++ ")";
+    "    x_lo_st = [x_lo_0, x_lo_1]";
+    "    x_hi_st = [x_hi_0, x_hi_1]";
+    "    cos_st = [cos_0, cos_1]";
+    "    sin_st = [sin_0, sin_1]";
+    "    t1_st = [t1_0, t1_1]";
+    "    t2_st = [t2_0, t2_1]";
+    "    y_lo_st = [y_lo_0, y_lo_1]";
+    "    y_hi_st = [y_hi_0, y_hi_1]"
+  ] ++ bf16_alloc ++ [
+    "    m_tiles = (m_total + tile_m - 1) // tile_m";
+    "    h_tiles = (half_d + tile_h - 1) // tile_h";
+    "    tile_idx = 0";
+    "    for mi in nl.affine_range(m_tiles):";
+    "        m0 = mi * tile_m";
+    "        m_cur = min(tile_m, m_total - m0)";
+    "        for hi in nl.affine_range(h_tiles):";
+    "            h0 = hi * tile_h";
+    "            h_cur = min(tile_h, half_d - h0)";
+    "            stage = tile_idx % 2";
+    "            tile_idx = tile_idx + 1";
+    "            x_lo = x_lo_st[stage]";
+    "            x_hi = x_hi_st[stage]";
+    "            c_t = cos_st[stage]";
+    "            s_t = sin_st[stage]";
+    "            t1 = t1_st[stage]";
+    "            t2 = t2_st[stage]";
+    "            y_lo = y_lo_st[stage]";
+    "            y_hi = y_hi_st[stage]";
+    "            nisa.memset(x_lo, value=0.0)";
+    "            nisa.memset(x_hi, value=0.0)";
+    "            nisa.memset(c_t, value=0.0)";
+    "            nisa.memset(s_t, value=0.0)";
+    "            nisa.dma_copy(x_lo[0:m_cur, 0:h_cur], x_hbm[m0:m0 + m_cur, h0:h0 + h_cur])";
+    "            nisa.dma_copy(x_hi[0:m_cur, 0:h_cur], x_hbm[m0:m0 + m_cur, half_d + h0:half_d + h0 + h_cur])";
+    "            nisa.dma_copy(c_t[0:m_cur, 0:h_cur], cos_hbm[m0:m0 + m_cur, h0:h0 + h_cur])";
+    "            nisa.dma_copy(s_t[0:m_cur, 0:h_cur], sin_hbm[m0:m0 + m_cur, h0:h0 + h_cur])";
+    "            nisa.tensor_tensor(t1, x_lo, c_t, op=nl.multiply)";
+    "            nisa.tensor_tensor(t2, x_hi, s_t, op=nl.multiply)";
+    "            nisa.tensor_tensor(y_lo, t1, t2, op=nl.subtract)";
+    "            nisa.tensor_tensor(t1, x_lo, s_t, op=nl.multiply)";
+    "            nisa.tensor_tensor(t2, x_hi, c_t, op=nl.multiply)";
+    "            nisa.tensor_tensor(y_hi, t1, t2, op=nl.add)"
+  ] ++ store_lines ++ [
+    "    return out_hbm"
+  ]).
+
+Definition emit_adamw_source (cfg : trn_kernel_config) : string :=
+  let sbuf_addr := trn_sbuf_addr_suffix_z (tkc_sbuf_ssa_unpin cfg) in
+  let sym := tkc_symbol cfg in
+  let ms := trn_nat_s (tkc_m cfg) in
+  let ns := trn_nat_s (tkc_n cfg) in
+  let en := trn_z_s (tkc_eps_num cfg) in
+  let ed := trn_z_s (tkc_eps_den cfg) in
+  let out_dt := trn_out_dtype_str cfg in
+  let bf16_alloc :=
+    if tkc_bf16_out cfg then
+      [ "    p_bf = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 12288%Z ++ ")";
+        "    m_bf = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 13312%Z ++ ")";
+        "    v_bf = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 14336%Z ++ ")" ]
+    else [] in
+  let store_lines :=
+    if tkc_bf16_out cfg then
+      [ "            nisa.tensor_copy(p_bf[0:r_cur, 0:c_cur], p_sbuf[0:r_cur, 0:c_cur], engine=nisa.engine.vector)";
+        "            nisa.tensor_copy(m_bf[0:r_cur, 0:c_cur], m_sbuf[0:r_cur, 0:c_cur], engine=nisa.engine.vector)";
+        "            nisa.tensor_copy(v_bf[0:r_cur, 0:c_cur], v_sbuf[0:r_cur, 0:c_cur], engine=nisa.engine.vector)";
+        "            nisa.dma_copy(p_out[r0:r0 + r_cur, c0:c0 + c_cur], p_bf[0:r_cur, 0:c_cur])";
+        "            nisa.dma_copy(m_out[r0:r0 + r_cur, c0:c0 + c_cur], m_bf[0:r_cur, 0:c_cur])";
+        "            nisa.dma_copy(v_out[r0:r0 + r_cur, c0:c0 + c_cur], v_bf[0:r_cur, 0:c_cur])" ]
+    else
+      [ "            nisa.dma_copy(p_out[r0:r0 + r_cur, c0:c0 + c_cur], p_sbuf[0:r_cur, 0:c_cur])";
+        "            nisa.dma_copy(m_out[r0:r0 + r_cur, c0:c0 + c_cur], m_sbuf[0:r_cur, 0:c_cur])";
+        "            nisa.dma_copy(v_out[r0:r0 + r_cur, c0:c0 + c_cur], v_sbuf[0:r_cur, 0:c_cur])" ] in
+  trn_lines (trn_header "trn.adamw (Pass 6 0-PSUM in-place SBUF streaming with 128-row tail peeling)" ++ [
+    "@nki.jit";
+    "def " ++ sym ++ "(p_hbm, g_hbm, m_hbm, v_hbm, lr, beta1, beta2, wd, bc1, bc2):";
+    "    r_total = " ++ ms;
+    "    c_total = " ++ ns;
+    "    eps_val = float(" ++ en ++ ") / float(" ++ ed ++ ")";
+    "    p_out = nl.ndarray((r_total, c_total), dtype=" ++ out_dt ++ ", buffer=nl.shared_hbm)";
+    "    m_out = nl.ndarray((r_total, c_total), dtype=" ++ out_dt ++ ", buffer=nl.shared_hbm)";
+    "    v_out = nl.ndarray((r_total, c_total), dtype=" ++ out_dt ++ ", buffer=nl.shared_hbm)";
+    "    tile_r = 128";
+    "    tile_c = 512";
+    "    p_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 0%Z ++ ")";
+    "    g_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 2048%Z ++ ")";
+    "    m_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 4096%Z ++ ")";
+    "    v_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 6144%Z ++ ")";
+    "    tmp_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 8192%Z ++ ")";
+    "    tmp2_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 10240%Z ++ ")"
+  ] ++ bf16_alloc ++ [
+    "    r_tiles = (r_total + tile_r - 1) // tile_r";
+    "    c_tiles = (c_total + tile_c - 1) // tile_c";
+    "    decay = 1.0 - lr * wd";
+    "    inv_bc1 = 1.0 / bc1";
+    "    inv_bc2 = 1.0 / bc2";
+    "    one_minus_b1 = 1.0 - beta1";
+    "    one_minus_b2 = 1.0 - beta2";
+    "    for ri in nl.affine_range(r_tiles):";
+    "        r0 = ri * tile_r";
+    "        r_cur = min(tile_r, r_total - r0)";
+    "        for ci in nl.affine_range(c_tiles):";
+    "            c0 = ci * tile_c";
+    "            c_cur = min(tile_c, c_total - c0)";
+    "            if r_cur < tile_r or c_cur < tile_c:";
+    "                nisa.memset(p_sbuf, value=0.0)";
+    "                nisa.memset(g_sbuf, value=0.0)";
+    "                nisa.memset(m_sbuf, value=0.0)";
+    "                nisa.memset(v_sbuf, value=0.0)";
+    "                nisa.dma_copy(p_sbuf[0:r_cur, 0:c_cur], p_hbm[r0:r0 + r_cur, c0:c0 + c_cur])";
+    "                nisa.dma_copy(g_sbuf[0:r_cur, 0:c_cur], g_hbm[r0:r0 + r_cur, c0:c0 + c_cur])";
+    "                nisa.dma_copy(m_sbuf[0:r_cur, 0:c_cur], m_hbm[r0:r0 + r_cur, c0:c0 + c_cur])";
+    "                nisa.dma_copy(v_sbuf[0:r_cur, 0:c_cur], v_hbm[r0:r0 + r_cur, c0:c0 + c_cur])";
+    "            else:";
+    "                nisa.dma_copy(p_sbuf, p_hbm[r0:r0 + tile_r, c0:c0 + tile_c])";
+    "                nisa.dma_copy(g_sbuf, g_hbm[r0:r0 + tile_r, c0:c0 + tile_c])";
+    "                nisa.dma_copy(m_sbuf, m_hbm[r0:r0 + tile_r, c0:c0 + tile_c])";
+    "                nisa.dma_copy(v_sbuf, v_hbm[r0:r0 + tile_r, c0:c0 + tile_c])";
+    "            nisa.tensor_scalar(m_sbuf, m_sbuf, op0=nl.multiply, operand0=beta1)";
+    "            nisa.tensor_scalar(tmp_sbuf, g_sbuf, op0=nl.multiply, operand0=one_minus_b1)";
+    "            nisa.tensor_tensor(m_sbuf, m_sbuf, tmp_sbuf, op=nl.add)";
+    "            nisa.tensor_tensor(tmp_sbuf, g_sbuf, g_sbuf, op=nl.multiply)";
+    "            nisa.tensor_scalar(tmp_sbuf, tmp_sbuf, op0=nl.multiply, operand0=one_minus_b2)";
+    "            nisa.tensor_scalar(v_sbuf, v_sbuf, op0=nl.multiply, operand0=beta2)";
+    "            nisa.tensor_tensor(v_sbuf, v_sbuf, tmp_sbuf, op=nl.add)";
+    "            nisa.tensor_scalar(tmp2_sbuf, v_sbuf, op0=nl.multiply, operand0=inv_bc2, op1=nl.add, operand1=eps_val)";
+    "            nisa.activation(tmp2_sbuf, op=nl.rsqrt, data=tmp2_sbuf, engine=nisa.engine.scalar)";
+    "            nisa.tensor_scalar(tmp_sbuf, m_sbuf, op0=nl.multiply, operand0=lr * inv_bc1)";
+    "            nisa.tensor_tensor(tmp_sbuf, tmp_sbuf, tmp2_sbuf, op=nl.multiply)";
+    "            nisa.tensor_scalar(p_sbuf, p_sbuf, op0=nl.multiply, operand0=decay)";
+    "            nisa.tensor_tensor(p_sbuf, p_sbuf, tmp_sbuf, op=nl.subtract)"
+  ] ++ store_lines ++ [
+    "    return p_out, m_out, v_out"
+  ]).
+
+Definition emit_mamba_scan_source (cfg : trn_kernel_config) : string :=
+  let sbuf_addr := trn_sbuf_addr_suffix_z (tkc_sbuf_ssa_unpin cfg) in
+  let sym := tkc_symbol cfg in
+  let ds := trn_nat_s (tkc_m cfg) in
+  let ls := trn_nat_s (tkc_n cfg) in
+  let ns := trn_nat_s (tkc_k cfg) in
+  let out_dt := trn_out_dtype_str cfg in
+  let bf16_alloc :=
+    if tkc_bf16_out cfg then
+      [ "    out_bf = nl.ndarray((128, 512), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 20480%Z ++ ")" ]
+    else [] in
+  let store_lines :=
+    if tkc_bf16_out cfg then
+      [ "                nisa.tensor_copy(out_bf[0:d_cur, 0:l_cur], acc_sbuf[0:d_cur, 0:l_cur], engine=nisa.engine.vector)";
+        "                nisa.dma_copy(out_hbm[d0:d0 + d_cur, l0:l0 + l_cur], out_bf[0:d_cur, 0:l_cur])" ]
+    else
+      [ "                nisa.dma_copy(out_hbm[d0:d0 + d_cur, l0:l0 + l_cur], acc_sbuf[0:d_cur, 0:l_cur])" ] in
+  trn_lines (trn_header "trn.mamba_scan (Pass 7 0-PSUM 10-buffer selective scan)" ++ [
+    "@nki.jit";
+    "def " ++ sym ++ "(delta_hbm, u_hbm, a_hbm, b_hbm, c_hbm):";
+    "    d_total = " ++ ds;
+    "    l_total = " ++ ls;
+    "    n_state = " ++ ns;
+    "    out_hbm = nl.ndarray((d_total, l_total), dtype=" ++ out_dt ++ ", buffer=nl.shared_hbm)";
+    "    tile_d = 128";
+    "    tile_l = 512";
+    "    delta_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 0%Z ++ ")";
+    "    u_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 2048%Z ++ ")";
+    "    a_sbuf = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 4096%Z ++ ")";
+    "    b_row = nl.ndarray((1, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 4160%Z ++ ")";
+    "    b_bcast = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 6208%Z ++ ")";
+    "    c_row = nl.ndarray((1, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 8256%Z ++ ")";
+    "    c_bcast = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 10304%Z ++ ")";
+    "    dA_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 12352%Z ++ ")";
+    "    dBu_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 14400%Z ++ ")";
+    "    scan_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 16448%Z ++ ")";
+    "    carry_sbuf = nl.ndarray((128, 1), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 18496%Z ++ ")";
+    "    acc_sbuf = nl.ndarray((128, 512), dtype=nl.float32, buffer=nl.sbuf" ++ sbuf_addr 18560%Z ++ ")"
+  ] ++ bf16_alloc ++ [
+    "    d_tiles = (d_total + tile_d - 1) // tile_d";
+    "    l_tiles = (l_total + tile_l - 1) // tile_l";
+    "    for di in nl.affine_range(d_tiles):";
+    "        d0 = di * tile_d";
+    "        d_cur = min(tile_d, d_total - d0)";
+    "        for ni in nl.affine_range(n_state):";
+    "            nisa.memset(a_sbuf, value=0.0)";
+    "            nisa.dma_copy(a_sbuf[0:d_cur, 0:1], a_hbm[d0:d0 + d_cur, ni:ni + 1])";
+    "            nisa.memset(carry_sbuf, value=0.0)";
+    "            for li in nl.affine_range(l_tiles):";
+    "                l0 = li * tile_l";
+    "                l_cur = min(tile_l, l_total - l0)";
+    "                nisa.memset(delta_sbuf, value=0.0)";
+    "                nisa.memset(u_sbuf, value=0.0)";
+    "                nisa.memset(b_row, value=0.0)";
+    "                nisa.memset(c_row, value=0.0)";
+    "                nisa.dma_copy(delta_sbuf[0:d_cur, 0:l_cur], delta_hbm[d0:d0 + d_cur, l0:l0 + l_cur])";
+    "                nisa.dma_copy(u_sbuf[0:d_cur, 0:l_cur], u_hbm[d0:d0 + d_cur, l0:l0 + l_cur])";
+    "                nisa.dma_copy(b_row[0:1, 0:l_cur], b_hbm[ni:ni + 1, l0:l0 + l_cur])";
+    "                nisa.dma_copy(c_row[0:1, 0:l_cur], c_hbm[ni:ni + 1, l0:l0 + l_cur])";
+    "                nisa.nc_stream_shuffle(dst=b_bcast[0:32, 0:512], src=b_row, shuffle_mask=[0] * 32)";
+    "                nisa.nc_stream_shuffle(dst=b_bcast[32:64, 0:512], src=b_row, shuffle_mask=[0] * 32)";
+    "                nisa.nc_stream_shuffle(dst=b_bcast[64:96, 0:512], src=b_row, shuffle_mask=[0] * 32)";
+    "                nisa.nc_stream_shuffle(dst=b_bcast[96:128, 0:512], src=b_row, shuffle_mask=[0] * 32)";
+    "                nisa.nc_stream_shuffle(dst=c_bcast[0:32, 0:512], src=c_row, shuffle_mask=[0] * 32)";
+    "                nisa.nc_stream_shuffle(dst=c_bcast[32:64, 0:512], src=c_row, shuffle_mask=[0] * 32)";
+    "                nisa.nc_stream_shuffle(dst=c_bcast[64:96, 0:512], src=c_row, shuffle_mask=[0] * 32)";
+    "                nisa.nc_stream_shuffle(dst=c_bcast[96:128, 0:512], src=c_row, shuffle_mask=[0] * 32)";
+    "                nisa.tensor_scalar(dA_sbuf, delta_sbuf, op0=nl.multiply, operand0=a_sbuf)";
+    "                nisa.activation(dA_sbuf, op=nl.exp, data=dA_sbuf, engine=nisa.engine.scalar)";
+    "                nisa.tensor_tensor(dBu_sbuf, delta_sbuf, b_bcast, op=nl.multiply)";
+    "                nisa.tensor_tensor(dBu_sbuf, dBu_sbuf, u_sbuf, op=nl.multiply)";
+    "                nisa.tensor_tensor_scan(dst=scan_sbuf, data0=dA_sbuf, data1=dBu_sbuf, initial=carry_sbuf, op0=nl.multiply, op1=nl.add)";
+    "                nisa.tensor_copy(carry_sbuf, scan_sbuf[0:128, l_cur - 1:l_cur], engine=nisa.engine.vector)";
+    "                nisa.tensor_tensor(scan_sbuf, scan_sbuf, c_bcast, op=nl.multiply)";
+    "                if ni == 0:";
+    "                    nisa.tensor_copy(acc_sbuf, scan_sbuf, engine=nisa.engine.vector)";
+    "                else:";
+    "                    nisa.memset(acc_sbuf, value=0.0)";
+    "                    nisa.dma_copy(acc_sbuf[0:d_cur, 0:l_cur], out_hbm[d0:d0 + d_cur, l0:l0 + l_cur])";
+    "                    nisa.tensor_tensor(acc_sbuf, acc_sbuf, scan_sbuf, op=nl.add)"
+  ] ++ store_lines ++ [
+    "    return out_hbm"
+  ]).
+
 Definition print_trn_nki_kernel (target : baseline_target) (cfg : trn_kernel_config) : option string :=
   if trn_kernel_config_validb target cfg then
     Some (match tkc_kind cfg with
@@ -1298,8 +2459,21 @@ Definition print_trn_nki_kernel (target : baseline_target) (cfg : trn_kernel_con
           | TrnKindFusedOnlineSdpa => emit_fused_online_sdpa_source cfg
           | TrnKindLnc2Bf16Gemm => emit_lnc2_bf16_gemm_source cfg
           | TrnKindFp8DoubleRowGemm => emit_fp8_double_row_gemm_source cfg
-          | TrnKindAddRmsnormGemm => emit_add_rmsnorm_bf16_gemm_source cfg
+          | TrnKindAddRmsnormGemm =>
+              if tkc_has_residual_add cfg then emit_add_rmsnorm_bf16_gemm_source cfg
+              else emit_rmsnorm_matmul_source cfg
           | TrnKindBmmSoftmax => emit_bmm_online_softmax_source cfg
+          | TrnKindTransposeMatmul => emit_transpose_matmul_source cfg
+          | TrnKindBmm => emit_bmm_source cfg
+          | TrnKindRmsnormMatmul => emit_rmsnorm_matmul_source cfg
+          | TrnKindMatmulAddRmsnorm => emit_matmul_add_rmsnorm_source cfg
+          | TrnKindSwiGlu => emit_swiglu_source cfg
+          | TrnKindLora => emit_lora_source cfg
+          | TrnKindGqaCausalSdpa => emit_gqa_causal_sdpa_source cfg
+          | TrnKindSilu => emit_silu_source cfg
+          | TrnKindRope => emit_rope_source cfg
+          | TrnKindAdamW => emit_adamw_source cfg
+          | TrnKindMambaScan => emit_mamba_scan_source cfg
           end)
   else None.
 

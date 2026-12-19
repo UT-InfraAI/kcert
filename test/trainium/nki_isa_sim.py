@@ -937,6 +937,67 @@ class NeuronCoreSim:
             res = (np.float32(1.0) / x).astype(np.float32)
         dst.write_fp32(res)
 
+    def tensor_tensor_scan(
+        self,
+        dst: SimTensor,
+        data0: SimTensor,
+        data1: SimTensor,
+        initial: float | SimTensor,
+        op0: str,
+        op1: str,
+        *,
+        reverse0: bool = False,
+        reverse1: bool = False,
+        engine: str = "vector",
+    ) -> None:
+        """Vector Engine associative/affine scan along the free dimension (axis=1).
+
+        Computes:
+            res[:, 0] = op1(op0(initial[:, 0], data0[:, 0]), data1[:, 0])
+            res[:, i] = op1(op0(res[:, i - 1], data0[:, i]), data1[:, i])  for i >= 1
+        """
+        self._bump("tensor_tensor_scan")
+        init_t = initial if isinstance(initial, SimTensor) else None
+        self._check_gpsimd_psum(engine, dst, data0, data1, init_t)
+        if data0.buffer == "psum" and data1.buffer == "psum":
+            raise TrnHardwareViolation("nisa.tensor_tensor_scan cannot take two PSUM operands on NCv2")
+        self._check_psum_readable(data0)
+        self._check_psum_readable(data1)
+        if init_t is not None:
+            self._check_psum_readable(init_t)
+        if len(data0.shape) != 2 or len(data1.shape) != 2 or len(dst.shape) != 2:
+            raise TrnHardwareViolation(
+                f"nisa.tensor_tensor_scan requires 2D tensors, got data0={data0.shape}, data1={data1.shape}, dst={dst.shape}"
+            )
+        if data0.shape != data1.shape or dst.shape != data0.shape:
+            raise TrnHardwareViolation(
+                f"nisa.tensor_tensor_scan shape mismatch: data0={data0.shape}, data1={data1.shape}, dst={dst.shape}"
+            )
+        p_dim, f_dim = data0.shape
+        d0 = data0.read_fp32()
+        d1 = data1.read_fp32()
+        if init_t is not None:
+            init_arr = init_t.read_fp32()
+            if init_arr.shape == (p_dim, 1):
+                state = init_arr[:, 0].astype(np.float32, copy=True)
+            elif init_arr.shape == (p_dim,):
+                state = init_arr.astype(np.float32, copy=True)
+            else:
+                raise TrnHardwareViolation(
+                    f"nisa.tensor_tensor_scan initial shape mismatch: expected ({p_dim}, 1), got {init_arr.shape}"
+                )
+        else:
+            state = np.full((p_dim,), np.float32(initial), dtype=np.float32)
+
+        out = np.empty((p_dim, f_dim), dtype=np.float32)
+        for col in range(f_dim):
+            c0 = d0[:, col]
+            c1 = d1[:, col]
+            t0 = self._apply_binary(op0, c0, state) if reverse0 else self._apply_binary(op0, state, c0)
+            state = self._apply_binary(op1, c1, t0) if reverse1 else self._apply_binary(op1, t0, c1)
+            out[:, col] = state
+        dst.write_fp32(out)
+
 
 # ---------------------------------------------------------------------------
 # Public NKI Beta 2 Shim Modules (nki, nl, nisa)
@@ -1095,6 +1156,9 @@ nisa = SimpleNamespace(
         dst, op, data, reduce_op, reduce_res, bias=bias, scale=scale
     ),
     reciprocal=lambda dst, data, *, engine="vector": _get_sim().reciprocal(dst, data, engine=engine),
+    tensor_tensor_scan=lambda dst, data0, data1, initial, op0, op1, *, reverse0=False, reverse1=False, engine="vector": _get_sim().tensor_tensor_scan(
+        dst, data0, data1, initial, op0, op1, reverse0=reverse0, reverse1=reverse1, engine=engine
+    ),
 )
 
 

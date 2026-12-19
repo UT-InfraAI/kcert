@@ -7782,3 +7782,11 @@ Print Assumptions Kcert.Numerics.output.TrnNativeRefinement.trn1_add_rmsnorm_gem
 Print Assumptions Kcert.Numerics.output.TrnNativeRefinement.trn1_bf16_io_output_refined.
 Print Assumptions Kcert.Numerics.output.TrnNativeRefinement.trn1_bmm_softmax_emit_refined.
 Print Assumptions Kcert.Numerics.output.TrnNativeRefinement.trn1_sdpa_512_emit_refined.
+Print Assumptions Kcert.Numerics.output.TrnNativeRefinement.trn1_gemm_8bank_pretransposed_emit_refined.
+Print Assumptions Kcert.Numerics.output.TrnNativeRefinement.trn1_matmul_add_rmsnorm_emit_refined.
+Print Assumptions Kcert.Numerics.output.TrnNativeRefinement.trn1_swiglu_emit_refined.
+Print Assumptions Kcert.Numerics.output.TrnNativeRefinement.trn1_lora_emit_refined.
+Print Assumptions Kcert.Numerics.output.TrnNativeRefinement.trn1_gqa_causal_sdpa_emit_refined.
+Print Assumptions Kcert.Numerics.output.TrnNativeRefinement.trn1_sbuf_vector_streaming_emit_refined.
+Print Assumptions Kcert.Numerics.output.TrnNativeRefinement.trn1_mamba_scan_emit_refined.
+Print Assumptions Kcert.Numerics.output.TrnNativeRefinement.trn1_sbuf_ssa_unpin_emit_refined.

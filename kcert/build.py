@@ -297,7 +297,14 @@ def build_session(
                 rec["native_value_precondition"] = execution["operand_domain"]
             if is_nki:
                 nki_text = mlir_bytes.decode("utf-8")
-                compile_receipt = compile_nki_source(nki_text, profile=session.target, out_dir=out_path)
+                stage_params = raw_st.get("subgraph_binding", {}).get("params", {}) if isinstance(raw_st, dict) else {}
+                allow_unpinned_sbuf = bool(stage_params.get("sbuf_ssa_unpin", False))
+                compile_receipt = compile_nki_source(
+                    nki_text,
+                    profile=session.target,
+                    out_dir=out_path,
+                    allow_unpinned_sbuf=allow_unpinned_sbuf,
+                )
                 rec["backend"] = "neuron-nki"
                 rec["artifact_ext"] = artifact_ext
                 rec["nki_source"] = nki_text
