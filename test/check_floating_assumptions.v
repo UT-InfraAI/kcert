@@ -7790,3 +7790,8 @@ Print Assumptions Kcert.Numerics.output.TrnNativeRefinement.trn1_gqa_causal_sdpa
 Print Assumptions Kcert.Numerics.output.TrnNativeRefinement.trn1_sbuf_vector_streaming_emit_refined.
 Print Assumptions Kcert.Numerics.output.TrnNativeRefinement.trn1_mamba_scan_emit_refined.
 Print Assumptions Kcert.Numerics.output.TrnNativeRefinement.trn1_sbuf_ssa_unpin_emit_refined.
+Print Assumptions Kcert.Numerics.output.TrnNativeRefinement.trn1_dual_engine_psum_drain_refined.
+Print Assumptions Kcert.Numerics.output.TrnNativeRefinement.trn1_vec_to_scalar_offload_adamw_refined.
+Print Assumptions Kcert.Numerics.output.TrnNativeRefinement.trn1_partition_pack_128_rope_refined.
+Print Assumptions Kcert.Numerics.output.TrnNativeRefinement.trn1_swiglu_all_weights_sbuf_refined.
+Print Assumptions Kcert.Numerics.output.TrnNativeRefinement.trn1_mamba_fused_exp_scale_refined.
