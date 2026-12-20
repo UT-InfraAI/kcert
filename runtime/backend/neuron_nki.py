@@ -597,6 +597,7 @@ def compile_nki_source(
     profile: str = "trn1@v0",
     out_dir: Path | None = None,
     allow_unpinned_sbuf: bool = False,
+    roofline_v2: bool = False,
 ) -> dict[str, Any]:
     """Validate and (when neuronx-cc is installed) compile an NKI Beta 2 source file."""
     prof = profiles.profile(profile)
@@ -620,6 +621,7 @@ def compile_nki_source(
             "status": "compile_only_host",
             "profile": profile,
             "nc_arch": nc_arch,
+            "roofline_v2": roofline_v2,
             "neuron_cc_flags": cc_flags,
             "neuronx_cc": None,
             "neuronx_cc_version": None,
@@ -668,6 +670,7 @@ def compile_nki_source(
             "status": "compiled",
             "profile": profile,
             "nc_arch": nc_arch,
+            "roofline_v2": roofline_v2,
             "neuron_cc_flags": cc_flags,
             "neuronx_cc": neuronx_cc,
             "neuronx_cc_version": cc_version,

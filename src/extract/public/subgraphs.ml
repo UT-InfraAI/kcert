@@ -2110,6 +2110,12 @@ let check_subgraph_lower (cache : Program.admitted_stage Cache.t) (req : J.t) : 
         | Some v -> (J.int v) <> 0
         | None -> false
       in
+      let roofline_v2 =
+        match J.optional "roofline_v2" params with
+        | Some (J.Bool b) -> b
+        | Some v -> (J.int v) <> 0
+        | None -> false
+      in
       let b64 = Int64.of_int batch_dim and m64 = Int64.of_int m_dim
       and n64 = Int64.of_int n_dim and k64 = Int64.of_int k_dim
       and r64 = Int64.of_int rank_dim
@@ -2313,6 +2319,7 @@ let check_subgraph_lower (cache : Program.admitted_stage Cache.t) (req : J.t) : 
         tkc_kv_w = kv_w;
         tkc_causal = causal;
         tkc_sbuf_ssa_unpin = sbuf_ssa_unpin;
+        tkc_roofline_v2 = roofline_v2;
       } in
       let theorem, dev_premises = match kind with
         | K.TrnKindBf16Gemm ->
@@ -2345,7 +2352,10 @@ let check_subgraph_lower (cache : Program.admitted_stage Cache.t) (req : J.t) : 
           "Kcert.Numerics.output.TrnNativeRefinement.trn1_add_rmsnorm_gemm_emit_refined",
           ["trn_nc_matmul_bf16_conformance"; "trn_activation_conformance"]
         | K.TrnKindBmmSoftmax ->
-          "Kcert.Numerics.output.TrnNativeRefinement.trn1_bmm_softmax_emit_refined",
+          (if roofline_v2 then
+             "Kcert.Numerics.output.TrnNativeRefinement.trn1_dual_engine_psum_drain_refined"
+           else
+             "Kcert.Numerics.output.TrnNativeRefinement.trn1_bmm_softmax_emit_refined"),
           ["trn_nc_matmul_bf16_conformance"; "trn_activation_conformance"]
         | K.TrnKindTransposeMatmul | K.TrnKindBmm ->
           "Kcert.Numerics.output.TrnNativeRefinement.trn1_gemm_8bank_pretransposed_emit_refined",
@@ -2354,7 +2364,10 @@ let check_subgraph_lower (cache : Program.admitted_stage Cache.t) (req : J.t) : 
           "Kcert.Numerics.output.TrnNativeRefinement.trn1_matmul_add_rmsnorm_emit_refined",
           ["trn_nc_matmul_bf16_conformance"; "trn_activation_conformance"]
         | K.TrnKindSwiGlu ->
-          "Kcert.Numerics.output.TrnNativeRefinement.trn1_swiglu_emit_refined",
+          (if roofline_v2 then
+             "Kcert.Numerics.output.TrnNativeRefinement.trn1_swiglu_all_weights_sbuf_refined"
+           else
+             "Kcert.Numerics.output.TrnNativeRefinement.trn1_swiglu_emit_refined"),
           ["trn_nc_matmul_bf16_conformance"; "trn_activation_conformance"]
         | K.TrnKindLora ->
           "Kcert.Numerics.output.TrnNativeRefinement.trn1_lora_emit_refined",
@@ -2362,11 +2375,26 @@ let check_subgraph_lower (cache : Program.admitted_stage Cache.t) (req : J.t) : 
         | K.TrnKindGqaCausalSdpa ->
           "Kcert.Numerics.output.TrnNativeRefinement.trn1_gqa_causal_sdpa_emit_refined",
           ["trn_nc_matmul_bf16_conformance"; "trn_activation_conformance"]
-        | K.TrnKindSilu | K.TrnKindRope | K.TrnKindAdamW ->
+        | K.TrnKindSilu ->
           "Kcert.Numerics.output.TrnNativeRefinement.trn1_sbuf_vector_streaming_emit_refined",
           ["trn_activation_conformance"]
+        | K.TrnKindRope ->
+          (if roofline_v2 then
+             "Kcert.Numerics.output.TrnNativeRefinement.trn1_partition_pack_128_rope_refined"
+           else
+             "Kcert.Numerics.output.TrnNativeRefinement.trn1_sbuf_vector_streaming_emit_refined"),
+          ["trn_activation_conformance"]
+        | K.TrnKindAdamW ->
+          (if roofline_v2 then
+             "Kcert.Numerics.output.TrnNativeRefinement.trn1_vec_to_scalar_offload_adamw_refined"
+           else
+             "Kcert.Numerics.output.TrnNativeRefinement.trn1_sbuf_vector_streaming_emit_refined"),
+          ["trn_activation_conformance"]
         | K.TrnKindMambaScan ->
-          "Kcert.Numerics.output.TrnNativeRefinement.trn1_mamba_scan_emit_refined",
+          (if roofline_v2 then
+             "Kcert.Numerics.output.TrnNativeRefinement.trn1_mamba_fused_exp_scale_refined"
+           else
+             "Kcert.Numerics.output.TrnNativeRefinement.trn1_mamba_scan_emit_refined"),
           ["trn_activation_conformance"]
       in
       let nki_code = match K.print_trn_nki_kernel target cfg with

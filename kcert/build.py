@@ -299,14 +299,17 @@ def build_session(
                 nki_text = mlir_bytes.decode("utf-8")
                 stage_params = raw_st.get("subgraph_binding", {}).get("params", {}) if isinstance(raw_st, dict) else {}
                 allow_unpinned_sbuf = bool(stage_params.get("sbuf_ssa_unpin", False))
+                roofline_v2 = bool(stage_params.get("roofline_v2", False))
                 compile_receipt = compile_nki_source(
                     nki_text,
                     profile=session.target,
                     out_dir=out_path,
                     allow_unpinned_sbuf=allow_unpinned_sbuf,
+                    roofline_v2=roofline_v2,
                 )
                 rec["backend"] = "neuron-nki"
                 rec["artifact_ext"] = artifact_ext
+                rec["roofline_v2"] = roofline_v2
                 rec["nki_source"] = nki_text
                 rec["nki_sha256"] = compile_receipt["source_sha256"]
                 rec["validation"] = compile_receipt["validation"]

@@ -751,7 +751,7 @@ SUBGRAPH_REGISTRY: dict[str, SubgraphSpec] = {
         variants=("nki_beta2",),
         stage_arity=(1,),
         default_policy="trn1-bmm-softmax/v1",
-        allowed_params=frozenset({"variant", "batch", "m", "n", "k", "scale_num", "scale_den", "out_dtype", "symbol", "version", "sbuf_ssa_unpin"}),
+        allowed_params=frozenset({"variant", "batch", "m", "n", "k", "scale_num", "scale_den", "out_dtype", "symbol", "version", "sbuf_ssa_unpin", "roofline_v2"}),
         infer_defaults=_make_trn_nki_infer("trn1-bmm-softmax/v1"),
     ),
     "trn.transpose_matmul": SubgraphSpec(
@@ -791,7 +791,7 @@ SUBGRAPH_REGISTRY: dict[str, SubgraphSpec] = {
         variants=("nki_beta2",),
         stage_arity=(1,),
         default_policy="trn1-swiglu/v1",
-        allowed_params=frozenset({"variant", "m", "n", "k", "out_dtype", "symbol", "version", "sbuf_ssa_unpin"}),
+        allowed_params=frozenset({"variant", "m", "n", "k", "out_dtype", "symbol", "version", "sbuf_ssa_unpin", "roofline_v2"}),
         infer_defaults=_make_trn_nki_infer("trn1-swiglu/v1"),
     ),
     "trn.lora": SubgraphSpec(
@@ -823,7 +823,7 @@ SUBGRAPH_REGISTRY: dict[str, SubgraphSpec] = {
         variants=("nki_beta2",),
         stage_arity=(1,),
         default_policy="trn1-rope/v1",
-        allowed_params=frozenset({"variant", "m", "n", "out_dtype", "symbol", "version", "sbuf_ssa_unpin"}),
+        allowed_params=frozenset({"variant", "m", "n", "out_dtype", "symbol", "version", "sbuf_ssa_unpin", "roofline_v2"}),
         infer_defaults=_make_trn_nki_infer("trn1-rope/v1"),
     ),
     "trn.adamw": SubgraphSpec(
@@ -831,7 +831,7 @@ SUBGRAPH_REGISTRY: dict[str, SubgraphSpec] = {
         variants=("nki_beta2",),
         stage_arity=(1,),
         default_policy="trn1-adamw/v1",
-        allowed_params=frozenset({"variant", "m", "n", "eps_num", "eps_den", "out_dtype", "symbol", "version", "sbuf_ssa_unpin"}),
+        allowed_params=frozenset({"variant", "m", "n", "eps_num", "eps_den", "out_dtype", "symbol", "version", "sbuf_ssa_unpin", "roofline_v2"}),
         infer_defaults=_make_trn_nki_infer("trn1-adamw/v1"),
     ),
     "trn.mamba_scan": SubgraphSpec(
@@ -839,7 +839,7 @@ SUBGRAPH_REGISTRY: dict[str, SubgraphSpec] = {
         variants=("nki_beta2",),
         stage_arity=(1,),
         default_policy="trn1-mamba-scan/v1",
-        allowed_params=frozenset({"variant", "m", "n", "k", "out_dtype", "symbol", "version", "sbuf_ssa_unpin"}),
+        allowed_params=frozenset({"variant", "m", "n", "k", "out_dtype", "symbol", "version", "sbuf_ssa_unpin", "roofline_v2"}),
         infer_defaults=_make_trn_nki_infer("trn1-mamba-scan/v1"),
     ),
     "tpu.bf16_gemm": SubgraphSpec(
