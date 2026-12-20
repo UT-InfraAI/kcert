@@ -2020,3 +2020,1660 @@ Proof.
   - exact (proj1 (ckir_ok_implies_certified_drf_ra K Hok)).
   - exact (ckir_ok_implies_ibgda_p_m4_ok K Hok).
 Qed.
+
+(** ** 7. Mode 1 Generic In-Kernel Region Combinators & Fused Collective Emitters
+
+    Defines a closed typed AST ([ckir_unary_act], [ckir_region_op]) for local
+    in-register prologue/epilogue math fused directly inside the [MsRawLocal]
+    phases of NVLink collectives (AllGather, AllToAll, AllReduce), touching ZERO
+    synchronization atoms so the [CollectiveSyncAtoms] sync skeleton and extracted
+    [sync_manifest] remain provably invariant across all region combinators.
+
+    PTX numerical hygiene:
+    - Zero [math.exp], zero [math.tanh], zero undeclared [.approx] / [.ftz].
+    - Strict IEEE [sqrt.rn.f32], [arith.divf] ([div.rn.f32]), [arith.maximumf],
+      and exact branchless bit-level software FP8 [e4m3fn -> f32] decode
+      compatible with both [sm_80] and [sm_90a]. *)
+
+Inductive ckir_unary_act : Type :=
+| CkActRelu
+| CkActSquare
+| CkActAbs.
+
+Inductive ckir_region_op : Type :=
+| CkRegIdentity
+| CkRegAffineScaleBias
+| CkRegUnaryAct (act : ckir_unary_act)
+| CkRegRoPEPair
+| CkRegBlockFp8Dequant
+| CkRegFusedAdamStep.
+
+Definition ckir_is_float_dtype (dt : ckir_dtype) : bool :=
+  match dt with
+  | CkF32 | CkBF16 | CkF16 => true
+  | _ => false
+  end.
+
+Definition ckir_unary_act_tag (act : ckir_unary_act) : string :=
+  match act with
+  | CkActRelu => "relu"
+  | CkActSquare => "square"
+  | CkActAbs => "abs"
+  end.
+
+Definition ckir_region_op_tag (reg : ckir_region_op) : string :=
+  match reg with
+  | CkRegIdentity => "id"
+  | CkRegAffineScaleBias => "affine"
+  | CkRegUnaryAct act => ckir_unary_act_tag act
+  | CkRegRoPEPair => "rope"
+  | CkRegBlockFp8Dequant => "fp8_dequant"
+  | CkRegFusedAdamStep => "adam"
+  end.
+
+Definition ckir_ar_pro_supported (reg : ckir_region_op) : bool :=
+  match reg with
+  | CkRegIdentity
+  | CkRegUnaryAct CkActSquare
+  | CkRegUnaryAct CkActAbs => true
+  | _ => false
+  end.
+
+Definition ckir_ar_epi_supported (reg : ckir_region_op) : bool :=
+  match reg with
+  | CkRegIdentity
+  | CkRegAffineScaleBias
+  | CkRegUnaryAct CkActRelu => true
+  | _ => false
+  end.
+
+Definition ckir_a2a_region_supported (reg : ckir_region_op) : bool :=
+  match reg with
+  | CkRegIdentity
+  | CkRegAffineScaleBias
+  | CkRegUnaryAct _
+  | CkRegBlockFp8Dequant => true
+  | CkRegRoPEPair
+  | CkRegFusedAdamStep => false
+  end.
+
+(** Convert a generic [!llvm.ptr] kernel parameter to global [!llvm.ptr<1>] with zero
+    runtime [cvta] overhead (identical bare-pointer PTX [.param .u64 .ptr .align 1]). *)
+Definition ckir_emit_ptr_to_global (indent raw_ssa dst_base : string) : string :=
+  kmgpu_line indent ("%" ++ dst_base ++ "_q = llvm.ptrtoint " ++ raw_ssa ++ " : !llvm.ptr to i64") ++
+  kmgpu_line indent ("%" ++ dst_base ++ "_ptr = llvm.inttoptr %" ++ dst_base ++ "_q : i64 to !llvm.ptr<1>").
+
+(** Convert [<ty>] SSA [src] to [f32] (no-op for [CkF32]). *)
+Definition ckir_emit_to_f32 (dt : ckir_dtype) (indent dst src : string) : string * string :=
+  match dt with
+  | CkF32 => ("", src)
+  | CkBF16 => (kmgpu_line indent (dst ++ " = arith.extf " ++ src ++ " : bf16 to f32"), dst)
+  | CkF16 => (kmgpu_line indent (dst ++ " = arith.extf " ++ src ++ " : f16 to f32"), dst)
+  | _ => ("", src)
+  end.
+
+(** Convert [f32] SSA [src] to [<ty>] (no-op for [CkF32]). *)
+Definition ckir_emit_from_f32 (dt : ckir_dtype) (indent dst src : string) : string * string :=
+  match dt with
+  | CkF32 => ("", src)
+  | CkBF16 => (kmgpu_line indent (dst ++ " = arith.truncf " ++ src ++ " : f32 to bf16"), dst)
+  | CkF16 => (kmgpu_line indent (dst ++ " = arith.truncf " ++ src ++ " : f32 to f16"), dst)
+  | _ => ("", src)
+  end.
+
+(** Emit IEEE-clean unary activation on [f32] ([relu | square | abs]). *)
+Definition ckir_emit_unary_act_f32 (act : ckir_unary_act)
+    (indent dst src tag : string) : string :=
+  match act with
+  | CkActRelu =>
+      kmgpu_line indent ("%" ++ tag ++ "_z = arith.constant 0.0 : f32") ++
+      kmgpu_line indent (dst ++ " = arith.maximumf " ++ src ++ ", %" ++ tag ++ "_z : f32")
+  | CkActSquare =>
+      kmgpu_line indent (dst ++ " = arith.mulf " ++ src ++ ", " ++ src ++ " : f32")
+  | CkActAbs =>
+      kmgpu_line indent ("%" ++ tag ++ "_bi = arith.bitcast " ++ src ++ " : f32 to i32") ++
+      kmgpu_line indent ("%" ++ tag ++ "_mask = arith.constant 2147483647 : i32") ++
+      kmgpu_line indent ("%" ++ tag ++ "_ai = arith.andi %" ++ tag ++ "_bi, %" ++ tag ++ "_mask : i32") ++
+      kmgpu_line indent (dst ++ " = arith.bitcast %" ++ tag ++ "_ai : i32 to f32")
+  end.
+
+(** Apply a scalar elementwise region op ([Identity | AffineScaleBias | UnaryAct])
+    on an SSA value [src] of dtype [dt], returning [(code, out_ssa)]. *)
+Definition ckir_emit_scalar_region (dt : ckir_dtype) (reg : ckir_region_op)
+    (indent src scale_ssa bias_ssa tag : string) : string * string :=
+  match reg with
+  | CkRegIdentity => ("", src)
+  | CkRegAffineScaleBias =>
+      let '(c_ext, xf) := ckir_emit_to_f32 dt indent ("%" ++ tag ++ "_xf") src in
+      let c_math :=
+        kmgpu_line indent ("%" ++ tag ++ "_mul = arith.mulf " ++ xf ++ ", " ++ scale_ssa ++ " : f32") ++
+        kmgpu_line indent ("%" ++ tag ++ "_yf = arith.addf %" ++ tag ++ "_mul, " ++ bias_ssa ++ " : f32") in
+      let '(c_tr, y) := ckir_emit_from_f32 dt indent ("%" ++ tag ++ "_y") ("%" ++ tag ++ "_yf") in
+      (c_ext ++ c_math ++ c_tr, y)
+  | CkRegUnaryAct act =>
+      let '(c_ext, xf) := ckir_emit_to_f32 dt indent ("%" ++ tag ++ "_xf") src in
+      let c_math := ckir_emit_unary_act_f32 act indent ("%" ++ tag ++ "_yf") xf tag in
+      let '(c_tr, y) := ckir_emit_from_f32 dt indent ("%" ++ tag ++ "_y") ("%" ++ tag ++ "_yf") in
+      (c_ext ++ c_math ++ c_tr, y)
+  | _ => ("", src)
+  end.
+
+(** Exact branchless software OCP FP8 [e4m3fn] ([i8]) -> [f32] bit-decode.
+    Bit-exact across all 256 byte values [0..255]:
+    - [exp == 0]: subnormal/zero [(-1)^sign * mant * 2^-9] (handles [+0.0], [-0.0], [1..7]*2^-9)
+    - [exp in 1..15, !(exp==15 && mant==7)]: normal [(sign << 31) | ((exp + 120) << 23) | (mant << 20)]
+    - [exp == 15 && mant == 7] ([0x7F | 0xFF]): quiet NaN [0x7FC00000]. *)
+Definition ckir_emit_fp8_e4m3fn_decode_f32 (indent dst byte_ssa tag : string) : string :=
+  kmgpu_concat
+    [kmgpu_line indent ("%" ++ tag ++ "_u = arith.extui " ++ byte_ssa ++ " : i8 to i32");
+     kmgpu_line indent ("%" ++ tag ++ "_c127 = arith.constant 127 : i32");
+     kmgpu_line indent ("%" ++ tag ++ "_c128 = arith.constant 128 : i32");
+     kmgpu_line indent ("%" ++ tag ++ "_c24 = arith.constant 24 : i32");
+     kmgpu_line indent ("%" ++ tag ++ "_c3 = arith.constant 3 : i32");
+     kmgpu_line indent ("%" ++ tag ++ "_c7 = arith.constant 7 : i32");
+     kmgpu_line indent ("%" ++ tag ++ "_c120 = arith.constant 120 : i32");
+     kmgpu_line indent ("%" ++ tag ++ "_c23 = arith.constant 23 : i32");
+     kmgpu_line indent ("%" ++ tag ++ "_c20 = arith.constant 20 : i32");
+     kmgpu_line indent ("%" ++ tag ++ "_c0 = arith.constant 0 : i32");
+     kmgpu_line indent ("%" ++ tag ++ "_cqnan = arith.constant 2143289344 : i32");
+     kmgpu_line indent ("%" ++ tag ++ "_c2m9i = arith.constant 989855744 : i32");
+     kmgpu_line indent ("%" ++ tag ++ "_c2m9 = arith.bitcast %" ++ tag ++ "_c2m9i : i32 to f32");
+     kmgpu_line indent ("%" ++ tag ++ "_abs = arith.andi %" ++ tag ++ "_u, %" ++ tag ++ "_c127 : i32");
+     kmgpu_line indent ("%" ++ tag ++ "_sbit = arith.andi %" ++ tag ++ "_u, %" ++ tag ++ "_c128 : i32");
+     kmgpu_line indent ("%" ++ tag ++ "_sign = arith.shli %" ++ tag ++ "_sbit, %" ++ tag ++ "_c24 : i32");
+     kmgpu_line indent ("%" ++ tag ++ "_exp = arith.shrui %" ++ tag ++ "_abs, %" ++ tag ++ "_c3 : i32");
+     kmgpu_line indent ("%" ++ tag ++ "_mant = arith.andi %" ++ tag ++ "_u, %" ++ tag ++ "_c7 : i32");
+     kmgpu_line indent ("%" ++ tag ++ "_ef32 = arith.addi %" ++ tag ++ "_exp, %" ++ tag ++ "_c120 : i32");
+     kmgpu_line indent ("%" ++ tag ++ "_esh = arith.shli %" ++ tag ++ "_ef32, %" ++ tag ++ "_c23 : i32");
+     kmgpu_line indent ("%" ++ tag ++ "_msh = arith.shli %" ++ tag ++ "_mant, %" ++ tag ++ "_c20 : i32");
+     kmgpu_line indent ("%" ++ tag ++ "_nmag = arith.ori %" ++ tag ++ "_esh, %" ++ tag ++ "_msh : i32");
+     kmgpu_line indent ("%" ++ tag ++ "_nbits = arith.ori %" ++ tag ++ "_sign, %" ++ tag ++ "_nmag : i32");
+     kmgpu_line indent ("%" ++ tag ++ "_mf = arith.uitofp %" ++ tag ++ "_mant : i32 to f32");
+     kmgpu_line indent ("%" ++ tag ++ "_sf = arith.mulf %" ++ tag ++ "_mf, %" ++ tag ++ "_c2m9 : f32");
+     kmgpu_line indent ("%" ++ tag ++ "_si = arith.bitcast %" ++ tag ++ "_sf : f32 to i32");
+     kmgpu_line indent ("%" ++ tag ++ "_sbits = arith.ori %" ++ tag ++ "_sign, %" ++ tag ++ "_si : i32");
+     kmgpu_line indent ("%" ++ tag ++ "_is0 = arith.cmpi eq, %" ++ tag ++ "_exp, %" ++ tag ++ "_c0 : i32");
+     kmgpu_line indent ("%" ++ tag ++ "_isnan = arith.cmpi eq, %" ++ tag ++ "_abs, %" ++ tag ++ "_c127 : i32");
+     kmgpu_line indent ("%" ++ tag ++ "_sel1 = arith.select %" ++ tag ++ "_is0, %" ++ tag ++ "_sbits, %" ++ tag ++ "_nbits : i32");
+     kmgpu_line indent ("%" ++ tag ++ "_fbits = arith.select %" ++ tag ++ "_isnan, %" ++ tag ++ "_cqnan, %" ++ tag ++ "_sel1 : i32");
+     kmgpu_line indent (dst ++ " = arith.bitcast %" ++ tag ++ "_fbits : i32 to f32")].
+
+(** Emit a block-FP8 dequant loop over [len_idx] elements reading [u8] bytes from
+    [fp8_ptr], [f32] block scales from [scale_ptr] (indexed by [i / block_size]),
+    and writing dtype [dt] results to [out_ptr]. *)
+Definition ckir_emit_fp8_dequant_loop (dt : ckir_dtype)
+    (indent fp8_ptr scale_ptr out_ptr len_idx block_size_i64 tag : string) : string :=
+  let ty := ckir_mlir_elem_type dt in
+  let al := ckir_elem_align dt in
+  let ind2 := indent ++ "  " in
+  let '(c_tr, y_ssa) := ckir_emit_from_f32 dt ind2 ("%" ++ tag ++ "_y") ("%" ++ tag ++ "_scaled") in
+  kmgpu_concat
+    [kmgpu_line indent ("scf.for %" ++ tag ++ "_i = %gid to " ++ len_idx ++ " step %total_threads {");
+     kmgpu_line ind2 ("%" ++ tag ++ "_i64 = arith.index_cast %" ++ tag ++ "_i : index to i64");
+     kmgpu_line ind2 ("%" ++ tag ++ "_bp = llvm.getelementptr inbounds " ++ fp8_ptr ++ "[%" ++ tag ++ "_i64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i8");
+     kmgpu_line ind2 ("%" ++ tag ++ "_b = llvm.load %" ++ tag ++ "_bp {alignment = 1 : i64} : !llvm.ptr<1> -> i8");
+     ckir_emit_fp8_e4m3fn_decode_f32 ind2 ("%" ++ tag ++ "_dec") ("%" ++ tag ++ "_b") (tag ++ "_d");
+     kmgpu_line ind2 ("%" ++ tag ++ "_blk = arith.divui %" ++ tag ++ "_i64, " ++ block_size_i64 ++ " : i64");
+     kmgpu_line ind2 ("%" ++ tag ++ "_scp = llvm.getelementptr inbounds " ++ scale_ptr ++ "[%" ++ tag ++ "_blk] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, f32");
+     kmgpu_line ind2 ("%" ++ tag ++ "_sc = llvm.load %" ++ tag ++ "_scp {alignment = 4 : i64} : !llvm.ptr<1> -> f32");
+     kmgpu_line ind2 ("%" ++ tag ++ "_scaled = arith.mulf %" ++ tag ++ "_dec, %" ++ tag ++ "_sc : f32");
+     c_tr;
+     kmgpu_line ind2 ("%" ++ tag ++ "_op = llvm.getelementptr inbounds " ++ out_ptr ++ "[%" ++ tag ++ "_i64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty);
+     kmgpu_line ind2 ("llvm.store " ++ y_ssa ++ ", %" ++ tag ++ "_op {alignment = " ++ al ++ " : i64} : " ++ ty ++ ", !llvm.ptr<1>");
+     kmgpu_line indent "}"].
+
+(** *** 7.1 Mode 1 Region-Fused AllGather ([ckir_region_allgather_labelled]) *)
+
+Definition ckir_region_allgather_entry (dt : ckir_dtype) (reg : ckir_region_op) : string :=
+  let dts := ckir_dtype_tag dt in
+  match reg with
+  | CkRegRoPEPair => "@kcert_fused_rope_allgather_" ++ dts
+  | CkRegFusedAdamStep => "@kcert_fused_adam_allgather_" ++ dts
+  | CkRegBlockFp8Dequant => "@kcert_fused_allgather_fp8_dequant_" ++ dts
+  | _ => "@kcert_fused_allgather_" ++ ckir_region_op_tag reg ++ "_" ++ dts
+  end.
+
+Definition ckir_rag_common_setup (W nbytes blocks : nat)
+    (dt : ckir_dtype) (reg : ckir_region_op) : string :=
+  let eb := ckir_elem_bytes dt in
+  let w_s := kmgpu_nat W in
+  kmgpu_concat
+    [kmgpu_l6 ("// kcert.collective = region_allgather (W=" ++ w_s ++ ", nbytes=" ++ kmgpu_nat nbytes ++
+               ", dt=" ++ ckir_dtype_tag dt ++ ", reg=" ++ ckir_region_op_tag reg ++ ")");
+     ckir_common_prologue W blocks;
+     ckir_emit_ptr_to_global "      " "%out_raw" "out";
+     kmgpu_l6 ("%self_stg_raw = memref.load %stg_ptrs[%rank_idx] : memref<" ++ w_s ++ "xi64>");
+     kmgpu_l6 "%self_stg_ptr = llvm.inttoptr %self_stg_raw : i64 to !llvm.ptr<1>";
+     kmgpu_preload_ptrs W "%stg_ptrs" "peer_stg";
+     kmgpu_l6 "%c0_i64 = arith.constant 0 : i64";
+     kmgpu_l6 ("%cEb_i64 = arith.constant " ++ kmgpu_nat eb ++ " : i64")].
+
+Definition ckir_rag_hoist_peer_bases (W : nat) (ty off_ssa : string) : string :=
+  kmgpu_concat
+    (map (fun p =>
+       let ps := kmgpu_nat p in
+       kmgpu_l6 ("%rag_cp_" ++ ps ++ " = arith.constant " ++ ps ++ " : i32") ++
+       kmgpu_l6 ("%rag_ne_" ++ ps ++ " = arith.cmpi ne, %rag_cp_" ++ ps ++ ", %rank : i32") ++
+       kmgpu_l6 ("%rag_pbase_" ++ ps ++ " = llvm.getelementptr inbounds %peer_stg_" ++ ps ++ "[" ++ off_ssa ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty))
+     (seq 0 W)).
+
+Definition ckir_rag_peer_elem_stores (W : nat) (ty al indent val_ssa idx_ssa : string) : string :=
+  let ind2 := indent ++ "  " in
+  kmgpu_concat
+    (map (fun p =>
+       let ps := kmgpu_nat p in
+       kmgpu_line indent ("scf.if %rag_ne_" ++ ps ++ " {") ++
+       kmgpu_line ind2 ("%rag_dp_" ++ ps ++ " = llvm.getelementptr inbounds %rag_pbase_" ++ ps ++ "[" ++ idx_ssa ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty) ++
+       kmgpu_line ind2 ("llvm.store " ++ val_ssa ++ ", %rag_dp_" ++ ps ++ " {alignment = " ++ al ++ " : i64} : " ++ ty ++ ", !llvm.ptr<1>") ++
+       kmgpu_line indent "}")
+     (seq 0 W)).
+
+Definition ckir_rag_copy_remote_shards (W : nat) (shard_elems_ssa : string) : string :=
+  kmgpu_concat
+    [kmgpu_l6 ("%rag1_has = arith.cmpi sgt, " ++ shard_elems_ssa ++ ", %c0_i64 : i64");
+     kmgpu_l6 "scf.if %rag1_has {";
+     kmgpu_l8 ("%rag1_sbytes = arith.muli " ++ shard_elems_ssa ++ ", %cEb_i64 : i64");
+     kmgpu_l8 "%rag1_sbytes_idx = arith.index_cast %rag1_sbytes : i64 to index";
+     kmgpu_concat
+       (map (fun p =>
+          let ps := kmgpu_nat p in
+          kmgpu_l8 ("scf.if %rag_ne_" ++ ps ++ " {") ++
+          kmgpu_l10 ("%rag1_p64_" ++ ps ++ " = arith.constant " ++ ps ++ " : i64") ++
+          kmgpu_l10 ("%rag1_boff_" ++ ps ++ " = arith.muli %rag1_p64_" ++ ps ++ ", %rag1_sbytes : i64") ++
+          kmgpu_l10 ("%rag1_sp_" ++ ps ++ " = llvm.getelementptr inbounds %self_stg_ptr[%rag1_boff_" ++ ps ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i8") ++
+          kmgpu_l10 ("%rag1_dp_" ++ ps ++ " = llvm.getelementptr inbounds %out_ptr[%rag1_boff_" ++ ps ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i8") ++
+          ckir_emit_byte_copy "!llvm.ptr<1>" (CkCopyDynamicIdx "%rag1_sbytes_idx") "          " ("%rag1_sp_" ++ ps) ("%rag1_dp_" ++ ps) ("rag1_" ++ ps) ++
+          kmgpu_l8 "}")
+        (seq 0 W));
+     kmgpu_l6 "}"].
+
+Definition ckir_rag_elemwise_phases (W : nat) (dt : ckir_dtype) (reg : ckir_region_op)
+    : string * string :=
+  let ty := ckir_mlir_elem_type dt in
+  let al := ckir_elem_align dt in
+  let '(reg_code, y_ssa) :=
+    ckir_emit_scalar_region dt reg "          " "%rag0_x" "%scale" "%bias" "rag0_r" in
+  let p0 :=
+    kmgpu_concat
+      [ckir_emit_ptr_to_global "      " "%in_raw" "in";
+       kmgpu_l6 "%rag_rank_off = arith.muli %rank_i64, %nelems : i64";
+       ckir_rag_hoist_peer_bases W ty "%rag_rank_off";
+       kmgpu_l6 "%rag0_has = arith.cmpi sgt, %nelems, %c0_i64 : i64";
+       kmgpu_l6 "scf.if %rag0_has {";
+       kmgpu_l8 "%rag0_nidx = arith.index_cast %nelems : i64 to index";
+       kmgpu_l8 ("%rag0_out_self = llvm.getelementptr inbounds %out_ptr[%rag_rank_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty);
+       kmgpu_l8 "scf.for %rag0_i = %gid to %rag0_nidx step %total_threads {";
+       kmgpu_l10 "%rag0_i64 = arith.index_cast %rag0_i : index to i64";
+       kmgpu_l10 ("%rag0_ip = llvm.getelementptr inbounds %in_ptr[%rag0_i64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty);
+       kmgpu_l10 ("%rag0_x = llvm.load %rag0_ip {alignment = " ++ al ++ " : i64} : !llvm.ptr<1> -> " ++ ty);
+       reg_code;
+       kmgpu_l10 ("%rag0_op = llvm.getelementptr inbounds %rag0_out_self[%rag0_i64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty);
+       kmgpu_l10 ("llvm.store " ++ y_ssa ++ ", %rag0_op {alignment = " ++ al ++ " : i64} : " ++ ty ++ ", !llvm.ptr<1>");
+       ckir_rag_peer_elem_stores W ty al "          " y_ssa "%rag0_i64";
+       kmgpu_l8 "}";
+       kmgpu_l6 "}"] in
+  (p0, ckir_rag_copy_remote_shards W "%nelems").
+
+Definition ckir_rag_rope_p0 (W : nat) (dt : ckir_dtype) : string :=
+  let ty := ckir_mlir_elem_type dt in
+  let al := ckir_elem_align dt in
+  let w_s := kmgpu_nat W in
+  let '(c_x0, x0f) := ckir_emit_to_f32 dt "          " "%rp_x0f" "%rp_x0" in
+  let '(c_x1, x1f) := ckir_emit_to_f32 dt "          " "%rp_x1f" "%rp_x1" in
+  let '(c_c0, c0f) := ckir_emit_to_f32 dt "          " "%rp_c0f" "%rp_c0" in
+  let '(c_s0, s0f) := ckir_emit_to_f32 dt "          " "%rp_s0f" "%rp_s0" in
+  let '(c_c1, c1f) := ckir_emit_to_f32 dt "          " "%rp_c1f" "%rp_c1" in
+  let '(c_s1, s1f) := ckir_emit_to_f32 dt "          " "%rp_s1f" "%rp_s1" in
+  let '(c_y0, y0s) := ckir_emit_from_f32 dt "          " "%rp_y0" "%rp_y0f" in
+  let '(c_y1, y1s) := ckir_emit_from_f32 dt "          " "%rp_y1" "%rp_y1f" in
+  let peer_pair_stores :=
+    kmgpu_concat
+      (map (fun p =>
+         let ps := kmgpu_nat p in
+         kmgpu_concat
+           [kmgpu_l10 ("scf.if %rag_ne_" ++ ps ++ " {");
+            kmgpu_l12 ("%rp_dp0_" ++ ps ++ " = llvm.getelementptr inbounds %rag_pbase_" ++ ps ++ "[%rp_idx0] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty);
+            kmgpu_l12 ("%rp_dp1_" ++ ps ++ " = llvm.getelementptr inbounds %rag_pbase_" ++ ps ++ "[%rp_idx1] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty);
+            kmgpu_l12 ("llvm.store " ++ y0s ++ ", %rp_dp0_" ++ ps ++ " {alignment = " ++ al ++ " : i64} : " ++ ty ++ ", !llvm.ptr<1>");
+            kmgpu_l12 ("llvm.store " ++ y1s ++ ", %rp_dp1_" ++ ps ++ " {alignment = " ++ al ++ " : i64} : " ++ ty ++ ", !llvm.ptr<1>");
+            kmgpu_l10 "}"])
+       (seq 0 W)) in
+  kmgpu_concat
+    [ckir_emit_ptr_to_global "      " "%in_raw" "in";
+     ckir_emit_ptr_to_global "      " "%cos_raw" "cos";
+     ckir_emit_ptr_to_global "      " "%sin_raw" "sin";
+     kmgpu_l6 "%rag_rank_off = arith.muli %rank_i64, %total_elems : i64";
+     ckir_rag_hoist_peer_bases W ty "%rag_rank_off";
+     kmgpu_l6 "%rp_c2_i64 = arith.constant 2 : i64";
+     kmgpu_l6 ("%rp_cW_i64 = arith.constant " ++ w_s ++ " : i64");
+     kmgpu_l6 "%rp_H64 = arith.extsi %num_heads : i32 to i64";
+     kmgpu_l6 "%rp_D64 = arith.extsi %head_dim : i32 to i64";
+     kmgpu_l6 "%rp_B64 = arith.extsi %outer_batch : i32 to i64";
+     kmgpu_l6 "%rp_ok0 = arith.cmpi sgt, %total_elems, %c0_i64 : i64";
+     kmgpu_l6 "%rp_d_ge2 = arith.cmpi sge, %rp_D64, %rp_c2_i64 : i64";
+     kmgpu_l6 "%rp_d_rem = arith.remui %rp_D64, %rp_c2_i64 : i64";
+     kmgpu_l6 "%rp_d_even = arith.cmpi eq, %rp_d_rem, %c0_i64 : i64";
+     kmgpu_l6 "%rp_ok1 = arith.andi %rp_d_ge2, %rp_d_even : i1";
+     kmgpu_l6 "%rp_ok2 = arith.cmpi sgt, %rp_H64, %c0_i64 : i64";
+     kmgpu_l6 "%rp_ok3 = arith.cmpi sgt, %inner_shard_elems, %c0_i64 : i64";
+     kmgpu_l6 "%rp_ok4 = arith.cmpi sgt, %rp_B64, %c0_i64 : i64";
+     kmgpu_l6 "%rp_ok01 = arith.andi %rp_ok0, %rp_ok1 : i1";
+     kmgpu_l6 "%rp_ok23 = arith.andi %rp_ok2, %rp_ok3 : i1";
+     kmgpu_l6 "%rp_ok0123 = arith.andi %rp_ok01, %rp_ok23 : i1";
+     kmgpu_l6 "%rp_has = arith.andi %rp_ok0123, %rp_ok4 : i1";
+     kmgpu_l6 "scf.if %rp_has {";
+     kmgpu_l8 "%rp_half_d = arith.divui %rp_D64, %rp_c2_i64 : i64";
+     kmgpu_l8 "%rp_npairs64 = arith.divui %total_elems, %rp_c2_i64 : i64";
+     kmgpu_l8 "%rp_npairs = arith.index_cast %rp_npairs64 : i64 to index";
+     kmgpu_l8 "scf.for %rp_pi = %gid to %rp_npairs step %total_threads {";
+     kmgpu_l10 "%rp_p64 = arith.index_cast %rp_pi : index to i64";
+     kmgpu_l10 "%rp_d0 = arith.remui %rp_p64, %rp_half_d : i64";
+     kmgpu_l10 "%rp_hrow = arith.divui %rp_p64, %rp_half_d : i64";
+     kmgpu_l10 "%rp_bs = arith.divui %rp_hrow, %rp_H64 : i64";
+     kmgpu_l10 "%rp_row_off = arith.muli %rp_hrow, %rp_D64 : i64";
+     kmgpu_l10 "%rp_idx0 = arith.addi %rp_row_off, %rp_d0 : i64";
+     kmgpu_l10 "%rp_idx1 = arith.addi %rp_idx0, %rp_half_d : i64";
+     kmgpu_l10 "%rp_cs_row = arith.muli %rp_bs, %rp_D64 : i64";
+     kmgpu_l10 "%rp_cs0 = arith.addi %rp_cs_row, %rp_d0 : i64";
+     kmgpu_l10 "%rp_cs1 = arith.addi %rp_cs0, %rp_half_d : i64";
+     kmgpu_l10 ("%rp_xp0 = llvm.getelementptr inbounds %in_ptr[%rp_idx0] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty);
+     kmgpu_l10 ("%rp_xp1 = llvm.getelementptr inbounds %in_ptr[%rp_idx1] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty);
+     kmgpu_l10 ("%rp_cp0 = llvm.getelementptr inbounds %cos_ptr[%rp_cs0] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty);
+     kmgpu_l10 ("%rp_sp0 = llvm.getelementptr inbounds %sin_ptr[%rp_cs0] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty);
+     kmgpu_l10 ("%rp_cp1 = llvm.getelementptr inbounds %cos_ptr[%rp_cs1] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty);
+     kmgpu_l10 ("%rp_sp1 = llvm.getelementptr inbounds %sin_ptr[%rp_cs1] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty);
+     kmgpu_l10 ("%rp_x0 = llvm.load %rp_xp0 {alignment = " ++ al ++ " : i64} : !llvm.ptr<1> -> " ++ ty);
+     kmgpu_l10 ("%rp_x1 = llvm.load %rp_xp1 {alignment = " ++ al ++ " : i64} : !llvm.ptr<1> -> " ++ ty);
+     kmgpu_l10 ("%rp_c0 = llvm.load %rp_cp0 {alignment = " ++ al ++ " : i64} : !llvm.ptr<1> -> " ++ ty);
+     kmgpu_l10 ("%rp_s0 = llvm.load %rp_sp0 {alignment = " ++ al ++ " : i64} : !llvm.ptr<1> -> " ++ ty);
+     kmgpu_l10 ("%rp_c1 = llvm.load %rp_cp1 {alignment = " ++ al ++ " : i64} : !llvm.ptr<1> -> " ++ ty);
+     kmgpu_l10 ("%rp_s1 = llvm.load %rp_sp1 {alignment = " ++ al ++ " : i64} : !llvm.ptr<1> -> " ++ ty);
+     c_x0; c_x1; c_c0; c_s0; c_c1; c_s1;
+     kmgpu_l10 ("%rp_t0 = arith.mulf " ++ x0f ++ ", " ++ c0f ++ " : f32");
+     kmgpu_l10 ("%rp_t1 = arith.mulf " ++ x1f ++ ", " ++ s0f ++ " : f32");
+     kmgpu_l10 "%rp_y0f = arith.subf %rp_t0, %rp_t1 : f32";
+     kmgpu_l10 ("%rp_t2 = arith.mulf " ++ x1f ++ ", " ++ c1f ++ " : f32");
+     kmgpu_l10 ("%rp_t3 = arith.mulf " ++ x0f ++ ", " ++ s1f ++ " : f32");
+     kmgpu_l10 "%rp_y1f = arith.addf %rp_t2, %rp_t3 : f32";
+     c_y0; c_y1;
+     kmgpu_l10 "%rp_b = arith.divui %rp_idx0, %inner_shard_elems : i64";
+     kmgpu_l10 "%rp_in0 = arith.remui %rp_idx0, %inner_shard_elems : i64";
+     kmgpu_l10 "%rp_in1 = arith.addi %rp_in0, %rp_half_d : i64";
+     kmgpu_l10 "%rp_bW = arith.muli %rp_b, %rp_cW_i64 : i64";
+     kmgpu_l10 "%rp_bWr = arith.addi %rp_bW, %rank_i64 : i64";
+     kmgpu_l10 "%rp_obase = arith.muli %rp_bWr, %inner_shard_elems : i64";
+     kmgpu_l10 "%rp_oidx0 = arith.addi %rp_obase, %rp_in0 : i64";
+     kmgpu_l10 "%rp_oidx1 = arith.addi %rp_obase, %rp_in1 : i64";
+     kmgpu_l10 ("%rp_op0 = llvm.getelementptr inbounds %out_ptr[%rp_oidx0] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty);
+     kmgpu_l10 ("%rp_op1 = llvm.getelementptr inbounds %out_ptr[%rp_oidx1] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty);
+     kmgpu_l10 ("llvm.store " ++ y0s ++ ", %rp_op0 {alignment = " ++ al ++ " : i64} : " ++ ty ++ ", !llvm.ptr<1>");
+     kmgpu_l10 ("llvm.store " ++ y1s ++ ", %rp_op1 {alignment = " ++ al ++ " : i64} : " ++ ty ++ ", !llvm.ptr<1>");
+     peer_pair_stores;
+     kmgpu_l8 "}";
+     kmgpu_l6 "}"].
+
+Definition ckir_rag_rope_p1 (W : nat) : string :=
+  kmgpu_concat
+    [kmgpu_l6 "scf.if %rp_has {";
+     kmgpu_l8 "%rp1_c1_idx = arith.constant 1 : index";
+     kmgpu_l8 "%rp1_B_idx = arith.index_cast %rp_B64 : i64 to index";
+     kmgpu_l8 "%rp1_tot_bytes = arith.muli %total_elems, %cEb_i64 : i64";
+     kmgpu_l8 "%rp1_in_bytes = arith.muli %inner_shard_elems, %cEb_i64 : i64";
+     kmgpu_l8 "%rp1_in_bidx = arith.index_cast %rp1_in_bytes : i64 to index";
+     kmgpu_concat
+       (map (fun p =>
+          let ps := kmgpu_nat p in
+          kmgpu_concat
+            [kmgpu_l8 ("scf.if %rag_ne_" ++ ps ++ " {");
+             kmgpu_l10 ("%rp1_p64_" ++ ps ++ " = arith.constant " ++ ps ++ " : i64");
+             kmgpu_l10 ("%rp1_sbase_" ++ ps ++ " = arith.muli %rp1_p64_" ++ ps ++ ", %rp1_tot_bytes : i64");
+             kmgpu_l10 ("scf.for %rp1_bi_" ++ ps ++ " = %c0_idx to %rp1_B_idx step %rp1_c1_idx {");
+             kmgpu_l12 ("%rp1_b64_" ++ ps ++ " = arith.index_cast %rp1_bi_" ++ ps ++ " : index to i64");
+             kmgpu_l12 ("%rp1_boff_" ++ ps ++ " = arith.muli %rp1_b64_" ++ ps ++ ", %rp1_in_bytes : i64");
+             kmgpu_l12 ("%rp1_soff_" ++ ps ++ " = arith.addi %rp1_sbase_" ++ ps ++ ", %rp1_boff_" ++ ps ++ " : i64");
+             kmgpu_l12 ("%rp1_bW_" ++ ps ++ " = arith.muli %rp1_b64_" ++ ps ++ ", %rp_cW_i64 : i64");
+             kmgpu_l12 ("%rp1_bWp_" ++ ps ++ " = arith.addi %rp1_bW_" ++ ps ++ ", %rp1_p64_" ++ ps ++ " : i64");
+             kmgpu_l12 ("%rp1_doff_" ++ ps ++ " = arith.muli %rp1_bWp_" ++ ps ++ ", %rp1_in_bytes : i64");
+             kmgpu_l12 ("%rp1_sp_" ++ ps ++ " = llvm.getelementptr inbounds %self_stg_ptr[%rp1_soff_" ++ ps ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i8");
+             kmgpu_l12 ("%rp1_dp_" ++ ps ++ " = llvm.getelementptr inbounds %out_ptr[%rp1_doff_" ++ ps ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i8");
+             ckir_emit_byte_copy "!llvm.ptr<1>" (CkCopyDynamicIdx "%rp1_in_bidx") "            " ("%rp1_sp_" ++ ps) ("%rp1_dp_" ++ ps) ("rp1_" ++ ps);
+             kmgpu_l10 "}";
+             kmgpu_l8 "}"])
+        (seq 0 W));
+     kmgpu_l6 "}"].
+
+Definition ckir_rag_adam_p0 (W : nat) (dt : ckir_dtype) : string :=
+  let ty := ckir_mlir_elem_type dt in
+  let al := ckir_elem_align dt in
+  let '(c_g, gf) := ckir_emit_to_f32 dt "          " "%ad_gf" "%ad_g" in
+  let '(c_m, mf) := ckir_emit_to_f32 dt "          " "%ad_mf" "%ad_m" in
+  let '(c_v, vf) := ckir_emit_to_f32 dt "          " "%ad_vf" "%ad_v" in
+  let '(c_w, wf) := ckir_emit_to_f32 dt "          " "%ad_wf" "%ad_w" in
+  let '(c_mn, mns) := ckir_emit_from_f32 dt "          " "%ad_mn" "%ad_mnf" in
+  let '(c_vn, vns) := ckir_emit_from_f32 dt "          " "%ad_vn" "%ad_vnf" in
+  let '(c_wn, wns) := ckir_emit_from_f32 dt "          " "%ad_wn" "%ad_wnf" in
+  kmgpu_concat
+    [ckir_emit_ptr_to_global "      " "%grad_raw" "grad";
+     ckir_emit_ptr_to_global "      " "%m_raw" "m";
+     ckir_emit_ptr_to_global "      " "%v_raw" "v";
+     ckir_emit_ptr_to_global "      " "%w_raw" "w";
+     kmgpu_l6 "%rag_rank_off = arith.muli %rank_i64, %nelems : i64";
+     ckir_rag_hoist_peer_bases W ty "%rag_rank_off";
+     kmgpu_l6 "%ad_c1f = arith.constant 1.0 : f32";
+     kmgpu_l6 "%ad_1mb1 = arith.subf %ad_c1f, %beta1 : f32";
+     kmgpu_l6 "%ad_1mb2 = arith.subf %ad_c1f, %beta2 : f32";
+     kmgpu_l6 "%ad_has = arith.cmpi sgt, %nelems, %c0_i64 : i64";
+     kmgpu_l6 "scf.if %ad_has {";
+     kmgpu_l8 "%ad_nidx = arith.index_cast %nelems : i64 to index";
+     kmgpu_l8 ("%ad_out_self = llvm.getelementptr inbounds %out_ptr[%rag_rank_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty);
+     kmgpu_l8 "scf.for %ad_i = %gid to %ad_nidx step %total_threads {";
+     kmgpu_l10 "%ad_i64 = arith.index_cast %ad_i : index to i64";
+     kmgpu_l10 ("%ad_gp = llvm.getelementptr inbounds %grad_ptr[%ad_i64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty);
+     kmgpu_l10 ("%ad_mp = llvm.getelementptr inbounds %m_ptr[%ad_i64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty);
+     kmgpu_l10 ("%ad_vp = llvm.getelementptr inbounds %v_ptr[%ad_i64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty);
+     kmgpu_l10 ("%ad_wp = llvm.getelementptr inbounds %w_ptr[%ad_i64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty);
+     kmgpu_l10 ("%ad_g = llvm.load %ad_gp {alignment = " ++ al ++ " : i64} : !llvm.ptr<1> -> " ++ ty);
+     kmgpu_l10 ("%ad_m = llvm.load %ad_mp {alignment = " ++ al ++ " : i64} : !llvm.ptr<1> -> " ++ ty);
+     kmgpu_l10 ("%ad_v = llvm.load %ad_vp {alignment = " ++ al ++ " : i64} : !llvm.ptr<1> -> " ++ ty);
+     kmgpu_l10 ("%ad_w = llvm.load %ad_wp {alignment = " ++ al ++ " : i64} : !llvm.ptr<1> -> " ++ ty);
+     c_g; c_m; c_v; c_w;
+     kmgpu_l10 ("%ad_bm = arith.mulf %beta1, " ++ mf ++ " : f32");
+     kmgpu_l10 ("%ad_bg = arith.mulf %ad_1mb1, " ++ gf ++ " : f32");
+     kmgpu_l10 "%ad_mnf = arith.addf %ad_bm, %ad_bg : f32";
+     kmgpu_l10 ("%ad_g2 = arith.mulf " ++ gf ++ ", " ++ gf ++ " : f32");
+     kmgpu_l10 ("%ad_bv = arith.mulf %beta2, " ++ vf ++ " : f32");
+     kmgpu_l10 "%ad_bg2 = arith.mulf %ad_1mb2, %ad_g2 : f32";
+     kmgpu_l10 "%ad_vnf = arith.addf %ad_bv, %ad_bg2 : f32";
+     kmgpu_l10 "%ad_mhat = arith.mulf %ad_mnf, %bc1_inv : f32";
+     kmgpu_l10 "%ad_vhat = arith.mulf %ad_vnf, %bc2_inv : f32";
+     kmgpu_l10 "%ad_sv = llvm.inline_asm ""sqrt.rn.f32 $0, $1;"", ""=f,f"" %ad_vhat : (f32) -> f32";
+     kmgpu_l10 "%ad_den = arith.addf %ad_sv, %eps : f32";
+     kmgpu_l10 "%ad_step = arith.divf %ad_mhat, %ad_den : f32";
+     kmgpu_l10 "%ad_upd = arith.mulf %lr, %ad_step : f32";
+     kmgpu_l10 ("%ad_wnf = arith.subf " ++ wf ++ ", %ad_upd : f32");
+     c_mn; c_vn; c_wn;
+     kmgpu_l10 ("llvm.store " ++ mns ++ ", %ad_mp {alignment = " ++ al ++ " : i64} : " ++ ty ++ ", !llvm.ptr<1>");
+     kmgpu_l10 ("llvm.store " ++ vns ++ ", %ad_vp {alignment = " ++ al ++ " : i64} : " ++ ty ++ ", !llvm.ptr<1>");
+     kmgpu_l10 ("llvm.store " ++ wns ++ ", %ad_wp {alignment = " ++ al ++ " : i64} : " ++ ty ++ ", !llvm.ptr<1>");
+     kmgpu_l10 ("%ad_op = llvm.getelementptr inbounds %ad_out_self[%ad_i64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty);
+     kmgpu_l10 ("llvm.store " ++ wns ++ ", %ad_op {alignment = " ++ al ++ " : i64} : " ++ ty ++ ", !llvm.ptr<1>");
+     ckir_rag_peer_elem_stores W ty al "          " wns "%ad_i64";
+     kmgpu_l8 "}";
+     kmgpu_l6 "}"].
+
+Definition ckir_rag_fp8_p0 (W : nat) (dt : ckir_dtype) : string :=
+  let ty := ckir_mlir_elem_type dt in
+  let peer_fp8_pushes :=
+    kmgpu_concat
+      (map (fun p =>
+         let ps := kmgpu_nat p in
+         kmgpu_concat
+           [kmgpu_l8 ("%fp8_cp_" ++ ps ++ " = arith.constant " ++ ps ++ " : i32");
+            kmgpu_l8 ("%fp8_ne_" ++ ps ++ " = arith.cmpi ne, %fp8_cp_" ++ ps ++ ", %rank : i32");
+            kmgpu_l8 ("scf.if %fp8_ne_" ++ ps ++ " {");
+            kmgpu_l10 ("%fp8_dst_d_" ++ ps ++ " = llvm.getelementptr inbounds %peer_stg_" ++ ps ++ "[%fp8_rank_soff] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i8");
+            kmgpu_l10 ("%fp8_dst_s_" ++ ps ++ " = llvm.getelementptr inbounds %fp8_dst_d_" ++ ps ++ "[%fp8_ne_al] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i8");
+            ckir_emit_byte_copy "!llvm.ptr<1>" (CkCopyDynamicIdx "%fp8_ne_idx") "          " "%in_fp8_ptr" ("%fp8_dst_d_" ++ ps) ("agfp8_d" ++ ps);
+            ckir_emit_byte_copy "!llvm.ptr<1>" (CkCopyDynamicIdx "%fp8_sb_idx") "          " "%in_scale_ptr" ("%fp8_dst_s_" ++ ps) ("agfp8_s" ++ ps);
+            kmgpu_l8 "}"])
+       (seq 0 W)) in
+  kmgpu_concat
+    [ckir_emit_ptr_to_global "      " "%in_fp8_raw" "in_fp8";
+     ckir_emit_ptr_to_global "      " "%in_scale_raw" "in_scale";
+     kmgpu_l6 "%fp8_c1_i64 = arith.constant 1 : i64";
+     kmgpu_l6 "%fp8_c4_i64 = arith.constant 4 : i64";
+     kmgpu_l6 "%fp8_c15_i64 = arith.constant 15 : i64";
+     kmgpu_l6 "%fp8_c16_i64 = arith.constant 16 : i64";
+     kmgpu_l6 "%fp8_ok0 = arith.cmpi sgt, %nelems, %c0_i64 : i64";
+     kmgpu_l6 "%fp8_ok1 = arith.cmpi sgt, %block_size, %c0_i64 : i64";
+     kmgpu_l6 "%fp8_has = arith.andi %fp8_ok0, %fp8_ok1 : i1";
+     kmgpu_l6 "scf.if %fp8_has {";
+     kmgpu_l8 "%fp8_ne_idx = arith.index_cast %nelems : i64 to index";
+     kmgpu_l8 "%fp8_bsm1 = arith.subi %block_size, %fp8_c1_i64 : i64";
+     kmgpu_l8 "%fp8_nsc_num = arith.addi %nelems, %fp8_bsm1 : i64";
+     kmgpu_l8 "%fp8_nsc = arith.divui %fp8_nsc_num, %block_size : i64";
+     kmgpu_l8 "%fp8_sb = arith.muli %fp8_nsc, %fp8_c4_i64 : i64";
+     kmgpu_l8 "%fp8_sb_idx = arith.index_cast %fp8_sb : i64 to index";
+     kmgpu_l8 "%fp8_ne15 = arith.addi %nelems, %fp8_c15_i64 : i64";
+     kmgpu_l8 "%fp8_neq = arith.divui %fp8_ne15, %fp8_c16_i64 : i64";
+     kmgpu_l8 "%fp8_ne_al = arith.muli %fp8_neq, %fp8_c16_i64 : i64";
+     kmgpu_l8 "%fp8_sb15 = arith.addi %fp8_sb, %fp8_c15_i64 : i64";
+     kmgpu_l8 "%fp8_sbq = arith.divui %fp8_sb15, %fp8_c16_i64 : i64";
+     kmgpu_l8 "%fp8_sb_al = arith.muli %fp8_sbq, %fp8_c16_i64 : i64";
+     kmgpu_l8 "%fp8_slot_b = arith.addi %fp8_ne_al, %fp8_sb_al : i64";
+     kmgpu_l8 "%fp8_rank_soff = arith.muli %rank_i64, %fp8_slot_b : i64";
+     peer_fp8_pushes;
+     kmgpu_l8 "%fp8_self_eoff = arith.muli %rank_i64, %nelems : i64";
+     kmgpu_l8 ("%fp8_out_self = llvm.getelementptr inbounds %out_ptr[%fp8_self_eoff] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty);
+     ckir_emit_fp8_dequant_loop dt "        " "%in_fp8_ptr" "%in_scale_ptr" "%fp8_out_self" "%fp8_ne_idx" "%block_size" "agfp8_self";
+     kmgpu_l6 "}"].
+
+Definition ckir_rag_fp8_p1 (W : nat) (dt : ckir_dtype) : string :=
+  let ty := ckir_mlir_elem_type dt in
+  kmgpu_concat
+    [kmgpu_l6 "scf.if %fp8_has {";
+     kmgpu_l8 "%fp8_1_ne_idx = arith.index_cast %nelems : i64 to index";
+     kmgpu_l8 "%fp8_1_bsm1 = arith.subi %block_size, %fp8_c1_i64 : i64";
+     kmgpu_l8 "%fp8_1_nsc_num = arith.addi %nelems, %fp8_1_bsm1 : i64";
+     kmgpu_l8 "%fp8_1_nsc = arith.divui %fp8_1_nsc_num, %block_size : i64";
+     kmgpu_l8 "%fp8_1_sb = arith.muli %fp8_1_nsc, %fp8_c4_i64 : i64";
+     kmgpu_l8 "%fp8_1_ne15 = arith.addi %nelems, %fp8_c15_i64 : i64";
+     kmgpu_l8 "%fp8_1_neq = arith.divui %fp8_1_ne15, %fp8_c16_i64 : i64";
+     kmgpu_l8 "%fp8_1_ne_al = arith.muli %fp8_1_neq, %fp8_c16_i64 : i64";
+     kmgpu_l8 "%fp8_1_sb15 = arith.addi %fp8_1_sb, %fp8_c15_i64 : i64";
+     kmgpu_l8 "%fp8_1_sbq = arith.divui %fp8_1_sb15, %fp8_c16_i64 : i64";
+     kmgpu_l8 "%fp8_1_sb_al = arith.muli %fp8_1_sbq, %fp8_c16_i64 : i64";
+     kmgpu_l8 "%fp8_1_slot_b = arith.addi %fp8_1_ne_al, %fp8_1_sb_al : i64";
+     kmgpu_concat
+       (map (fun p =>
+          let ps := kmgpu_nat p in
+          kmgpu_concat
+            [kmgpu_l8 ("%fp8_1_cp_" ++ ps ++ " = arith.constant " ++ ps ++ " : i32");
+             kmgpu_l8 ("%fp8_1_ne_" ++ ps ++ " = arith.cmpi ne, %fp8_1_cp_" ++ ps ++ ", %rank : i32");
+             kmgpu_l8 ("scf.if %fp8_1_ne_" ++ ps ++ " {");
+             kmgpu_l10 ("%fp8_1_p64_" ++ ps ++ " = arith.constant " ++ ps ++ " : i64");
+             kmgpu_l10 ("%fp8_1_soff_" ++ ps ++ " = arith.muli %fp8_1_p64_" ++ ps ++ ", %fp8_1_slot_b : i64");
+             kmgpu_l10 ("%fp8_1_src_d_" ++ ps ++ " = llvm.getelementptr inbounds %self_stg_ptr[%fp8_1_soff_" ++ ps ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i8");
+             kmgpu_l10 ("%fp8_1_src_s_" ++ ps ++ " = llvm.getelementptr inbounds %fp8_1_src_d_" ++ ps ++ "[%fp8_1_ne_al] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i8");
+             kmgpu_l10 ("%fp8_1_eoff_" ++ ps ++ " = arith.muli %fp8_1_p64_" ++ ps ++ ", %nelems : i64");
+             kmgpu_l10 ("%fp8_1_out_p_" ++ ps ++ " = llvm.getelementptr inbounds %out_ptr[%fp8_1_eoff_" ++ ps ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty);
+             ckir_emit_fp8_dequant_loop dt "          " ("%fp8_1_src_d_" ++ ps) ("%fp8_1_src_s_" ++ ps) ("%fp8_1_out_p_" ++ ps) "%fp8_1_ne_idx" "%block_size" ("agfp8_r" ++ ps);
+             kmgpu_l8 "}"])
+        (seq 0 W));
+     kmgpu_l6 "}"].
+
+Definition ckir_rag_phases (W nbytes blocks : nat) (dt : ckir_dtype) (reg : ckir_region_op)
+    : string * string :=
+  let setup := ckir_rag_common_setup W nbytes blocks dt reg in
+  let '(p0, p1) :=
+    match reg with
+    | CkRegIdentity | CkRegAffineScaleBias | CkRegUnaryAct _ =>
+        ckir_rag_elemwise_phases W dt reg
+    | CkRegRoPEPair =>
+        (ckir_rag_rope_p0 W dt, ckir_rag_rope_p1 W)
+    | CkRegFusedAdamStep =>
+        (ckir_rag_adam_p0 W dt, ckir_rag_copy_remote_shards W "%nelems")
+    | CkRegBlockFp8Dequant =>
+        (ckir_rag_fp8_p0 W dt, ckir_rag_fp8_p1 W dt)
+    end in
+  (setup ++ p0, p1).
+
+Definition ckir_region_allgather_stmts (W nbytes blocks : nat)
+    (dt : ckir_dtype) (reg : ckir_region_op) : list mlir_stmt :=
+  let phases := ckir_rag_phases W nbytes blocks dt reg in
+  app [MsRawLocal (fst phases)]
+      (app (ckir_sync_stmts W blocks false "rag1" "%ep1")
+           (MsRawLocal (snd phases) :: ckir_sync_stmts W blocks true "rag2" "%ep2")).
+
+Definition ckir_region_allgather_labelled (W nbytes blocks threads : nat)
+    (dt : ckir_dtype) (reg : ckir_region_op)
+    : mgpu_compile_label * string * string :=
+  let K := ckir_alltoall_varlen_bytes W nbytes blocks threads in
+  if ckir_ok K && (W <=? 8)%nat && ckir_is_float_dtype dt then
+    let w_s := kmgpu_nat W in
+    let is_single := Nat.eqb blocks 1 in
+    let tail_grid :=
+      if is_single then ") kernel"
+      else ", " ++ grid_counter_name ++ ": " ++ grid_counter_type ++ ") kernel" in
+    let entry := ckir_region_allgather_entry dt reg in
+    let header :=
+      match reg with
+      | CkRegIdentity | CkRegAffineScaleBias | CkRegUnaryAct _ =>
+          "gpu.func " ++ entry ++ "(" ++
+          "%in_raw: !llvm.ptr, " ++
+          "%stg_ptrs: memref<" ++ w_s ++ "xi64>, " ++
+          "%sig_bufs: memref<" ++ w_s ++ "xi64>, " ++
+          "%out_raw: !llvm.ptr, " ++
+          "%rank: i32, %epoch_base: i32, %nelems: i64, %scale: f32, %bias: f32" ++
+          tail_grid
+      | CkRegRoPEPair =>
+          "gpu.func " ++ entry ++ "(" ++
+          "%in_raw: !llvm.ptr, %cos_raw: !llvm.ptr, %sin_raw: !llvm.ptr, " ++
+          "%stg_ptrs: memref<" ++ w_s ++ "xi64>, " ++
+          "%sig_bufs: memref<" ++ w_s ++ "xi64>, " ++
+          "%out_raw: !llvm.ptr, " ++
+          "%rank: i32, %epoch_base: i32, %total_elems: i64, " ++
+          "%num_heads: i32, %head_dim: i32, %outer_batch: i32, %inner_shard_elems: i64" ++
+          tail_grid
+      | CkRegFusedAdamStep =>
+          "gpu.func " ++ entry ++ "(" ++
+          "%grad_raw: !llvm.ptr, %m_raw: !llvm.ptr, %v_raw: !llvm.ptr, %w_raw: !llvm.ptr, " ++
+          "%stg_ptrs: memref<" ++ w_s ++ "xi64>, " ++
+          "%sig_bufs: memref<" ++ w_s ++ "xi64>, " ++
+          "%out_raw: !llvm.ptr, " ++
+          "%rank: i32, %epoch_base: i32, %nelems: i64, " ++
+          "%beta1: f32, %beta2: f32, %bc1_inv: f32, %bc2_inv: f32, %lr: f32, %eps: f32" ++
+          tail_grid
+      | CkRegBlockFp8Dequant =>
+          "gpu.func " ++ entry ++ "(" ++
+          "%in_fp8_raw: !llvm.ptr, %in_scale_raw: !llvm.ptr, " ++
+          "%stg_ptrs: memref<" ++ w_s ++ "xi64>, " ++
+          "%sig_bufs: memref<" ++ w_s ++ "xi64>, " ++
+          "%out_raw: !llvm.ptr, " ++
+          "%rank: i32, %epoch_base: i32, %nelems: i64, %block_size: i64" ++
+          tail_grid
+      end in
+    let stmts := ckir_region_allgather_stmts W nbytes blocks dt reg in
+    (MgpuProtocolCertified,
+     kmgpu_wrap_module header (render_mlir_stmts stmts),
+     sync_manifest_to_json (extract_sync_manifest stmts))
+  else
+    (MgpuRejected, "", "[]").
+
+(** *** 7.2 Mode 1 Region-Fused AllToAll ([ckir_region_alltoall_labelled]) *)
+
+Definition ckir_region_alltoall_entry (dt : ckir_dtype) (reg : ckir_region_op) : string :=
+  let dts := ckir_dtype_tag dt in
+  match reg with
+  | CkRegBlockFp8Dequant => "@kcert_fused_alltoall_fp8_dequant_" ++ dts
+  | _ => "@kcert_fused_alltoall_" ++ ckir_region_op_tag reg ++ "_" ++ dts
+  end.
+
+Definition ckir_ra2a_common_setup (W nbytes blocks : nat)
+    (dt : ckir_dtype) (reg : ckir_region_op) : string :=
+  let eb := ckir_elem_bytes dt in
+  let w_s := kmgpu_nat W in
+  kmgpu_concat
+    [kmgpu_l6 ("// kcert.collective = region_alltoall (W=" ++ w_s ++ ", nbytes=" ++ kmgpu_nat nbytes ++
+               ", dt=" ++ ckir_dtype_tag dt ++ ", reg=" ++ ckir_region_op_tag reg ++ ")");
+     ckir_common_prologue W blocks;
+     ckir_emit_ptr_to_global "      " "%out_raw" "out";
+     kmgpu_l6 ("%self_stg_raw = memref.load %stg_ptrs[%rank_idx] : memref<" ++ w_s ++ "xi64>");
+     kmgpu_l6 "%self_stg_ptr = llvm.inttoptr %self_stg_raw : i64 to !llvm.ptr<1>";
+     kmgpu_preload_ptrs W "%stg_ptrs" "peer_stg";
+     kmgpu_l6 "%c0_i64 = arith.constant 0 : i64";
+     kmgpu_l6 ("%cEb_i64 = arith.constant " ++ kmgpu_nat eb ++ " : i64")].
+
+Definition ckir_ra2a_fp8_p0 (W : nat) (dt : ckir_dtype) : string :=
+  let ty := ckir_mlir_elem_type dt in
+  let peer_pushes :=
+    kmgpu_concat
+      (map (fun p =>
+         let ps := kmgpu_nat p in
+         kmgpu_concat
+           [kmgpu_l8 ("%a2af_cp_" ++ ps ++ " = arith.constant " ++ ps ++ " : i32");
+            kmgpu_l8 ("%a2af_ne_" ++ ps ++ " = arith.cmpi ne, %a2af_cp_" ++ ps ++ ", %rank : i32");
+            kmgpu_l8 ("scf.if %a2af_ne_" ++ ps ++ " {");
+            kmgpu_l10 ("%a2af_p64_" ++ ps ++ " = arith.constant " ++ ps ++ " : i64");
+            kmgpu_l10 ("%a2af_doff_" ++ ps ++ " = arith.muli %a2af_p64_" ++ ps ++ ", %chunk_elems : i64");
+            kmgpu_l10 ("%a2af_soff_" ++ ps ++ " = arith.muli %a2af_p64_" ++ ps ++ ", %a2af_sb : i64");
+            kmgpu_l10 ("%a2af_src_d_" ++ ps ++ " = llvm.getelementptr inbounds %in_fp8_ptr[%a2af_doff_" ++ ps ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i8");
+            kmgpu_l10 ("%a2af_src_s_" ++ ps ++ " = llvm.getelementptr inbounds %in_scale_ptr[%a2af_soff_" ++ ps ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i8");
+            kmgpu_l10 ("%a2af_dst_d_" ++ ps ++ " = llvm.getelementptr inbounds %peer_stg_" ++ ps ++ "[%a2af_rank_slot] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i8");
+            kmgpu_l10 ("%a2af_dst_s_" ++ ps ++ " = llvm.getelementptr inbounds %a2af_dst_d_" ++ ps ++ "[%a2af_ch_al] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i8");
+            ckir_emit_byte_copy "!llvm.ptr<1>" (CkCopyDynamicIdx "%a2af_ch_idx") "          " ("%a2af_src_d_" ++ ps) ("%a2af_dst_d_" ++ ps) ("a2af_d" ++ ps);
+            ckir_emit_byte_copy "!llvm.ptr<1>" (CkCopyDynamicIdx "%a2af_sb_idx") "          " ("%a2af_src_s_" ++ ps) ("%a2af_dst_s_" ++ ps) ("a2af_s" ++ ps);
+            kmgpu_l8 "}"])
+       (seq 0 W)) in
+  kmgpu_concat
+    [ckir_emit_ptr_to_global "      " "%in_fp8_raw" "in_fp8";
+     ckir_emit_ptr_to_global "      " "%in_scale_raw" "in_scale";
+     kmgpu_l6 "%a2af_c1_i64 = arith.constant 1 : i64";
+     kmgpu_l6 "%a2af_c4_i64 = arith.constant 4 : i64";
+     kmgpu_l6 "%a2af_c15_i64 = arith.constant 15 : i64";
+     kmgpu_l6 "%a2af_c16_i64 = arith.constant 16 : i64";
+     kmgpu_l6 "%a2af_ok0 = arith.cmpi sgt, %chunk_elems, %c0_i64 : i64";
+     kmgpu_l6 "%a2af_ok1 = arith.cmpi sgt, %block_size, %c0_i64 : i64";
+     kmgpu_l6 "%a2af_has = arith.andi %a2af_ok0, %a2af_ok1 : i1";
+     kmgpu_l6 "scf.if %a2af_has {";
+     kmgpu_l8 "%a2af_ch_idx = arith.index_cast %chunk_elems : i64 to index";
+     kmgpu_l8 "%a2af_bsm1 = arith.subi %block_size, %a2af_c1_i64 : i64";
+     kmgpu_l8 "%a2af_nsc_num = arith.addi %chunk_elems, %a2af_bsm1 : i64";
+     kmgpu_l8 "%a2af_nsc = arith.divui %a2af_nsc_num, %block_size : i64";
+     kmgpu_l8 "%a2af_sb = arith.muli %a2af_nsc, %a2af_c4_i64 : i64";
+     kmgpu_l8 "%a2af_sb_idx = arith.index_cast %a2af_sb : i64 to index";
+     kmgpu_l8 "%a2af_ch15 = arith.addi %chunk_elems, %a2af_c15_i64 : i64";
+     kmgpu_l8 "%a2af_chq = arith.divui %a2af_ch15, %a2af_c16_i64 : i64";
+     kmgpu_l8 "%a2af_ch_al = arith.muli %a2af_chq, %a2af_c16_i64 : i64";
+     kmgpu_l8 "%a2af_sb15 = arith.addi %a2af_sb, %a2af_c15_i64 : i64";
+     kmgpu_l8 "%a2af_sbq = arith.divui %a2af_sb15, %a2af_c16_i64 : i64";
+     kmgpu_l8 "%a2af_sb_al = arith.muli %a2af_sbq, %a2af_c16_i64 : i64";
+     kmgpu_l8 "%a2af_slot_b = arith.addi %a2af_ch_al, %a2af_sb_al : i64";
+     kmgpu_l8 "%a2af_rank_slot = arith.muli %rank_i64, %a2af_slot_b : i64";
+     peer_pushes;
+     kmgpu_l8 "%a2af_self_eoff = arith.muli %rank_i64, %chunk_elems : i64";
+     kmgpu_l8 "%a2af_self_sboff = arith.muli %rank_i64, %a2af_sb : i64";
+     kmgpu_l8 "%a2af_self_d = llvm.getelementptr inbounds %in_fp8_ptr[%a2af_self_eoff] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i8";
+     kmgpu_l8 "%a2af_self_s = llvm.getelementptr inbounds %in_scale_ptr[%a2af_self_sboff] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i8";
+     kmgpu_l8 ("%a2af_self_o = llvm.getelementptr inbounds %out_ptr[%a2af_self_eoff] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty);
+     ckir_emit_fp8_dequant_loop dt "        " "%a2af_self_d" "%a2af_self_s" "%a2af_self_o" "%a2af_ch_idx" "%block_size" "a2af_self";
+     kmgpu_l6 "}"].
+
+Definition ckir_ra2a_fp8_p1 (W : nat) (dt : ckir_dtype) : string :=
+  let ty := ckir_mlir_elem_type dt in
+  kmgpu_concat
+    [kmgpu_l6 "scf.if %a2af_has {";
+     kmgpu_l8 "%a2af1_ch_idx = arith.index_cast %chunk_elems : i64 to index";
+     kmgpu_l8 "%a2af1_bsm1 = arith.subi %block_size, %a2af_c1_i64 : i64";
+     kmgpu_l8 "%a2af1_nsc_num = arith.addi %chunk_elems, %a2af1_bsm1 : i64";
+     kmgpu_l8 "%a2af1_nsc = arith.divui %a2af1_nsc_num, %block_size : i64";
+     kmgpu_l8 "%a2af1_sb = arith.muli %a2af1_nsc, %a2af_c4_i64 : i64";
+     kmgpu_l8 "%a2af1_ch15 = arith.addi %chunk_elems, %a2af_c15_i64 : i64";
+     kmgpu_l8 "%a2af1_chq = arith.divui %a2af1_ch15, %a2af_c16_i64 : i64";
+     kmgpu_l8 "%a2af1_ch_al = arith.muli %a2af1_chq, %a2af_c16_i64 : i64";
+     kmgpu_l8 "%a2af1_sb15 = arith.addi %a2af1_sb, %a2af_c15_i64 : i64";
+     kmgpu_l8 "%a2af1_sbq = arith.divui %a2af1_sb15, %a2af_c16_i64 : i64";
+     kmgpu_l8 "%a2af1_sb_al = arith.muli %a2af1_sbq, %a2af_c16_i64 : i64";
+     kmgpu_l8 "%a2af1_slot_b = arith.addi %a2af1_ch_al, %a2af1_sb_al : i64";
+     kmgpu_concat
+       (map (fun p =>
+          let ps := kmgpu_nat p in
+          kmgpu_concat
+            [kmgpu_l8 ("%a2af1_cp_" ++ ps ++ " = arith.constant " ++ ps ++ " : i32");
+             kmgpu_l8 ("%a2af1_ne_" ++ ps ++ " = arith.cmpi ne, %a2af1_cp_" ++ ps ++ ", %rank : i32");
+             kmgpu_l8 ("scf.if %a2af1_ne_" ++ ps ++ " {");
+             kmgpu_l10 ("%a2af1_p64_" ++ ps ++ " = arith.constant " ++ ps ++ " : i64");
+             kmgpu_l10 ("%a2af1_soff_" ++ ps ++ " = arith.muli %a2af1_p64_" ++ ps ++ ", %a2af1_slot_b : i64");
+             kmgpu_l10 ("%a2af1_src_d_" ++ ps ++ " = llvm.getelementptr inbounds %self_stg_ptr[%a2af1_soff_" ++ ps ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i8");
+             kmgpu_l10 ("%a2af1_src_s_" ++ ps ++ " = llvm.getelementptr inbounds %a2af1_src_d_" ++ ps ++ "[%a2af1_ch_al] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i8");
+             kmgpu_l10 ("%a2af1_eoff_" ++ ps ++ " = arith.muli %a2af1_p64_" ++ ps ++ ", %chunk_elems : i64");
+             kmgpu_l10 ("%a2af1_out_p_" ++ ps ++ " = llvm.getelementptr inbounds %out_ptr[%a2af1_eoff_" ++ ps ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty);
+             ckir_emit_fp8_dequant_loop dt "          " ("%a2af1_src_d_" ++ ps) ("%a2af1_src_s_" ++ ps) ("%a2af1_out_p_" ++ ps) "%a2af1_ch_idx" "%block_size" ("a2af_r" ++ ps);
+             kmgpu_l8 "}"])
+        (seq 0 W));
+     kmgpu_l6 "}"].
+
+Definition ckir_ra2a_elemwise_phases (W : nat) (dt : ckir_dtype) (reg : ckir_region_op)
+    : string * string :=
+  let ty := ckir_mlir_elem_type dt in
+  let al := ckir_elem_align dt in
+  let p0_peers :=
+    kmgpu_concat
+      (map (fun p =>
+         let ps := kmgpu_nat p in
+         let '(rc_rem, y_rem) :=
+           ckir_emit_scalar_region dt reg "            " ("%a2ar_x_" ++ ps) "%scale" "%bias" ("a2ar_r" ++ ps) in
+         let '(rc_self, y_self) :=
+           ckir_emit_scalar_region dt reg "            " ("%a2ar_sx_" ++ ps) "%scale" "%bias" ("a2ar_s" ++ ps) in
+         kmgpu_concat
+           [kmgpu_l8 ("%a2ar_cp_" ++ ps ++ " = arith.constant " ++ ps ++ " : i32");
+            kmgpu_l8 ("%a2ar_p64_" ++ ps ++ " = arith.constant " ++ ps ++ " : i64");
+            kmgpu_l8 ("%a2ar_peoff_" ++ ps ++ " = arith.muli %a2ar_p64_" ++ ps ++ ", %chunk_elems : i64");
+            kmgpu_l8 ("%a2ar_sb_" ++ ps ++ " = llvm.getelementptr inbounds %in_ptr[%a2ar_peoff_" ++ ps ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty);
+            kmgpu_l8 ("%a2ar_ne_" ++ ps ++ " = arith.cmpi ne, %a2ar_cp_" ++ ps ++ ", %rank : i32");
+            kmgpu_l8 ("scf.if %a2ar_ne_" ++ ps ++ " {");
+            kmgpu_l10 ("%a2ar_db_" ++ ps ++ " = llvm.getelementptr inbounds %peer_stg_" ++ ps ++ "[%a2ar_rank_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty);
+            kmgpu_l10 ("scf.for %a2ar_i_" ++ ps ++ " = %gid to %a2ar_ch_idx step %total_threads {");
+            kmgpu_l12 ("%a2ar_i64_" ++ ps ++ " = arith.index_cast %a2ar_i_" ++ ps ++ " : index to i64");
+            kmgpu_l12 ("%a2ar_sp_" ++ ps ++ " = llvm.getelementptr inbounds %a2ar_sb_" ++ ps ++ "[%a2ar_i64_" ++ ps ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty);
+            kmgpu_l12 ("%a2ar_x_" ++ ps ++ " = llvm.load %a2ar_sp_" ++ ps ++ " {alignment = " ++ al ++ " : i64} : !llvm.ptr<1> -> " ++ ty);
+            rc_rem;
+            kmgpu_l12 ("%a2ar_dp_" ++ ps ++ " = llvm.getelementptr inbounds %a2ar_db_" ++ ps ++ "[%a2ar_i64_" ++ ps ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty);
+            kmgpu_l12 ("llvm.store " ++ y_rem ++ ", %a2ar_dp_" ++ ps ++ " {alignment = " ++ al ++ " : i64} : " ++ ty ++ ", !llvm.ptr<1>");
+            kmgpu_l10 "}";
+            kmgpu_l8 "} else {";
+            kmgpu_l10 ("%a2ar_ob_" ++ ps ++ " = llvm.getelementptr inbounds %out_ptr[%a2ar_peoff_" ++ ps ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty);
+            kmgpu_l10 ("scf.for %a2ar_si_" ++ ps ++ " = %gid to %a2ar_ch_idx step %total_threads {");
+            kmgpu_l12 ("%a2ar_si64_" ++ ps ++ " = arith.index_cast %a2ar_si_" ++ ps ++ " : index to i64");
+            kmgpu_l12 ("%a2ar_ssp_" ++ ps ++ " = llvm.getelementptr inbounds %a2ar_sb_" ++ ps ++ "[%a2ar_si64_" ++ ps ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty);
+            kmgpu_l12 ("%a2ar_sx_" ++ ps ++ " = llvm.load %a2ar_ssp_" ++ ps ++ " {alignment = " ++ al ++ " : i64} : !llvm.ptr<1> -> " ++ ty);
+            rc_self;
+            kmgpu_l12 ("%a2ar_sop_" ++ ps ++ " = llvm.getelementptr inbounds %a2ar_ob_" ++ ps ++ "[%a2ar_si64_" ++ ps ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty);
+            kmgpu_l12 ("llvm.store " ++ y_self ++ ", %a2ar_sop_" ++ ps ++ " {alignment = " ++ al ++ " : i64} : " ++ ty ++ ", !llvm.ptr<1>");
+            kmgpu_l10 "}";
+            kmgpu_l8 "}"])
+       (seq 0 W)) in
+  let p0 :=
+    kmgpu_concat
+      [ckir_emit_ptr_to_global "      " "%in_raw" "in";
+       kmgpu_l6 "%a2ar_rank_off = arith.muli %rank_i64, %chunk_elems : i64";
+       kmgpu_l6 "%a2ar_has = arith.cmpi sgt, %chunk_elems, %c0_i64 : i64";
+       kmgpu_l6 "scf.if %a2ar_has {";
+       kmgpu_l8 "%a2ar_ch_idx = arith.index_cast %chunk_elems : i64 to index";
+       p0_peers;
+       kmgpu_l6 "}"] in
+  let p1 :=
+    kmgpu_concat
+      [kmgpu_l6 "scf.if %a2ar_has {";
+       kmgpu_l8 "%a2ar1_sb = arith.muli %chunk_elems, %cEb_i64 : i64";
+       kmgpu_l8 "%a2ar1_sb_idx = arith.index_cast %a2ar1_sb : i64 to index";
+       kmgpu_concat
+         (map (fun p =>
+            let ps := kmgpu_nat p in
+            kmgpu_concat
+              [kmgpu_l8 ("%a2ar1_cp_" ++ ps ++ " = arith.constant " ++ ps ++ " : i32");
+               kmgpu_l8 ("%a2ar1_ne_" ++ ps ++ " = arith.cmpi ne, %a2ar1_cp_" ++ ps ++ ", %rank : i32");
+               kmgpu_l8 ("scf.if %a2ar1_ne_" ++ ps ++ " {");
+               kmgpu_l10 ("%a2ar1_p64_" ++ ps ++ " = arith.constant " ++ ps ++ " : i64");
+               kmgpu_l10 ("%a2ar1_boff_" ++ ps ++ " = arith.muli %a2ar1_p64_" ++ ps ++ ", %a2ar1_sb : i64");
+               kmgpu_l10 ("%a2ar1_sp_" ++ ps ++ " = llvm.getelementptr inbounds %self_stg_ptr[%a2ar1_boff_" ++ ps ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i8");
+               kmgpu_l10 ("%a2ar1_dp_" ++ ps ++ " = llvm.getelementptr inbounds %out_ptr[%a2ar1_boff_" ++ ps ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i8");
+               ckir_emit_byte_copy "!llvm.ptr<1>" (CkCopyDynamicIdx "%a2ar1_sb_idx") "          " ("%a2ar1_sp_" ++ ps) ("%a2ar1_dp_" ++ ps) ("a2ar1_" ++ ps);
+               kmgpu_l8 "}"])
+          (seq 0 W));
+       kmgpu_l6 "}"] in
+  (p0, p1).
+
+Definition ckir_ra2a_phases (W nbytes blocks : nat) (dt : ckir_dtype) (reg : ckir_region_op)
+    : string * string :=
+  let setup := ckir_ra2a_common_setup W nbytes blocks dt reg in
+  let '(p0, p1) :=
+    match reg with
+    | CkRegBlockFp8Dequant => (ckir_ra2a_fp8_p0 W dt, ckir_ra2a_fp8_p1 W dt)
+    | _ => ckir_ra2a_elemwise_phases W dt reg
+    end in
+  (setup ++ p0, p1).
+
+Definition ckir_region_alltoall_stmts (W nbytes blocks : nat)
+    (dt : ckir_dtype) (reg : ckir_region_op) : list mlir_stmt :=
+  let phases := ckir_ra2a_phases W nbytes blocks dt reg in
+  app [MsRawLocal (fst phases)]
+      (app (ckir_sync_stmts W blocks false "ra2a1" "%ep1")
+           (MsRawLocal (snd phases) :: ckir_sync_stmts W blocks true "ra2a2" "%ep2")).
+
+Definition ckir_region_alltoall_labelled (W nbytes blocks threads : nat)
+    (dt : ckir_dtype) (reg : ckir_region_op)
+    : mgpu_compile_label * string * string :=
+  let K := ckir_alltoall_varlen_bytes W nbytes blocks threads in
+  if ckir_ok K && (W <=? 8)%nat && ckir_is_float_dtype dt && ckir_a2a_region_supported reg then
+    let w_s := kmgpu_nat W in
+    let is_single := Nat.eqb blocks 1 in
+    let tail_grid :=
+      if is_single then ") kernel"
+      else ", " ++ grid_counter_name ++ ": " ++ grid_counter_type ++ ") kernel" in
+    let entry := ckir_region_alltoall_entry dt reg in
+    let header :=
+      match reg with
+      | CkRegBlockFp8Dequant =>
+          "gpu.func " ++ entry ++ "(" ++
+          "%in_fp8_raw: !llvm.ptr, %in_scale_raw: !llvm.ptr, " ++
+          "%stg_ptrs: memref<" ++ w_s ++ "xi64>, " ++
+          "%sig_bufs: memref<" ++ w_s ++ "xi64>, " ++
+          "%out_raw: !llvm.ptr, " ++
+          "%rank: i32, %epoch_base: i32, %chunk_elems: i64, %block_size: i64" ++
+          tail_grid
+      | _ =>
+          "gpu.func " ++ entry ++ "(" ++
+          "%in_raw: !llvm.ptr, " ++
+          "%stg_ptrs: memref<" ++ w_s ++ "xi64>, " ++
+          "%sig_bufs: memref<" ++ w_s ++ "xi64>, " ++
+          "%out_raw: !llvm.ptr, " ++
+          "%rank: i32, %epoch_base: i32, %chunk_elems: i64, %scale: f32, %bias: f32" ++
+          tail_grid
+      end in
+    let stmts := ckir_region_alltoall_stmts W nbytes blocks dt reg in
+    (MgpuProtocolCertified,
+     kmgpu_wrap_module header (render_mlir_stmts stmts),
+     sync_manifest_to_json (extract_sync_manifest stmts))
+  else
+    (MgpuRejected, "", "[]").
+
+(** *** 7.3 Mode 1 Region-Fused Two-Shot AllReduce ([ckir_region_allreduce_labelled]) *)
+
+Definition ckir_region_allreduce_entry (dt : ckir_dtype) (rop : ckir_reduce_op)
+    (pro_reg epi_reg : ckir_region_op) : string :=
+  "@kcert_fused_allreduce_" ++ ckir_region_op_tag pro_reg ++ "_" ++
+  ckir_region_op_tag epi_reg ++ "_" ++ ckir_dtype_tag dt ++ "_" ++ ckir_rop_tag rop.
+
+Definition ckir_rar_phase0 (W nelems blocks : nat)
+    (dt : ckir_dtype) (rop : ckir_reduce_op) (pro_reg epi_reg : ckir_region_op) : string :=
+  let max_sh := ckir_max_shard W nelems in
+  let ty := ckir_mlir_elem_type dt in
+  let al := ckir_elem_align dt in
+  let w_s := kmgpu_nat W in
+  let w2_s := kmgpu_nat (2 * W) in
+  let setup :=
+    kmgpu_concat
+      [kmgpu_l6 ("// kcert.collective = region_allreduce (W=" ++ w_s ++ ", nelems=" ++ kmgpu_nat nelems ++
+                 ", dt=" ++ ckir_dtype_tag dt ++ ", op=" ++ ckir_rop_tag rop ++
+                 ", pro=" ++ ckir_region_op_tag pro_reg ++ ", epi=" ++ ckir_region_op_tag epi_reg ++ ")");
+       ckir_common_prologue W blocks;
+       ckir_emit_ptr_to_global "      " "%in_raw" "in";
+       ckir_emit_ptr_to_global "      " "%out_raw" "out";
+       kmgpu_l6 ("%self_stg_raw = memref.load %peer_bufs[%rank_idx] : memref<" ++ w2_s ++ "xi64>");
+       kmgpu_l6 "%self_stg_ptr = llvm.inttoptr %self_stg_raw : i64 to !llvm.ptr<1>";
+       kmgpu_l6 ("%cMaxSh_i64 = arith.constant " ++ kmgpu_nat max_sh ++ " : i64");
+       kmgpu_l6 "%rank_stg_off = arith.muli %rank_i64, %cMaxSh_i64 : i64";
+       kmgpu_preload_ptrs_off (2 * W) 0 W "%peer_bufs" "peer_stg";
+       kmgpu_preload_ptrs_off (2 * W) W W "%peer_bufs" "peer_out"] in
+  let p0 :=
+    kmgpu_concat
+      (map (fun p =>
+         let ps := kmgpu_nat p in
+         let st := ckir_shard_start W nelems p in
+         let ln := ckir_shard_len W nelems p in
+         if Nat.eqb ln 0 then ""
+         else
+           let '(pro_code, pro_ssa) :=
+             ckir_emit_scalar_region dt pro_reg "          " ("%rar0_v_" ++ ps) "%scale" "%bias" ("rar0_pro_" ++ ps) in
+           kmgpu_concat
+             [kmgpu_l6 ("%rar0_cp_" ++ ps ++ " = arith.constant " ++ ps ++ " : i32");
+              kmgpu_l6 ("%rar0_ne_" ++ ps ++ " = arith.cmpi ne, %rar0_cp_" ++ ps ++ ", %rank : i32");
+              kmgpu_l6 ("scf.if %rar0_ne_" ++ ps ++ " {");
+              kmgpu_l8 ("%rar0_st_" ++ ps ++ " = arith.constant " ++ kmgpu_nat st ++ " : i64");
+              kmgpu_l8 ("%rar0_ln_" ++ ps ++ " = arith.constant " ++ kmgpu_nat ln ++ " : index");
+              kmgpu_l8 ("%rar0_sb_" ++ ps ++ " = llvm.getelementptr inbounds %in_ptr[%rar0_st_" ++ ps ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty);
+              kmgpu_l8 ("%rar0_db_" ++ ps ++ " = llvm.getelementptr inbounds %peer_stg_" ++ ps ++ "[%rank_stg_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty);
+              kmgpu_l8 ("scf.for %rar0_i_" ++ ps ++ " = %gid to %rar0_ln_" ++ ps ++ " step %total_threads {");
+              kmgpu_l10 ("%rar0_i64_" ++ ps ++ " = arith.index_cast %rar0_i_" ++ ps ++ " : index to i64");
+              kmgpu_l10 ("%rar0_sp_" ++ ps ++ " = llvm.getelementptr inbounds %rar0_sb_" ++ ps ++ "[%rar0_i64_" ++ ps ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty);
+              kmgpu_l10 ("%rar0_dp_" ++ ps ++ " = llvm.getelementptr inbounds %rar0_db_" ++ ps ++ "[%rar0_i64_" ++ ps ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty);
+              kmgpu_l10 ("%rar0_v_" ++ ps ++ " = llvm.load %rar0_sp_" ++ ps ++ " {alignment = " ++ al ++ " : i64} : !llvm.ptr<1> -> " ++ ty);
+              pro_code;
+              kmgpu_l10 ("llvm.store " ++ pro_ssa ++ ", %rar0_dp_" ++ ps ++ " {alignment = " ++ al ++ " : i64} : " ++ ty ++ ", !llvm.ptr<1>");
+              kmgpu_l8 "}";
+              kmgpu_l6 "}"])
+       (seq 0 W)) in
+  setup ++ p0.
+
+Definition ckir_rar_phase1 (W nelems : nat)
+    (dt : ckir_dtype) (rop : ckir_reduce_op) (pro_reg epi_reg : ckir_region_op) : string :=
+  let max_sh := ckir_max_shard W nelems in
+  let ty := ckir_mlir_elem_type dt in
+  let al := ckir_elem_align dt in
+  kmgpu_concat
+    (map (fun r =>
+       let rs := kmgpu_nat r in
+       let st := ckir_shard_start W nelems r in
+       let ln := ckir_shard_len W nelems r in
+       if Nat.eqb ln 0 then ""
+       else
+         let peers_other := filter (fun p => negb (Nat.eqb p r)) (seq 0 W) in
+         let '(pro_self_code, pro_self_ssa) :=
+           ckir_emit_scalar_region dt pro_reg "          " ("%rar1_raw_" ++ rs) "%scale" "%bias" ("rar1_pro_" ++ rs) in
+         let '(red_code, red_ssa) :=
+           (fix go_red (idx : nat) (prev : string) (ps : list nat) : string * string :=
+              match ps with
+              | [] => ("", prev)
+              | p :: rest =>
+                  let ps_s := kmgpu_nat p in
+                  let nxt := "%rar1_r" ++ rs ++ "_acc_" ++ kmgpu_nat idx in
+                  let step_s :=
+                    kmgpu_concat
+                      [kmgpu_l10 ("%rar1_r" ++ rs ++ "_so_" ++ ps_s ++ " = arith.constant " ++ kmgpu_nat (p * max_sh) ++ " : i64");
+                       kmgpu_l10 ("%rar1_r" ++ rs ++ "_si_" ++ ps_s ++ " = arith.addi %rar1_r" ++ rs ++ "_so_" ++ ps_s ++ ", %rar1_r" ++ rs ++ "_i64 : i64");
+                       kmgpu_l10 ("%rar1_r" ++ rs ++ "_sp_" ++ ps_s ++ " = llvm.getelementptr inbounds %self_stg_ptr[%rar1_r" ++ rs ++ "_si_" ++ ps_s ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty);
+                       kmgpu_l10 ("%rar1_r" ++ rs ++ "_sv_" ++ ps_s ++ " = llvm.load %rar1_r" ++ rs ++ "_sp_" ++ ps_s ++ " {alignment = " ++ al ++ " : i64} : !llvm.ptr<1> -> " ++ ty);
+                       ckir_emit_scalar_reduce_op dt rop "          " nxt prev ("%rar1_r" ++ rs ++ "_sv_" ++ ps_s) ("rar1_r" ++ rs ++ "_p" ++ ps_s)] in
+                  let '(tail_s, final_v) := go_red (idx + 1)%nat nxt rest in
+                  (step_s ++ tail_s, final_v)
+              end) 0 pro_self_ssa peers_other in
+         let '(epi_code, final_ssa) :=
+           ckir_emit_scalar_region dt epi_reg "          " red_ssa "%scale" "%bias" ("rar1_epi_" ++ rs) in
+         let push_outs :=
+           kmgpu_concat
+             (map (fun p =>
+                let ps_s := kmgpu_nat p in
+                kmgpu_l10 ("%rar1_r" ++ rs ++ "_po_" ++ ps_s ++ " = llvm.getelementptr inbounds %peer_out_" ++ ps_s ++ "[%rar1_r" ++ rs ++ "_gi] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty) ++
+                kmgpu_l10 ("llvm.store " ++ final_ssa ++ ", %rar1_r" ++ rs ++ "_po_" ++ ps_s ++ " {alignment = " ++ al ++ " : i64} : " ++ ty ++ ", !llvm.ptr<1>"))
+              peers_other) in
+         kmgpu_concat
+           [kmgpu_l6 ("%rar1_cr_" ++ rs ++ " = arith.constant " ++ rs ++ " : i32");
+            kmgpu_l6 ("%rar1_eq_" ++ rs ++ " = arith.cmpi eq, %rank, %rar1_cr_" ++ rs ++ " : i32");
+            kmgpu_l6 ("scf.if %rar1_eq_" ++ rs ++ " {");
+            kmgpu_l8 ("%rar1_st_" ++ rs ++ " = arith.constant " ++ kmgpu_nat st ++ " : i64");
+            kmgpu_l8 ("%rar1_ln_" ++ rs ++ " = arith.constant " ++ kmgpu_nat ln ++ " : index");
+            kmgpu_l8 ("scf.for %rar1_r" ++ rs ++ "_i = %gid to %rar1_ln_" ++ rs ++ " step %total_threads {");
+            kmgpu_l10 ("%rar1_r" ++ rs ++ "_i64 = arith.index_cast %rar1_r" ++ rs ++ "_i : index to i64");
+            kmgpu_l10 ("%rar1_r" ++ rs ++ "_gi = arith.addi %rar1_st_" ++ rs ++ ", %rar1_r" ++ rs ++ "_i64 : i64");
+            kmgpu_l10 ("%rar1_r" ++ rs ++ "_ip = llvm.getelementptr inbounds %in_ptr[%rar1_r" ++ rs ++ "_gi] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty);
+            kmgpu_l10 ("%rar1_raw_" ++ rs ++ " = llvm.load %rar1_r" ++ rs ++ "_ip {alignment = " ++ al ++ " : i64} : !llvm.ptr<1> -> " ++ ty);
+            pro_self_code;
+            red_code;
+            epi_code;
+            kmgpu_l10 ("%rar1_r" ++ rs ++ "_op = llvm.getelementptr inbounds %out_ptr[%rar1_r" ++ rs ++ "_gi] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ ty);
+            kmgpu_l10 ("llvm.store " ++ final_ssa ++ ", %rar1_r" ++ rs ++ "_op {alignment = " ++ al ++ " : i64} : " ++ ty ++ ", !llvm.ptr<1>");
+            push_outs;
+            kmgpu_l8 "}";
+            kmgpu_l6 "}"])
+     (seq 0 W)).
+
+Definition ckir_region_allreduce_stmts (W nelems blocks : nat)
+    (dt : ckir_dtype) (rop : ckir_reduce_op) (pro_reg epi_reg : ckir_region_op)
+    : list mlir_stmt :=
+  app [MsRawLocal (ckir_rar_phase0 W nelems blocks dt rop pro_reg epi_reg)]
+      (app (ckir_sync_stmts W blocks false "rar1" "%ep1")
+           (MsRawLocal (ckir_rar_phase1 W nelems dt rop pro_reg epi_reg) ::
+            ckir_sync_stmts W blocks true "rar2" "%ep2")).
+
+Definition ckir_region_allreduce_eff_fp16_max (dt : ckir_dtype)
+    (pro_reg : ckir_region_op) (fp16_max : Z) : Z :=
+  match dt, pro_reg with
+  | CkF16, CkRegUnaryAct CkActSquare =>
+      if Z.ltb fp16_max 0%Z then (-1)%Z else (fp16_max * fp16_max)%Z
+  | _, _ => fp16_max
+  end.
+
+Definition ckir_region_allreduce_labelled (W nelems blocks threads : nat)
+    (dt : ckir_dtype) (rop : ckir_reduce_op) (fp16_max : Z)
+    (pro_reg epi_reg : ckir_region_op)
+    : mgpu_compile_label * string * string :=
+  let eff_fp16_max := ckir_region_allreduce_eff_fp16_max dt pro_reg fp16_max in
+  let K := ckir_allreduce W nelems blocks threads dt rop eff_fp16_max in
+  let dt_ok :=
+    match pro_reg, epi_reg with
+    | CkRegIdentity, CkRegIdentity => negb (ckir_is_raw_bytes dt)
+    | _, _ => ckir_is_float_dtype dt
+    end in
+  if ckir_ok K && (W <=? 8)%nat && dt_ok &&
+     ckir_ar_pro_supported pro_reg && ckir_ar_epi_supported epi_reg then
+    let is_single := Nat.eqb blocks 1 in
+    let entry := ckir_region_allreduce_entry dt rop pro_reg epi_reg in
+    let header :=
+      "gpu.func " ++ entry ++ "(" ++
+      "%in_raw: !llvm.ptr, " ++
+      "%out_raw: !llvm.ptr, " ++
+      "%peer_bufs: memref<" ++ kmgpu_nat (2 * W) ++ "xi64>, " ++
+      "%sig_bufs: memref<" ++ kmgpu_nat W ++ "xi64>, " ++
+      "%rank: i32, %epoch_base: i32, %scale: f32, %bias: f32" ++
+      (if is_single then ") kernel" else ", " ++ grid_counter_name ++ ": " ++ grid_counter_type ++ ") kernel") in
+    let stmts := ckir_region_allreduce_stmts W nelems blocks dt rop pro_reg epi_reg in
+    (MgpuProtocolCertified,
+     kmgpu_wrap_module header (render_mlir_stmts stmts),
+     sync_manifest_to_json (extract_sync_manifest stmts))
+  else
+    (MgpuRejected, "", "[]").
+
+(** ** 8. Mode 2 Non-Cooperative Per-CTA Striped Comm-Stream Collective Emitters
+
+    Zero [SettleGrid], zero cooperative launch, zero [_internal_grid_counter]:
+    each CTA [bid in 0..blocks-1] independently owns a disjoint 16B-aligned
+    contiguous byte slice of every peer transfer and synchronizes solely on its
+    own dedicated 128B-strided signal channels:
+    - [ch_push = bid]            ([i32] base offset [bid * 32])
+    - [ch_exit = blocks + bid]   ([i32] base offset [(blocks + bid) * 32])
+    using ONLY [SaGpuSettle SettleCta] ([gpu.barrier]) and 100%-local [.sys]
+    acquire spin-waits ([num_channels = 2 * blocks], [cooperative = false],
+    [requires_coresidency = false], plain [cuLaunchKernel]). *)
+
+Definition ckir_async_common_prologue (W blocks : nat) : string :=
+  let w_s := kmgpu_nat W in
+  kmgpu_concat
+    [ckir_thread_grid_prologue;
+     kmgpu_l6 "%c1_i32 = arith.constant 1 : i32";
+     kmgpu_l6 "%c2_i32 = arith.constant 2 : i32";
+     kmgpu_l6 "%ep1 = arith.addi %epoch_base, %c1_i32 : i32";
+     kmgpu_l6 "%ep2 = arith.addi %epoch_base, %c2_i32 : i32";
+     kmgpu_l6 "%rank_idx = arith.index_cast %rank : i32 to index";
+     kmgpu_l6 "%rank_i64 = arith.extui %rank : i32 to i64";
+     kmgpu_l6 "%bid_i64 = arith.index_cast %bid : index to i64";
+     kmgpu_l6 "%c0_i64 = arith.constant 0 : i64";
+     kmgpu_l6 "%c32_i64 = arith.constant 32 : i64";
+     kmgpu_l6 ("%cBlocks_i64 = arith.constant " ++ kmgpu_nat blocks ++ " : i64");
+     kmgpu_l6 "%ch_push_off = arith.muli %bid_i64, %c32_i64 : i64";
+     kmgpu_l6 "%ch_exit_ch = arith.addi %cBlocks_i64, %bid_i64 : i64";
+     kmgpu_l6 "%ch_exit_off = arith.muli %ch_exit_ch, %c32_i64 : i64";
+     kmgpu_l6 ("%self_sig_raw = memref.load %sig_bufs[%rank_idx] : memref<" ++ w_s ++ "xi64>");
+     kmgpu_l6 "%self_sig_ptr = llvm.inttoptr %self_sig_raw : i64 to !llvm.ptr<1>";
+     if Nat.eqb W 2 then
+       kmgpu_concat
+         [kmgpu_l6 "%other_i32 = arith.xori %rank, %c1_i32 : i32";
+          kmgpu_l6 "%other_idx = arith.index_cast %other_i32 : i32 to index";
+          kmgpu_l6 "%other_sig_raw = memref.load %sig_bufs[%other_idx] : memref<2xi64>";
+          kmgpu_l6 "%other_sig_ptr = llvm.inttoptr %other_sig_raw : i64 to !llvm.ptr<1>"]
+     else
+       kmgpu_preload_ptrs W "%sig_bufs" "sig_ptr"].
+
+(** Per-CTA independent [.sys] release/acquire barrier using ONLY [SettleCta]
+    (ZERO [SettleGrid]) and 100% local spin-waits on 128B-strided channels
+    ([W <= 8 < 32] slots per channel). *)
+Definition ckir_async_cta_sync_stmts (W : nat) (is_exit : bool)
+    (ch_base_ssa tag ep_ssa : string) : list mlir_stmt :=
+  if Nat.eqb W 2 then
+    let rel_atom :=
+      if is_exit then SaExitRelease ("%async_rsig_" ++ tag) ep_ssa
+      else SaSysRelease ("%async_rsig_" ++ tag) ep_ssa in
+    let acq_atom :=
+      if is_exit then SaExitAcquire ("%async_asig_" ++ tag) ep_ssa
+      else SaSysAcquire ("%async_asig_" ++ tag) ep_ssa in
+    [MsSyncAtom (SaGpuSettle SettleCta);
+     MsIf "scf.if %is_tid0"
+       [MsRawLocal
+          (kmgpu_l8 ("%async_rsig_" ++ tag ++ " = llvm.getelementptr inbounds %other_sig_ptr[" ++ ch_base_ssa ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i32"));
+        MsSyncAtom rel_atom;
+        MsRawLocal
+          (kmgpu_l8 ("%async_asig_" ++ tag ++ " = llvm.getelementptr inbounds %self_sig_ptr[" ++ ch_base_ssa ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i32"));
+        MsSyncAtom acq_atom]
+       [];
+     MsSyncAtom (SaGpuSettle SettleCta)]
+  else
+    let peer_rels :=
+      List.concat
+        (map (fun p =>
+           let ps := kmgpu_nat p in
+           let rel_atom :=
+             if is_exit then SaExitRelease ("%async_rsig_" ++ tag ++ "_" ++ ps) ep_ssa
+             else SaSysRelease ("%async_rsig_" ++ tag ++ "_" ++ ps) ep_ssa in
+           [MsRawLocal
+              (kmgpu_l8 ("%async_rcp_" ++ tag ++ "_" ++ ps ++ " = arith.constant " ++ ps ++ " : i32") ++
+               kmgpu_l8 ("%async_rne_" ++ tag ++ "_" ++ ps ++ " = arith.cmpi ne, %async_rcp_" ++ tag ++ "_" ++ ps ++ ", %rank : i32"));
+            MsIf ("scf.if %async_rne_" ++ tag ++ "_" ++ ps)
+              [MsRawLocal
+                 (kmgpu_l10 ("%async_roff_" ++ tag ++ "_" ++ ps ++ " = arith.addi " ++ ch_base_ssa ++ ", %rank_i64 : i64") ++
+                  kmgpu_l10 ("%async_rsig_" ++ tag ++ "_" ++ ps ++ " = llvm.getelementptr inbounds %sig_ptr_" ++ ps ++ "[%async_roff_" ++ tag ++ "_" ++ ps ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i32"));
+               MsSyncAtom rel_atom]
+              []])
+         (seq 0 W)) in
+    let peer_acqs :=
+      List.concat
+        (map (fun p =>
+           let ps := kmgpu_nat p in
+           let acq_atom :=
+             if is_exit then SaExitAcquire ("%async_asig_" ++ tag ++ "_" ++ ps) ep_ssa
+             else SaSysAcquire ("%async_asig_" ++ tag ++ "_" ++ ps) ep_ssa in
+           [MsRawLocal
+              (kmgpu_l8 ("%async_acp_" ++ tag ++ "_" ++ ps ++ " = arith.constant " ++ ps ++ " : i32") ++
+               kmgpu_l8 ("%async_ane_" ++ tag ++ "_" ++ ps ++ " = arith.cmpi ne, %async_acp_" ++ tag ++ "_" ++ ps ++ ", %rank : i32"));
+            MsIf ("scf.if %async_ane_" ++ tag ++ "_" ++ ps)
+              [MsRawLocal
+                 (kmgpu_l10 ("%async_ap64_" ++ tag ++ "_" ++ ps ++ " = arith.constant " ++ ps ++ " : i64") ++
+                  kmgpu_l10 ("%async_aoff_" ++ tag ++ "_" ++ ps ++ " = arith.addi " ++ ch_base_ssa ++ ", %async_ap64_" ++ tag ++ "_" ++ ps ++ " : i64") ++
+                  kmgpu_l10 ("%async_asig_" ++ tag ++ "_" ++ ps ++ " = llvm.getelementptr inbounds %self_sig_ptr[%async_aoff_" ++ tag ++ "_" ++ ps ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i32"));
+               MsSyncAtom acq_atom]
+              []])
+         (seq 0 W)) in
+    [MsSyncAtom (SaGpuSettle SettleCta);
+     MsIf "scf.if %is_tid0" (app peer_rels peer_acqs) [];
+     MsSyncAtom (SaGpuSettle SettleCta)].
+
+(** CTA-local strided copy loop ([%tid .. end step %bdim]). *)
+Definition ckir_emit_cta_copy_loop (elem_ty align_s indent src_ptr dst_ptr start_ssa end_ssa iv_tag : string)
+    : string :=
+  let ind2 := indent ++ "  " in
+  kmgpu_concat
+    [kmgpu_line indent ("scf.for %" ++ iv_tag ++ " = " ++ start_ssa ++ " to " ++ end_ssa ++ " step %bdim {");
+     kmgpu_line ind2 ("%" ++ iv_tag ++ "_i64 = arith.index_cast %" ++ iv_tag ++ " : index to i64");
+     kmgpu_line ind2 ("%" ++ iv_tag ++ "_sp = llvm.getelementptr inbounds " ++ src_ptr ++ "[%" ++ iv_tag ++ "_i64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ elem_ty);
+     kmgpu_line ind2 ("%" ++ iv_tag ++ "_dp = llvm.getelementptr inbounds " ++ dst_ptr ++ "[%" ++ iv_tag ++ "_i64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, " ++ elem_ty);
+     kmgpu_line ind2 ("%" ++ iv_tag ++ "_v = llvm.load %" ++ iv_tag ++ "_sp {alignment = " ++ align_s ++ " : i64} : !llvm.ptr<1> -> " ++ elem_ty);
+     kmgpu_line ind2 ("llvm.store %" ++ iv_tag ++ "_v, %" ++ iv_tag ++ "_dp {alignment = " ++ align_s ++ " : i64} : " ++ elem_ty ++ ", !llvm.ptr<1>");
+     kmgpu_line indent "}"].
+
+(** Partition [[0 .. len_i64)] into [blocks] disjoint 16B-aligned contiguous CTA
+    slices and copy ONLY CTA [%bid]'s slice from [src_ptr] to [dst_ptr] using
+    CTA-local threads ([%tid] step [%bdim]) with runtime 16B alignment guard. *)
+Definition ckir_emit_cta_byte_copy (indent src_ptr dst_ptr len_i64 tag : string) : string :=
+  let ind2 := indent ++ "  " in
+  let ind4 := indent ++ "    " in
+  let ind6 := indent ++ "      " in
+  kmgpu_concat
+    [kmgpu_line indent ("%" ++ tag ++ "_has = arith.cmpi sgt, " ++ len_i64 ++ ", %c0_i64 : i64");
+     kmgpu_line indent ("scf.if %" ++ tag ++ "_has {");
+     kmgpu_line ind2 ("%" ++ tag ++ "_c1 = arith.constant 1 : i64");
+     kmgpu_line ind2 ("%" ++ tag ++ "_c15 = arith.constant 15 : i64");
+     kmgpu_line ind2 ("%" ++ tag ++ "_c16 = arith.constant 16 : i64");
+     kmgpu_line ind2 ("%" ++ tag ++ "_bm1 = arith.subi %cBlocks_i64, %" ++ tag ++ "_c1 : i64");
+     kmgpu_line ind2 ("%" ++ tag ++ "_num = arith.addi " ++ len_i64 ++ ", %" ++ tag ++ "_bm1 : i64");
+     kmgpu_line ind2 ("%" ++ tag ++ "_raw = arith.divui %" ++ tag ++ "_num, %cBlocks_i64 : i64");
+     kmgpu_line ind2 ("%" ++ tag ++ "_r15 = arith.addi %" ++ tag ++ "_raw, %" ++ tag ++ "_c15 : i64");
+     kmgpu_line ind2 ("%" ++ tag ++ "_q16 = arith.divui %" ++ tag ++ "_r15, %" ++ tag ++ "_c16 : i64");
+     kmgpu_line ind2 ("%" ++ tag ++ "_chunk = arith.muli %" ++ tag ++ "_q16, %" ++ tag ++ "_c16 : i64");
+     kmgpu_line ind2 ("%" ++ tag ++ "_start = arith.muli %bid_i64, %" ++ tag ++ "_chunk : i64");
+     kmgpu_line ind2 ("%" ++ tag ++ "_lt = arith.cmpi ult, %" ++ tag ++ "_start, " ++ len_i64 ++ " : i64");
+     kmgpu_line ind2 ("scf.if %" ++ tag ++ "_lt {");
+     kmgpu_line ind4 ("%" ++ tag ++ "_end0 = arith.addi %" ++ tag ++ "_start, %" ++ tag ++ "_chunk : i64");
+     kmgpu_line ind4 ("%" ++ tag ++ "_end = arith.minui %" ++ tag ++ "_end0, " ++ len_i64 ++ " : i64");
+     kmgpu_line ind4 ("%" ++ tag ++ "_slen64 = arith.subi %" ++ tag ++ "_end, %" ++ tag ++ "_start : i64");
+     kmgpu_line ind4 ("%" ++ tag ++ "_slen = arith.index_cast %" ++ tag ++ "_slen64 : i64 to index");
+     kmgpu_line ind4 ("%" ++ tag ++ "_sp0 = llvm.getelementptr inbounds " ++ src_ptr ++ "[%" ++ tag ++ "_start] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i8");
+     kmgpu_line ind4 ("%" ++ tag ++ "_dp0 = llvm.getelementptr inbounds " ++ dst_ptr ++ "[%" ++ tag ++ "_start] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i8");
+     kmgpu_line ind4 ("%" ++ tag ++ "_si = llvm.ptrtoint %" ++ tag ++ "_sp0 : !llvm.ptr<1> to i64");
+     kmgpu_line ind4 ("%" ++ tag ++ "_di = llvm.ptrtoint %" ++ tag ++ "_dp0 : !llvm.ptr<1> to i64");
+     kmgpu_line ind4 ("%" ++ tag ++ "_or = arith.ori %" ++ tag ++ "_si, %" ++ tag ++ "_di : i64");
+     kmgpu_line ind4 ("%" ++ tag ++ "_rem = arith.andi %" ++ tag ++ "_or, %" ++ tag ++ "_c15 : i64");
+     kmgpu_line ind4 ("%" ++ tag ++ "_a16 = arith.cmpi eq, %" ++ tag ++ "_rem, %c0_i64 : i64");
+     kmgpu_line ind4 ("scf.if %" ++ tag ++ "_a16 {");
+     kmgpu_line ind6 ("%" ++ tag ++ "_nv = arith.divui %" ++ tag ++ "_slen, %c16_idx : index");
+     kmgpu_line ind6 ("%" ++ tag ++ "_t0 = arith.muli %" ++ tag ++ "_nv, %c16_idx : index");
+     kmgpu_line ind6 ("%" ++ tag ++ "_ts = arith.addi %" ++ tag ++ "_t0, %tid : index");
+     ckir_emit_cta_copy_loop "vector<4xi32>" "16" ind6 ("%" ++ tag ++ "_sp0") ("%" ++ tag ++ "_dp0") "%tid" ("%" ++ tag ++ "_nv") (tag ++ "_vi");
+     ckir_emit_cta_copy_loop "i8" "1" ind6 ("%" ++ tag ++ "_sp0") ("%" ++ tag ++ "_dp0") ("%" ++ tag ++ "_ts") ("%" ++ tag ++ "_slen") (tag ++ "_ti");
+     kmgpu_line ind4 "} else {";
+     ckir_emit_cta_copy_loop "i8" "1" ind6 ("%" ++ tag ++ "_sp0") ("%" ++ tag ++ "_dp0") "%tid" ("%" ++ tag ++ "_slen") (tag ++ "_bi");
+     kmgpu_line ind4 "}";
+     kmgpu_line ind2 "}";
+     kmgpu_line indent "}"].
+
+(** *** 8.1 Non-Cooperative Per-CTA Async P2P Exchange Bytes ([@kcert_async_p2p_exchange_bytes]) *)
+
+Definition ckir_ap2p_phase0 (W max_bytes blocks : nat) : string :=
+  let w_s := kmgpu_nat W in
+  kmgpu_concat
+    [kmgpu_l6 ("// kcert.collective = async_p2p_exchange_bytes (W=" ++ w_s ++
+               ", max_bytes=" ++ kmgpu_nat max_bytes ++ ", blocks=" ++ kmgpu_nat blocks ++ ", non_coop=true)");
+     ckir_async_common_prologue W blocks;
+     ckir_emit_ptr_to_global "      " "%send_raw" "send";
+     ckir_emit_ptr_to_global "      " "%recv_raw" "recv";
+     kmgpu_l6 ("%self_stg_raw = memref.load %stg_ptrs[%rank_idx] : memref<" ++ w_s ++ "xi64>");
+     kmgpu_l6 "%self_stg_ptr = llvm.inttoptr %self_stg_raw : i64 to !llvm.ptr<1>";
+     kmgpu_l6 "%c0_i32 = arith.constant 0 : i32";
+     kmgpu_l6 ("%cW_i32 = arith.constant " ++ w_s ++ " : i32");
+     kmgpu_l6 "%sp_ge0 = arith.cmpi sge, %send_peer, %c0_i32 : i32";
+     kmgpu_l6 "%sp_ltW = arith.cmpi slt, %send_peer, %cW_i32 : i32";
+     kmgpu_l6 "%sb_gt0 = arith.cmpi sgt, %send_bytes, %c0_i64 : i64";
+     kmgpu_l6 "%sp_ok = arith.andi %sp_ge0, %sp_ltW : i1";
+     kmgpu_l6 "%do_send = arith.andi %sp_ok, %sb_gt0 : i1";
+     kmgpu_l6 "scf.if %do_send {";
+     kmgpu_l8 "%sp_is_self = arith.cmpi eq, %send_peer, %rank : i32";
+     kmgpu_l8 "scf.if %sp_is_self {";
+     ckir_emit_cta_byte_copy "          " "%send_ptr" "%recv_ptr" "%send_bytes" "ap2p_self";
+     kmgpu_l8 "} else {";
+     kmgpu_l10 "%sp_idx = arith.index_cast %send_peer : i32 to index";
+     kmgpu_l10 ("%ap2p_dst_raw = memref.load %stg_ptrs[%sp_idx] : memref<" ++ w_s ++ "xi64>");
+     kmgpu_l10 "%ap2p_dst_ptr = llvm.inttoptr %ap2p_dst_raw : i64 to !llvm.ptr<1>";
+     ckir_emit_cta_byte_copy "          " "%send_ptr" "%ap2p_dst_ptr" "%send_bytes" "ap2p_push";
+     kmgpu_l8 "}";
+     kmgpu_l6 "}"].
+
+Definition ckir_ap2p_phase1 : string :=
+  kmgpu_concat
+    [kmgpu_l6 "%rp_ge0 = arith.cmpi sge, %recv_peer, %c0_i32 : i32";
+     kmgpu_l6 "%rp_ltW = arith.cmpi slt, %recv_peer, %cW_i32 : i32";
+     kmgpu_l6 "%rp_ne_self = arith.cmpi ne, %recv_peer, %rank : i32";
+     kmgpu_l6 "%rb_gt0 = arith.cmpi sgt, %recv_bytes, %c0_i64 : i64";
+     kmgpu_l6 "%recv_ne_stg = arith.cmpi ne, %recv_q, %self_stg_raw : i64";
+     kmgpu_l6 "%rp_ok0 = arith.andi %rp_ge0, %rp_ltW : i1";
+     kmgpu_l6 "%rp_ok1 = arith.andi %rp_ne_self, %rb_gt0 : i1";
+     kmgpu_l6 "%rp_ok01 = arith.andi %rp_ok0, %rp_ok1 : i1";
+     kmgpu_l6 "%do_recv = arith.andi %rp_ok01, %recv_ne_stg : i1";
+     kmgpu_l6 "scf.if %do_recv {";
+     ckir_emit_cta_byte_copy "        " "%self_stg_ptr" "%recv_ptr" "%recv_bytes" "ap2p_pull";
+     kmgpu_l6 "}"].
+
+Definition ckir_async_p2p_exchange_bytes_stmts (W max_bytes blocks : nat) : list mlir_stmt :=
+  app [MsRawLocal (ckir_ap2p_phase0 W max_bytes blocks)]
+      (app (ckir_async_cta_sync_stmts W false "%ch_push_off" "ap2p1" "%ep1")
+           (MsRawLocal ckir_ap2p_phase1 :: ckir_async_cta_sync_stmts W true "%ch_exit_off" "ap2p2" "%ep2")).
+
+Definition ckir_async_p2p_exchange_bytes_labelled (W max_bytes blocks threads : nat)
+    : mgpu_compile_label * string * string :=
+  let K := ckir_alltoall_varlen_bytes W max_bytes 1 threads in
+  if ckir_ok K && (W <=? 8)%nat && (1 <=? blocks)%nat && (blocks <=? 64)%nat then
+    let w_s := kmgpu_nat W in
+    let header :=
+      "gpu.func @kcert_async_p2p_exchange_bytes(" ++
+      "%send_raw: !llvm.ptr, " ++
+      "%stg_ptrs: memref<" ++ w_s ++ "xi64>, " ++
+      "%sig_bufs: memref<" ++ w_s ++ "xi64>, " ++
+      "%recv_raw: !llvm.ptr, " ++
+      "%rank: i32, %send_peer: i32, %recv_peer: i32, " ++
+      "%send_bytes: i64, %recv_bytes: i64, %epoch_base: i32) kernel" in
+    let stmts := ckir_async_p2p_exchange_bytes_stmts W max_bytes blocks in
+    (MgpuProtocolCertified,
+     kmgpu_wrap_module header (render_mlir_stmts stmts),
+     sync_manifest_to_json (extract_sync_manifest stmts))
+  else
+    (MgpuRejected, "", "[]").
+
+(** *** 8.2 Non-Cooperative Per-CTA Async AllGather Bytes ([@kcert_async_allgather_bytes]) *)
+
+Definition ckir_aag_phase0 (W nbytes blocks : nat) : string :=
+  let w_s := kmgpu_nat W in
+  kmgpu_concat
+    [kmgpu_l6 ("// kcert.collective = async_allgather_bytes (W=" ++ w_s ++
+               ", nbytes=" ++ kmgpu_nat nbytes ++ ", blocks=" ++ kmgpu_nat blocks ++ ", non_coop=true)");
+     ckir_async_common_prologue W blocks;
+     ckir_emit_ptr_to_global "      " "%in_raw" "in";
+     ckir_emit_ptr_to_global "      " "%out_raw" "out";
+     kmgpu_l6 ("%self_stg_raw = memref.load %stg_ptrs[%rank_idx] : memref<" ++ w_s ++ "xi64>");
+     kmgpu_l6 "%self_stg_ptr = llvm.inttoptr %self_stg_raw : i64 to !llvm.ptr<1>";
+     kmgpu_preload_ptrs W "%stg_ptrs" "peer_stg";
+     kmgpu_l6 "%aag_rank_boff = arith.muli %rank_i64, %shard_bytes : i64";
+     kmgpu_l6 "%aag_out_self = llvm.getelementptr inbounds %out_ptr[%aag_rank_boff] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i8";
+     ckir_emit_cta_byte_copy "      " "%in_ptr" "%aag_out_self" "%shard_bytes" "aag_self";
+     kmgpu_concat
+       (map (fun p =>
+          let ps := kmgpu_nat p in
+          kmgpu_concat
+            [kmgpu_l6 ("%aag_cp_" ++ ps ++ " = arith.constant " ++ ps ++ " : i32");
+             kmgpu_l6 ("%aag_ne_" ++ ps ++ " = arith.cmpi ne, %aag_cp_" ++ ps ++ ", %rank : i32");
+             kmgpu_l6 ("scf.if %aag_ne_" ++ ps ++ " {");
+             kmgpu_l8 ("%aag_dp_" ++ ps ++ " = llvm.getelementptr inbounds %peer_stg_" ++ ps ++ "[%aag_rank_boff] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i8");
+             ckir_emit_cta_byte_copy "        " "%in_ptr" ("%aag_dp_" ++ ps) "%shard_bytes" ("aag0_" ++ ps);
+             kmgpu_l6 "}"])
+        (seq 0 W))].
+
+Definition ckir_aag_phase1 (W : nat) : string :=
+  kmgpu_concat
+    [kmgpu_l6 "%aag_out_ne_stg = arith.cmpi ne, %out_q, %self_stg_raw : i64";
+     kmgpu_l6 "scf.if %aag_out_ne_stg {";
+     kmgpu_concat
+       (map (fun p =>
+          let ps := kmgpu_nat p in
+          kmgpu_concat
+            [kmgpu_l8 ("scf.if %aag_ne_" ++ ps ++ " {");
+             kmgpu_l10 ("%aag1_p64_" ++ ps ++ " = arith.constant " ++ ps ++ " : i64");
+             kmgpu_l10 ("%aag1_boff_" ++ ps ++ " = arith.muli %aag1_p64_" ++ ps ++ ", %shard_bytes : i64");
+             kmgpu_l10 ("%aag1_sp_" ++ ps ++ " = llvm.getelementptr inbounds %self_stg_ptr[%aag1_boff_" ++ ps ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i8");
+             kmgpu_l10 ("%aag1_dp_" ++ ps ++ " = llvm.getelementptr inbounds %out_ptr[%aag1_boff_" ++ ps ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i8");
+             ckir_emit_cta_byte_copy "          " ("%aag1_sp_" ++ ps) ("%aag1_dp_" ++ ps) "%shard_bytes" ("aag1_" ++ ps);
+             kmgpu_l8 "}"])
+        (seq 0 W));
+     kmgpu_l6 "}"].
+
+Definition ckir_async_allgather_bytes_stmts (W nbytes blocks : nat) : list mlir_stmt :=
+  app [MsRawLocal (ckir_aag_phase0 W nbytes blocks)]
+      (app (ckir_async_cta_sync_stmts W false "%ch_push_off" "aag1" "%ep1")
+           (MsRawLocal (ckir_aag_phase1 W) :: ckir_async_cta_sync_stmts W true "%ch_exit_off" "aag2" "%ep2")).
+
+Definition ckir_async_allgather_bytes_labelled (W nbytes blocks threads : nat)
+    : mgpu_compile_label * string * string :=
+  let K := ckir_alltoall_varlen_bytes W nbytes 1 threads in
+  if ckir_ok K && (W <=? 8)%nat && (1 <=? blocks)%nat && (blocks <=? 64)%nat then
+    let w_s := kmgpu_nat W in
+    let header :=
+      "gpu.func @kcert_async_allgather_bytes(" ++
+      "%in_raw: !llvm.ptr, " ++
+      "%stg_ptrs: memref<" ++ w_s ++ "xi64>, " ++
+      "%sig_bufs: memref<" ++ w_s ++ "xi64>, " ++
+      "%out_raw: !llvm.ptr, " ++
+      "%rank: i32, %epoch_base: i32, %shard_bytes: i64) kernel" in
+    let stmts := ckir_async_allgather_bytes_stmts W nbytes blocks in
+    (MgpuProtocolCertified,
+     kmgpu_wrap_module header (render_mlir_stmts stmts),
+     sync_manifest_to_json (extract_sync_manifest stmts))
+  else
+    (MgpuRejected, "", "[]").
+
+(** *** 8.3 Non-Cooperative Per-CTA Async AllToAll Bytes ([@kcert_async_alltoall_bytes]) *)
+
+Definition ckir_aa2a_phase0 (W nbytes blocks : nat) : string :=
+  let w_s := kmgpu_nat W in
+  kmgpu_concat
+    [kmgpu_l6 ("// kcert.collective = async_alltoall_bytes (W=" ++ w_s ++
+               ", nbytes=" ++ kmgpu_nat nbytes ++ ", blocks=" ++ kmgpu_nat blocks ++ ", non_coop=true)");
+     ckir_async_common_prologue W blocks;
+     ckir_emit_ptr_to_global "      " "%in_raw" "in";
+     ckir_emit_ptr_to_global "      " "%out_raw" "out";
+     kmgpu_l6 ("%self_stg_raw = memref.load %stg_ptrs[%rank_idx] : memref<" ++ w_s ++ "xi64>");
+     kmgpu_l6 "%self_stg_ptr = llvm.inttoptr %self_stg_raw : i64 to !llvm.ptr<1>";
+     kmgpu_preload_ptrs W "%stg_ptrs" "peer_stg";
+     kmgpu_l6 "%aa2a_rank_boff = arith.muli %rank_i64, %slice_bytes : i64";
+     kmgpu_l6 "%aa2a_in_self = llvm.getelementptr inbounds %in_ptr[%aa2a_rank_boff] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i8";
+     kmgpu_l6 "%aa2a_out_self = llvm.getelementptr inbounds %out_ptr[%aa2a_rank_boff] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i8";
+     ckir_emit_cta_byte_copy "      " "%aa2a_in_self" "%aa2a_out_self" "%slice_bytes" "aa2a_self";
+     kmgpu_concat
+       (map (fun p =>
+          let ps := kmgpu_nat p in
+          kmgpu_concat
+            [kmgpu_l6 ("%aa2a_cp_" ++ ps ++ " = arith.constant " ++ ps ++ " : i32");
+             kmgpu_l6 ("%aa2a_ne_" ++ ps ++ " = arith.cmpi ne, %aa2a_cp_" ++ ps ++ ", %rank : i32");
+             kmgpu_l6 ("scf.if %aa2a_ne_" ++ ps ++ " {");
+             kmgpu_l8 ("%aa2a_p64_" ++ ps ++ " = arith.constant " ++ ps ++ " : i64");
+             kmgpu_l8 ("%aa2a_soff_" ++ ps ++ " = arith.muli %aa2a_p64_" ++ ps ++ ", %slice_bytes : i64");
+             kmgpu_l8 ("%aa2a_sp_" ++ ps ++ " = llvm.getelementptr inbounds %in_ptr[%aa2a_soff_" ++ ps ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i8");
+             kmgpu_l8 ("%aa2a_dp_" ++ ps ++ " = llvm.getelementptr inbounds %peer_stg_" ++ ps ++ "[%aa2a_rank_boff] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i8");
+             ckir_emit_cta_byte_copy "        " ("%aa2a_sp_" ++ ps) ("%aa2a_dp_" ++ ps) "%slice_bytes" ("aa2a0_" ++ ps);
+             kmgpu_l6 "}"])
+        (seq 0 W))].
+
+Definition ckir_aa2a_phase1 (W : nat) : string :=
+  kmgpu_concat
+    [kmgpu_l6 "%aa2a_out_ne_stg = arith.cmpi ne, %out_q, %self_stg_raw : i64";
+     kmgpu_l6 "scf.if %aa2a_out_ne_stg {";
+     kmgpu_concat
+       (map (fun p =>
+          let ps := kmgpu_nat p in
+          kmgpu_concat
+            [kmgpu_l8 ("scf.if %aa2a_ne_" ++ ps ++ " {");
+             kmgpu_l10 ("%aa2a1_p64_" ++ ps ++ " = arith.constant " ++ ps ++ " : i64");
+             kmgpu_l10 ("%aa2a1_boff_" ++ ps ++ " = arith.muli %aa2a1_p64_" ++ ps ++ ", %slice_bytes : i64");
+             kmgpu_l10 ("%aa2a1_sp_" ++ ps ++ " = llvm.getelementptr inbounds %self_stg_ptr[%aa2a1_boff_" ++ ps ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i8");
+             kmgpu_l10 ("%aa2a1_dp_" ++ ps ++ " = llvm.getelementptr inbounds %out_ptr[%aa2a1_boff_" ++ ps ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i8");
+             ckir_emit_cta_byte_copy "          " ("%aa2a1_sp_" ++ ps) ("%aa2a1_dp_" ++ ps) "%slice_bytes" ("aa2a1_" ++ ps);
+             kmgpu_l8 "}"])
+        (seq 0 W));
+     kmgpu_l6 "}"].
+
+Definition ckir_async_alltoall_bytes_stmts (W nbytes blocks : nat) : list mlir_stmt :=
+  app [MsRawLocal (ckir_aa2a_phase0 W nbytes blocks)]
+      (app (ckir_async_cta_sync_stmts W false "%ch_push_off" "aa2a1" "%ep1")
+           (MsRawLocal (ckir_aa2a_phase1 W) :: ckir_async_cta_sync_stmts W true "%ch_exit_off" "aa2a2" "%ep2")).
+
+Definition ckir_async_alltoall_bytes_labelled (W nbytes blocks threads : nat)
+    : mgpu_compile_label * string * string :=
+  let K := ckir_alltoall_varlen_bytes W nbytes 1 threads in
+  if ckir_ok K && (W <=? 8)%nat && (1 <=? blocks)%nat && (blocks <=? 64)%nat then
+    let w_s := kmgpu_nat W in
+    let header :=
+      "gpu.func @kcert_async_alltoall_bytes(" ++
+      "%in_raw: !llvm.ptr, " ++
+      "%stg_ptrs: memref<" ++ w_s ++ "xi64>, " ++
+      "%sig_bufs: memref<" ++ w_s ++ "xi64>, " ++
+      "%out_raw: !llvm.ptr, " ++
+      "%rank: i32, %epoch_base: i32, %slice_bytes: i64) kernel" in
+    let stmts := ckir_async_alltoall_bytes_stmts W nbytes blocks in
+    (MgpuProtocolCertified,
+     kmgpu_wrap_module header (render_mlir_stmts stmts),
+     sync_manifest_to_json (extract_sync_manifest stmts))
+  else
+    (MgpuRejected, "", "[]").
+
+(** ** 9. Certification, Sync-Manifest Invariance & Zero-Grid-Barrier Theorems *)
+
+Theorem ckir_region_allgather_labelled_certified :
+  forall W nbytes blocks threads dt reg mlir mjson,
+    ckir_region_allgather_labelled W nbytes blocks threads dt reg =
+      (MgpuProtocolCertified, mlir, mjson) ->
+    protocol_semantic_ok
+      (project_emitted_to_cprog
+         (ckir_to_emitted_program (ckir_alltoall_varlen_bytes W nbytes blocks threads))).
+Proof.
+  intros W nbytes blocks threads dt reg mlir mjson H.
+  unfold ckir_region_allgather_labelled in H.
+  destruct (ckir_ok (ckir_alltoall_varlen_bytes W nbytes blocks threads)) eqn:Hok;
+    cbn in H; [| discriminate].
+  exact (proj1 (ckir_ok_implies_certified_drf_ra _ Hok)).
+Qed.
+
+Theorem ckir_region_alltoall_labelled_certified :
+  forall W nbytes blocks threads dt reg mlir mjson,
+    ckir_region_alltoall_labelled W nbytes blocks threads dt reg =
+      (MgpuProtocolCertified, mlir, mjson) ->
+    protocol_semantic_ok
+      (project_emitted_to_cprog
+         (ckir_to_emitted_program (ckir_alltoall_varlen_bytes W nbytes blocks threads))).
+Proof.
+  intros W nbytes blocks threads dt reg mlir mjson H.
+  unfold ckir_region_alltoall_labelled in H.
+  destruct (ckir_ok (ckir_alltoall_varlen_bytes W nbytes blocks threads)) eqn:Hok;
+    cbn in H; [| discriminate].
+  exact (proj1 (ckir_ok_implies_certified_drf_ra _ Hok)).
+Qed.
+
+Theorem ckir_region_allreduce_labelled_certified :
+  forall W nelems blocks threads dt rop fp16_max pro_reg epi_reg mlir mjson,
+    ckir_region_allreduce_labelled W nelems blocks threads dt rop fp16_max pro_reg epi_reg =
+      (MgpuProtocolCertified, mlir, mjson) ->
+    protocol_semantic_ok
+      (project_emitted_to_cprog
+         (ckir_to_emitted_program
+            (ckir_allreduce W nelems blocks threads dt rop
+               (ckir_region_allreduce_eff_fp16_max dt pro_reg fp16_max)))).
+Proof.
+  intros W nelems blocks threads dt rop fp16_max pro_reg epi_reg mlir mjson H.
+  unfold ckir_region_allreduce_labelled in H.
+  destruct (ckir_ok (ckir_allreduce W nelems blocks threads dt rop
+              (ckir_region_allreduce_eff_fp16_max dt pro_reg fp16_max))) eqn:Hok;
+    cbn in H; [| discriminate].
+  exact (proj1 (ckir_ok_implies_certified_drf_ra _ Hok)).
+Qed.
+
+Theorem ckir_async_p2p_exchange_bytes_labelled_certified :
+  forall W max_bytes blocks threads mlir mjson,
+    ckir_async_p2p_exchange_bytes_labelled W max_bytes blocks threads =
+      (MgpuProtocolCertified, mlir, mjson) ->
+    protocol_semantic_ok
+      (project_emitted_to_cprog
+         (ckir_to_emitted_program (ckir_alltoall_varlen_bytes W max_bytes 1 threads))).
+Proof.
+  intros W max_bytes blocks threads mlir mjson H.
+  unfold ckir_async_p2p_exchange_bytes_labelled in H.
+  destruct (ckir_ok (ckir_alltoall_varlen_bytes W max_bytes 1 threads)) eqn:Hok;
+    cbn in H; [| discriminate].
+  exact (proj1 (ckir_ok_implies_certified_drf_ra _ Hok)).
+Qed.
+
+Theorem ckir_async_allgather_bytes_labelled_certified :
+  forall W nbytes blocks threads mlir mjson,
+    ckir_async_allgather_bytes_labelled W nbytes blocks threads =
+      (MgpuProtocolCertified, mlir, mjson) ->
+    protocol_semantic_ok
+      (project_emitted_to_cprog
+         (ckir_to_emitted_program (ckir_alltoall_varlen_bytes W nbytes 1 threads))).
+Proof.
+  intros W nbytes blocks threads mlir mjson H.
+  unfold ckir_async_allgather_bytes_labelled in H.
+  destruct (ckir_ok (ckir_alltoall_varlen_bytes W nbytes 1 threads)) eqn:Hok;
+    cbn in H; [| discriminate].
+  exact (proj1 (ckir_ok_implies_certified_drf_ra _ Hok)).
+Qed.
+
+Theorem ckir_async_alltoall_bytes_labelled_certified :
+  forall W nbytes blocks threads mlir mjson,
+    ckir_async_alltoall_bytes_labelled W nbytes blocks threads =
+      (MgpuProtocolCertified, mlir, mjson) ->
+    protocol_semantic_ok
+      (project_emitted_to_cprog
+         (ckir_to_emitted_program (ckir_alltoall_varlen_bytes W nbytes 1 threads))).
+Proof.
+  intros W nbytes blocks threads mlir mjson H.
+  unfold ckir_async_alltoall_bytes_labelled in H.
+  destruct (ckir_ok (ckir_alltoall_varlen_bytes W nbytes 1 threads)) eqn:Hok;
+    cbn in H; [| discriminate].
+  exact (proj1 (ckir_ok_implies_certified_drf_ra _ Hok)).
+Qed.
+
+(** *** Sync-Manifest Invariance Across All Region Combinators *)
+
+Local Lemma extract_sync_manifest_2sync_raw : forall s0 s1 sync1 sync2,
+  extract_sync_manifest (app [MsRawLocal s0] (app sync1 (MsRawLocal s1 :: sync2))) =
+  app (extract_sync_manifest sync1) (extract_sync_manifest sync2).
+Proof.
+  intros s0 s1 sync1 sync2.
+  rewrite !extract_sync_manifest_app.
+  cbn [extract_sync_manifest extract_sync_manifest_stmt app].
+  reflexivity.
+Qed.
+
+Theorem ckir_region_allgather_manifest_invariant :
+  forall W nbytes blocks dt reg1 reg2,
+    extract_sync_manifest (ckir_region_allgather_stmts W nbytes blocks dt reg1) =
+    extract_sync_manifest (ckir_region_allgather_stmts W nbytes blocks dt reg2).
+Proof.
+  intros W nbytes blocks dt reg1 reg2.
+  unfold ckir_region_allgather_stmts.
+  rewrite !extract_sync_manifest_2sync_raw.
+  reflexivity.
+Qed.
+
+Theorem ckir_region_alltoall_manifest_invariant :
+  forall W nbytes blocks dt reg1 reg2,
+    extract_sync_manifest (ckir_region_alltoall_stmts W nbytes blocks dt reg1) =
+    extract_sync_manifest (ckir_region_alltoall_stmts W nbytes blocks dt reg2).
+Proof.
+  intros W nbytes blocks dt reg1 reg2.
+  unfold ckir_region_alltoall_stmts.
+  rewrite !extract_sync_manifest_2sync_raw.
+  reflexivity.
+Qed.
+
+Theorem ckir_region_allreduce_manifest_invariant :
+  forall W nelems blocks dt rop pro1 epi1 pro2 epi2,
+    extract_sync_manifest (ckir_region_allreduce_stmts W nelems blocks dt rop pro1 epi1) =
+    extract_sync_manifest (ckir_region_allreduce_stmts W nelems blocks dt rop pro2 epi2).
+Proof.
+  intros W nelems blocks dt rop pro1 epi1 pro2 epi2.
+  unfold ckir_region_allreduce_stmts.
+  rewrite !extract_sync_manifest_2sync_raw.
+  reflexivity.
+Qed.
+
+(** *** Non-Cooperative Comm-Stream Zero-[SettleGrid] Guarantee *)
+
+Fixpoint manifest_entry_no_grid_settle (e : sync_manifest_entry) : bool :=
+  match e with
+  | SmGpuSettle SettleGrid => false
+  | SmLoop es => forallb manifest_entry_no_grid_settle es
+  | SmBranch te ee =>
+      forallb manifest_entry_no_grid_settle te &&
+      forallb manifest_entry_no_grid_settle ee
+  | _ => true
+  end.
+
+Definition manifest_no_grid_settle (es : list sync_manifest_entry) : bool :=
+  forallb manifest_entry_no_grid_settle es.
+
+Local Lemma manifest_no_grid_settle_app : forall l1 l2,
+  manifest_no_grid_settle (app l1 l2) =
+  manifest_no_grid_settle l1 && manifest_no_grid_settle l2.
+Proof.
+  intros l1 l2. unfold manifest_no_grid_settle. apply forallb_app.
+Qed.
+
+Local Lemma manifest_no_grid_settle_concat_map : forall (A : Type) (f : A -> list mlir_stmt) (xs : list A),
+  (forall x, manifest_no_grid_settle (extract_sync_manifest (f x)) = true) ->
+  manifest_no_grid_settle (extract_sync_manifest (List.concat (map f xs))) = true.
+Proof.
+  intros A f xs Hf.
+  induction xs as [|x rest IH]; [reflexivity |].
+  cbn [map List.concat].
+  rewrite extract_sync_manifest_app, manifest_no_grid_settle_app, Hf, IH.
+  reflexivity.
+Qed.
+
+Local Lemma manifest_no_grid_settle_if_nil : forall hdr body,
+  manifest_no_grid_settle (extract_sync_manifest body) = true ->
+  manifest_no_grid_settle (extract_sync_manifest [MsIf hdr body []]) = true.
+Proof.
+  intros hdr body H.
+  rewrite extract_sync_manifest_if.
+  cbn [extract_sync_manifest].
+  destruct (extract_sync_manifest body) as [|e es]; [reflexivity |].
+  unfold manifest_no_grid_settle in *.
+  cbn [forallb manifest_entry_no_grid_settle].
+  rewrite !Bool.andb_true_r. exact H.
+Qed.
+
+Lemma ckir_async_cta_sync_no_grid_settle : forall W is_exit ch_base tag ep,
+  manifest_no_grid_settle
+    (extract_sync_manifest (ckir_async_cta_sync_stmts W is_exit ch_base tag ep)) = true.
+Proof.
+  intros W is_exit ch_base tag ep.
+  unfold ckir_async_cta_sync_stmts.
+  destruct (Nat.eqb W 2).
+  - destruct is_exit; reflexivity.
+  - match goal with
+    | |- manifest_no_grid_settle (extract_sync_manifest [?a; ?b; ?c]) = true =>
+        change ([a; b; c]) with (app [a] (app [b] [c]))
+    end.
+    rewrite !extract_sync_manifest_app, !manifest_no_grid_settle_app.
+    rewrite !extract_sync_manifest_atom.
+    cbn [sync_atom_to_manifest manifest_no_grid_settle forallb manifest_entry_no_grid_settle andb].
+    rewrite !Bool.andb_true_r.
+    apply manifest_no_grid_settle_if_nil.
+    rewrite extract_sync_manifest_app, manifest_no_grid_settle_app.
+    apply Bool.andb_true_iff; split;
+      apply (manifest_no_grid_settle_concat_map nat _ (seq 0 W));
+      intro p; destruct is_exit; reflexivity.
+Qed.
+
+Theorem ckir_async_p2p_exchange_bytes_no_grid_settle : forall W max_bytes blocks,
+  manifest_no_grid_settle
+    (extract_sync_manifest (ckir_async_p2p_exchange_bytes_stmts W max_bytes blocks)) = true.
+Proof.
+  intros W max_bytes blocks.
+  unfold ckir_async_p2p_exchange_bytes_stmts.
+  rewrite extract_sync_manifest_2sync_raw, manifest_no_grid_settle_app.
+  rewrite !ckir_async_cta_sync_no_grid_settle. reflexivity.
+Qed.
+
+Theorem ckir_async_allgather_bytes_no_grid_settle : forall W nbytes blocks,
+  manifest_no_grid_settle
+    (extract_sync_manifest (ckir_async_allgather_bytes_stmts W nbytes blocks)) = true.
+Proof.
+  intros W nbytes blocks.
+  unfold ckir_async_allgather_bytes_stmts.
+  rewrite extract_sync_manifest_2sync_raw, manifest_no_grid_settle_app.
+  rewrite !ckir_async_cta_sync_no_grid_settle. reflexivity.
+Qed.
+
+Theorem ckir_async_alltoall_bytes_no_grid_settle : forall W nbytes blocks,
+  manifest_no_grid_settle
+    (extract_sync_manifest (ckir_async_alltoall_bytes_stmts W nbytes blocks)) = true.
+Proof.
+  intros W nbytes blocks.
+  unfold ckir_async_alltoall_bytes_stmts.
+  rewrite extract_sync_manifest_2sync_raw, manifest_no_grid_settle_app.
+  rewrite !ckir_async_cta_sync_no_grid_settle. reflexivity.
+Qed.

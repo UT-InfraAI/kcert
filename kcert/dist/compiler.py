@@ -80,7 +80,7 @@ def _is_f16_sum_reduction_args(args_tuple: tuple[str, ...]) -> bool:
     sub = args_tuple[1]
     if sub == "twoshot_allreduce_f16":
         return True
-    if sub in ("allreduce_typed", "reducescatter_typed") and len(args_tuple) >= 8:
+    if sub in ("allreduce_typed", "reducescatter_typed", "fused_region_allreduce") and len(args_tuple) >= 8:
         return args_tuple[6] == "f16" and args_tuple[7] == "sum"
     if sub == "reduce_typed" and len(args_tuple) >= 9:
         return args_tuple[7] == "f16" and args_tuple[8] == "sum"
@@ -99,18 +99,21 @@ class _CompiledCollectiveArtifact:
     sass_has_sys_ops: bool | None
 
 
-_CORE_CAPABILITY_CACHE: dict[Path, frozenset[str]] = {}
+_CORE_CAPABILITY_CACHE: dict[tuple[Path, int], frozenset[str]] = {}
 
 
 def probe_multigpu_core_subcommands(core_path: Path | None = None) -> frozenset[str]:
     """Inspect ``multigpu_core --help`` and return the set of supported subcommands."""
     exe = (core_path or default_multigpu_core_path()).expanduser().resolve()
-    cached = _CORE_CAPABILITY_CACHE.get(exe)
+    if not exe.is_file():
+        return frozenset()
+    try:
+        cache_key = (exe, int(exe.stat().st_mtime_ns))
+    except OSError:
+        return frozenset()
+    cached = _CORE_CAPABILITY_CACHE.get(cache_key)
     if cached is not None:
         return cached
-    if not exe.is_file():
-        _CORE_CAPABILITY_CACHE[exe] = frozenset()
-        return frozenset()
     proc = subprocess.run([str(exe), "--help"], capture_output=True, text=True)
     text = (proc.stdout or "") + "\n" + (proc.stderr or "")
     subcmds: set[str] = set()
@@ -121,7 +124,7 @@ def probe_multigpu_core_subcommands(core_path: Path | None = None) -> frozenset[
         elif len(parts) >= 2 and parts[0] == "multigpu_core":
             subcmds.add(parts[1])
     result = frozenset(subcmds)
-    _CORE_CAPABILITY_CACHE[exe] = result
+    _CORE_CAPABILITY_CACHE[cache_key] = result
     return result
 
 

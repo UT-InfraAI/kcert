@@ -53,7 +53,7 @@ if _REPO_ROOT not in sys.path:
 
 import torch
 import torch.distributed as dist
-from kcert.distributed import KCertDistributedBackend
+from kcert.distributed import GenericFusionPlan, KCertDistributedBackend, compile_sharded_function
 
 _REF_PATH = {ref_path!r}
 _PROBLEM_STEM = {stem!r}
@@ -66,6 +66,12 @@ _spec.loader.exec_module(_ref_mod)
 
 _BACKEND = KCertDistributedBackend(
     disassemble=bool(os.environ.get("KCERT_PKB_DISASSEMBLE", "0") == "1"),
+)
+_USE_GENERIC_FUSION = os.environ.get("KCERT_PKB_GENERIC_FUSION", "1") != "0"
+_COMPILED_SOLUTION = (
+    compile_sharded_function(_ref_mod.solution, backend=_BACKEND)
+    if _USE_GENERIC_FUSION
+    else None
 )
 _PATCH_CM = None
 _PROVENANCE_WRITTEN = False
@@ -109,9 +115,29 @@ def _dump_provenance_once() -> None:
     if rk != 0:
         _PROVENANCE_WRITTEN = True
         return
+    plans_meta = []
+    if _COMPILED_SOLUTION is not None:
+        for _entry in _COMPILED_SOLUTION.plan_cache.values():
+            if isinstance(_entry, GenericFusionPlan):
+                plans_meta.append({{
+                    "admitted": bool(_entry.admitted),
+                    "pipe_kind": str(_entry.pipe_kind),
+                    "mode": _entry.mode.value,
+                    "verified_by": str(_entry.verified_by),
+                    "pattern": str(_entry.params.get("pattern", "")),
+                }})
+            else:
+                plans_meta.append({{
+                    "admitted": False,
+                    "pipe_kind": "PathBFallback",
+                    "mode": "ModeUnfused",
+                    "verified_by": "path_b_fallback",
+                    "pattern": "",
+                }})
     payload = {{
         "problem": _PROBLEM_STEM,
         "intake_path": _INTAKE_PATH,
+        "generic_fusion_plans": plans_meta,
         "stats": _BACKEND.stats(),
     }}
     p = Path(prov_path)
@@ -122,31 +148,12 @@ def _dump_provenance_once() -> None:
     _PROVENANCE_WRITTEN = True
 
 
-def _try_fused_gemm_rs(*args, **kwargs):
-    if _PROBLEM_STEM != "16_gemm_reducescatter" or kwargs or len(args) != 2:
-        return None
-    a, b = args
-    if not (isinstance(a, torch.Tensor) and isinstance(b, torch.Tensor)):
-        return None
-    if a.dtype != torch.float32 or b.dtype != torch.float32:
-        return None
-    if a.dim() != 2 or b.dim() != 2:
-        return None
-    m, k = int(a.shape[0]), int(a.shape[1])
-    kb, n = int(b.shape[0]), int(b.shape[1])
-    ws = dist.get_world_size() if dist.is_initialized() else 1
-    if k != kb or ws < 2 or m % (64 * ws) != 0 or n % 64 != 0 or k % 32 != 0:
-        return None
-    return _BACKEND.gemm_reduce_scatter_tf32(a, b)
-
-
 def solution(*args, **kwargs):
-    fused = _try_fused_gemm_rs(*args, **kwargs)
-    if fused is not None:
-        _dump_provenance_once()
-        return fused
     _ensure_patched()
-    out = _ref_mod.solution(*args, **kwargs)
+    if _COMPILED_SOLUTION is not None:
+        out = _COMPILED_SOLUTION(*args, **kwargs)
+    else:
+        out = _ref_mod.solution(*args, **kwargs)
     _dump_provenance_once()
     return out
 '''
@@ -384,6 +391,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Run KCert across ParallelKernelBench via official run_local.py.")
     parser.add_argument(
         "--pkb-dir",
+        "--pkb-root",
+        dest="pkb_dir",
         type=Path,
         default=Path(os.environ["KCERT_PKB_DIR"]) if "KCERT_PKB_DIR" in os.environ else None,
         required="KCERT_PKB_DIR" not in os.environ,
@@ -569,11 +578,17 @@ def main() -> int:
             trial_res = trials_data[0].get("result") if trials_data else ("timeout" if timed_out else "unknown")
 
             prov_stats: dict[str, Any] | None = None
+            prov_plans: list[dict[str, Any]] = []
             if prov_path.is_file():
                 try:
-                    prov_stats = json.loads(prov_path.read_text(encoding="utf-8")).get("stats")
+                    prov_doc = json.loads(prov_path.read_text(encoding="utf-8"))
+                    prov_stats = prov_doc.get("stats")
+                    raw_plans = prov_doc.get("generic_fusion_plans")
+                    if isinstance(raw_plans, list):
+                        prov_plans = raw_plans
                 except Exception:
                     prov_stats = None
+                    prov_plans = []
 
             timed_out_in_ref = timed_out and ("Submitting solution" not in stdout)
             bucket = _classify_outcome(
@@ -628,6 +643,7 @@ def main() -> int:
                 "solution_returncode": sol_rc,
                 "returncode": rc,
                 "elapsed_sec": elapsed_s,
+                "generic_fusion_plans": prov_plans,
                 "provenance_stats": prov_stats,
                 "ref_ms": ref_ms,
                 "sol_ms": sol_ms,
