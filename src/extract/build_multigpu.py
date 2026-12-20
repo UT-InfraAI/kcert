@@ -76,6 +76,8 @@ def main() -> None:
         ROOT / "src" / "analyses" / "collective" / "CollectiveKernelIR.v",
         ROOT / "src" / "analyses" / "collective" / "IbgdaCollectiveBridge.v",
         ROOT / "src" / "analyses" / "collective" / "HostStreamBankReuse.v",
+        ROOT / "src" / "analyses" / "collective" / "DeviceEpochGraphReuse.v",
+        ROOT / "src" / "analyses" / "collective" / "MultimemCollectiveBridge.v",
         ROOT / "src" / "analyses" / "collective" / "DualStreamOverlap.v",
         ROOT / "src" / "analyses" / "collective" / "ShardedFusionPass.v",
         ROOT / "src" / "analyses" / "collective" / "GenericTileFusion.v",

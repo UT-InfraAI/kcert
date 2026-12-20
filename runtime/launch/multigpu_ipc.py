@@ -31,6 +31,7 @@ except ImportError:  # pragma: no cover - torch is installed in runtime venv
 from runtime.launch._cuda_driver import (
     CUDA_SUCCESS,
     CU_DEVICE_ATTRIBUTE_MAX_SHARED_MEMORY_PER_BLOCK_OPTIN,
+    CU_DEVICE_ATTRIBUTE_MULTICAST_SUPPORTED,
     CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES,
     CU_FUNC_ATTRIBUTE_SHARED_SIZE_BYTES,
     CU_IPC_HANDLE_SIZE,
@@ -120,6 +121,20 @@ def _zero_device_memory(
     _driver_zero_device_memory(
         cuda, ptr, nbytes, stream_ptr, synchronize=synchronize, prefix="multigpu_ipc"
     )
+
+
+def supports_multicast(device_id: int = 0, *, cuda: Any = None) -> bool:
+    """Return True iff ``device_id`` supports NVSwitch hardware multicast (``multimem``)."""
+    try:
+        drv = cuda if cuda is not None else load_ipc_cuda_driver()
+        return (
+            query_device_attribute(
+                drv, CU_DEVICE_ATTRIBUTE_MULTICAST_SUPPORTED, int(device_id)
+            )
+            == 1
+        )
+    except Exception:
+        return False
 
 
 class IpcSymmetricAllocation(BaseSymmetricAllocation):
@@ -300,6 +315,10 @@ class IpcSymmetricAllocation(BaseSymmetricAllocation):
         self._peer_ptrs_dev = th.tensor(
             ptrs_i64, dtype=th.int64, device=f"cuda:{self.device_id}"
         )
+
+    def rebind_group(self, group: Any) -> None:
+        """Rebind the ``torch.distributed.ProcessGroup`` used for teardown barriers."""
+        self._group = group
 
     def close_remote_handles(self) -> None:
         """Close all opened remote IPC handles (idempotent)."""
@@ -560,6 +579,14 @@ class IpcWorkspace:
         for g in range(self.epoch_manager.world_size):
             for ch in range(self.epoch_manager.num_channels):
                 self.epoch_manager.signal_init_bounds[g][ch] = 0
+
+    def rebind_group(self, group: Any) -> None:
+        """Rebind the ``torch.distributed.ProcessGroup`` across this workspace and its IPC allocations."""
+        self._group = group
+        self.payload_alloc.rebind_group(group)
+        self.signal_alloc.rebind_group(group)
+        for alloc in self.extra_allocs.values():
+            alloc.rebind_group(group)
 
     def close(self, *, barrier: bool = True) -> None:
         """Synchronize the local GPU, close remote IPC handles, optionally barrier, and free local buffers."""
@@ -833,6 +860,10 @@ class MultiGpuIpcProcessContext:
     def __exit__(self, *exc: Any) -> bool:
         self.close()
         return False
+
+    def rebind_group(self, group: Any) -> None:
+        """Rebind ``self.group`` when a cached IPC pool is reused for a freshly created ProcessGroup."""
+        self.group = group
 
     def close(self) -> None:
         """Unload cached cubins and release internal private buffers."""
@@ -1315,4 +1346,5 @@ __all__ = [
     "PreparedIpcLaunch",
     "build_combined_peer_table",
     "load_ipc_cuda_driver",
+    "supports_multicast",
 ]

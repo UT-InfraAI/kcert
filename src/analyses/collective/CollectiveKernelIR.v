@@ -43,6 +43,7 @@ Definition slot_id : Type := nat.
 Inductive ckir_dtype : Type :=
 | CkRawBytes
 | CkF32
+| CkF64
 | CkBF16
 | CkF16
 | CkI32
@@ -72,7 +73,10 @@ Inductive ckir_collective_kind : Type :=
 | CkKindFusedHopperWgmmaBF16
 | CkKindIbgdaAllGatherBytes
 | CkKindIbgdaAllReduce
-| CkKindIbgdaAllToAllBytes.
+| CkKindIbgdaAllToAllBytes
+| CkKindIbgdaReduceScatter
+| CkKindIbgdaP2PExchangeBytes
+| CkKindMultimemAllReduce.
 
 Definition ckir_kind_is_reduction (k : ckir_collective_kind) : bool :=
   match k with
@@ -81,7 +85,9 @@ Definition ckir_kind_is_reduction (k : ckir_collective_kind) : bool :=
   | CkKindReduce
   | CkKindTreeAllReduce
   | CkKindHopperTmaAllReduce
-  | CkKindIbgdaAllReduce => true
+  | CkKindIbgdaAllReduce
+  | CkKindIbgdaReduceScatter
+  | CkKindMultimemAllReduce => true
   | _ => false
   end.
 
@@ -2431,6 +2437,36 @@ Definition ckir_ibgda_alltoall_bytes (W nbytes blocks threads : nat) : ckir_prog
   mk_ckir_program
     (mk_ckir_kernel_spec W nbytes blocks threads CkRawBytes CkSum 0%Z false
        CkKindIbgdaAllToAllBytes (2 * W) W W)
+    (fun g =>
+       [CkLocalCompute 0 g false;
+        CkLocalCompute 1 g false;
+        CkPeerDispatch (fun p => if p =? g then [] else [CkIbgdaPutNbi p 1 g CkRawBytes]);
+        CkIbgdaQuiet;
+        CkPeerDispatch (fun p => if p =? g then [] else [CkIbgdaSignal p p 1]);
+        CkPeerDispatch (fun p => if p =? g then [] else [CkIbgdaSysAcquire p g 1]);
+        CkExit 1]).
+
+(** 19. Multi-Node IBGDA Typed ReduceScatter (RDMA push disjoint shards + quiet + signal + .sys acquire + local reduce). *)
+Definition ckir_ibgda_reducescatter_typed (W nelems : nat)
+    (dt : ckir_dtype) (rop : ckir_reduce_op) (fp16_max : Z)
+    (blocks threads : nat) : ckir_program :=
+  mk_ckir_program
+    (mk_ckir_kernel_spec W nelems blocks threads dt rop fp16_max false
+       CkKindIbgdaReduceScatter (3 * W) W W)
+    (fun g =>
+       [CkLocalCompute 0 g false;
+        CkPeerDispatch (fun p => if p =? g then [] else [CkIbgdaPutNbi p 1 g dt]);
+        CkIbgdaQuiet;
+        CkPeerDispatch (fun p => if p =? g then [] else [CkIbgdaSignal p p 1]);
+        CkPeerDispatch (fun p => if p =? g then [] else [CkIbgdaSysAcquire p g 1]);
+        CkLocalCompute 2 g false;
+        CkExit 1]).
+
+(** 20. Multi-Node IBGDA P2P Exchange Bytes (all-rank symmetric RDMA push/quiet/signal/acquire supporting arbitrary pairwise/ring sends). *)
+Definition ckir_ibgda_p2p_exchange_bytes (W max_bytes blocks threads : nat) : ckir_program :=
+  mk_ckir_program
+    (mk_ckir_kernel_spec W max_bytes blocks threads CkRawBytes CkSum 0%Z false
+       CkKindIbgdaP2PExchangeBytes (2 * W) W W)
     (fun g =>
        [CkLocalCompute 0 g false;
         CkLocalCompute 1 g false;

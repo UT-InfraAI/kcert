@@ -49,10 +49,16 @@ from kcert.dist import (
     patch_torch_distributed,
     probe_multigpu_core_subcommands,
 )
+from kcert.dist.cuda_graph import (
+    CUDAGraphCollectiveRunner,
+    cuda_graph_capture_mode,
+)
+from kcert.dist.pools import _GraphCollectiveSlot
 from runtime.launch.multigpu_ibgda import (
     is_ibgda_available,
     load_or_compile_ibgda_cubin,
 )
+from runtime.launch.multigpu_ipc import supports_multicast
 from kcert.generic_fusion import (
     AxisRole,
     AxisSpec,
@@ -60,20 +66,30 @@ from kcert.generic_fusion import (
     FusionMode,
     GenericFusionPlan,
     compile_sharded_function,
+    is_convex_fx_subgraph,
+    kcert_torch_compile_backend,
+    make_kcert_torch_compile_backend,
 )
 
 __all__ = [
     "AxisRole",
     "AxisSpec",
+    "CUDAGraphCollectiveRunner",
     "CompiledShardedFunction",
     "FusionMode",
     "GenericFusionPlan",
     "KCertDistributedBackend",
     "ProvenanceStats",
+    "_GraphCollectiveSlot",
     "compile_sharded_function",
+    "cuda_graph_capture_mode",
     "default_multigpu_core_path",
     "get_default_backend",
+    "is_convex_fx_subgraph",
     "kcert_distributed_backend",
+    "kcert_torch_compile_backend",
+    "make_kcert_torch_compile_backend",
     "patch_torch_distributed",
     "probe_multigpu_core_subcommands",
+    "supports_multicast",
 ]

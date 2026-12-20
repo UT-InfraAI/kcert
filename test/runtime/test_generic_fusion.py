@@ -1868,21 +1868,38 @@ def _worker_soundness_hardening_live(rank: int, world_size: int, port: int, cach
             torch.cuda.synchronize(rank)
             assert backend.stats()["nccl_fallback_calls"] == 0
 
-            # P1-7 live: reduce_scatter(float64, async_op=True) pre-validates BEFORE comm_stream
-            # and falls back cleanly WITHOUT falsely recording kcert_certified_calls!
-            cert_before = backend.stats()["kcert_certified_calls"]
-            fb_before = backend.stats()["nccl_fallback_calls"]
+            # Phase 9: float64 reduce_scatter(async_op=True) is now certified!
+            cert_f64 = backend.stats()["kcert_certified_calls"]
+            fb_f64 = backend.stats()["nccl_fallback_calls"]
             rs_in_f64 = [
                 torch.full((16,), float(rank + 1), dtype=torch.float64, device=dev),
                 torch.full((16,), float((rank + 1) * 10), dtype=torch.float64, device=dev),
             ]
             rs_out_f64 = torch.empty((16,), dtype=torch.float64, device=dev)
-            w_rs = dist.reduce_scatter(rs_out_f64, rs_in_f64, op=dist.ReduceOp.SUM, async_op=True)
+            w_rs_f64 = dist.reduce_scatter(rs_out_f64, rs_in_f64, op=dist.ReduceOp.SUM, async_op=True)
+            if w_rs_f64 is not None:
+                w_rs_f64.wait()
+            torch.cuda.synchronize(rank)
+            exp_rs_f64 = torch.full((16,), 3.0 if rank == 0 else 30.0, dtype=torch.float64, device=dev)
+            assert torch.equal(rs_out_f64, exp_rs_f64)
+            assert backend.stats()["kcert_certified_calls"] == cert_f64 + 1
+            assert backend.stats()["nccl_fallback_calls"] == fb_f64
+
+            # P1-7 live: reduce_scatter(int8, async_op=True) pre-validates BEFORE comm_stream
+            # and falls back cleanly WITHOUT falsely recording kcert_certified_calls!
+            cert_before = backend.stats()["kcert_certified_calls"]
+            fb_before = backend.stats()["nccl_fallback_calls"]
+            rs_in_i8 = [
+                torch.full((16,), rank + 1, dtype=torch.int8, device=dev),
+                torch.full((16,), (rank + 1) * 10, dtype=torch.int8, device=dev),
+            ]
+            rs_out_i8 = torch.empty((16,), dtype=torch.int8, device=dev)
+            w_rs = dist.reduce_scatter(rs_out_i8, rs_in_i8, op=dist.ReduceOp.SUM, async_op=True)
             if w_rs is not None:
                 w_rs.wait()
             torch.cuda.synchronize(rank)
-            exp_rs_f64 = torch.full((16,), 3.0 if rank == 0 else 30.0, dtype=torch.float64, device=dev)
-            torch.testing.assert_close(rs_out_f64, exp_rs_f64, atol=1e-12, rtol=1e-12)
+            exp_rs_i8 = torch.full((16,), 3 if rank == 0 else 30, dtype=torch.int8, device=dev)
+            assert torch.equal(rs_out_i8, exp_rs_i8)
             assert backend.stats()["kcert_certified_calls"] == cert_before
             assert backend.stats()["nccl_fallback_calls"] == fb_before + 1
     finally:

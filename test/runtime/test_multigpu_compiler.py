@@ -1713,18 +1713,33 @@ def test_distributed_transport_auto_selection_and_ibgda_dispatch(
         bad_fp16_backend.all_reduce(ar_f16, op=dist.ReduceOp.SUM)
     bad_fp16_backend.close(barrier=False)
 
+    # Phase 9: reduce_scatter_tensor is now certified when emit-ibgda-reducescatter is exposed!
+    has_ibgda_rs = "emit-ibgda-reducescatter" in backend.capabilities
+    if has_ibgda_rs:
+        backend.reduce_scatter_tensor(ag_in, ag_out, op=dist.ReduceOp.SUM)
+        assert "kcert_ibgda_reducescatter_f32_sum" in compiled_keys
+        assert len(mock_cuda.launches) == 6
+        assert mock_cuda.launches[5][1][7] == 6
+
     # Verify unsupported IBGDA ops fall back honestly with explicit ibgda_unsupported_op:<op>
     backend.broadcast(ag_in, src=0)
     backend.reduce(ag_in, dst=0, op=dist.ReduceOp.SUM)
     backend.scatter(ag_in, scatter_list=[ag_in, ag_in], src=0)
     backend.gather(ag_in, gather_list=[ag_in, ag_in], dst=0)
-    backend.reduce_scatter_tensor(ag_in, ag_out, op=dist.ReduceOp.SUM)
-    backend.reduce_scatter(ag_in, [ag_in, ag_in], op=dist.ReduceOp.SUM)
     backend.all_to_all_single(a2a_out, a2a_in, output_split_sizes=[1, 1], input_split_sizes=[1, 1])
-    backend.batch_isend_irecv([object()])
+
+    # Also verify legacy capability-gating fallback when emit-ibgda-reducescatter / p2p are absent
+    saved_caps = backend._capabilities
+    backend._capabilities = saved_caps - {"emit-ibgda-reducescatter", "emit-ibgda-p2p-exchange-bytes"}
+    try:
+        backend.reduce_scatter_tensor(ag_in, ag_out, op=dist.ReduceOp.SUM)
+        backend.reduce_scatter(ag_in, [ag_in, ag_in], op=dist.ReduceOp.SUM)
+        backend.batch_isend_irecv([object()])
+    finally:
+        backend._capabilities = saved_caps
 
     st = backend.stats()
-    assert st["kcert_certified_calls"] == 5
+    assert st["kcert_certified_calls"] == (6 if has_ibgda_rs else 5)
     assert st["nccl_fallback_calls"] == 8
     for expected_reason in (
         "broadcast:ibgda_unsupported_op:broadcast",
@@ -2393,9 +2408,9 @@ def test_p2_6_chunked_collectives_count_one_logical_call(
     monkeypatch.setattr(backend, "_fast_launch_5", _count_launch)
     monkeypatch.setattr(backend, "_fast_launch_6", _count_launch)
 
-    # 1. Chunked all_reduce: 9M f32 elems -> 3 chunks (4M + 4M + 1M), MUST count as 1 logical call!
+    # 1. Chunked all_reduce: 9M f32 elems (36 MiB) -> 5 <=8 MiB chunks, MUST count as 1 logical call!
     backend.all_reduce(_FakeCudaFlat(9 * 1024 * 1024, torch.float32), op=dist.ReduceOp.SUM)
-    assert launch_counts["n"] == 3
+    assert launch_counts["n"] == 5
     assert backend.stats()["kcert_certified_calls"] == 1
 
     # 2. Chunked broadcast: 20 MiB -> 3 chunks (8M + 8M + 4M), MUST count as +1 logical call!
@@ -2404,13 +2419,13 @@ def test_p2_6_chunked_collectives_count_one_logical_call(
     assert launch_counts["n"] == 3
     assert backend.stats()["kcert_certified_calls"] == 2
 
-    # 3. Chunked reduce: 9M f32 elems -> 3 chunks, MUST count as +1 logical call!
+    # 3. Chunked reduce: 9M f32 elems (36 MiB, ws=2 -> 1M elems/chunk) -> 9 <=8 MiB chunks, MUST count as +1 logical call!
     launch_counts["n"] = 0
     backend.reduce(_FakeCudaFlat(9 * 1024 * 1024, torch.float32), dst=0, op=dist.ReduceOp.SUM)
-    assert launch_counts["n"] == 3
+    assert launch_counts["n"] == 9
     assert backend.stats()["kcert_certified_calls"] == 3
 
-    # 4. Chunked reduce_scatter_tensor: 9M f32 elems (4.5M out) -> 3 chunks, MUST count as +1 logical call!
+    # 4. Chunked reduce_scatter_tensor: 9M f32 elems (36 MiB) -> 5 <=8 MiB chunks, MUST count as +1 logical call!
     launch_counts["n"] = 0
     rs_in = _FakeCudaFlat(9 * 1024 * 1024, torch.float32, ptr=0x2000000)
     rs_out = _FakeCudaFlat(9 * 1024 * 1024 // 2, torch.float32, ptr=0x8000000)
@@ -2434,7 +2449,7 @@ def test_p2_6_chunked_collectives_count_one_logical_call(
 
     rs_in.view = _rs_view  # type: ignore[method-assign]
     backend.reduce_scatter_tensor(rs_out, rs_in, op=dist.ReduceOp.SUM)
-    assert launch_counts["n"] == 3
+    assert launch_counts["n"] == 5
     assert backend.stats()["kcert_certified_calls"] == 4
     assert backend.stats()["ops_by_kind"] == {
         "all_reduce": 1,

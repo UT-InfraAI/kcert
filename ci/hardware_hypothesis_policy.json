@@ -1317,6 +1317,9 @@
     "Kcert.Analyses.collective.IbgdaCollectiveBridge.ckir_ok_discharges_ibgda_p_m4": [
       "ibgda_rdma_proxy_conformance"
     ],
+    "Kcert.Analyses.collective.MultimemCollectiveBridge.ckir_multimem_ok_discharges_p_m3": [
+      "multimem_nvls_conformance"
+    ],
     "Kcert.Analyses.numerics.HardwareNative.hardware_native_instruction_refinement": [
       "a100_fp32_approx_instructions_conformance"
     ],

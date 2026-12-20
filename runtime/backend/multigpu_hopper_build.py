@@ -68,10 +68,13 @@ def audit_hopper_sass_hygiene(
     f2fp = _count(lambda op: op == "F2FP" or op.startswith("F2FP."))
     hadd2 = _count(lambda op: op == "HADD2" or op.startswith("HADD2."))
     hfma2 = _count(lambda op: op == "HFMA2" or op.startswith("HFMA2."))
+    ldgmc = int(base.get("LDGMC", 0))
+    multimem_total = int(base.get("MULTIMEM_TOTAL", 0))
 
     ptx_fence_proxy_async = 0
     ptx_tma_wait_group_0 = 0
     ptx_wgmma_mma_async = 0
+    ptx_multimem_ops = 0
     ptx_has_ftz = False
     ptx_has_approx = False
     if ptx_text is not None:
@@ -79,12 +82,14 @@ def audit_hopper_sass_hygiene(
         ptx_fence_proxy_async = len(re.findall(r"\bfence\.proxy\.async(?:\.[a-z:_]+)*\b", code))
         ptx_tma_wait_group_0 = len(re.findall(r"\bcp\.async\.bulk\.wait_group(?:\.read)?\s+0\b", code))
         ptx_wgmma_mma_async = len(re.findall(r"\bwgmma\.mma_async\b", code))
+        ptx_multimem_ops = len(re.findall(r"\bmultimem\.[a-z0-9_.]+\b", code))
         ptx_has_ftz = bool(re.search(r"\.ftz\b", code))
         ptx_has_approx = bool(re.search(r"\.approx\b", code))
 
     fence_proxy_async_total = fence_view_async_total
     has_tma_proxy_fence = fence_view_async_total > 0
     has_wgmma = gmma_total > 0
+    has_multimem = multimem_total > 0 or ptx_multimem_ops > 0
     membar_gpu_zero = base["MEMBAR.ALL.GPU"] == 0
 
     regs: int | None = None
@@ -129,13 +134,17 @@ def audit_hopper_sass_hygiene(
         "F2FP": f2fp,
         "HADD2": hadd2,
         "HFMA2": hfma2,
+        "LDGMC": ldgmc,
+        "MULTIMEM_TOTAL": multimem_total,
         "ptx_fence_proxy_async": ptx_fence_proxy_async,
         "ptx_tma_wait_group_0": ptx_tma_wait_group_0,
         "ptx_wgmma_mma_async": ptx_wgmma_mma_async,
+        "ptx_multimem_ops": ptx_multimem_ops,
         "ptx_has_ftz": ptx_has_ftz,
         "ptx_has_approx": ptx_has_approx,
         "has_tma_proxy_fence": has_tma_proxy_fence,
         "has_wgmma": has_wgmma,
+        "has_multimem": has_multimem,
         "membar_gpu_zero": membar_gpu_zero,
         "regs": regs,
         "stack_bytes": stack_bytes,

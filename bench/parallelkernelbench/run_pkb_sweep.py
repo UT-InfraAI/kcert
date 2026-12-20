@@ -65,7 +65,7 @@ _ref_mod = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_ref_mod)
 
 _BACKEND = KCertDistributedBackend(
-    disassemble=bool(os.environ.get("KCERT_PKB_DISASSEMBLE", "0") == "1"),
+    disassemble=bool(os.environ.get("KCERT_PKB_DISASSEMBLE", "1") != "0"),
 )
 _USE_GENERIC_FUSION = os.environ.get("KCERT_PKB_GENERIC_FUSION", "1") != "0"
 _COMPILED_SOLUTION = (
@@ -300,7 +300,7 @@ def _write_markdown_report(out_md: Path, report: dict[str, Any]) -> None:
     distinct_cubins = summary.get("distinct_cubin_sha256_count", 0)
     distinct_verified = summary.get("distinct_sync_verified_cubin_sha256_count", 0)
     lines: list[str] = [
-        "# ParallelKernelBench Full Sweep Report (KCert Phase 7 Certified Multi-GPU Compiler)",
+        "# ParallelKernelBench Full Sweep Report (KCert Phase 9 Certified Multi-GPU Compiler)",
         "",
         "## Testbed & Configuration",
         "",
@@ -520,55 +520,71 @@ def main() -> int:
                 "KCERT_PKB_PROVENANCE_PATH": str(prov_path),
             }
 
-            t0 = time.monotonic()
-            timed_out = False
-            stdout = ""
-            stderr = ""
-            rc = -1
-            proc = subprocess.Popen(
-                cmd,
-                cwd=str(pkb_dir),
-                env=env,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                start_new_session=True,
-            )
-            try:
-                stdout, stderr = proc.communicate(timeout=args.timeout_sec)
-                rc = proc.returncode if proc.returncode is not None else 1
-            except subprocess.TimeoutExpired:
-                timed_out = True
-                # Send SIGINT first so run_local.py cleanly kills its torchrun process group
+            def _run_pkb_subprocess(run_cmd: list[str]) -> tuple[bool, str, str, int, float]:
+                t_start = time.monotonic()
+                is_to = False
+                out_s = ""
+                err_s = ""
+                ret_c = -1
+                proc = subprocess.Popen(
+                    run_cmd,
+                    cwd=str(pkb_dir),
+                    env=env,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    start_new_session=True,
+                )
                 try:
-                    proc.send_signal(signal.SIGINT)
-                except OSError:
-                    pass
-                try:
-                    stdout, stderr = proc.communicate(timeout=25)
+                    out_s, err_s = proc.communicate(timeout=args.timeout_sec)
+                    ret_c = proc.returncode if proc.returncode is not None else 1
                 except subprocess.TimeoutExpired:
+                    is_to = True
+                    # Send SIGINT first so run_local.py cleanly kills its torchrun process group
                     try:
-                        os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+                        proc.send_signal(signal.SIGINT)
                     except OSError:
-                        proc.kill()
-                    stdout, stderr = proc.communicate()
-                # Also reap any detached torchrun/worker children for this problem stem
-                try:
-                    ps_out = subprocess.check_output(
-                        ["ps", "-u", str(os.getuid()), "-o", "pid=,args="],
-                        text=True,
-                    )
-                    for ln in ps_out.splitlines():
-                        parts = ln.strip().split(None, 1)
-                        if len(parts) == 2 and f"pkb_{stem}_" in parts[1] and "worker.py" in parts[1]:
-                            try:
-                                os.kill(int(parts[0]), signal.SIGKILL)
-                            except OSError:
-                                pass
-                except Exception:
-                    pass
-                rc = 124
-            elapsed_s = round(time.monotonic() - t0, 2)
+                        pass
+                    try:
+                        out_s, err_s = proc.communicate(timeout=25)
+                    except subprocess.TimeoutExpired:
+                        try:
+                            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+                        except OSError:
+                            proc.kill()
+                        out_s, err_s = proc.communicate()
+                    # Also reap any detached torchrun/worker children for this problem stem
+                    try:
+                        ps_out = subprocess.check_output(
+                            ["ps", "-u", str(os.getuid()), "-o", "pid=,args="],
+                            text=True,
+                        )
+                        for ln in ps_out.splitlines():
+                            parts = ln.strip().split(None, 1)
+                            if len(parts) == 2 and f"pkb_{stem}_" in parts[1] and "worker.py" in parts[1]:
+                                try:
+                                    os.kill(int(parts[0]), signal.SIGKILL)
+                                except OSError:
+                                    pass
+                    except Exception:
+                        pass
+                    ret_c = 124
+                return is_to, out_s, err_s, ret_c, round(time.monotonic() - t_start, 2)
+
+            def _is_timed_out_in_ref(is_to: bool, out_s: str, err_s: str, r_rc: Any) -> bool:
+                if not is_to:
+                    return False
+                if "Submitting solution" not in out_s:
+                    return True
+                ref_part = out_s.split("Submitting solution", 1)[0]
+                if "Job completed." not in ref_part:
+                    return True
+                return (
+                    "Ctrl+C during reference" in (out_s + "\n" + err_s)
+                    or r_rc == 130
+                )
+
+            timed_out, stdout, stderr, rc, elapsed_s = _run_pkb_subprocess(cmd)
 
             eval_json = _parse_eval_json(stdout)
             all_ok = bool(eval_json.get("all_ok")) if eval_json else False
@@ -576,6 +592,29 @@ def main() -> int:
             ref_rc = trials_data[0].get("reference_returncode") if trials_data else None
             sol_rc = trials_data[0].get("solution_returncode") if trials_data else None
             trial_res = trials_data[0].get("result") if trials_data else ("timeout" if timed_out else "unknown")
+
+            timed_out_in_ref = _is_timed_out_in_ref(timed_out, stdout, stderr, ref_rc)
+            perf_ref_timeout_fallback = False
+            if args.measure_perf and timed_out_in_ref:
+                # Re-run once in official --mode eval (without --measure-perf) when the
+                # unmodified NCCL reference itself hung during 600-iter perf timing
+                # (e.g. #48_fsdp_and_tp leaking 3x dist.new_group()/iter in reference).
+                if prov_path.exists():
+                    prov_path.unlink()
+                prob_log_dir_pre = logs_dir / f"problem_{stem}"
+                if prob_log_dir_pre.is_dir():
+                    shutil.rmtree(prob_log_dir_pre, ignore_errors=True)
+                eval_only_cmd = [c for c in cmd if c not in ("--measure-perf", "--download")]
+                timed_out, stdout, stderr, rc, elapsed_eval_s = _run_pkb_subprocess(eval_only_cmd)
+                elapsed_s = round(elapsed_s + elapsed_eval_s, 2)
+                eval_json = _parse_eval_json(stdout)
+                all_ok = bool(eval_json.get("all_ok")) if eval_json else False
+                trials_data = (eval_json or {}).get("trials") or []
+                ref_rc = trials_data[0].get("reference_returncode") if trials_data else None
+                sol_rc = trials_data[0].get("solution_returncode") if trials_data else None
+                trial_res = trials_data[0].get("result") if trials_data else ("timeout" if timed_out else "unknown")
+                timed_out_in_ref = _is_timed_out_in_ref(timed_out, stdout, stderr, ref_rc)
+                perf_ref_timeout_fallback = True
 
             prov_stats: dict[str, Any] | None = None
             prov_plans: list[dict[str, Any]] = []
@@ -590,7 +629,6 @@ def main() -> int:
                     prov_stats = None
                     prov_plans = []
 
-            timed_out_in_ref = timed_out and ("Submitting solution" not in stdout)
             bucket = _classify_outcome(
                 all_ok=all_ok,
                 timed_out=timed_out,
@@ -603,7 +641,7 @@ def main() -> int:
             ref_ms: float | None = None
             sol_ms: float | None = None
             speedup: float | None = None
-            if args.measure_perf and all_ok:
+            if args.measure_perf and all_ok and not perf_ref_timeout_fallback:
                 ref_ms = _read_downloaded_perf_ms(logs_dir, stem, "reference")
                 sol_ms = _read_downloaded_perf_ms(logs_dir, stem, "cuda")
                 if ref_ms is None and trials_data:
@@ -615,7 +653,13 @@ def main() -> int:
 
             # Concise diagnostic note (sanitized of temp paths)
             note = ""
-            if bucket == "reference_failed_on_gpu":
+            if perf_ref_timeout_fallback and all_ok:
+                note = "eval PASS; --measure-perf omitted: unmodified NCCL reference hangs leaking 3x new_group/iter across 600 perf iters"
+                if prov_stats and prov_stats.get("fallback_reasons"):
+                    note += " | fallbacks: " + ", ".join(
+                        f"{k}={v}" for k, v in sorted(prov_stats["fallback_reasons"].items())
+                    )
+            elif bucket == "reference_failed_on_gpu":
                 err_txt = (trials_data[0].get("reference_stderr") or stderr or stdout) if trials_data else stderr
                 last_lines = [ln.strip() for ln in str(err_txt).splitlines() if ln.strip()]
                 note = last_lines[-1][:140] if last_lines else f"reference_rc={ref_rc}"
@@ -685,7 +729,7 @@ def main() -> int:
             results = [by_id[k] for k in sorted(by_id)]
 
         # Aggregate honest summary
-        disassemble_enabled = os.environ.get("KCERT_PKB_DISASSEMBLE", "0") == "1"
+        disassemble_enabled = os.environ.get("KCERT_PKB_DISASSEMBLE", "1") != "0"
         sync_validation_scope = "PTX+SASS" if disassemble_enabled else "PTX-only"
         counts_by_bucket: dict[str, int] = {}
         fallback_reasons: dict[str, int] = {}

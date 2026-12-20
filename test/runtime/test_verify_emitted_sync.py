@@ -50,7 +50,9 @@ from runtime.backend.verify_emitted_sync import (  # noqa: E402
     _build_ptx_sync_cfg,
     _ptx_cfg_matches_sequence,
     assert_emitted_sync_valid,
+    build_sass_cfg,
     extract_ptx_entries,
+    extract_sass_functions,
     flatten_sync_manifest,
     verify_emitted_sync,
 )
@@ -328,6 +330,10 @@ def test_positive_real_compiled_kernels(
     assert report.ok is True
     assert report.violations == []
     assert report.sass_counts is not None
+    assert report.sync_validation_scope == "PTX+SASS"
+    assert report.sass_cfg_blocks > 0
+    assert report.to_dict()["sync_validation_scope"] == "PTX+SASS"
+    assert report.to_dict()["sass_cfg_blocks"] == report.sass_cfg_blocks
     assert report.ptx_counts["sys_release"] >= report.manifest_counts["total_sys_releases"]
     assert report.ptx_counts["sys_acquire"] >= report.manifest_counts["total_sys_acquires"]
     assert report.sass_counts["SYS_SCOPE_TOTAL"] >= report.manifest_counts["total_sys_ops"]
@@ -1033,8 +1039,10 @@ VALID_IBGDA_SASS = """
         /*0030*/                   CALL.ABS.NOINC `kcert_ibgda_quiet` ;
         /*0040*/                   CALL.ABS.NOINC `kcert_ibgda_signal_op` ;
         /*0050*/                   LDG.E.64.STRONG.SYS R2, [R4.64] ;
-        /*0060*/                   BAR.SYNC 0x0 ;
-        /*0070*/                   EXIT ;
+        /*0060*/                   CCTL.IVALL ;
+        /*0070*/              @!P0 BRA 0x50 ;
+        /*0080*/                   BAR.SYNC 0x0 ;
+        /*0090*/                   EXIT ;
 """
 
 
@@ -1802,6 +1810,805 @@ def test_p0_5_cta_leader_quiet_reconverge_rejects_post_reconverge_put_with_secon
     report = verify_emitted_sync(manifest, ptx)
     assert report.ok is False
     assert any("P_M4" in v and "IBGDA_QUIET" in v for v in report.violations)
+
+
+# ---------------------------------------------------------------------------
+# 8. Phase 9: SASS-CFG Binary Sync Translation Verification (Positive + Adversarial)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("label", "cli_args", "profile"),
+    [
+        ("twoshot_allreduce", ["compile", "twoshot_allreduce", "2", "1024", "1", "128"], "a100@v0"),
+        ("tp_gemm_rs_tf32_bk32", ["compile", "tp_gemm_rs_tf32_bk32", "2", "128", "128", "128", "64", "64", "2"], "a100@v0"),
+        ("tp_allgather_gemm_tf32", ["compile", "tp_allgather_gemm_tf32", "2", "128", "128", "128", "64", "64", "32", "2"], "a100@v0"),
+        ("tp_gemm_allreduce_rmsnorm_tf32", ["compile", "tp_gemm_allreduce_rmsnorm_tf32", "2", "128", "128", "128", "2"], "a100@v0"),
+        ("allgather_bytes", ["compile", "allgather_bytes", "2", "1024", "1", "128"], "a100@v0"),
+        ("alltoall_varlen_bytes", ["compile", "alltoall_varlen_bytes", "2", "1024", "1", "128"], "a100@v0"),
+        ("allreduce_typed", ["compile", "allreduce_typed", "2", "1024", "1", "128", "f32", "sum", "1"], "a100@v0"),
+        ("fused_region_allgather_rope", ["compile", "fused_region_allgather", "2", "1024", "1", "128", "f32", "rope"], "a100@v0"),
+        ("fused_region_allgather_adam", ["compile", "fused_region_allgather", "2", "1024", "1", "128", "f32", "adam"], "a100@v0"),
+        ("fused_region_allgather_fp8_dequant", ["compile", "fused_region_allgather", "2", "1024", "1", "128", "f32", "fp8_dequant"], "a100@v0"),
+        ("async_p2p_exchange_bytes", ["compile", "async_p2p_exchange_bytes", "2", "1024", "1", "128"], "a100@v0"),
+        ("async_allgather_bytes", ["compile", "async_allgather_bytes", "2", "1024", "1", "128"], "a100@v0"),
+        ("async_alltoall_bytes", ["compile", "async_alltoall_bytes", "2", "1024", "1", "128"], "a100@v0"),
+        ("hopper_wgmma_gemm_reducescatter_bf16", ["compile", "hopper_wgmma_gemm_reducescatter_bf16", "2", "128", "128", "64", "2"], "h100@v0"),
+    ],
+)
+def test_phase9_positive_all_multigpu_core_subcommands_ptx_and_sass_cfg(
+    tmp_path: Path,
+    label: str,
+    cli_args: list[str],
+    profile: str,
+) -> None:
+    """Compile every real multigpu_core subcommand with disassemble=True and verify
+    PTX+SASS CFG validation passes on 100% of real ptxas-generated CUBINs (both
+    cuobjdump --dump-sass and nvdisasm --print-code when available)."""
+    if not MULTIGPU_CORE.is_file():
+        pytest.skip(f"multigpu_core executable not found: {MULTIGPU_CORE}")
+
+    import subprocess
+    from runtime.backend.multigpu_build import _resolve_multigpu_toolchain
+
+    receipt = compile_certified_multigpu_kernel(
+        MULTIGPU_CORE,
+        cli_args,
+        tmp_path / label,
+        profile=profile,
+        disassemble=True,
+        require_sync_manifest=True,
+    )
+    sv = receipt["sync_validation"]
+    assert sv is not None
+    assert sv["ok"] is True
+    assert sv["violations"] == []
+    assert sv["sync_validation_scope"] == "PTX+SASS"
+    assert sv["sass_cfg_blocks"] > 0
+
+    # Also verify dual-format nvdisasm --print-code parity on the exact same cubin.
+    _, _, tools, _, _ = _resolve_multigpu_toolchain(None, profile)
+    nvdisasm = tools["cuobjdump"].parent / "nvdisasm"
+    if nvdisasm.is_file():
+        cubin_path = Path(receipt["files"]["cubin"]["path"])
+        ptx_text = Path(receipt["files"]["ptx"]["path"]).read_text(encoding="ascii")
+        nv_sass = subprocess.check_output(
+            [str(nvdisasm), "--print-code", str(cubin_path)], text=True
+        )
+        nv_report = assert_emitted_sync_valid(
+            receipt["core_output"]["sync_manifest"],
+            ptx_text,
+            entry_point=receipt["binding"]["entry_point"],
+            sass_text=nv_sass,
+            resources=receipt["resources"],
+            max_stack_bytes=0,
+        )
+        assert nv_report.ok is True
+        assert nv_report.sync_validation_scope == "PTX+SASS"
+        assert nv_report.sass_cfg_blocks == sv["sass_cfg_blocks"]
+
+
+def test_phase9_positive_ibgda_allreduce_real_ptxas_cuobjdump_and_nvdisasm(
+    tmp_path: Path,
+) -> None:
+    """Compile real emit-ibgda-allreduce via ptxas -c on sm_90a and verify PTX+SASS
+    CFG validation passes under both cuobjdump --dump-sass and nvdisasm --print-code."""
+    if not MULTIGPU_CORE.is_file():
+        pytest.skip(f"multigpu_core executable not found: {MULTIGPU_CORE}")
+
+    import subprocess
+    from runtime.backend.multigpu_build import _resolve_multigpu_toolchain
+    from runtime.launch.multigpu_ibgda import compile_ibgda_kernel_to_ptx
+
+    ptx_text, manifest, entry_point = compile_ibgda_kernel_to_ptx(
+        MULTIGPU_CORE,
+        ["emit-ibgda-allreduce", "--world-size", "2", "--elems", "1024", "--dtype", "f32", "--op", "sum"],
+        chip="sm_90a",
+    )
+    _, _, h_tools, _, _ = _resolve_multigpu_toolchain(None, "h100@v0")
+    ptx_path = tmp_path / "ibgda_ar.ptx"
+    obj_path = tmp_path / "ibgda_ar.o"
+    ptx_path.write_text(ptx_text, encoding="utf-8")
+    subprocess.run(
+        [str(h_tools["ptxas"]), "-arch=sm_90a", "-c", str(ptx_path), "-o", str(obj_path)],
+        check=True,
+    )
+
+    cu_sass = subprocess.check_output(
+        [str(h_tools["cuobjdump"]), "--dump-sass", str(obj_path)], text=True
+    )
+    cu_report = assert_emitted_sync_valid(
+        manifest,
+        ptx_text,
+        entry_point=entry_point,
+        sass_text=cu_sass,
+    )
+    assert cu_report.ok is True
+    assert cu_report.sync_validation_scope == "PTX+SASS"
+    assert cu_report.sass_cfg_blocks > 0
+
+    nvdisasm = h_tools["cuobjdump"].parent / "nvdisasm"
+    if nvdisasm.is_file():
+        nv_sass = subprocess.check_output(
+            [str(nvdisasm), "--print-code", str(obj_path)], text=True
+        )
+        nv_report = assert_emitted_sync_valid(
+            manifest,
+            ptx_text,
+            entry_point=entry_point,
+            sass_text=nv_sass,
+        )
+        assert nv_report.ok is True
+        assert nv_report.sync_validation_scope == "PTX+SASS"
+        assert nv_report.sass_cfg_blocks == cu_report.sass_cfg_blocks
+
+
+def test_phase9_scope_field_entry_isolation_and_dead_tail_after_exit() -> None:
+    """Verify sync_validation_scope ('PTX-only' vs 'PTX+SASS'), dual-format entry
+    isolation (fail-closed on missing entry), and unreachable dead tail pruning past EXIT."""
+    ptx = """
+    .version 8.0
+    .target sm_80
+    .visible .entry target_kern() {
+        bar.sync 0;
+        st.release.sys.global.u32 [%rd1], %r1;
+        { .reg .pred %kp; .reg .u32 %kv;
+        KWAIT:
+            ld.acquire.sys.global.u32 %kv, [%rd2];
+            setp.lt.u32 %kp, %kv, %r1;
+            @%kp bra KWAIT;
+        }
+        bar.sync 0;
+        ret;
+    }
+    """
+    manifest = [
+        {"kind": "gpu_settle_cta"},
+        {"kind": "sys_release"},
+        {"kind": "sys_acquire"},
+        {"kind": "gpu_settle_cta"},
+    ]
+
+    # PTX-only scope when sass_text=None
+    ptx_only = assert_emitted_sync_valid(manifest, ptx, entry_point="target_kern")
+    assert ptx_only.sync_validation_scope == "PTX-only"
+    assert ptx_only.sass_cfg_blocks == 0
+    assert ptx_only.to_dict()["sync_validation_scope"] == "PTX-only"
+    assert ptx_only.to_dict()["sass_cfg_blocks"] == 0
+
+    # Dual-format nvdisasm multi-function SASS with dead BRA self-loop & dead rogue STG after EXIT
+    nvdisasm_multi = """
+//--------------------- .text.other_kern --------------------------
+\t.section\t.text.other_kern,"ax",@progbits
+other_kern:
+.text.other_kern:
+        /*0000*/                   MEMBAR.ALL.GPU ;
+        /*0010*/                   EXIT ;
+//--------------------- .text.target_kern --------------------------
+\t.section\t.text.target_kern,"ax",@progbits
+target_kern:
+.text.target_kern:
+        /*0000*/                   STG.E [R2.64], R3 ;
+        /*0010*/                   BAR.SYNC 0x0 ;
+        /*0020*/              @!P1 MEMBAR.ALL.SYS ;
+        /*0030*/              @!P1 STG.E.STRONG.SYS [R4.64], R5 ;
+        /*0040*/               @P2 BRA `(.L_x_2) ;
+.L_x_1:
+        /*0050*/                   LDG.E.STRONG.SYS R6, [R8.64] ;
+        /*0060*/                   CCTL.IVALL ;
+        /*0070*/              @!P3 BRA `(.L_x_1) ;
+.L_x_2:
+        /*0080*/                   BAR.SYNC 0x0 ;
+        /*0090*/                   EXIT ;
+.L_x_17:
+        /*00a0*/                   STG.E.STRONG.SYS [R4.64], R5 ;
+        /*00b0*/                   BRA `(.L_x_17) ;
+.L_x_18:
+    """
+    fns = extract_sass_functions(nvdisasm_multi)
+    assert [name for name, _ in fns] == ["other_kern", "target_kern"]
+
+    cfg = build_sass_cfg(nvdisasm_multi, entry_point="target_kern")
+    # The trailing .L_x_17 block after unpredicated EXIT MUST be unreachable!
+    assert any(not r for r in cfg.reachable)
+
+    # Selecting target_kern isolates away other_kern's MEMBAR.ALL.GPU and dead .L_x_17 block.
+    rep_ok = assert_emitted_sync_valid(
+        manifest,
+        ptx,
+        entry_point="target_kern",
+        sass_text=nvdisasm_multi,
+    )
+    assert rep_ok.sync_validation_scope == "PTX+SASS"
+    assert rep_ok.sass_cfg_blocks == sum(1 for r in cfg.reachable if r)
+    assert rep_ok.sass_counts is not None
+    assert rep_ok.sass_counts["MEMBAR.ALL.GPU"] == 0
+
+    # Requesting a missing entry_point when headers exist MUST fail closed!
+    cuobjdump_wrong = """
+    \tcode for sm_80
+    \t\tFunction : wrong_name
+            /*0000*/ BAR.SYNC 0x0 ;
+            /*0010*/ EXIT ;
+    """
+    rep_missing = verify_emitted_sync(
+        manifest,
+        ptx,
+        entry_point="target_kern",
+        sass_text=cuobjdump_wrong,
+    )
+    assert rep_missing.ok is False
+    assert any("SASS does not contain requested function" in v for v in rep_missing.violations)
+
+
+def test_phase9_adv1_strip_membar_all_sys_before_stg_strong_sys_rejected(
+    compiled_kernels: dict[str, dict[str, Any]],
+) -> None:
+    """Adversarial SASS-CFG 1: PTX remains valid, but buggy ptxas stripped
+    MEMBAR.ALL.SYS before STG.E.STRONG.SYS in SASS -> REJECTED!"""
+    art = compiled_kernels["twoshot_allreduce"]
+    # PTX alone is valid
+    assert verify_emitted_sync(TWOSHOT_ALLREDUCE_MANIFEST, art["ptx"]).ok is True
+
+    tampered_sass, n = re.subn(r"MEMBAR\.ALL\.SYS", "NOP", art["sass"], count=1)
+    assert n == 1
+    report = verify_emitted_sync(
+        TWOSHOT_ALLREDUCE_MANIFEST,
+        art["ptx"],
+        entry_point=art["entry_point"],
+        sass_text=tampered_sass,
+        resources=art["resources"],
+    )
+    assert report.ok is False
+    assert report.sync_validation_scope == "PTX+SASS"
+    assert any("MEMBAR.*.SYS" in v or "sys_fence_dirty" in v for v in report.violations)
+    with pytest.raises(SyncTranslationValidationError):
+        assert_emitted_sync_valid(
+            TWOSHOT_ALLREDUCE_MANIFEST,
+            art["ptx"],
+            entry_point=art["entry_point"],
+            sass_text=tampered_sass,
+        )
+
+
+def test_phase9_adv2_predicated_membar_mismatch_before_stg_strong_sys_rejected() -> None:
+    """Adversarial SASS-CFG 2: Predicated @P0 MEMBAR.ALL.SYS MUST NOT clear
+    sys_fence_dirty for unpredicated STG.E.STRONG.SYS, differently predicated
+    @P1 STG.E.STRONG.SYS, or after P0 is clobbered by ISETP!"""
+    ptx = """
+    .version 8.0
+    .target sm_90a
+    .visible .entry pred_membar_test() {
+        bar.sync 0;
+        st.release.sys.global.u32 [%rd1], %r1;
+        ret;
+    }
+    """
+    manifest = [{"kind": "gpu_settle_cta"}, {"kind": "sys_release"}]
+
+    # 2a. @P0 MEMBAR.ALL.SYS before UNPREDICATED STG.E.STRONG.SYS -> REJECTED!
+    sass_unpred_stg = """
+        /*0000*/                   STG.E [R2.64], R3 ;
+        /*0010*/                   BAR.SYNC 0x0 ;
+        /*0020*/               @P0 MEMBAR.ALL.SYS ;
+        /*0030*/                   STG.E.STRONG.SYS [R4.64], R5 ;
+        /*0040*/                   EXIT ;
+    """
+    r_unpred = verify_emitted_sync(manifest, ptx, sass_text=sass_unpred_stg)
+    assert r_unpred.ok is False
+    assert any("MEMBAR.*.SYS" in v for v in r_unpred.violations)
+
+    # 2b. @P0 MEMBAR.ALL.SYS before DIFFERENTLY predicated @P1 STG.E.STRONG.SYS -> REJECTED!
+    sass_diff_pred = """
+        /*0000*/                   STG.E [R2.64], R3 ;
+        /*0010*/                   BAR.SYNC 0x0 ;
+        /*0020*/               @P0 MEMBAR.ALL.SYS ;
+        /*0030*/               @P1 STG.E.STRONG.SYS [R4.64], R5 ;
+        /*0040*/                   EXIT ;
+    """
+    r_diff = verify_emitted_sync(manifest, ptx, sass_text=sass_diff_pred)
+    assert r_diff.ok is False
+    assert any("MEMBAR.*.SYS" in v for v in r_diff.violations)
+
+    # 2c. @P0 MEMBAR.ALL.SYS followed by ISETP clobbering P0 before @P0 STG.E.STRONG.SYS -> REJECTED!
+    sass_clobber = """
+        /*0000*/                   STG.E [R2.64], R3 ;
+        /*0010*/                   BAR.SYNC 0x0 ;
+        /*0020*/               @P0 MEMBAR.ALL.SYS ;
+        /*0028*/                   ISETP.NE.U32.AND P0, PT, R6, RZ, PT ;
+        /*0030*/               @P0 STG.E.STRONG.SYS [R4.64], R5 ;
+        /*0040*/                   EXIT ;
+    """
+    r_clobber = verify_emitted_sync(manifest, ptx, sass_text=sass_clobber)
+    assert r_clobber.ok is False
+    assert any("MEMBAR.*.SYS" in v for v in r_clobber.violations)
+
+    # 2d. Control: EXACT same predicate @!P1 MEMBAR.ALL.SYS -> @!P1 STG.E.STRONG.SYS -> ACCEPTED!
+    sass_same_pred = """
+        /*0000*/                   STG.E [R2.64], R3 ;
+        /*0010*/                   BAR.SYNC 0x0 ;
+        /*0020*/              @!P1 MEMBAR.ALL.SYS ;
+        /*0030*/              @!P1 STG.E.STRONG.SYS [R4.64], R5 ;
+        /*0040*/                   EXIT ;
+    """
+    r_ok = assert_emitted_sync_valid(manifest, ptx, sass_text=sass_same_pred)
+    assert r_ok.ok is True
+
+
+def test_phase9_adv3_strip_or_predicate_bar_sync_before_stg_strong_sys_rejected(
+    compiled_kernels: dict[str, dict[str, Any]],
+) -> None:
+    """Adversarial SASS-CFG 3: Stripping OR predicating @P0 BAR.SYNC 0x0 between
+    STG payload store and leader STG.E.STRONG.SYS in SASS -> REJECTED!"""
+    art = compiled_kernels["twoshot_allreduce"]
+
+    # 3a. Strip first BAR.SYNC 0x0 (replaced with NOP)
+    stripped_sass, n1 = re.subn(r"BAR\.SYNC\s+0x0", "NOP", art["sass"], count=1)
+    assert n1 == 1
+    r_strip = verify_emitted_sync(
+        TWOSHOT_ALLREDUCE_MANIFEST,
+        art["ptx"],
+        entry_point=art["entry_point"],
+        sass_text=stripped_sass,
+    )
+    assert r_strip.ok is False
+    assert any("BAR.SYNC" in v or "cta_payload_dirty" in v for v in r_strip.violations)
+
+    # 3b. Predicate first BAR.SYNC 0x0 with @P0 (must NOT clear cta_payload_dirty!)
+    pred_sass, n2 = re.subn(
+        r"(\s+)(BAR\.SYNC\s+0x0)",
+        r"\1@P0 \2",
+        art["sass"],
+        count=1,
+    )
+    assert n2 == 1
+    r_pred = verify_emitted_sync(
+        TWOSHOT_ALLREDUCE_MANIFEST,
+        art["ptx"],
+        entry_point=art["entry_point"],
+        sass_text=pred_sass,
+    )
+    assert r_pred.ok is False
+    assert any("BAR.SYNC" in v or "cta_payload_dirty" in v for v in r_pred.violations)
+
+
+def test_phase9_adv4_acquire_spin_loop_weak_ldg_or_missing_cctl_ivall_rejected(
+    compiled_kernels: dict[str, dict[str, Any]],
+) -> None:
+    """Adversarial SASS-CFG 4: Replacing LDG.E.STRONG.SYS with weak LDG.E OR
+    removing CCTL.IVALL (even when earlier release MEMBAR.ALL.SYS exists!) in the
+    acquire spin-loop in SASS -> REJECTED!"""
+    art = compiled_kernels["twoshot_allreduce"]
+
+    # 4a. Replace LDG.E.STRONG.SYS with weak LDG.E across acquire loops
+    weak_ldg_sass, n1 = re.subn(r"LDG\.E\.STRONG\.SYS", "LDG.E", art["sass"])
+    assert n1 >= 2
+    r_weak = verify_emitted_sync(
+        TWOSHOT_ALLREDUCE_MANIFEST,
+        art["ptx"],
+        entry_point=art["entry_point"],
+        sass_text=weak_ldg_sass,
+    )
+    assert r_weak.ok is False
+    assert any("acquire spin-wait" in v for v in r_weak.violations)
+
+    # 4b. Remove CCTL.IVALL in acquire spin-loop (release MEMBAR.ALL.SYS earlier MUST NOT mask it!)
+    no_cctl_sass, n2 = re.subn(r"CCTL\.IVALL", "NOP", art["sass"], count=1)
+    assert n2 == 1
+    r_nocctl = verify_emitted_sync(
+        TWOSHOT_ALLREDUCE_MANIFEST,
+        art["ptx"],
+        entry_point=art["entry_point"],
+        sass_text=no_cctl_sass,
+    )
+    assert r_nocctl.ok is False
+    assert any("CCTL.IVALL" in v for v in r_nocctl.violations)
+
+    # 4c. Synthetic acquire without backward branch (non-looping LDG.E.STRONG.SYS) -> REJECTED!
+    ptx = """
+    .version 8.0
+    .target sm_80
+    .visible .entry no_spin_acq() {
+        ld.acquire.sys.global.u32 %r1, [%rd1];
+        ret;
+    }
+    """
+    no_loop_sass = """
+        /*0000*/                   LDG.E.STRONG.SYS R2, [R4.64] ;
+        /*0010*/                   CCTL.IVALL ;
+        /*0020*/                   EXIT ;
+    """
+    r_noloop = verify_emitted_sync([{"kind": "sys_acquire"}], ptx, sass_text=no_loop_sass)
+    assert r_noloop.ok is False
+    assert any("backward-branch" in v for v in r_noloop.violations)
+
+
+def test_phase9_adv5_rogue_membar_all_gpu_in_settle_cta_sass_rejected(
+    compiled_kernels: dict[str, dict[str, Any]],
+) -> None:
+    """Adversarial SASS-CFG 5: Injecting rogue MEMBAR.ALL.GPU into a SettleCta-only
+    kernel's SASS (both cuobjdump and nvdisasm formats) -> REJECTED!"""
+    art = compiled_kernels["ring_allgather"]
+    injected = re.sub(
+        r"(BAR\.SYNC\s+0x0\s*;)",
+        r"\1\n        /*0fa8*/                   MEMBAR.ALL.GPU ;",
+        art["sass"],
+        count=1,
+    )
+    report = verify_emitted_sync(
+        RING_ALLGATHER_MANIFEST,
+        art["ptx"],
+        entry_point=art["entry_point"],
+        sass_text=injected,
+    )
+    assert report.ok is False
+    assert report.sass_counts is not None
+    assert report.sass_counts["MEMBAR.ALL.GPU"] == 1
+    assert any("MEMBAR.ALL.GPU" in v for v in report.violations)
+
+
+def test_phase9_adv6_hopper_multimem_relaxed_not_misclassified_and_real_sm90a_hygiene(
+    tmp_path: Path,
+) -> None:
+    """Adversarial 6 + Positive Hopper sm_90a multimem check:
+    - PTX multimem.ld_reduce.relaxed.sys.global.add.f32 without actual ld.acquire.sys
+      is REJECTED (NOT miscounted as SYS_ACQUIRE!).
+    - PTX multimem.st.relaxed.sys.global.f32 sets dirty_global_write=True so unfenced
+      st.relaxed.sys signaling is REJECTED.
+    - Real ptxas -arch=sm_90a compiled multimem kernel with proper BAR.SYNC +
+      st.release.sys + ld.acquire.sys passes PTX+SASS verification cleanly."""
+    # 6a. Negative: multimem.ld_reduce.relaxed.sys WITHOUT ld.acquire.sys -> REJECTED!
+    bad_mm_acq_ptx = """
+    .version 8.1
+    .target sm_90a
+    .visible .entry mm_fake_acquire() {
+        bar.sync 0;
+        st.release.sys.global.u32 [%rd1], %r1;
+        multimem.ld_reduce.relaxed.sys.global.add.f32 %f0, [%rd2];
+        bar.sync 0;
+        ret;
+    }
+    """
+    manifest = [
+        {"kind": "gpu_settle_cta"},
+        {"kind": "sys_release"},
+        {"kind": "sys_acquire"},
+        {"kind": "gpu_settle_cta"},
+    ]
+    rep_acq = verify_emitted_sync(manifest, bad_mm_acq_ptx)
+    assert rep_acq.ok is False
+    assert rep_acq.ptx_counts["sys_acquire"] == 0
+    assert rep_acq.ptx_counts["multimem_ld_reduce"] == 1
+    assert any("PTX .sys acquires" in v for v in rep_acq.violations)
+
+    # 6b. Negative: multimem.st.relaxed.sys followed by unfenced st.relaxed.sys -> REJECTED!
+    bad_mm_st_ptx = """
+    .version 8.1
+    .target sm_90a
+    .visible .entry mm_unfenced_st() {
+        multimem.st.relaxed.sys.global.f32 [%rd0], %f0;
+        bar.sync 0;
+        st.relaxed.sys.global.u32 [%rd1], %r1;
+        ret;
+    }
+    """
+    rep_st = verify_emitted_sync(
+        [{"kind": "gpu_settle_cta"}, {"kind": "sys_release"}],
+        bad_mm_st_ptx,
+    )
+    assert rep_st.ok is False
+    assert rep_st.ptx_counts["sys_release"] == 0
+    assert rep_st.ptx_counts["multimem_st"] == 1
+    assert any("multimem.st/red" in v for v in rep_st.violations)
+
+    # 6c. Positive: Real Hopper sm_90a ptxas compilation of multimem.ld_reduce + multimem.st
+    #     with proper bar.sync 0 + st.release.sys + ld.acquire.sys spin-wait!
+    import subprocess
+    from runtime.backend.multigpu_build import _resolve_multigpu_toolchain
+
+    _, _, h_tools, _, _ = _resolve_multigpu_toolchain(None, "h100@v0")
+    good_mm_ptx = """
+.version 8.1
+.target sm_90a
+.address_size 64
+.visible .entry kcert_nvls_multimem_test(
+    .param .u64 p_in,
+    .param .u64 p_out,
+    .param .u64 p_sig_out,
+    .param .u64 p_sig_in
+) {
+    .reg .pred %kp;
+    .reg .u64 %rd<4>;
+    .reg .f32 %f0;
+    .reg .u32 %ksig;
+    ld.param.u64 %rd0, [p_in];
+    ld.param.u64 %rd1, [p_out];
+    ld.param.u64 %rd2, [p_sig_out];
+    ld.param.u64 %rd3, [p_sig_in];
+    multimem.ld_reduce.relaxed.sys.global.add.f32 %f0, [%rd0];
+    multimem.st.relaxed.sys.global.f32 [%rd1], %f0;
+    bar.sync 0;
+    st.release.sys.global.u32 [%rd2], 1;
+    {
+    KWAIT:
+        ld.acquire.sys.global.u32 %ksig, [%rd3];
+        setp.lt.u32 %kp, %ksig, 1;
+        @%kp bra KWAIT;
+    }
+    bar.sync 0;
+    ret;
+}
+"""
+    ptx_f = tmp_path / "good_mm.ptx"
+    cubin_f = tmp_path / "good_mm.cubin"
+    ptx_f.write_text(good_mm_ptx, encoding="utf-8")
+    subprocess.run(
+        [str(h_tools["ptxas"]), "-arch=sm_90a", str(ptx_f), "-o", str(cubin_f)],
+        check=True,
+    )
+    sass_mm = subprocess.check_output(
+        [str(h_tools["cuobjdump"]), "--dump-sass", str(cubin_f)], text=True
+    )
+    rep_good = assert_emitted_sync_valid(
+        manifest,
+        good_mm_ptx,
+        entry_point="kcert_nvls_multimem_test",
+        sass_text=sass_mm,
+    )
+    assert rep_good.ok is True
+    assert rep_good.sync_validation_scope == "PTX+SASS"
+    assert rep_good.ptx_counts["multimem_ld_reduce"] == 1
+    assert rep_good.ptx_counts["multimem_st"] == 1
+    assert rep_good.sass_counts is not None
+    assert rep_good.sass_counts["LDGMC"] >= 1
+    # LDGMC must NOT be miscounted as LDG.E.STRONG.SYS (only the 1 ld.acquire.sys counts!)
+    assert rep_good.sass_counts["LDG.E.STRONG.SYS"] == 1
+
+
+def test_phase9_adv7_post_acquire_leader_reconvergence_bar_sync_bypass_rejected(
+    compiled_kernels: dict[str, dict[str, Any]],
+) -> None:
+    """Adversarial SASS-CFG 7: Stripping/predicating the post-acquire BAR.SYNC 0x0
+    after a leader-only .SYS acquire spin-loop before weak peer payload LDG -> REJECTED!"""
+    art = compiled_kernels["twoshot_allreduce"]
+    # Replace the SECOND BAR.SYNC 0x0 (the reconvergent barrier right after phase-1 acquire)
+    # with a predicated @P0 BAR.SYNC 0x0 so non-leader threads can bypass it before peer LDG.
+    matches = list(re.finditer(r"BAR\.SYNC\s+0x0", art["sass"]))
+    assert len(matches) >= 2
+    second = matches[1]
+    tampered = (
+        art["sass"][: second.start()]
+        + "@P0 "
+        + art["sass"][second.start() :]
+    )
+    report = verify_emitted_sync(
+        TWOSHOT_ALLREDUCE_MANIFEST,
+        art["ptx"],
+        entry_point=art["entry_point"],
+        sass_text=tampered,
+    )
+    assert report.ok is False
+    assert any(
+        "after leader-only .SYS acquire spin-loop without intervening unpredicated BAR.SYNC" in v
+        for v in report.violations
+    )
+
+
+# ---------------------------------------------------------------------------
+# Phase 9 Review Hardening: P1-1, P2-1a, P2-1b, P2-1c Adversarial SASS-CFG Tests
+# ---------------------------------------------------------------------------
+
+
+def test_phase9_adv8_indirect_branch_brx_jmp_and_unresolved_bra_rejected() -> None:
+    """P1-1: Reachable indirect branches (BRX / BRXU / JMP / JMX) and unresolved
+    BRA targets (e.g. BRA 0xdead) MUST fail closed in SASS CFG verification."""
+    ptx = """
+    .version 8.0
+    .target sm_80
+    .visible .entry indirect_branch_test() {
+        bar.sync 0;
+        st.release.sys.global.u32 [%rd1], %r1;
+        ret;
+    }
+    """
+    manifest = [{"kind": "gpu_settle_cta"}, {"kind": "sys_release"}]
+
+    # 8a. BRX R4 bypassing MEMBAR.ALL.SYS -> REJECTED!
+    sass_brx = """
+        /*0000*/                   STG.E [R2.64], R3 ;
+        /*0010*/                   BAR.SYNC 0x0 ;
+        /*0020*/              @P0  BRX R4, 0x40 ;
+        /*0030*/                   MEMBAR.ALL.SYS ;
+        /*0040*/                   STG.E.STRONG.SYS [R6.64], R7 ;
+        /*0050*/                   EXIT ;
+    """
+    r_brx = verify_emitted_sync(manifest, ptx, sass_text=sass_brx)
+    assert r_brx.ok is False
+    assert any("unverified indirect branch" in v and "BRX" in v for v in r_brx.violations)
+
+    # 8b. JMP bypassing MEMBAR.ALL.SYS -> REJECTED!
+    sass_jmp = """
+        /*0000*/                   STG.E [R2.64], R3 ;
+        /*0010*/                   BAR.SYNC 0x0 ;
+        /*0020*/              @P0  JMP 0x40 ;
+        /*0030*/                   MEMBAR.ALL.SYS ;
+        /*0040*/                   STG.E.STRONG.SYS [R6.64], R7 ;
+        /*0050*/                   EXIT ;
+    """
+    r_jmp = verify_emitted_sync(manifest, ptx, sass_text=sass_jmp)
+    assert r_jmp.ok is False
+    assert any("unverified indirect branch" in v and "JMP" in v for v in r_jmp.violations)
+
+    # 8c. Unresolved direct BRA 0xdead -> REJECTED!
+    sass_unresolved = """
+        /*0000*/                   STG.E [R2.64], R3 ;
+        /*0010*/                   BAR.SYNC 0x0 ;
+        /*0020*/              @P0  BRA 0xdead ;
+        /*0030*/                   MEMBAR.ALL.SYS ;
+        /*0040*/                   STG.E.STRONG.SYS [R6.64], R7 ;
+        /*0050*/                   EXIT ;
+    """
+    r_unres = verify_emitted_sync(manifest, ptx, sass_text=sass_unresolved)
+    assert r_unres.ok is False
+    assert any("unresolved branch target" in v and "0xdead" in v for v in r_unres.violations)
+
+
+def test_phase9_adv9_two_sync_flattened_second_acquire_rejected() -> None:
+    """P2-1a: In a 2-sync kernel, keeping Sync 1's spin-loop intact while deleting
+    Sync 2's backward branch (leaving a straight-line LDG.E.STRONG.SYS) -> REJECTED!"""
+    ptx = """
+    .version 8.0
+    .target sm_80
+    .visible .entry two_sync_flatten_test() {
+        bar.sync 0;
+        st.release.sys.global.u32 [%rd1], %r1;
+        {
+        KWAIT1:
+            ld.acquire.sys.global.u32 %r2, [%rd2];
+            setp.lt.u32 %p1, %r2, %r1;
+            @%p1 bra KWAIT1;
+        }
+        bar.sync 0;
+        bar.sync 0;
+        st.release.sys.global.u32 [%rd3], %r3;
+        {
+        KWAIT2:
+            ld.acquire.sys.global.u32 %r4, [%rd4];
+            setp.lt.u32 %p2, %r4, %r3;
+            @%p2 bra KWAIT2;
+        }
+        bar.sync 0;
+        ret;
+    }
+    """
+    manifest = TWOSHOT_ALLREDUCE_MANIFEST
+
+    # Sync 1 has a valid spin-loop (@!P0 BRA 0x0040) + CCTL.IVALL,
+    # while Sync 2's backward branch is deleted -> straight-line LDG.E.STRONG.SYS!
+    sass_flat_sync2 = """
+        /*0000*/                   STG.E [R2.64], R3 ;
+        /*0010*/                   BAR.SYNC 0x0 ;
+        /*0020*/                   MEMBAR.ALL.SYS ;
+        /*0030*/                   STG.E.STRONG.SYS [R4.64], R5 ;
+        /*0040*/                   LDG.E.STRONG.SYS R6, [R8.64] ;
+        /*0050*/                   CCTL.IVALL ;
+        /*0060*/                   ISETP.GE.U32.AND P0, PT, R6, R5, PT ;
+        /*0070*/              @!P0 BRA 0x40 ;
+        /*0080*/                   BAR.SYNC 0x0 ;
+        /*0090*/                   LDG.E R7, [R10.64] ;
+        /*00a0*/                   STG.E [R12.64], R7 ;
+        /*00b0*/                   BAR.SYNC 0x0 ;
+        /*00c0*/                   MEMBAR.ALL.SYS ;
+        /*00d0*/                   STG.E.STRONG.SYS [R4.64], R9 ;
+        /*00e0*/                   LDG.E.STRONG.SYS R11, [R8.64] ;
+        /*00f0*/                   CCTL.IVALL ;
+        /*0100*/                   BAR.SYNC 0x0 ;
+        /*0110*/                   EXIT ;
+    """
+    report = verify_emitted_sync(manifest, ptx, sass_text=sass_flat_sync2)
+    assert report.ok is False
+    assert any(
+        "not inside a verified backward-branch acquire spin-wait loop" in v
+        for v in report.violations
+    )
+
+
+def test_phase9_adv10_partial_thread_bar_sync_rejected() -> None:
+    """P2-1c: Partial-thread BAR.SYNC (e.g. BAR.SYNC 0x0, 0x20) MUST NOT satisfy
+    full-CTA settle before STG.E.STRONG.SYS or post-acquire leader reconvergence."""
+    ptx = """
+    .version 8.0
+    .target sm_80
+    .visible .entry partial_bar_test() {
+        bar.sync 0;
+        st.release.sys.global.u32 [%rd1], %r1;
+        ret;
+    }
+    """
+    manifest = [{"kind": "gpu_settle_cta"}, {"kind": "sys_release"}]
+
+    # 10a. Partial barrier BAR.SYNC 0x0, 0x20 -> REJECTED!
+    sass_partial = """
+        /*0000*/                   STG.E [R2.64], R3 ;
+        /*0010*/                   BAR.SYNC 0x0, 0x20 ;
+        /*0020*/                   MEMBAR.ALL.SYS ;
+        /*0030*/                   STG.E.STRONG.SYS [R4.64], R5 ;
+        /*0040*/                   EXIT ;
+    """
+    r_partial = verify_emitted_sync(manifest, ptx, sass_text=sass_partial)
+    assert r_partial.ok is False
+    assert any("cta_payload_dirty" in v or "BAR.SYNC" in v for v in r_partial.violations)
+
+    # 10b. Partial BAR.SYNC.DEFER_BLOCKING 0x0, 0x20 -> REJECTED!
+    sass_partial_defer = sass_partial.replace("BAR.SYNC 0x0, 0x20", "BAR.SYNC.DEFER_BLOCKING 0x0, 0x20")
+    r_pdefer = verify_emitted_sync(manifest, ptx, sass_text=sass_partial_defer)
+    assert r_pdefer.ok is False
+    assert any("cta_payload_dirty" in v or "BAR.SYNC" in v for v in r_pdefer.violations)
+
+    # 10c. Control: full-CTA BAR.SYNC.DEFER_BLOCKING 0x0 -> ACCEPTED!
+    sass_full_defer = sass_partial.replace("BAR.SYNC 0x0, 0x20", "BAR.SYNC.DEFER_BLOCKING 0x0")
+    r_ok = assert_emitted_sync_valid(manifest, ptx, sass_text=sass_full_defer)
+    assert r_ok.ok is True
+
+
+def test_phase9_adv11_ibgda_missing_post_acquire_bar_sync_rejected() -> None:
+    """P2-1b: IBGDA kernel with leader-only ibgda_sys_acquire spin-loop followed by
+    weak payload LDG WITHOUT intervening unpredicated BAR.SYNC 0x0 -> REJECTED!"""
+    ptx = """
+    .version 8.0
+    .target sm_80
+    .visible .entry ibgda_post_acq_bar_test() {
+        .reg .pred %p1;
+        .reg .u64 %rd<4>;
+        @%p1 bra L_SKIP_ACQ;
+        {
+        KIBGDA_WAIT:
+            ld.acquire.sys.global.u64 %rd1, [%rd2];
+            setp.lt.u64 %p1, %rd1, %rd3;
+            @%p1 bra KIBGDA_WAIT;
+        }
+    L_SKIP_ACQ:
+        bar.sync 0;
+        ret;
+    }
+    """
+    manifest = [
+        {"kind": "branch", "then": [{"kind": "ibgda_sys_acquire"}], "else": []},
+        {"kind": "gpu_settle_cta"},
+    ]
+
+    # Missing post-acquire BAR.SYNC before weak payload LDG.E!
+    sass_missing_bar = """
+        /*0000*/               @P1 BRA 0x50 ;
+        /*0010*/                   LDG.E.64.STRONG.SYS R2, [R4.64] ;
+        /*0020*/                   CCTL.IVALL ;
+        /*0030*/                   ISETP.GE.U32.AND P0, PT, R2, R6, PT ;
+        /*0040*/              @!P0 BRA 0x10 ;
+        /*0050*/                   LDG.E R8, [R10.64] ;
+        /*0060*/                   EXIT ;
+    """
+    r_bad = verify_emitted_sync(manifest, ptx, sass_text=sass_missing_bar)
+    assert r_bad.ok is False
+    assert any(
+        "after leader-only .SYS acquire spin-loop without intervening unpredicated BAR.SYNC" in v
+        for v in r_bad.violations
+    )
+
+    # Control: with unpredicated BAR.SYNC 0x0 before LDG.E -> ACCEPTED!
+    sass_good = """
+        /*0000*/               @P1 BRA 0x50 ;
+        /*0010*/                   LDG.E.64.STRONG.SYS R2, [R4.64] ;
+        /*0020*/                   CCTL.IVALL ;
+        /*0030*/                   ISETP.GE.U32.AND P0, PT, R2, R6, PT ;
+        /*0040*/              @!P0 BRA 0x10 ;
+        /*0050*/                   BAR.SYNC 0x0 ;
+        /*0060*/                   LDG.E R8, [R10.64] ;
+        /*0070*/                   EXIT ;
+    """
+    r_good = assert_emitted_sync_valid(manifest, ptx, sass_text=sass_good)
+    assert r_good.ok is True
+
+
 
 
 

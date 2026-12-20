@@ -80,7 +80,7 @@ def _is_f16_sum_reduction_args(args_tuple: tuple[str, ...]) -> bool:
     sub = args_tuple[1]
     if sub == "twoshot_allreduce_f16":
         return True
-    if sub in ("allreduce_typed", "reducescatter_typed", "fused_region_allreduce") and len(args_tuple) >= 8:
+    if sub in ("allreduce_typed", "reducescatter_typed", "fused_region_allreduce", "graph_allreduce_typed", "multimem_allreduce") and len(args_tuple) >= 8:
         return args_tuple[6] == "f16" and args_tuple[7] == "sum"
     if sub == "reduce_typed" and len(args_tuple) >= 9:
         return args_tuple[7] == "f16" and args_tuple[8] == "sum"

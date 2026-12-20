@@ -1145,3 +1145,179 @@ Theorem gf_pos_valid_fusions_accepted :
 Proof.
   vm_compute; repeat split; reflexivity.
 Qed.
+
+(** ** 6. Subgraph Splicing Soundness *)
+
+(** Splice a fused interior region [mid] between unfused prefix [pre] and
+    unfused suffix [suf] of an enclosing graph/pipeline. *)
+Definition splice_fused_region (W : nat) (dists : list buffer_distribution)
+    (pre mid suf : list generic_stage) : list fused_generic_stage :=
+  map FgsUnfused pre ++ fuse_generic_stages W dists mid ++ map FgsUnfused suf.
+
+(** Multi-segment subgraph splicing: fuse every [(true, seg)] segment while
+    preserving every [(false, seg)] segment unfused. *)
+Definition splice_fused_regions (W : nat) (dists : list buffer_distribution)
+    (segments : list (bool * list generic_stage)%type) : list fused_generic_stage :=
+  concat
+    (map (fun seg : (bool * list generic_stage)%type =>
+       if fst seg
+       then fuse_generic_stages W dists (snd seg)
+       else map FgsUnfused (snd seg))
+     segments).
+
+Lemma unfuse_generic_stages_app : forall fs1 fs2,
+  unfuse_generic_stages (fs1 ++ fs2) =
+  unfuse_generic_stages fs1 ++ unfuse_generic_stages fs2.
+Proof.
+  intros fs1 fs2. unfold unfuse_generic_stages.
+  rewrite map_app, concat_app. reflexivity.
+Qed.
+
+Lemma unfuse_generic_stages_map_unfused : forall stages,
+  unfuse_generic_stages (map FgsUnfused stages) = stages.
+Proof.
+  induction stages as [|s rest IH]; [reflexivity |].
+  cbn [map]. rewrite unfuse_generic_stages_cons.
+  cbn [unfuse_generic_stage app]. f_equal. exact IH.
+Qed.
+
+Lemma generic_fusion_plan_ok_app : forall W dists fs1 fs2,
+  generic_fusion_plan_ok W dists (fs1 ++ fs2) =
+  generic_fusion_plan_ok W dists fs1 && generic_fusion_plan_ok W dists fs2.
+Proof.
+  intros W dists fs1 fs2. unfold generic_fusion_plan_ok.
+  apply forallb_app.
+Qed.
+
+Lemma generic_fusion_plan_ok_map_unfused : forall W dists stages,
+  generic_fusion_plan_ok W dists (map FgsUnfused stages) = true.
+Proof.
+  intros W dists stages. unfold generic_fusion_plan_ok.
+  apply forallb_forall. intros fs Hin.
+  apply in_map_iff in Hin as [s [<- _]]. reflexivity.
+Qed.
+
+Theorem splice_fused_region_unfuse_roundtrip :
+  forall W dists pre mid suf,
+    unfuse_generic_stages (splice_fused_region W dists pre mid suf) =
+    pre ++ mid ++ suf.
+Proof.
+  intros W dists pre mid suf.
+  unfold splice_fused_region.
+  rewrite !unfuse_generic_stages_app,
+          !unfuse_generic_stages_map_unfused,
+          fuse_generic_unfuse_roundtrip.
+  reflexivity.
+Qed.
+
+Theorem splice_fused_region_plan_ok :
+  forall W dists pre mid suf,
+    generic_fusion_plan_ok W dists (splice_fused_region W dists pre mid suf) = true.
+Proof.
+  intros W dists pre mid suf.
+  unfold splice_fused_region.
+  rewrite !generic_fusion_plan_ok_app,
+          !generic_fusion_plan_ok_map_unfused.
+  change (generic_fusion_plan_ok W dists (fuse_generic_stages W dists mid))
+    with (generic_fusion_ok W dists mid).
+  rewrite generic_fusion_ok_always_true.
+  reflexivity.
+Qed.
+
+Theorem splice_fused_regions_unfuse_roundtrip :
+  forall W dists segments,
+    unfuse_generic_stages (splice_fused_regions W dists segments) =
+    concat (map snd segments).
+Proof.
+  intros W dists segments.
+  induction segments as [|[flag seg] rest IH]; [reflexivity |].
+  unfold splice_fused_regions in *.
+  cbn [map concat fst snd].
+  rewrite unfuse_generic_stages_app, IH.
+  f_equal. destruct flag.
+  - apply fuse_generic_unfuse_roundtrip.
+  - apply unfuse_generic_stages_map_unfused.
+Qed.
+
+Theorem splice_fused_regions_plan_ok :
+  forall W dists segments,
+    generic_fusion_plan_ok W dists (splice_fused_regions W dists segments) = true.
+Proof.
+  intros W dists segments.
+  induction segments as [|[flag seg] rest IH]; [reflexivity |].
+  unfold splice_fused_regions in *.
+  cbn [map concat fst snd].
+  rewrite generic_fusion_plan_ok_app, IH.
+  destruct flag.
+  - change (generic_fusion_plan_ok W dists (fuse_generic_stages W dists seg))
+      with (generic_fusion_ok W dists seg).
+    rewrite generic_fusion_ok_always_true. reflexivity.
+  - rewrite generic_fusion_plan_ok_map_unfused. reflexivity.
+Qed.
+
+Lemma fold_left_fstep_eq_unfuse :
+  forall (St : Type) (W : nat) (dists : list buffer_distribution)
+    (step : St -> generic_stage -> St)
+    (fstep : St -> fused_generic_stage -> St)
+    (fstages : list fused_generic_stage) (init : St),
+    generic_fusion_plan_ok W dists fstages = true ->
+    (forall st fs,
+       fused_generic_stage_ok W dists fs = true ->
+       fstep st fs = fold_left step (unfuse_generic_stage fs) st) ->
+    fold_left fstep fstages init =
+    fold_left step (unfuse_generic_stages fstages) init.
+Proof.
+  intros St W dists step fstep fstages.
+  induction fstages as [|fs rest IH]; intros init Hok Hlocal; [reflexivity |].
+  unfold generic_fusion_plan_ok in Hok.
+  cbn [forallb] in Hok.
+  apply Bool.andb_true_iff in Hok as [Hfs Hrest].
+  rewrite unfuse_generic_stages_cons, fold_left_app.
+  cbn [fold_left].
+  rewrite Hlocal by exact Hfs.
+  apply IH; [exact Hrest | exact Hlocal].
+Qed.
+
+(** Single-region subgraph splicing semantic congruence: replacing [mid] by
+    [fuse_generic_stages W dists mid] inside [pre ++ mid ++ suf] preserves the
+    end-to-end state transition for any locally sound fused-stage semantics. *)
+Theorem splice_fused_region_semantic_congruence :
+  forall (St : Type) (W : nat) (dists : list buffer_distribution)
+    (step : St -> generic_stage -> St)
+    (fstep : St -> fused_generic_stage -> St)
+    (pre mid suf : list generic_stage) (init : St),
+    (forall st fs,
+       fused_generic_stage_ok W dists fs = true ->
+       fstep st fs = fold_left step (unfuse_generic_stage fs) st) ->
+    fold_left fstep (splice_fused_region W dists pre mid suf) init =
+    fold_left step (pre ++ mid ++ suf) init.
+Proof.
+  intros St W dists step fstep pre mid suf init Hlocal.
+  rewrite (fold_left_fstep_eq_unfuse St W dists step fstep
+             (splice_fused_region W dists pre mid suf) init
+             (splice_fused_region_plan_ok W dists pre mid suf) Hlocal).
+  rewrite splice_fused_region_unfuse_roundtrip.
+  reflexivity.
+Qed.
+
+(** Multi-segment subgraph splicing semantic congruence: fusing any subset of
+    contiguous segments while keeping all remaining segments unfused preserves
+    the exact end-to-end graph state transition. *)
+Theorem splice_fused_regions_semantic_congruence :
+  forall (St : Type) (W : nat) (dists : list buffer_distribution)
+    (step : St -> generic_stage -> St)
+    (fstep : St -> fused_generic_stage -> St)
+    (segments : list (bool * list generic_stage)%type) (init : St),
+    (forall st fs,
+       fused_generic_stage_ok W dists fs = true ->
+       fstep st fs = fold_left step (unfuse_generic_stage fs) st) ->
+    fold_left fstep (splice_fused_regions W dists segments) init =
+    fold_left step (concat (map snd segments)) init.
+Proof.
+  intros St W dists step fstep segments init Hlocal.
+  rewrite (fold_left_fstep_eq_unfuse St W dists step fstep
+             (splice_fused_regions W dists segments) init
+             (splice_fused_regions_plan_ok W dists segments) Hlocal).
+  rewrite splice_fused_regions_unfuse_roundtrip.
+  reflexivity.
+Qed.

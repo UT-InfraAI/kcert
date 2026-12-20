@@ -20,6 +20,8 @@ try:
 except Exception:  # pragma: no cover - graceful fallback when fastlaunch unavailable
     _fastlaunch = None  # type: ignore[assignment]
 
+_RAW_CURRENT_STREAM = getattr(torch._C, "_cuda_getCurrentRawStream", None) if torch is not None else None
+
 
 class _FastLaunchSpec:
     """Compact cached launch descriptor for zero-overhead C fast-launch calls."""
@@ -319,9 +321,17 @@ class LaunchMixin:
     ) -> None:
         """Launch an arbitrary-ABI kernel (e.g. Mode 1 ``fused_region_*`` or Mode 2 ``async_*``) via ``fastlaunch.launch_generic``."""
         dev = pool.device_id
-        active_stream = stream if stream is not None else torch.cuda.current_stream(dev)
-        stream_ptr = int(active_stream.cuda_stream)
+        active_stream = stream
+        if active_stream is not None:
+            stream_ptr = int(active_stream.cuda_stream)
+        elif self._use_fastlaunch and _RAW_CURRENT_STREAM is not None:
+            stream_ptr = int(_RAW_CURRENT_STREAM(dev))
+        else:
+            active_stream = torch.cuda.current_stream(dev)
+            stream_ptr = int(active_stream.cuda_stream)
         if stream_ptr != pool._stream_guard._uniform_stream_id:
+            if active_stream is None:
+                active_stream = torch.cuda.current_stream(dev)
             pool.bridge_stream(active_stream, stream_ptr, bank_idx)
         if self._use_fastlaunch and _fastlaunch is not None:
             on_comm = self._is_comm_stream(pool, stream_ptr)
@@ -331,6 +341,8 @@ class LaunchMixin:
             if pkey not in self._fast_specs or (
                 spec is not None and (spec.loaded is not loaded or loaded.unloaded)
             ):
+                if active_stream is None:
+                    active_stream = torch.cuda.current_stream(dev)
                 spec = self._build_fast_spec(
                     pool, art, loaded, kernel_args, active_stream, on_comm_stream=on_comm
                 )
@@ -357,9 +369,89 @@ class LaunchMixin:
                     raise RuntimeError(f"kcert.distributed: fastlaunch.launch_generic failed (code={rc})")
                 ep_mgr.commit_launch()
                 return
+        if active_stream is None:
+            active_stream = torch.cuda.current_stream(dev)
         self._launch_on_current_stream(
             pool, art, loaded, kernel_args, ep_mgr, bank_idx=bank_idx, stream=active_stream, _bridged=True
         )
+        if copy_bytes > 0 and copy_dst != copy_src:
+            self._fallback_d2d_copy(pool, copy_dst, copy_src, copy_bytes, stream_ptr)
+
+    def _fast_launch_graph(
+        self,
+        pool: _SymmetricStagingPool,
+        art: _CompiledCollectiveArtifact,
+        loaded: IpcLoadedKernel,
+        kernel_args: Sequence[tuple[str, Any]],
+        *,
+        copy_dst: int = 0,
+        copy_src: int = 0,
+        copy_bytes: int = 0,
+        stream: Any = None,
+    ) -> None:
+        """CUDA-Graph-safe kernel launch: zero stream-bridging events and zero host epoch mutation."""
+        dev = pool.device_id
+        active_stream = stream if stream is not None else torch.cuda.current_stream(dev)
+        stream_ptr = int(active_stream.cuda_stream)
+        pkey: Any = (dev, art.key, "graph")
+        if self._use_fastlaunch and _fastlaunch is not None:
+            spec = self._fast_specs.get(pkey)
+            if pkey not in self._fast_specs or (
+                spec is not None and (spec.loaded is not loaded or loaded.unloaded)
+            ):
+                spec = self._build_fast_spec(pool, art, loaded, kernel_args, active_stream, on_comm_stream=False)
+                self._fast_specs[pkey] = spec
+            if spec is not None:
+                launch_args = list(kernel_args)
+                if spec.counter_ptr:
+                    declared_abi = art.binding.get("argument_abi")
+                    if isinstance(declared_abi, list) and len(launch_args) == len(declared_abi):
+                        launch_args.append(("pointer", spec.counter_ptr))
+                rc = _fastlaunch.launch_generic(
+                    spec.fn_ptr,
+                    spec.gx,
+                    spec.bx,
+                    spec.smem,
+                    stream_ptr,
+                    spec.needs_coop,
+                    spec.counter_ptr,
+                    launch_args,
+                    copy_dst=copy_dst,
+                    copy_src=copy_src,
+                    copy_bytes=copy_bytes,
+                )
+                if rc != 0:
+                    raise RuntimeError(f"kcert.distributed: fastlaunch.launch_generic (graph) failed (code={rc})")
+                return
+        prepared = self._prepared_launches.get(pkey)
+        if prepared is None or prepared._loaded is not loaded or loaded.unloaded:
+            prepared = pool.ctx.prepare_launch(loaded, art.binding, list(kernel_args), stream=active_stream)
+            self._prepared_launches[pkey] = prepared
+        else:
+            c_vals = prepared._packed_scalars
+            for idx, (abi_kind, val) in enumerate(kernel_args):
+                if abi_kind in ("f32", "f64"):
+                    c_vals[idx].value = float(val)
+                else:
+                    c_vals[idx].value = int(val)
+            prepared._stream_ptr = ctypes.c_void_p(stream_ptr)
+        cuda = prepared._cuda
+        if prepared._uses_grid_barrier and prepared._counter_ptr is not None:
+            res = cuda.cuMemsetD32Async(prepared._counter_ptr, 0, 1, stream_ptr)
+            check_cuda(res, "cuMemsetD32Async", prefix="kcert.distributed", cuda=cuda)
+        gx, gy, gz = prepared._grid_dim
+        bx, by, bz = prepared._block_dim
+        single_cta_non_gb = (gx == 1 and gy == 1 and gz == 1 and not prepared._uses_grid_barrier)
+        if prepared._needs_coresidency and not single_cta_non_gb:
+            res = cuda.cuLaunchCooperativeKernel(
+                prepared._fn, gx, gy, gz, bx, by, bz, prepared._dynamic_smem, stream_ptr, prepared._packed_array
+            )
+            check_cuda(res, "cuLaunchCooperativeKernel", prefix="kcert.distributed", cuda=cuda)
+        else:
+            res = cuda.cuLaunchKernel(
+                prepared._fn, gx, gy, gz, bx, by, bz, prepared._dynamic_smem, stream_ptr, prepared._packed_array, None
+            )
+            check_cuda(res, "cuLaunchKernel", prefix="kcert.distributed", cuda=cuda)
         if copy_bytes > 0 and copy_dst != copy_src:
             self._fallback_d2d_copy(pool, copy_dst, copy_src, copy_bytes, stream_ptr)
 
@@ -384,9 +476,15 @@ class LaunchMixin:
         bank_idx: int = 0,
     ) -> None:
         dev = pool.device_id
-        stream = torch.cuda.current_stream(dev)
-        stream_ptr = int(stream.cuda_stream)
+        stream: Any = None
+        if self._use_fastlaunch and _RAW_CURRENT_STREAM is not None:
+            stream_ptr = int(_RAW_CURRENT_STREAM(dev))
+        else:
+            stream = torch.cuda.current_stream(dev)
+            stream_ptr = int(stream.cuda_stream)
         if stream_ptr != pool._stream_guard._uniform_stream_id:
+            if stream is None:
+                stream = torch.cuda.current_stream(dev)
             pool.bridge_stream(stream, stream_ptr, bank_idx)
         if self._use_fastlaunch:
             spec = self._fast_specs.get((dev, art.key))
@@ -405,6 +503,8 @@ class LaunchMixin:
                     raise RuntimeError(f"kcert.distributed: fastlaunch.launch_5 failed (code={rc})")
                 ep_mgr.commit_launch()
                 return
+        if stream is None:
+            stream = torch.cuda.current_stream(dev)
         self._fast_launch_dispatch(
             pool, art, loaded, stream, stream_ptr, ep_mgr,
             fast_name="launch_5",
@@ -435,9 +535,15 @@ class LaunchMixin:
         bank_idx: int = 0,
     ) -> None:
         dev = pool.device_id
-        stream = torch.cuda.current_stream(dev)
-        stream_ptr = int(stream.cuda_stream)
+        stream: Any = None
+        if self._use_fastlaunch and _RAW_CURRENT_STREAM is not None:
+            stream_ptr = int(_RAW_CURRENT_STREAM(dev))
+        else:
+            stream = torch.cuda.current_stream(dev)
+            stream_ptr = int(stream.cuda_stream)
         if stream_ptr != pool._stream_guard._uniform_stream_id:
+            if stream is None:
+                stream = torch.cuda.current_stream(dev)
             pool.bridge_stream(stream, stream_ptr, bank_idx)
         if self._use_fastlaunch:
             spec = self._fast_specs.get((dev, art.key))
@@ -456,6 +562,8 @@ class LaunchMixin:
                     raise RuntimeError(f"kcert.distributed: fastlaunch.launch_6 failed (code={rc})")
                 ep_mgr.commit_launch()
                 return
+        if stream is None:
+            stream = torch.cuda.current_stream(dev)
         self._fast_launch_dispatch(
             pool, art, loaded, stream, stream_ptr, ep_mgr,
             fast_name="launch_6",
@@ -489,9 +597,15 @@ class LaunchMixin:
         bank_idx: int = 0,
     ) -> None:
         dev = pool.device_id
-        stream = torch.cuda.current_stream(dev)
-        stream_ptr = int(stream.cuda_stream)
+        stream: Any = None
+        if self._use_fastlaunch and _RAW_CURRENT_STREAM is not None:
+            stream_ptr = int(_RAW_CURRENT_STREAM(dev))
+        else:
+            stream = torch.cuda.current_stream(dev)
+            stream_ptr = int(stream.cuda_stream)
         if stream_ptr != pool._stream_guard._uniform_stream_id:
+            if stream is None:
+                stream = torch.cuda.current_stream(dev)
             pool.bridge_stream(stream, stream_ptr, bank_idx)
         if self._use_fastlaunch:
             spec = self._fast_specs.get((dev, art.key))
@@ -513,6 +627,8 @@ class LaunchMixin:
                     )
                 ep_mgr.commit_launch()
                 return
+        if stream is None:
+            stream = torch.cuda.current_stream(dev)
         self._fast_launch_dispatch(
             pool, art, loaded, stream, stream_ptr, ep_mgr,
             fast_name="launch_7_with_h2d_i32",
@@ -549,9 +665,15 @@ class LaunchMixin:
         bank_idx: int = 0,
     ) -> None:
         dev = pool.device_id
-        stream = torch.cuda.current_stream(dev)
-        stream_ptr = int(stream.cuda_stream)
+        stream: Any = None
+        if self._use_fastlaunch and _RAW_CURRENT_STREAM is not None:
+            stream_ptr = int(_RAW_CURRENT_STREAM(dev))
+        else:
+            stream = torch.cuda.current_stream(dev)
+            stream_ptr = int(stream.cuda_stream)
         if stream_ptr != pool._stream_guard._uniform_stream_id:
+            if stream is None:
+                stream = torch.cuda.current_stream(dev)
             pool.bridge_stream(stream, stream_ptr, bank_idx)
         if self._use_fastlaunch:
             spec = self._fast_specs.get((dev, art.key))
@@ -570,6 +692,8 @@ class LaunchMixin:
                     raise RuntimeError(f"kcert.distributed: fastlaunch.launch_8_a2a failed (code={rc})")
                 ep_mgr.commit_launch()
                 return
+        if stream is None:
+            stream = torch.cuda.current_stream(dev)
         self._fast_launch_dispatch(
             pool, art, loaded, stream, stream_ptr, ep_mgr,
             fast_name="launch_8_a2a",
@@ -603,9 +727,15 @@ class LaunchMixin:
         bank_idx: int = 0,
     ) -> None:
         dev = pool.device_id
-        stream = torch.cuda.current_stream(dev)
-        stream_ptr = int(stream.cuda_stream)
+        stream: Any = None
+        if self._use_fastlaunch and _RAW_CURRENT_STREAM is not None:
+            stream_ptr = int(_RAW_CURRENT_STREAM(dev))
+        else:
+            stream = torch.cuda.current_stream(dev)
+            stream_ptr = int(stream.cuda_stream)
         if stream_ptr != pool._stream_guard._uniform_stream_id:
+            if stream is None:
+                stream = torch.cuda.current_stream(dev)
             pool.bridge_stream(stream, stream_ptr, bank_idx)
         if self._use_fastlaunch:
             spec = self._fast_specs.get((dev, art.key))
@@ -625,6 +755,8 @@ class LaunchMixin:
                     raise RuntimeError(f"kcert.distributed: fastlaunch.launch_8_p2p failed (code={rc})")
                 ep_mgr.commit_launch()
                 return
+        if stream is None:
+            stream = torch.cuda.current_stream(dev)
         self._fast_launch_dispatch(
             pool, art, loaded, stream, stream_ptr, ep_mgr,
             fast_name="launch_8_p2p",
