@@ -40,6 +40,20 @@ SCHEMA = "kcert.target-profiles/v1"
 STRICT_FLAGS = {"fp_contract": "off", "flush_to_zero": False, "fast_math": False}
 PINNED_TOOLS = ("mlir_opt", "ptxas", "cuobjdump")
 _HASH = re.compile(r"[0-9a-f]{64}")
+_BACKENDS = {"nvptx", "neuron-nki", "mosaic-tpu"}
+_NVPTX_FIELDS = {
+    "device_family", "selection_profiles", "sm_target", "ptx_feature",
+    "ptx_version", "cubin_sm", "device", "toolkit", "limits",
+}
+_NEURON_NKI_FIELDS = {
+    "backend", "device_family", "selection_profiles", "nc_arch", "target_instance",
+    "lnc", "sbuf_partitions", "sbuf_partition_bytes", "sbuf_bytes",
+    "psum_banks", "psum_bank_fp32_elems", "psum_bytes", "cc_flags",
+}
+_MOSAIC_TPU_FIELDS = {
+    "backend", "device_family", "selection_profiles", "tpu_arch", "mxu_dim",
+    "vreg_sublanes", "vreg_lanes", "vmem_bytes", "smem_bytes", "dma_sems",
+}
 _LIMITS = {"registers_per_thread", "registers_per_block", "static_workgroup_bytes", "optin_workgroup_bytes_per_block",
            "workgroup_bytes_per_sm", "block_threads", "block_dim", "grid_dim", "stack_bytes_per_thread",
            "local_bytes_per_thread", "resident_warps_per_sm", "resident_blocks_per_sm", "register_allocation_unit",
@@ -78,16 +92,54 @@ def _validate(data: Any) -> dict[str, Any]:
     selections = set()
     for name, entry in data["profiles"].items():
         _require(isinstance(name, str) and re.fullmatch(r"[a-z0-9_]+@v[0-9]+", name) is not None, "malformed profile id")
-        _require(isinstance(entry, dict) and set(entry) == {"device_family", "selection_profiles", "sm_target", "ptx_feature",
-                 "ptx_version", "cubin_sm", "device", "toolkit", "limits"}, f"{name}: unknown fields")
+        _require(isinstance(entry, dict), f"{name}: profile entry must be a dict")
+        backend = entry.get("backend", "nvptx")
+        _require(isinstance(backend, str) and backend in _BACKENDS, f"{name}: unknown backend {backend!r}")
+        _require(isinstance(entry.get("device_family"), str) and bool(entry["device_family"]),
+                 f"{name}: malformed device_family")
+        _require(isinstance(entry.get("selection_profiles"), list) and entry["selection_profiles"]
+                 and all(isinstance(item, str) for item in entry["selection_profiles"]), f"{name}: malformed selections")
+        _require(not selections & set(entry["selection_profiles"]), f"{name}: a selection profile names two profiles")
+        selections |= set(entry["selection_profiles"])
+        if backend == "neuron-nki":
+            _require(set(entry) == _NEURON_NKI_FIELDS, f"{name}: unknown neuron-nki fields")
+            _require(isinstance(entry["nc_arch"], str) and re.fullmatch(r"nc_v[0-9]+", entry["nc_arch"]) is not None,
+                     f"{name}: malformed nc_arch")
+            _require(isinstance(entry["target_instance"], str)
+                     and re.fullmatch(r"trn[0-9]+[a-z0-9_-]*", entry["target_instance"]) is not None,
+                     f"{name}: malformed target_instance")
+            _require(_positive(entry["lnc"]), f"{name}: lnc")
+            _require(_positive(entry["sbuf_partitions"]), f"{name}: sbuf_partitions")
+            _require(_positive(entry["sbuf_partition_bytes"]), f"{name}: sbuf_partition_bytes")
+            _require(_positive(entry["sbuf_bytes"]), f"{name}: sbuf_bytes")
+            _require(entry["sbuf_partitions"] * entry["sbuf_partition_bytes"] == entry["sbuf_bytes"],
+                     f"{name}: sbuf_bytes mismatch")
+            _require(_positive(entry["psum_banks"]), f"{name}: psum_banks")
+            _require(_positive(entry["psum_bank_fp32_elems"]), f"{name}: psum_bank_fp32_elems")
+            _require(_positive(entry["psum_bytes"]), f"{name}: psum_bytes")
+            _require(entry["sbuf_partitions"] * entry["psum_banks"] * entry["psum_bank_fp32_elems"] * 4
+                     == entry["psum_bytes"], f"{name}: psum_bytes mismatch")
+            _require(isinstance(entry["cc_flags"], list) and bool(entry["cc_flags"])
+                     and all(isinstance(flag, str) and bool(flag) for flag in entry["cc_flags"]),
+                     f"{name}: malformed cc_flags")
+            continue
+        if backend == "mosaic-tpu":
+            _require(set(entry) == _MOSAIC_TPU_FIELDS, f"{name}: unknown mosaic-tpu fields")
+            _require(isinstance(entry["tpu_arch"], str)
+                     and re.fullmatch(r"tpu_v[0-9]+[a-z0-9_]*", entry["tpu_arch"]) is not None,
+                     f"{name}: malformed tpu_arch")
+            _require(_positive(entry["mxu_dim"]) and entry["mxu_dim"] % 128 == 0, f"{name}: mxu_dim")
+            _require(_positive(entry["vreg_sublanes"]), f"{name}: vreg_sublanes")
+            _require(_positive(entry["vreg_lanes"]), f"{name}: vreg_lanes")
+            _require(_positive(entry["vmem_bytes"]) and entry["vmem_bytes"] % 4096 == 0, f"{name}: vmem_bytes")
+            _require(_positive(entry["smem_bytes"]) and entry["smem_bytes"] % 4096 == 0, f"{name}: smem_bytes")
+            _require(_positive(entry["dma_sems"]), f"{name}: dma_sems")
+            continue
+        _require(set(entry) - {"backend"} == _NVPTX_FIELDS, f"{name}: unknown fields")
         _require(re.fullmatch(r"sm_[0-9]+[af]?", entry["sm_target"]) is not None, f"{name}: malformed sm target")
         _require(re.fullmatch(r"\+ptx[0-9]+", entry["ptx_feature"]) is not None, f"{name}: malformed PTX feature")
         _require(re.fullmatch(r"[0-9]+\.[0-9]+", entry["ptx_version"]) is not None, f"{name}: malformed PTX version")
         _require(re.fullmatch(r"[0-9]+[af]?", entry["cubin_sm"]) is not None, f"{name}: malformed cubin architecture")
-        _require(isinstance(entry["selection_profiles"], list) and entry["selection_profiles"]
-                 and all(isinstance(item, str) for item in entry["selection_profiles"]), f"{name}: malformed selections")
-        _require(not selections & set(entry["selection_profiles"]), f"{name}: a selection profile names two profiles")
-        selections |= set(entry["selection_profiles"])
         device = entry["device"]
         _require(isinstance(device, dict) and set(device) == {"compute_capability", "name_contains"}
                  and isinstance(device["compute_capability"], list) and len(device["compute_capability"]) == 2
@@ -111,7 +163,21 @@ def _validate(data: Any) -> dict[str, Any]:
 
 _DATA = _validate(json.loads(DESCRIPTION.read_text()))
 DEFAULT_PROFILE: str = _DATA["default"]
-PROFILE_IDS: tuple[str, ...] = tuple(sorted(_DATA["profiles"]))
+ALL_PROFILE_IDS: tuple[str, ...] = tuple(sorted(_DATA["profiles"]))
+PROFILE_IDS: tuple[str, ...] = tuple(
+    sorted(name for name, entry in _DATA["profiles"].items() if entry.get("backend", "nvptx") == "nvptx")
+)
+NEURON_PROFILE_IDS: tuple[str, ...] = tuple(
+    sorted(name for name, entry in _DATA["profiles"].items() if entry.get("backend") == "neuron-nki")
+)
+TPU_PROFILE_IDS: tuple[str, ...] = tuple(
+    sorted(name for name, entry in _DATA["profiles"].items() if entry.get("backend") == "mosaic-tpu")
+)
+
+
+def backend_for_profile(name: str = DEFAULT_PROFILE) -> str:
+    """The backend kind ('nvptx', 'neuron-nki', or 'mosaic-tpu') of profile ``name``."""
+    return profile(name).get("backend", "nvptx")
 
 
 def profile(name: str = DEFAULT_PROFILE) -> dict[str, Any]:
@@ -144,7 +210,14 @@ def profile_for_target(target: Any) -> str:
         raise ValueError("the compiler target selection is missing")
     for name, entry in _DATA["profiles"].items():
         if target.get("profile") in entry["selection_profiles"]:
-            if target.get("architecture") != entry["sm_target"]:
+            backend = entry.get("backend", "nvptx")
+            if backend == "neuron-nki":
+                expected_arch = entry["nc_arch"]
+            elif backend == "mosaic-tpu":
+                expected_arch = entry["tpu_arch"]
+            else:
+                expected_arch = entry["sm_target"]
+            if target.get("architecture") != expected_arch:
                 raise ValueError("the compiler target architecture differs from its profile")
             return name
     raise ValueError(f"no target profile admits the selection {target.get('profile')!r}")
@@ -224,7 +297,10 @@ def check_tool_contents(resolved: dict[str, Any], paths: dict[str, Path]) -> dic
 
 def device_matches(name: str, compute_capability: tuple[int, int], device_name: str) -> bool:
     """Whether a CUDA device has the compute capability and name of profile ``name``."""
-    check = profile(name)["device"]
+    entry = profile(name)
+    if entry.get("backend", "nvptx") != "nvptx":
+        return False
+    check = entry["device"]
     names = [check["name_contains"]] if isinstance(check["name_contains"], str) else check["name_contains"]
     return tuple(compute_capability) == tuple(check["compute_capability"]) and any(item in device_name for item in names)
 

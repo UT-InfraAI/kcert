@@ -90,6 +90,60 @@
         "workgroup_allocation_unit": 128,
         "workgroup_reserved_bytes_per_block": 1024
       }
+    },
+    "trn1@v0": {
+      "backend": "neuron-nki",
+      "device_family": "Trainium1",
+      "selection_profiles": ["trn1-core-int/v1", "trn1-core-scalar-fp/v1"],
+      "nc_arch": "nc_v2",
+      "target_instance": "trn1",
+      "lnc": 1,
+      "sbuf_partitions": 128,
+      "sbuf_partition_bytes": 196608,
+      "sbuf_bytes": 25165824,
+      "psum_banks": 8,
+      "psum_bank_fp32_elems": 512,
+      "psum_bytes": 2097152,
+      "cc_flags": ["--auto-cast=none", "--target=trn1", "--lnc=1"]
+    },
+    "trn2@v0": {
+      "backend": "neuron-nki",
+      "device_family": "Trainium2",
+      "selection_profiles": ["trn2-core-int/v1", "trn2-core-scalar-fp/v1"],
+      "nc_arch": "nc_v3",
+      "target_instance": "trn2",
+      "lnc": 2,
+      "sbuf_partitions": 128,
+      "sbuf_partition_bytes": 229376,
+      "sbuf_bytes": 29360128,
+      "psum_banks": 8,
+      "psum_bank_fp32_elems": 512,
+      "psum_bytes": 2097152,
+      "cc_flags": ["--auto-cast=none", "--target=trn2", "--lnc=2"]
+    },
+    "tpu_v5e@v0": {
+      "backend": "mosaic-tpu",
+      "device_family": "TPUv5e",
+      "selection_profiles": ["tpu-v5e-core-int/v1", "tpu-v5e-core-scalar-fp/v1"],
+      "tpu_arch": "tpu_v5e",
+      "mxu_dim": 128,
+      "vreg_sublanes": 8,
+      "vreg_lanes": 128,
+      "vmem_bytes": 16777216,
+      "smem_bytes": 1048576,
+      "dma_sems": 8
+    },
+    "tpu_v6e@v0": {
+      "backend": "mosaic-tpu",
+      "device_family": "TPUv6e",
+      "selection_profiles": ["tpu-v6e-core-int/v1", "tpu-v6e-core-scalar-fp/v1"],
+      "tpu_arch": "tpu_v6e",
+      "mxu_dim": 256,
+      "vreg_sublanes": 8,
+      "vreg_lanes": 128,
+      "vmem_bytes": 33554432,
+      "smem_bytes": 1048576,
+      "dma_sems": 8
     }
   }
 }
