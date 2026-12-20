@@ -1348,6 +1348,42 @@ def analyze_source(source: str, *, name: str = "<module>") -> ShardedPipelinePro
     )
 
 
+def detect_rank_dependent_control_flow(source: str) -> bool:
+    """Return True if ``source`` contains an ``if`` branch conditioned on rank identity.
+
+    Used as a fast static soundness pre-scan by ``kcert.generic_fusion`` before
+    FX fake-tensor tracing so rank-divergent programs (e.g. Ring/Pipeline/Hyena
+    boundary branches) safely route to rank-uniform Path B.
+    """
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return False
+
+    dist_aliases, _dist_nn, _torch_aliases, _direct = _collect_import_aliases(tree)
+    rank_vars: set[str] = {"rank", "group_rank", "local_rank", "global_rank", "my_rank"}
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            if isinstance(node.value, ast.Call):
+                dotted = _dotted_name(node.value.func) or ""
+                if any(dotted == f"{a}.get_rank" for a in dist_aliases) or dotted.endswith(".get_rank"):
+                    rank_vars.add(node.targets[0].id)
+
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.If, ast.IfExp)):
+            for sub in ast.walk(node.test):
+                if isinstance(sub, ast.Name) and sub.id in rank_vars:
+                    return True
+                if isinstance(sub, ast.Attribute) and sub.attr in rank_vars:
+                    return True
+                if isinstance(sub, ast.Call):
+                    dotted = _dotted_name(sub.func) or ""
+                    if any(dotted == f"{a}.get_rank" for a in dist_aliases) or dotted.endswith(".get_rank"):
+                        return True
+    return False
+
+
 def analyze_file(path: Path | str) -> ShardedPipelineProgram:
     """Read and analyze a Python source file into a ``ShardedPipelineProgram``."""
     p = Path(path)
@@ -1387,4 +1423,5 @@ __all__ = [
     "analyze_file",
     "analyze_source",
     "classify_directory",
+    "detect_rank_dependent_control_flow",
 ]

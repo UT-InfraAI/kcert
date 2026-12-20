@@ -295,6 +295,53 @@ def _kernel_args_for_stage(
             _ival("fp16_max_abs", 32768),
         ]
 
+    # Mode 1 generic fused_region_* and async_* subcommands (matching multigpu_cli.ml exact CLI args)
+    if stage.op in ("fused_region_allgather", "fused_region_alltoall"):
+        if stage.op in capabilities:
+            nbytes = str(int(p.get("nbytes", p.get("total_bytes", p.get("N", 16)))))
+            dtype_str = str(p.get("dtype", "f32")).lower()
+            region_str = str(p.get("region", p.get("region_op", "id"))).lower()
+            return [
+                "compile",
+                stage.op,
+                w,
+                nbytes,
+                _ival("blocks", 16),
+                _ival("threads", 256),
+                dtype_str,
+                region_str,
+            ]
+        return None
+
+    if stage.op == "fused_region_allreduce":
+        if stage.op in capabilities and ("nelems" in p or "N" in p):
+            nelems = str(int(p["nelems"] if "nelems" in p else p["N"]))
+            dtype_str = str(p.get("dtype", "f32")).lower()
+            rop_str = str(p.get("reduce_op", "sum")).lower()
+            fp16_max = _ival("fp16_max_abs", 32768)
+            pro_str = str(p.get("pro_region", p.get("pro_reg", p.get("region", "id")))).lower()
+            epi_str = str(p.get("epi_region", p.get("epi_reg", "id"))).lower()
+            return [
+                "compile",
+                "fused_region_allreduce",
+                w,
+                nelems,
+                _ival("blocks", 16),
+                _ival("threads", 256),
+                dtype_str,
+                rop_str,
+                fp16_max,
+                pro_str,
+                epi_str,
+            ]
+        return None
+
+    if stage.op in ("async_p2p_exchange_bytes", "async_allgather_bytes", "async_alltoall_bytes"):
+        if stage.op in capabilities:
+            size_val = str(int(p.get("total_bytes", p.get("max_bytes", 16))))
+            return ["compile", stage.op, w, size_val, _ival("blocks", 4), _ival("threads", 256)]
+        return None
+
     return None
 
 
@@ -412,6 +459,44 @@ class ShardedSession:
     @property
     def plan(self) -> ShardedPlan | None:
         return self._plan
+
+    def verify_and_fuse_generic(self, generic_ir: Mapping[str, Any]) -> Any:
+        """Fail-closed generic IR fusion verification via ``multigpu_core fuse-generic-ir``.
+
+        Raises :class:`ShardedVerificationError` if ``multigpu_core`` is missing,
+        lacks ``fuse-generic-ir``, exits non-zero, or rejects the IR.
+        """
+        from kcert.generic_fusion import validate_generic_fusion_ir
+
+        try:
+            return validate_generic_fusion_ir(
+                generic_ir,
+                core_path=self._core_path,
+                capabilities=self._capabilities,
+                fail_closed=True,
+            )
+        except RuntimeError as exc:
+            raise ShardedVerificationError(str(exc)) from exc
+
+    def compile_function(
+        self,
+        fn: Any,
+        *,
+        num_chunks: int | None = None,
+        enable_mode1: bool = True,
+        enable_mode2: bool = True,
+    ) -> Any:
+        """Wrap a sharded Python function with generic FX fusion linked to this session's backend."""
+        from kcert.generic_fusion import compile_sharded_function
+
+        return compile_sharded_function(
+            fn,
+            backend=self.get_backend(),
+            world_size=self._world_size,
+            num_chunks=num_chunks,
+            enable_mode1=enable_mode1,
+            enable_mode2=enable_mode2,
+        )
 
     @property
     def compiled_stages(self) -> tuple[CompiledStageRecord, ...]:

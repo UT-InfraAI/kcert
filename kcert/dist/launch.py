@@ -85,8 +85,17 @@ class _CudaMemcpyHelper:
         check_cuda(res, "cuMemcpyHtoDAsync_v2", prefix="kcert.distributed", cuda=cuda)
 
 
+def _binding_uses_grid_barrier(binding: dict[str, Any]) -> bool:
+    """Return True if ``binding`` requires a cooperative grid-barrier counter."""
+    return bool(binding.get("cooperative", binding.get("uses_grid_barrier", False)))
+
+
 class LaunchMixin:
     """Shared certified kernel launch + fastlaunch dispatch methods."""
+
+    def _is_comm_stream(self, pool: _SymmetricStagingPool, stream_ptr: int) -> bool:
+        cs = getattr(pool, "_comm_stream", None)
+        return cs is not None and stream_ptr == int(cs.cuda_stream)
 
     def _launch_on_current_stream(
         self,
@@ -97,27 +106,41 @@ class LaunchMixin:
         ep_mgr: SignalEpochManager,
         *,
         bank_idx: int = 0,
+        stream: Any = None,
+        _bridged: bool = False,
     ) -> None:
         dev = pool.device_id
-        stream = torch.cuda.current_stream(dev)
-        stream_ptr = int(stream.cuda_stream)
-        if stream_ptr != pool._stream_guard._uniform_stream_id:
-            pool.bridge_stream(stream, stream_ptr, bank_idx)
-        pkey = (dev, art.key)
+        active_stream = stream if stream is not None else torch.cuda.current_stream(dev)
+        stream_ptr = int(active_stream.cuda_stream)
+        if not _bridged and stream_ptr != pool._stream_guard._uniform_stream_id:
+            pool.bridge_stream(active_stream, stream_ptr, bank_idx)
+        on_comm = self._is_comm_stream(pool, stream_ptr)
+        uses_gb = _binding_uses_grid_barrier(art.binding)
+        pkey: Any = (dev, art.key, "comm") if (on_comm and uses_gb) else (dev, art.key)
         prepared = self._prepared_launches.get(pkey)
         if prepared is None or prepared._loaded is not loaded or loaded.unloaded:
+            prep_args = list(kernel_args)
+            if on_comm and uses_gb:
+                comm_ctr = pool.get_comm_grid_counter_ptr()
+                if comm_ctr:
+                    declared_abi = art.binding.get("argument_abi")
+                    if isinstance(declared_abi, list) and len(prep_args) == len(declared_abi):
+                        prep_args.append(("pointer", comm_ctr))
             prepared = pool.ctx.prepare_launch(
                 loaded,
                 art.binding,
-                kernel_args,
-                stream=stream,
+                prep_args,
+                stream=active_stream,
             )
             self._prepared_launches[pkey] = prepared
         else:
             c_vals = prepared._packed_scalars
-            for idx, (_abi, val) in enumerate(kernel_args):
-                c_vals[idx].value = int(val)
-            prepared._stream_ptr = stream_ptr
+            for idx, (abi_kind, val) in enumerate(kernel_args):
+                if abi_kind in ("f32", "f64"):
+                    c_vals[idx].value = float(val)
+                else:
+                    c_vals[idx].value = int(val)
+            prepared._stream_ptr = ctypes.c_void_p(stream_ptr)
 
         cuda = prepared._cuda
         if prepared._uses_grid_barrier and prepared._counter_ptr is not None:
@@ -125,7 +148,8 @@ class LaunchMixin:
             check_cuda(res, "cuMemsetD32Async", prefix="kcert.distributed", cuda=cuda)
         gx, gy, gz = prepared._grid_dim
         bx, by, bz = prepared._block_dim
-        if prepared._needs_coresidency:
+        single_cta_non_gb = (gx == 1 and gy == 1 and gz == 1 and not prepared._uses_grid_barrier)
+        if prepared._needs_coresidency and not single_cta_non_gb:
             res = cuda.cuLaunchCooperativeKernel(
                 prepared._fn,
                 gx,
@@ -182,14 +206,24 @@ class LaunchMixin:
         loaded: IpcLoadedKernel,
         init_kernel_args: Sequence[tuple[str, Any]],
         stream: Any,
+        *,
+        on_comm_stream: bool = False,
     ) -> _FastLaunchSpec | None:
+        uses_gb = _binding_uses_grid_barrier(art.binding)
+        prep_args = list(init_kernel_args)
+        if on_comm_stream and uses_gb:
+            comm_ctr = pool.get_comm_grid_counter_ptr()
+            if comm_ctr:
+                declared_abi = art.binding.get("argument_abi")
+                if isinstance(declared_abi, list) and len(prep_args) == len(declared_abi):
+                    prep_args.append(("pointer", comm_ctr))
         prepared = pool.ctx.prepare_launch(
             loaded,
             art.binding,
-            init_kernel_args,
+            prep_args,
             stream=stream,
         )
-        pkey = (pool.device_id, art.key)
+        pkey: Any = (pool.device_id, art.key, "comm") if (on_comm_stream and uses_gb) else (pool.device_id, art.key)
         self._prepared_launches[pkey] = prepared
         gx, gy, gz = prepared._grid_dim
         bx, by, bz = prepared._block_dim
@@ -203,13 +237,14 @@ class LaunchMixin:
             if (prepared._uses_grid_barrier and prepared._counter_ptr is not None)
             else 0
         )
+        single_cta_non_gb = (int(gx) == 1 and not prepared._uses_grid_barrier)
         spec = _FastLaunchSpec(
             loaded=loaded,
             fn_ptr=fn_ptr,
             gx=int(gx),
             bx=int(bx),
             smem=int(prepared._dynamic_smem),
-            needs_coop=1 if prepared._needs_coresidency else 0,
+            needs_coop=0 if single_cta_non_gb else (1 if prepared._needs_coresidency else 0),
             counter_ptr=counter_ptr,
         )
         self._fast_specs[pkey] = spec
@@ -237,12 +272,14 @@ class LaunchMixin:
     ) -> None:
         """Shared cold-spec build + fallback launch path across all 5 fastlaunch arities."""
         if self._use_fastlaunch and fast_fn is not None:
-            pkey = (pool.device_id, art.key)
+            on_comm = self._is_comm_stream(pool, stream_ptr)
+            uses_gb = _binding_uses_grid_barrier(art.binding)
+            pkey: Any = (pool.device_id, art.key, "comm") if (on_comm and uses_gb) else (pool.device_id, art.key)
             spec = self._fast_specs.get(pkey)
             if pkey not in self._fast_specs or (
                 spec is not None and (spec.loaded is not loaded or loaded.unloaded)
             ):
-                spec = self._build_fast_spec(pool, art, loaded, abi_args, stream)
+                spec = self._build_fast_spec(pool, art, loaded, abi_args, stream, on_comm_stream=on_comm)
             if spec is not None:
                 rc = fast_fn(
                     spec.fn_ptr,
@@ -260,7 +297,69 @@ class LaunchMixin:
                 return
         if h2d_vals and h2d_dst:
             self._fallback_h2d_i32(pool, h2d_dst, h2d_vals, stream_ptr)
-        self._launch_on_current_stream(pool, art, loaded, abi_args, ep_mgr, bank_idx=bank_idx)
+        self._launch_on_current_stream(
+            pool, art, loaded, abi_args, ep_mgr, bank_idx=bank_idx, stream=stream, _bridged=True
+        )
+        if copy_bytes > 0 and copy_dst != copy_src:
+            self._fallback_d2d_copy(pool, copy_dst, copy_src, copy_bytes, stream_ptr)
+
+    def _fast_launch_generic(
+        self,
+        pool: _SymmetricStagingPool,
+        art: _CompiledCollectiveArtifact,
+        loaded: IpcLoadedKernel,
+        kernel_args: Sequence[tuple[str, Any]],
+        ep_mgr: SignalEpochManager,
+        *,
+        copy_dst: int = 0,
+        copy_src: int = 0,
+        copy_bytes: int = 0,
+        bank_idx: int = 0,
+        stream: Any = None,
+    ) -> None:
+        """Launch an arbitrary-ABI kernel (e.g. Mode 1 ``fused_region_*`` or Mode 2 ``async_*``) via ``fastlaunch.launch_generic``."""
+        dev = pool.device_id
+        active_stream = stream if stream is not None else torch.cuda.current_stream(dev)
+        stream_ptr = int(active_stream.cuda_stream)
+        if stream_ptr != pool._stream_guard._uniform_stream_id:
+            pool.bridge_stream(active_stream, stream_ptr, bank_idx)
+        if self._use_fastlaunch and _fastlaunch is not None:
+            on_comm = self._is_comm_stream(pool, stream_ptr)
+            uses_gb = _binding_uses_grid_barrier(art.binding)
+            pkey: Any = (dev, art.key, "comm") if (on_comm and uses_gb) else (dev, art.key)
+            spec = self._fast_specs.get(pkey)
+            if pkey not in self._fast_specs or (
+                spec is not None and (spec.loaded is not loaded or loaded.unloaded)
+            ):
+                spec = self._build_fast_spec(
+                    pool, art, loaded, kernel_args, active_stream, on_comm_stream=on_comm
+                )
+            if spec is not None:
+                launch_args = list(kernel_args)
+                if spec.counter_ptr:
+                    declared_abi = art.binding.get("argument_abi")
+                    if isinstance(declared_abi, list) and len(launch_args) == len(declared_abi):
+                        launch_args.append(("pointer", spec.counter_ptr))
+                rc = _fastlaunch.launch_generic(
+                    spec.fn_ptr,
+                    spec.gx,
+                    spec.bx,
+                    spec.smem,
+                    stream_ptr,
+                    spec.needs_coop,
+                    spec.counter_ptr,
+                    launch_args,
+                    copy_dst=copy_dst,
+                    copy_src=copy_src,
+                    copy_bytes=copy_bytes,
+                )
+                if rc != 0:
+                    raise RuntimeError(f"kcert.distributed: fastlaunch.launch_generic failed (code={rc})")
+                ep_mgr.commit_launch()
+                return
+        self._launch_on_current_stream(
+            pool, art, loaded, kernel_args, ep_mgr, bank_idx=bank_idx, stream=active_stream, _bridged=True
+        )
         if copy_bytes > 0 and copy_dst != copy_src:
             self._fallback_d2d_copy(pool, copy_dst, copy_src, copy_bytes, stream_ptr)
 
@@ -291,7 +390,12 @@ class LaunchMixin:
             pool.bridge_stream(stream, stream_ptr, bank_idx)
         if self._use_fastlaunch:
             spec = self._fast_specs.get((dev, art.key))
-            if spec is not None and spec.loaded is loaded and not loaded.unloaded:
+            if (
+                spec is not None
+                and spec.loaded is loaded
+                and not loaded.unloaded
+                and (spec.counter_ptr == 0 or not self._is_comm_stream(pool, stream_ptr))
+            ):
                 rc = _fastlaunch.launch_5(
                     spec.fn_ptr, spec.gx, spec.bx, spec.smem, stream_ptr,
                     spec.needs_coop, spec.counter_ptr,
@@ -337,7 +441,12 @@ class LaunchMixin:
             pool.bridge_stream(stream, stream_ptr, bank_idx)
         if self._use_fastlaunch:
             spec = self._fast_specs.get((dev, art.key))
-            if spec is not None and spec.loaded is loaded and not loaded.unloaded:
+            if (
+                spec is not None
+                and spec.loaded is loaded
+                and not loaded.unloaded
+                and (spec.counter_ptr == 0 or not self._is_comm_stream(pool, stream_ptr))
+            ):
                 rc = _fastlaunch.launch_6(
                     spec.fn_ptr, spec.gx, spec.bx, spec.smem, stream_ptr,
                     spec.needs_coop, spec.counter_ptr,
@@ -386,7 +495,12 @@ class LaunchMixin:
             pool.bridge_stream(stream, stream_ptr, bank_idx)
         if self._use_fastlaunch:
             spec = self._fast_specs.get((dev, art.key))
-            if spec is not None and spec.loaded is loaded and not loaded.unloaded:
+            if (
+                spec is not None
+                and spec.loaded is loaded
+                and not loaded.unloaded
+                and (spec.counter_ptr == 0 or not self._is_comm_stream(pool, stream_ptr))
+            ):
                 rc = _fastlaunch.launch_7_with_h2d_i32(
                     spec.fn_ptr, spec.gx, spec.bx, spec.smem, stream_ptr,
                     spec.needs_coop, spec.counter_ptr,
@@ -441,7 +555,12 @@ class LaunchMixin:
             pool.bridge_stream(stream, stream_ptr, bank_idx)
         if self._use_fastlaunch:
             spec = self._fast_specs.get((dev, art.key))
-            if spec is not None and spec.loaded is loaded and not loaded.unloaded:
+            if (
+                spec is not None
+                and spec.loaded is loaded
+                and not loaded.unloaded
+                and (spec.counter_ptr == 0 or not self._is_comm_stream(pool, stream_ptr))
+            ):
                 rc = _fastlaunch.launch_8_a2a(
                     spec.fn_ptr, spec.gx, spec.bx, spec.smem, stream_ptr,
                     spec.needs_coop, spec.counter_ptr,
@@ -490,7 +609,12 @@ class LaunchMixin:
             pool.bridge_stream(stream, stream_ptr, bank_idx)
         if self._use_fastlaunch:
             spec = self._fast_specs.get((dev, art.key))
-            if spec is not None and spec.loaded is loaded and not loaded.unloaded:
+            if (
+                spec is not None
+                and spec.loaded is loaded
+                and not loaded.unloaded
+                and (spec.counter_ptr == 0 or not self._is_comm_stream(pool, stream_ptr))
+            ):
                 rc = _fastlaunch.launch_8_p2p(
                     spec.fn_ptr, spec.gx, spec.bx, spec.smem, stream_ptr,
                     spec.needs_coop, spec.counter_ptr,

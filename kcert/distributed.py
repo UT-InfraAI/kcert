@@ -53,10 +53,24 @@ from runtime.launch.multigpu_ibgda import (
     is_ibgda_available,
     load_or_compile_ibgda_cubin,
 )
+from kcert.generic_fusion import (
+    AxisRole,
+    AxisSpec,
+    CompiledShardedFunction,
+    FusionMode,
+    GenericFusionPlan,
+    compile_sharded_function,
+)
 
 __all__ = [
+    "AxisRole",
+    "AxisSpec",
+    "CompiledShardedFunction",
+    "FusionMode",
+    "GenericFusionPlan",
     "KCertDistributedBackend",
     "ProvenanceStats",
+    "compile_sharded_function",
     "default_multigpu_core_path",
     "get_default_backend",
     "kcert_distributed_backend",

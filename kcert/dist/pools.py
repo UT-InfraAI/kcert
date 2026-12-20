@@ -175,13 +175,23 @@ def _typed_dtype_name(dtype: Any) -> str | None:
     }.get(dtype)
 
 
-def _ensure_aligned16_u8(pool: Any, u8_tensor: Any) -> Any:
+def _ensure_aligned16_u8(
+    pool: Any,
+    u8_tensor: Any,
+    *,
+    comm_bank: int | None = None,
+) -> Any:
     """Ensure a CUDA ``uint8`` tensor base pointer is 16-byte aligned for vec4 loads."""
     if not u8_tensor.is_contiguous():
         u8_tensor = u8_tensor.contiguous()
+        if comm_bank is not None and getattr(pool, "_comm_stream", None) is not None:
+            u8_tensor.record_stream(pool._comm_stream)
     n = int(u8_tensor.numel())
     if n > 0 and (int(u8_tensor.data_ptr()) % 16) != 0:
-        scratch = pool.get_local_scratch_u8(n)
+        if comm_bank is not None and hasattr(pool, "get_comm_scratch_u8"):
+            scratch = pool.get_comm_scratch_u8(n, comm_bank)
+        else:
+            scratch = pool.get_local_scratch_u8(n)
         aligned = scratch[:n]
         aligned.copy_(u8_tensor, non_blocking=True)
         return aligned
@@ -285,11 +295,33 @@ class _BaseStagingPool:
             event_factory=event_factory,
         )
         self._local_scratch: dict[int, Any] = {}
+        self._comm_local_scratch: tuple[dict[int, Any], dict[int, Any]] = ({}, {})
+        self._comm_stream: Any = None
+        self._comm_scratch_seq: int = 0
         self._closed = False
 
     @property
     def stream_bridge_count(self) -> int:
         return self._stream_guard.stream_switches
+
+    @property
+    def comm_stream(self) -> Any:
+        """Lazily allocate high-priority background CUDA comm stream (priority=-1)."""
+        if self._comm_stream is None and torch is not None and torch.cuda.is_available():
+            self._comm_stream = torch.cuda.Stream(device=self.device_id, priority=-1)
+        return self._comm_stream
+
+    @property
+    def comm_stream_ptr(self) -> int:
+        """Return integer ``cudaStream_t`` handle of ``comm_stream`` (or 0 if uncreated)."""
+        cs = self._comm_stream
+        return int(cs.cuda_stream) if cs is not None else 0
+
+    def next_comm_scratch_bank(self) -> int:
+        """Advance and return ping-pong index (0 or 1) for ``comm_stream`` local scratch."""
+        bidx = self._comm_scratch_seq & 1
+        self._comm_scratch_seq += 1
+        return bidx
 
     def _alloc_local_scratch_u8(self, required_bytes: int) -> Any:
         bucket = _next_bucket_bytes(required_bytes, min_bucket=4096)
@@ -297,6 +329,16 @@ class _BaseStagingPool:
         if buf is None:
             buf = torch.empty((bucket,), dtype=torch.uint8, device=f"cuda:{self.device_id}")
             self._local_scratch[bucket] = buf
+        return buf
+
+    def get_comm_scratch_u8(self, required_bytes: int, bank_idx: int = 0) -> Any:
+        """Return 2-banked local scratch exclusively for ``comm_stream`` (never bridges caller_stream)."""
+        bucket = _next_bucket_bytes(required_bytes, min_bucket=4096)
+        bank = self._comm_local_scratch[bank_idx & 1]
+        buf = bank.get(bucket)
+        if buf is None:
+            buf = torch.empty((bucket,), dtype=torch.uint8, device=f"cuda:{self.device_id}")
+            bank[bucket] = buf
         return buf
 
 
@@ -362,8 +404,9 @@ class _SymmetricStagingPool(_BaseStagingPool):
         self._stg_banks: dict[int, BankPair] = {}
         self._varlen_meta_banks: BankPair | None = None
         self._varlen_stg_banks: BankPair | None = None
-        self._varlen_send_counts_dev: Any = None
+        self._varlen_send_counts_dev: tuple[Any, Any] | None = None
         self._varlen_fit_t: Any = None
+        self._comm_grid_counter: Any = None
         self._varlen_bank_seq: int = 0
         self._eq_a2a_meta_cache: dict[int, tuple[Any, Any, Any]] = {}
         # Streams that have enqueued work since their last recorded guard event.
@@ -574,24 +617,36 @@ class _SymmetricStagingPool(_BaseStagingPool):
                 )
             self._varlen_meta_banks = BankPair(bucket_bytes=meta_bytes, stg_allocs=(meta0, meta1))
             self._varlen_stg_banks = BankPair(bucket_bytes=stg_bytes, stg_allocs=(stg0, stg1))
-            self._varlen_send_counts_dev = torch.zeros(
-                (self.world_size,), dtype=torch.int32, device=f"cuda:{self.device_id}"
+            self._varlen_send_counts_dev = (
+                torch.zeros((self.world_size,), dtype=torch.int32, device=f"cuda:{self.device_id}"),
+                torch.zeros((self.world_size,), dtype=torch.int32, device=f"cuda:{self.device_id}"),
             )
         bidx = self._varlen_bank_seq & 1
         self._varlen_bank_seq += 1
         return (
             self._varlen_stg_banks.stg_allocs[bidx],
             self._varlen_meta_banks.stg_allocs[bidx],
-            self._varlen_send_counts_dev,
+            self._varlen_send_counts_dev[bidx],
         )
+
+    def get_comm_grid_counter_ptr(self) -> int:
+        """Lazily allocate a separate 4-byte grid-barrier counter dedicated to ``comm_stream``."""
+        if self._comm_grid_counter is None and torch is not None and torch.cuda.is_available():
+            self._comm_grid_counter = torch.zeros(
+                (1,), dtype=torch.int32, device=f"cuda:{self.device_id}"
+            )
+        return int(self._comm_grid_counter.data_ptr()) if self._comm_grid_counter is not None else 0
 
     def get_local_scratch_u8(self, required_bytes: int) -> Any:
         """Return a reusable local PyTorch CUDA ``uint8`` scratch buffer."""
-        if self._stream_guard.last_stream_id is not None and torch is not None and torch.cuda.is_available():
+        if torch is not None and torch.cuda.is_available():
             cur_stream = torch.cuda.current_stream(self.device_id)
             cur_ptr = int(cur_stream.cuda_stream)
-            if cur_ptr != self._stream_guard._uniform_stream_id:
-                self.bridge_stream(cur_stream, cur_ptr, 0)
+            if self._comm_stream is not None and cur_ptr == int(self._comm_stream.cuda_stream):
+                return self.get_comm_scratch_u8(required_bytes, self.next_comm_scratch_bank())
+            if self._stream_guard.last_stream_id is not None:
+                if cur_ptr != self._stream_guard._uniform_stream_id:
+                    self.bridge_stream(cur_stream, cur_ptr, 0)
         return self._alloc_local_scratch_u8(required_bytes)
 
     def close(self, *, barrier: bool = True) -> None:
@@ -609,6 +664,7 @@ class _SymmetricStagingPool(_BaseStagingPool):
                 self._varlen_meta_banks = None
             self._varlen_send_counts_dev = None
             self._varlen_fit_t = None
+            self._comm_grid_counter = None
             for pair in self._banks.values():
                 pair.close(barrier=barrier)
             self._banks.clear()
@@ -619,6 +675,9 @@ class _SymmetricStagingPool(_BaseStagingPool):
                 sig_alloc.close(barrier=barrier)
             self._signal_allocs.clear()
             self._local_scratch.clear()
+            self._comm_local_scratch[0].clear()
+            self._comm_local_scratch[1].clear()
+            self._comm_stream = None
             self._eq_a2a_meta_cache.clear()
             self.ctx.close()
 
@@ -716,14 +775,16 @@ class _IbgdaPool(_BaseStagingPool):
 
     def get_local_scratch_u8(self, required_bytes: int, stream: Any = None) -> Any:
         """Return a reusable local PyTorch CUDA ``uint8`` scratch buffer with stream-switch guard."""
+        if stream is None and torch is not None and torch.cuda.is_available():
+            stream = torch.cuda.current_stream(self.device_id)
+        if stream is not None and self._comm_stream is not None:
+            if _stream_identity(stream) == int(self._comm_stream.cuda_stream):
+                return self.get_comm_scratch_u8(required_bytes, self.next_comm_scratch_bank())
         guard = self._stream_guard
-        if guard.last_stream_id is not None:
-            if stream is None and torch is not None and torch.cuda.is_available():
-                stream = torch.cuda.current_stream(self.device_id)
-            if stream is not None:
-                cur_ptr = _stream_identity(stream)
-                if cur_ptr != guard._uniform_stream_id:
-                    guard.before_launch(stream, 0, stream_id=cur_ptr)
+        if guard.last_stream_id is not None and stream is not None:
+            cur_ptr = _stream_identity(stream)
+            if cur_ptr != guard._uniform_stream_id:
+                guard.before_launch(stream, 0, stream_id=cur_ptr)
         return self._alloc_local_scratch_u8(required_bytes)
 
     def close(self, *, barrier: bool = True) -> None:
@@ -734,6 +795,9 @@ class _IbgdaPool(_BaseStagingPool):
             self._stg_banks.clear()
             self._src_banks.clear()
             self._local_scratch.clear()
+            self._comm_local_scratch[0].clear()
+            self._comm_local_scratch[1].clear()
+            self._comm_stream = None
             self._stream_guard.reset()
             self.ctx.close(barrier=barrier)
 

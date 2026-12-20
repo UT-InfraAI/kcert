@@ -120,6 +120,35 @@ let parse_ckir_reduce_op (s : string) : K.ckir_reduce_op =
     Printf.eprintf "Error: unsupported reduce_op: %s (expected sum|max|min)\n" s;
     exit 2
 
+let ckir_dtype_tag_str (dt : K.ckir_dtype) : string =
+  match dt with
+  | K.CkRawBytes -> "bytes"
+  | K.CkF32 -> "f32"
+  | K.CkBF16 -> "bf16"
+  | K.CkF16 -> "f16"
+  | K.CkI32 -> "i32"
+  | K.CkI64 -> "i64"
+
+let ckir_rop_tag_str (rop : K.ckir_reduce_op) : string =
+  match rop with
+  | K.CkSum -> "sum"
+  | K.CkMax -> "max"
+  | K.CkMin -> "min"
+
+let parse_ckir_region_op (s : string) : K.ckir_region_op =
+  match String.lowercase_ascii (String.trim s) with
+  | "id" | "identity" | "rcidentity" -> K.CkRegIdentity
+  | "affine" | "affine_scale_bias" | "rcaffinescalebias" -> K.CkRegAffineScaleBias
+  | "relu" | "rcunaryact(relu)" -> K.CkRegUnaryAct K.CkActRelu
+  | "square" | "rcunaryact(square)" -> K.CkRegUnaryAct K.CkActSquare
+  | "abs" | "rcunaryact(abs)" -> K.CkRegUnaryAct K.CkActAbs
+  | "rope" | "rope_pair" | "rcropepair" -> K.CkRegRoPEPair
+  | "fp8_dequant" | "block_fp8_dequant" | "rcblockfp8dequant" -> K.CkRegBlockFp8Dequant
+  | "adam" | "fused_adam" | "fused_adam_step" | "rcfusedadamstep" -> K.CkRegFusedAdamStep
+  | _ ->
+    Printf.eprintf "Error: invalid region_op '%s'\n" s;
+    exit 2
+
 let emit_compile_json_for_target
     ~(target_arch : string)
     ~(target_profile : string)
@@ -189,11 +218,18 @@ let usage_text =
   ^ "  multigpu_core compile allreduce_typed <W> <N> <blocks> <threads> <dtype> <reduce_op> <fp16_max_abs>\n"
   ^ "  multigpu_core compile reducescatter_typed <W> <N> <blocks> <threads> <dtype> <reduce_op> <fp16_max_abs>\n"
   ^ "  multigpu_core compile reduce_typed <W> <N> <root> <blocks> <threads> <dtype> <reduce_op> <fp16_max_abs>\n"
+  ^ "  multigpu_core compile fused_region_allgather <W> <nbytes> <blocks> <threads> <dtype> <region_op>\n"
+  ^ "  multigpu_core compile fused_region_alltoall <W> <nbytes> <blocks> <threads> <dtype> <region_op>\n"
+  ^ "  multigpu_core compile fused_region_allreduce <W> <nelems> <blocks> <threads> <dtype> <reduce_op> <fp16_max_abs> <pro_region_op> <epi_region_op>\n"
+  ^ "  multigpu_core compile async_p2p_exchange_bytes <W> <max_bytes> <blocks> <threads>\n"
+  ^ "  multigpu_core compile async_allgather_bytes <W> <nbytes> <blocks> <threads>\n"
+  ^ "  multigpu_core compile async_alltoall_bytes <W> <nbytes> <blocks> <threads>\n"
   ^ "  multigpu_core emit-ibgda-allgather-bytes --world-size <W> --bytes <N> [--blocks <B> --threads <T>]\n"
   ^ "  multigpu_core emit-ibgda-allreduce --world-size <W> --elems <N> --dtype <DT> --op <OP> [--fp16-max <M> --blocks <B> --threads <T>]\n"
   ^ "  multigpu_core emit-ibgda-alltoall-bytes --world-size <W> --bytes <N> [--blocks <B> --threads <T>]\n"
   ^ "  multigpu_core compile-ir  (reads JSON CKIR spec from stdin)\n"
   ^ "  multigpu_core compile-pipeline  (reads JSON ShardedPipelineProgram from stdin)\n"
+  ^ "  multigpu_core fuse-generic-ir  (reads JSON generic fusion IR from stdin)\n"
   ^ "  multigpu_core check-negatives\n"
   ^ "  multigpu_core verify-pipelines\n"
 
@@ -204,12 +240,19 @@ let abi_p6_i2 = [ "pointer"; "pointer"; "pointer"; "pointer"; "pointer"; "pointe
 let abi_p3_i5 = [ "pointer"; "pointer"; "pointer"; "i32"; "i32"; "i32"; "i32"; "i32" ]
 let abi_rmsnorm = [ "pointer"; "pointer"; "pointer"; "pointer"; "pointer"; "pointer"; "f32"; "i32"; "i32" ]
 let abi_ibgda = [ "pointer"; "pointer"; "pointer"; "pointer"; "i64"; "i32"; "i32"; "i64" ]
+let abi_rag_elem = [ "pointer"; "pointer"; "pointer"; "pointer"; "i32"; "i32"; "i64"; "f32"; "f32" ]
+let abi_rag_rope = [ "pointer"; "pointer"; "pointer"; "pointer"; "pointer"; "pointer"; "i32"; "i32"; "i64"; "i32"; "i32"; "i32"; "i64" ]
+let abi_rag_adam = [ "pointer"; "pointer"; "pointer"; "pointer"; "pointer"; "pointer"; "pointer"; "i32"; "i32"; "i64"; "f32"; "f32"; "f32"; "f32"; "f32"; "f32" ]
+let abi_rag_fp8 = [ "pointer"; "pointer"; "pointer"; "pointer"; "pointer"; "i32"; "i32"; "i64"; "i64" ]
+let abi_rar = [ "pointer"; "pointer"; "pointer"; "pointer"; "i32"; "i32"; "f32"; "f32" ]
+let abi_async_p2p = [ "pointer"; "pointer"; "pointer"; "pointer"; "i32"; "i32"; "i32"; "i64"; "i64"; "i32" ]
+let abi_async_bytes = [ "pointer"; "pointer"; "pointer"; "pointer"; "i32"; "i32"; "i64" ]
 
 let run_timed_emit
     ?(target_arch = "sm_80")
     ?(target_profile = "a100@v0")
     ?(cooperative : bool option)
-    ?(requires_coresidency = true)
+    ?(requires_coresidency : bool option)
     ?(dynamic_smem_bytes = 0)
     ?(num_channels = 1)
     ~entry_point
@@ -219,6 +262,7 @@ let run_timed_emit
     ~max_ep_per_launch
     (compile_fn : unit -> K.mgpu_compile_label * K.string * string) =
   let coop = match cooperative with Some b -> b | None -> blocks > 1 in
+  let req_cores = match requires_coresidency with Some b -> b | None -> blocks > 1 in
   let t0 = Unix.gettimeofday () in
   let label, mlir_coq, manifest_json = compile_fn () in
   let t1 = Unix.gettimeofday () in
@@ -230,7 +274,7 @@ let run_timed_emit
     ~grid_dim:[ blocks; 1; 1 ]
     ~block_dim:[ threads; 1; 1 ]
     ~cooperative:coop
-    ~requires_coresidency
+    ~requires_coresidency:req_cores
     ~dynamic_smem_bytes
     ~max_ep_per_launch
     ~num_channels
@@ -285,6 +329,63 @@ let compile_reduce_typed w n root blocks threads dt rop fp16_max =
   run_timed_emit ~entry_point:"kcert_reduce_typed" ~argument_abi:abi_p4_i2
     ~blocks ~threads ~max_ep_per_launch:2
     (fun () -> of_ckir (K.ckir_reduce_typed_labelled w n root blocks threads dt rop (z_of_int fp16_max)))
+
+let compile_fused_region_allgather w nbytes blocks threads dt reg =
+  let dts = ckir_dtype_tag_str dt in
+  let entry_point, argument_abi =
+    match reg with
+    | K.CkRegRoPEPair -> ("kcert_fused_rope_allgather_" ^ dts, abi_rag_rope)
+    | K.CkRegFusedAdamStep -> ("kcert_fused_adam_allgather_" ^ dts, abi_rag_adam)
+    | K.CkRegBlockFp8Dequant -> ("kcert_fused_allgather_fp8_dequant_" ^ dts, abi_rag_fp8)
+    | K.CkRegIdentity | K.CkRegAffineScaleBias | K.CkRegUnaryAct _ ->
+      ("kcert_fused_allgather_" ^ native_string (K.ckir_region_op_tag reg) ^ "_" ^ dts, abi_rag_elem)
+  in
+  run_timed_emit ~entry_point ~argument_abi ~blocks ~threads ~max_ep_per_launch:2
+    (fun () -> of_ckir (K.ckir_region_allgather_labelled w nbytes blocks threads dt reg))
+
+let compile_fused_region_alltoall w nbytes blocks threads dt reg =
+  let dts = ckir_dtype_tag_str dt in
+  let entry_point, argument_abi =
+    match reg with
+    | K.CkRegBlockFp8Dequant -> ("kcert_fused_alltoall_fp8_dequant_" ^ dts, abi_rag_fp8)
+    | _ ->
+      ("kcert_fused_alltoall_" ^ native_string (K.ckir_region_op_tag reg) ^ "_" ^ dts, abi_rag_elem)
+  in
+  run_timed_emit ~entry_point ~argument_abi ~blocks ~threads ~max_ep_per_launch:2
+    (fun () -> of_ckir (K.ckir_region_alltoall_labelled w nbytes blocks threads dt reg))
+
+let compile_fused_region_allreduce w nelems blocks threads dt rop fp16_max pro epi =
+  let entry_point =
+    "kcert_fused_allreduce_"
+    ^ native_string (K.ckir_region_op_tag pro) ^ "_"
+    ^ native_string (K.ckir_region_op_tag epi) ^ "_"
+    ^ ckir_dtype_tag_str dt ^ "_"
+    ^ ckir_rop_tag_str rop
+  in
+  run_timed_emit ~entry_point ~argument_abi:abi_rar ~blocks ~threads ~max_ep_per_launch:2
+    (fun () ->
+       of_ckir (K.ckir_region_allreduce_labelled w nelems blocks threads dt rop (z_of_int fp16_max) pro epi))
+
+let compile_async_p2p_exchange_bytes w max_bytes blocks threads =
+  run_timed_emit
+    ~entry_point:"kcert_async_p2p_exchange_bytes" ~argument_abi:abi_async_p2p
+    ~blocks ~threads ~cooperative:false ~requires_coresidency:false
+    ~max_ep_per_launch:2 ~num_channels:(2 * blocks)
+    (fun () -> of_ckir (K.ckir_async_p2p_exchange_bytes_labelled w max_bytes blocks threads))
+
+let compile_async_allgather_bytes w nbytes blocks threads =
+  run_timed_emit
+    ~entry_point:"kcert_async_allgather_bytes" ~argument_abi:abi_async_bytes
+    ~blocks ~threads ~cooperative:false ~requires_coresidency:false
+    ~max_ep_per_launch:2 ~num_channels:(2 * blocks)
+    (fun () -> of_ckir (K.ckir_async_allgather_bytes_labelled w nbytes blocks threads))
+
+let compile_async_alltoall_bytes w nbytes blocks threads =
+  run_timed_emit
+    ~entry_point:"kcert_async_alltoall_bytes" ~argument_abi:abi_async_bytes
+    ~blocks ~threads ~cooperative:false ~requires_coresidency:false
+    ~max_ep_per_launch:2 ~num_channels:(2 * blocks)
+    (fun () -> of_ckir (K.ckir_async_alltoall_bytes_labelled w nbytes blocks threads))
 
 let compile_usage_exit () =
   Printf.eprintf "%s" usage_text;
@@ -444,7 +545,42 @@ let compile_dispatch : (string * (string list -> unit)) list =
           (parse_nonneg "W" w_s) (parse_nonneg "N" n_s) (parse_nonneg "root" r_s)
           (parse_nonneg "blocks" b_s) (parse_nonneg "threads" t_s)
           (parse_ckir_dtype dt_s) (parse_ckir_reduce_op op_s) (parse_int "fp16_max_abs" f_s)
-      | _ -> compile_usage_exit () ) ]
+      | _ -> compile_usage_exit () );
+    (* Phase 8 Mode 1 Region-Fused & Mode 2 Non-Cooperative Async subcommands *)
+    ( "fused_region_allgather", fun xs ->
+      match xs with
+      | [ w_s; nb_s; b_s; t_s; dt_s; reg_s ] ->
+        compile_fused_region_allgather
+          (parse_nonneg "W" w_s) (parse_nonneg "nbytes" nb_s)
+          (parse_nonneg "blocks" b_s) (parse_nonneg "threads" t_s)
+          (parse_ckir_dtype dt_s) (parse_ckir_region_op reg_s)
+      | _ -> compile_usage_exit () );
+    ( "fused_region_alltoall", fun xs ->
+      match xs with
+      | [ w_s; nb_s; b_s; t_s; dt_s; reg_s ] ->
+        compile_fused_region_alltoall
+          (parse_nonneg "W" w_s) (parse_nonneg "nbytes" nb_s)
+          (parse_nonneg "blocks" b_s) (parse_nonneg "threads" t_s)
+          (parse_ckir_dtype dt_s) (parse_ckir_region_op reg_s)
+      | _ -> compile_usage_exit () );
+    ( "fused_region_allreduce", fun xs ->
+      match xs with
+      | [ w_s; n_s; b_s; t_s; dt_s; op_s; f_s; pro_s; epi_s ] ->
+        compile_fused_region_allreduce
+          (parse_nonneg "W" w_s) (parse_nonneg "nelems" n_s)
+          (parse_nonneg "blocks" b_s) (parse_nonneg "threads" t_s)
+          (parse_ckir_dtype dt_s) (parse_ckir_reduce_op op_s) (parse_int "fp16_max_abs" f_s)
+          (parse_ckir_region_op pro_s) (parse_ckir_region_op epi_s)
+      | _ -> compile_usage_exit () );
+    ( "async_p2p_exchange_bytes", fun xs ->
+      let w, sz, b, t = parse_4 "W" "max_bytes" "blocks" "threads" xs in
+      compile_async_p2p_exchange_bytes w sz b t );
+    ( "async_allgather_bytes", fun xs ->
+      let w, sz, b, t = parse_4 "W" "nbytes" "blocks" "threads" xs in
+      compile_async_allgather_bytes w sz b t );
+    ( "async_alltoall_bytes", fun xs ->
+      let w, sz, b, t = parse_4 "W" "nbytes" "blocks" "threads" xs in
+      compile_async_alltoall_bytes w sz b t ) ]
 
 let run_compile (args : string list) =
   match args with
@@ -613,7 +749,8 @@ let jarr_def key j = match jget key j with Some (JArr xs) -> xs | _ -> []
 (* compile-ir: dispatches JSON CollectiveKernelIR spec directly to typed compile helpers *)
 let run_compile_ir () =
   let j = parse_json (read_all_stdin ()) in
-  let kind = String.lowercase_ascii (jstr_def "kind" "" j) in
+  let kind_raw = jstr_def "kind" "" j in
+  let kind = String.lowercase_ascii (if kind_raw <> "" then kind_raw else jstr_def "op" "" j) in
   let w = check_nonneg "W" (jint_def "world_size" 2 j) in
   let blocks = check_nonneg "blocks" (jint_def "blocks" 1 j) in
   let threads = check_nonneg "threads" (jint_def "threads" 128 j) in
@@ -622,6 +759,14 @@ let run_compile_ir () =
   let rop = parse_ckir_reduce_op (jstr_def "reduce_op" "sum" j) in
   let fp16_max = jint_def "fp16_max_abs" 32768 j in
   let jnn k = check_nonneg k (jint_def k 0 j) in
+  let rec jnn_any = function
+    | [] -> 0
+    | [ k ] -> jnn k
+    | k :: rest ->
+      (match jget k j with
+       | Some (JInt v) -> check_nonneg k v
+       | _ -> jnn_any rest)
+  in
   match kind with
   | "allgather_bytes" ->
     compile_ckir_4 ~entry_point:"kcert_allgather_bytes" ~argument_abi:abi_p3_i2 ~max_ep:1
@@ -656,6 +801,22 @@ let run_compile_ir () =
     compile_tree_allreduce_f32 w (jnn "N") blocks threads
   | "hopper_tma_twoshot_allreduce_f32" ->
     compile_hopper_tma_twoshot_allreduce_f32 w (jnn "N") blocks threads
+  | "fused_region_allgather" ->
+    let reg = parse_ckir_region_op (jstr_def "region_op" "id" j) in
+    compile_fused_region_allgather w (jnn_any [ "nbytes"; "total_bytes"; "N" ]) blocks threads dt reg
+  | "fused_region_alltoall" ->
+    let reg = parse_ckir_region_op (jstr_def "region_op" "id" j) in
+    compile_fused_region_alltoall w (jnn_any [ "nbytes"; "max_bytes"; "N" ]) blocks threads dt reg
+  | "fused_region_allreduce" ->
+    let pro = parse_ckir_region_op (jstr_def "pro_region_op" "id" j) in
+    let epi = parse_ckir_region_op (jstr_def "epi_region_op" "id" j) in
+    compile_fused_region_allreduce w (jnn_any [ "nelems"; "N" ]) blocks threads dt rop fp16_max pro epi
+  | "async_p2p_exchange_bytes" ->
+    compile_async_p2p_exchange_bytes w (jnn_any [ "max_bytes"; "nbytes" ]) blocks threads
+  | "async_allgather_bytes" ->
+    compile_async_allgather_bytes w (jnn_any [ "nbytes"; "total_bytes" ]) blocks threads
+  | "async_alltoall_bytes" ->
+    compile_async_alltoall_bytes w (jnn_any [ "nbytes"; "max_bytes" ]) blocks threads
   | other ->
     Printf.eprintf "Error: unknown compile-ir kind: %s\n" other;
     exit 2
@@ -1052,20 +1213,1087 @@ let run_compile_pipeline () =
   in
   Printf.printf "%s\n" (render_json resp)
 
-let ckir_dtype_tag_str (dt : K.ckir_dtype) : string =
-  match dt with
-  | K.CkRawBytes -> "bytes"
-  | K.CkF32 -> "f32"
-  | K.CkBF16 -> "bf16"
-  | K.CkF16 -> "f16"
-  | K.CkI32 -> "i32"
-  | K.CkI64 -> "i64"
+(* fuse-generic-ir: runs extracted Rocq GenericTileFusion.fuse_generic_stages &
+   DualStreamOverlap.dual_stream_plan_ok on JSON generic fusion IR *)
+let parse_gf_reduce_op_opt (s : string) : K.gf_reduce_op option =
+  match String.lowercase_ascii (String.trim s) with
+  | "sum" | "add" | "gfsum" -> Some K.GfSum
+  | "max" | "gfmax" -> Some K.GfMax
+  | "min" | "gfmin" -> Some K.GfMin
+  | _ -> None
 
-let ckir_rop_tag_str (rop : K.ckir_reduce_op) : string =
+let gf_reduce_op_str (rop : K.gf_reduce_op) : string =
   match rop with
-  | K.CkSum -> "sum"
-  | K.CkMax -> "max"
-  | K.CkMin -> "min"
+  | K.GfSum -> "sum"
+  | K.GfMax -> "max"
+  | K.GfMin -> "min"
+
+let parse_gf_region_tag_opt (s : string) : K.region_combinator_tag option =
+  match String.lowercase_ascii (String.trim s) with
+  | "id" | "identity" | "rcidentity" -> Some K.RcIdentity
+  | "affine" | "affine_scale_bias" | "rcaffinescalebias" -> Some K.RcAffineScaleBias
+  | "relu" | "square" | "abs"
+  | "rcunaryact" | "rcunaryact(relu)" | "rcunaryact(square)" | "rcunaryact(abs)" ->
+    Some K.RcUnaryAct
+  | "rope" | "rope_pair" | "rcropepair" -> Some K.RcRoPEPair
+  | "fp8_dequant" | "block_fp8_dequant" | "rcblockfp8dequant" -> Some K.RcBlockFp8Dequant
+  | "adam" | "fused_adam" | "fused_adam_step" | "rcfusedadamstep" -> Some K.RcFusedAdamStep
+  | _ -> None
+
+let gf_region_tag_str (tag : K.region_combinator_tag) : string =
+  match tag with
+  | K.RcIdentity -> "RcIdentity"
+  | K.RcAffineScaleBias -> "RcAffineScaleBias"
+  | K.RcUnaryAct -> "RcUnaryAct(ReLU)"
+  | K.RcRoPEPair -> "RcRoPEPair"
+  | K.RcBlockFp8Dequant -> "RcBlockFp8Dequant"
+  | K.RcFusedAdamStep -> "RcFusedAdamStep"
+
+let parse_gf_axis_role_checked (jv : jval) : K.tile_axis_role * string option =
+  match jv with
+  | JStr s ->
+    (match String.lowercase_ascii (String.trim s) with
+     | "axisindependent" | "independent" -> (K.AxisIndependent, None)
+     | "axiscoupled" | "coupled" -> (K.AxisCoupled, None)
+     | "axisonlinemonoid" | "onlinemonoid" ->
+       (* Fail-closed: bare AxisOnlineMonoid defaults to non-commutative (false). *)
+       (K.AxisOnlineMonoid false, None)
+     | "axishomomorphic" | "homomorphic" ->
+       (K.AxisCoupled, Some "Bare 'AxisHomomorphic' axis role missing explicit reduce_op (fail-closed)")
+     | _ ->
+       (K.AxisCoupled, Some (Printf.sprintf "Unrecognized axis role '%s' (fail-closed)" s)))
+  | JObj _ ->
+    (match jget "role" jv with
+     | Some (JStr role_raw) ->
+       let role = String.lowercase_ascii (String.trim role_raw) in
+       (match role with
+        | "axisindependent" | "independent" -> (K.AxisIndependent, None)
+        | "axiscoupled" | "coupled" -> (K.AxisCoupled, None)
+        | "axishomomorphic" | "homomorphic" ->
+          (match jget "reduce_op" jv with
+           | Some (JStr rop_s) ->
+             (match parse_gf_reduce_op_opt rop_s with
+              | Some r -> (K.AxisHomomorphic r, None)
+              | None ->
+                (K.AxisCoupled,
+                 Some (Printf.sprintf "Unknown reduce_op '%s' on AxisHomomorphic (fail-closed)" rop_s)))
+           | None | Some JNull ->
+             (K.AxisCoupled, Some "Missing reduce_op on AxisHomomorphic (fail-closed)")
+           | Some _ ->
+             (K.AxisCoupled, Some "Non-string reduce_op on AxisHomomorphic (fail-closed)"))
+        | "axisonlinemonoid" | "onlinemonoid" ->
+          (match jget "is_commutative" jv with
+           | Some (JBool b) -> (K.AxisOnlineMonoid b, None)
+           | None | Some JNull ->
+             (* Fail-closed: missing is_commutative defaults to non-commutative (false). *)
+             (K.AxisOnlineMonoid false, None)
+           | Some _ ->
+             (K.AxisOnlineMonoid false,
+              Some "Non-boolean is_commutative on AxisOnlineMonoid (defaulted to false, fail-closed)"))
+        | _ ->
+          (K.AxisCoupled, Some (Printf.sprintf "Unrecognized axis role '%s' (fail-closed)" role_raw)))
+     | None ->
+       (K.AxisCoupled, Some "Malformed axis_roles object missing 'role' field (fail-closed)")
+     | Some _ ->
+       (K.AxisCoupled, Some "Malformed axis_roles object with non-string 'role' field (fail-closed)"))
+  | _ ->
+    (K.AxisCoupled, Some "Malformed non-string/non-object entry in axis_roles (fail-closed)")
+
+let gf_mode_str (m : K.fusion_exec_mode) : string =
+  match m with
+  | K.ModeInKernelRegion -> "ModeInKernelRegion"
+  | K.ModeDualStreamChunk -> "ModeDualStreamOverlap"
+
+let gf_coll_dist_pair (ck : K.collective_stage_kind) (ax : int)
+    : K.buffer_distribution * K.buffer_distribution =
+  match ck with
+  | K.CollAllGather | K.CollGather ->
+    (K.DistSharded (ax, z_of_int 1), K.DistReplicated)
+  | K.CollReduceScatter ->
+    (K.DistPartialSum, K.DistSharded (ax, z_of_int 1))
+  | K.CollAllReduce | K.CollReduce ->
+    (K.DistPartialSum, K.DistReplicated)
+  | K.CollAllToAll | K.CollP2PExchange | K.CollRingAttentionKV ->
+    (K.DistSharded (ax, z_of_int 1), K.DistSharded (ax, z_of_int 1))
+  | K.CollScatter ->
+    (K.DistReplicated, K.DistSharded (ax, z_of_int 1))
+  | K.CollBroadcast ->
+    (K.DistReplicated, K.DistReplicated)
+
+let gf_coll_dist_compatible (ck : K.collective_stage_kind) (d_in : K.buffer_distribution) : bool =
+  match ck, d_in with
+  | K.CollAllReduce, K.DistPartialSum -> true
+  | K.CollReduceScatter, K.DistPartialSum -> true
+  | K.CollAllGather, K.DistSharded _ -> true
+  | K.CollAllToAll, K.DistSharded _ -> true
+  | K.CollRingAttentionKV, K.DistSharded _ -> true
+  | K.CollP2PExchange, (K.DistSharded _ | K.DistReplicated) -> true
+  | K.CollBroadcast, (K.DistReplicated | K.DistSharded _ | K.DistPartialSum) -> true
+  | K.CollReduce, (K.DistPartialSum | K.DistReplicated | K.DistSharded _) -> true
+  | K.CollScatter, K.DistReplicated -> true
+  | K.CollGather, K.DistSharded _ -> true
+  | _, _ -> false
+
+let gf_mode1_fused_op (ck : K.collective_stage_kind) (fallback : string) : string =
+  match ck with
+  | K.CollAllGather -> "fused_region_allgather"
+  | K.CollAllToAll -> "fused_region_alltoall"
+  | K.CollAllReduce -> "fused_region_allreduce"
+  | K.CollReduceScatter -> fallback
+  | _ -> fallback
+
+let gf_nth_role (roles : K.tile_axis_role list) (ax : int) : K.tile_axis_role =
+  if ax < 0 || ax >= List.length roles then K.AxisCoupled
+  else List.nth roles ax
+
+let parse_dso_nonneg_field (invalid : bool ref) (reasons : string list ref)
+    (key : string) (def : int) (obj : jval) : int =
+  match jget key obj with
+  | None | Some JNull -> def
+  | Some (JInt v) when v >= 0 -> v
+  | Some (JInt v) ->
+    invalid := true;
+    reasons := Printf.sprintf "negative integer %s=%d in dual_stream_plan" key v :: !reasons;
+    0
+  | Some _ ->
+    invalid := true;
+    reasons := Printf.sprintf "non-integer field '%s' in dual_stream_plan" key :: !reasons;
+    0
+
+let parse_dso_bool_field (invalid : bool ref) (reasons : string list ref)
+    (key : string) (def : bool) (obj : jval) : bool =
+  match jget key obj with
+  | None | Some JNull -> def
+  | Some (JBool b) -> b
+  | Some _ ->
+    invalid := true;
+    reasons := Printf.sprintf "non-boolean field '%s' in dual_stream_plan" key :: !reasons;
+    false
+
+let parse_dso_chunk_j (invalid : bool ref) (reasons : string list ref)
+    (idx : int) (cj : jval) : K.dso_chunk_desc =
+  match cj with
+  | JObj _ ->
+    let f_int = parse_dso_nonneg_field invalid reasons in
+    let f_bool = parse_dso_bool_field invalid reasons in
+    { K.dcd_local_slot = f_int "local_slot" 0 cj;
+      K.dcd_sym_bank = f_int "sym_bank" 0 cj;
+      K.dcd_epoch_base = f_int "epoch_base" 0 cj;
+      K.dcd_num_syncs = f_int "num_syncs" 1 cj;
+      K.dcd_comp_stream = f_int "comp_stream" 0 cj;
+      K.dcd_comm_stream = f_int "comm_stream" 1 cj;
+      K.dcd_covers_all_ranks = f_bool "covers_all_ranks" true cj;
+      K.dcd_has_ready_event = f_bool "has_ready_event" false cj;
+      K.dcd_has_done_event = f_bool "has_done_event" false cj;
+      K.dcd_comp_fifo_from_prev = f_bool "comp_fifo_from_prev" false cj;
+      K.dcd_comm_fifo_from_prev = f_bool "comm_fifo_from_prev" false cj }
+  | _ ->
+    invalid := true;
+    reasons := Printf.sprintf "chunk %d in dual_stream_plan is not a JSON object" idx :: !reasons;
+    { K.dcd_local_slot = 0;
+      K.dcd_sym_bank = 0;
+      K.dcd_epoch_base = 0;
+      K.dcd_num_syncs = 0;
+      K.dcd_comp_stream = 0;
+      K.dcd_comm_stream = 0;
+      K.dcd_covers_all_ranks = false;
+      K.dcd_has_ready_event = false;
+      K.dcd_has_done_event = false;
+      K.dcd_comp_fifo_from_prev = false;
+      K.dcd_comm_fifo_from_prev = false }
+
+let run_fuse_generic_ir () =
+  let t0 = Unix.gettimeofday () in
+  let j = parse_json (read_all_stdin ()) in
+  match j with
+  | JObj _ ->
+  let stage_table : (string, jval) Hashtbl.t = Hashtbl.create 16 in
+  let refusals = ref [] in
+  let out_stages_rev = ref [] in
+  let out_idx = ref 0 in
+  let has_unrecognized = ref false in
+  let all_plans_ok = ref true in
+  let safe_w =
+    match jget "world_size" j with
+    | Some (JInt w) when w >= 1 -> w
+    | Some (JInt w) ->
+      has_unrecognized := true;
+      refusals :=
+        JObj
+          [ ("stage", JStr "<root>");
+            ("reason", JStr (Printf.sprintf "Invalid world_size=%d: must be integer >= 1 (fail-closed)" w)) ]
+        :: !refusals;
+      0
+    | None ->
+      has_unrecognized := true;
+      refusals :=
+        JObj
+          [ ("stage", JStr "<root>");
+            ("reason", JStr "Missing required 'world_size' integer >= 1 (fail-closed)") ]
+        :: !refusals;
+      0
+    | Some _ ->
+      has_unrecognized := true;
+      refusals :=
+        JObj
+          [ ("stage", JStr "<root>");
+            ("reason", JStr "Invalid non-integer 'world_size': must be integer >= 1 (fail-closed)") ]
+        :: !refusals;
+      0
+  in
+  let raw_stages =
+    match jget "stages" j with
+    | Some (JArr xs) -> xs
+    | None ->
+      has_unrecognized := true;
+      refusals :=
+        JObj
+          [ ("stage", JStr "<root>");
+            ("reason", JStr "Missing required 'stages' array (fail-closed)") ]
+        :: !refusals;
+      []
+    | Some _ ->
+      has_unrecognized := true;
+      refusals :=
+        JObj
+          [ ("stage", JStr "<root>");
+            ("reason", JStr "Invalid non-array 'stages' field (fail-closed)") ]
+        :: !refusals;
+      []
+  in
+  (* Optional DualStreamOverlap plan verification (strict fail-closed) *)
+  (match jget "dual_stream_plan" j with
+   | None | Some JNull -> ()
+   | Some (JArr chunks) ->
+     let dso_invalid = ref false in
+     let dso_reasons = ref [] in
+     let num_slots = parse_dso_nonneg_field dso_invalid dso_reasons "num_slots" 2 j in
+     let num_banks = parse_dso_nonneg_field dso_invalid dso_reasons "num_banks" 2 j in
+     if chunks = [] then begin
+       dso_invalid := true;
+       dso_reasons := "dual_stream_plan chunks array must be non-empty (1 <= length chunks)" :: !dso_reasons
+     end;
+     let dso_chunks = List.mapi (parse_dso_chunk_j dso_invalid dso_reasons) chunks in
+     if !dso_invalid then begin
+       all_plans_ok := false;
+       has_unrecognized := true;
+       refusals :=
+         JObj
+           [ ("stage", JStr "dual_stream_plan");
+             ("reason", JStr (String.concat "; " (List.rev !dso_reasons))) ]
+         :: !refusals
+     end else if not (K.dual_stream_plan_ok num_slots num_banks dso_chunks) then begin
+       all_plans_ok := false;
+       refusals :=
+         JObj
+           [ ("stage", JStr "dual_stream_plan");
+             ("reason", JStr "dual_stream_plan failed DualStreamOverlap.dual_stream_plan_ok") ]
+         :: !refusals
+     end
+   | Some (JObj _ as dso_obj) ->
+     let dso_invalid = ref false in
+     let dso_reasons = ref [] in
+     let num_slots = parse_dso_nonneg_field dso_invalid dso_reasons "num_slots" 2 dso_obj in
+     let num_banks = parse_dso_nonneg_field dso_invalid dso_reasons "num_banks" 2 dso_obj in
+     let chunks =
+       match jget "chunks" dso_obj with
+       | Some (JArr xs) -> xs
+       | Some _ ->
+         dso_invalid := true;
+         dso_reasons := "dual_stream_plan 'chunks' field must be an array" :: !dso_reasons;
+         []
+       | None ->
+         (match jget "plan" dso_obj with
+          | Some (JArr xs) -> xs
+          | Some _ ->
+            dso_invalid := true;
+            dso_reasons := "dual_stream_plan 'plan' field must be an array" :: !dso_reasons;
+            []
+          | None ->
+            dso_invalid := true;
+            dso_reasons := "dual_stream_plan object missing 'chunks' array" :: !dso_reasons;
+            [])
+     in
+     if (not !dso_invalid) && chunks = [] then begin
+       dso_invalid := true;
+       dso_reasons := "dual_stream_plan chunks array must be non-empty (1 <= length chunks)" :: !dso_reasons
+     end;
+     let dso_chunks = List.mapi (parse_dso_chunk_j dso_invalid dso_reasons) chunks in
+     if !dso_invalid then begin
+       all_plans_ok := false;
+       has_unrecognized := true;
+       refusals :=
+         JObj
+           [ ("stage", JStr "dual_stream_plan");
+             ("reason", JStr (String.concat "; " (List.rev !dso_reasons))) ]
+         :: !refusals
+     end else if not (K.dual_stream_plan_ok num_slots num_banks dso_chunks) then begin
+       all_plans_ok := false;
+       refusals :=
+         JObj
+           [ ("stage", JStr "dual_stream_plan");
+             ("reason", JStr "dual_stream_plan failed DualStreamOverlap.dual_stream_plan_ok") ]
+         :: !refusals
+     end
+   | Some _ ->
+     all_plans_ok := false;
+     has_unrecognized := true;
+     refusals :=
+       JObj
+         [ ("stage", JStr "dual_stream_plan");
+           ("reason", JStr "Malformed 'dual_stream_plan': expected array or object with 'chunks' array (fail-closed)") ]
+       :: !refusals);
+  let dists = ref [ K.DistReplicated ] in
+  let coq_stages = ref [] in
+  let cur_buf = ref 0 in
+  let prev_was_collective = ref false in
+  let alloc_buf (d : K.buffer_distribution) : int =
+    let id = List.length !dists in
+    dists := !dists @ [ d ];
+    id
+  in
+  let set_buf_dist idx d =
+    dists := List.mapi (fun i x -> if i = idx then d else x) !dists
+  in
+  let get_buf_dist idx =
+    if idx >= 0 && idx < List.length !dists then List.nth !dists idx else K.DistReplicated
+  in
+  let merged_params ids =
+    let kvs = ref [] in
+    List.iter
+      (fun id ->
+         match Hashtbl.find_opt stage_table id with
+         | Some sj ->
+           (match jget "params" sj with
+            | Some (JObj ps) ->
+              List.iter (fun (k, v) -> kvs := (k, v) :: List.remove_assoc k !kvs) ps
+            | _ -> ())
+         | None -> ())
+      ids;
+    JObj (List.rev !kvs)
+  in
+  let parse_compute_attrs (sid : string) (sj : jval) (params : jval) =
+    let raw_roles =
+      match jget "axis_roles" sj with
+      | None | Some JNull -> []
+      | Some (JArr xs) -> xs
+      | Some _ ->
+        has_unrecognized := true;
+        refusals :=
+          JObj
+            [ ("stage", JStr sid);
+              ("reason", JStr (Printf.sprintf "Non-array 'axis_roles' on stage '%s' (fail-closed)" sid)) ]
+          :: !refusals;
+        []
+    in
+    let roles =
+      List.mapi
+        (fun ax_idx rv ->
+           let r, err_opt = parse_gf_axis_role_checked rv in
+           (match err_opt with
+            | Some msg ->
+              has_unrecognized := true;
+              refusals :=
+                JObj
+                  [ ("stage", JStr sid);
+                    ("axis", JInt ax_idx);
+                    ("reason", JStr msg) ]
+                :: !refusals
+            | None -> ());
+           r)
+        raw_roles
+    in
+    let rk_opt =
+      match jstr_opt "region_kind" sj with
+      | Some s -> Some s
+      | None ->
+        (match jstr_opt "region_kind" params with
+         | Some s -> Some s
+         | None ->
+           (match jstr_opt "region_tag" params with
+            | Some s -> Some s
+            | None -> jstr_opt "region" params))
+    in
+    let parsed_tag_opt =
+      match rk_opt with
+      | Some s -> parse_gf_region_tag_opt s
+      | None -> None
+    in
+    let mode_is_m1 =
+      String.lowercase_ascii (String.trim (jstr_def "mode" "" sj)) = "modeinkernelregion"
+    in
+    let supports_in_kernel =
+      match jget "supports_in_kernel" params with
+      | Some (JBool b) -> b
+      | _ -> mode_is_m1 || parsed_tag_opt <> None
+    in
+    let region_tag =
+      match parsed_tag_opt with
+      | Some t -> t
+      | None -> K.RcIdentity
+    in
+    (roles, supports_in_kernel, region_tag)
+  in
+  let parse_fusion_dim (sid : string) (sj : jval) (params : jval) (fallback_keys : string list) : int =
+    match jget "fusion_dim" sj with
+    | Some (JInt d) -> if d < 0 then 999999 else d
+    | Some JNull | None ->
+      let rec find_param = function
+        | [] -> 0
+        | k :: ks ->
+          (match jget k params with
+           | Some (JInt d) -> if d < 0 then 999999 else d
+           | Some JNull | None -> find_param ks
+           | Some _ ->
+             has_unrecognized := true;
+             refusals :=
+               JObj
+                 [ ("stage", JStr sid);
+                   ("reason", JStr (Printf.sprintf "Non-integer param '%s' on stage '%s' (fail-closed)" k sid)) ]
+               :: !refusals;
+             999999)
+      in
+      find_param fallback_keys
+    | Some _ ->
+      has_unrecognized := true;
+      refusals :=
+        JObj
+          [ ("stage", JStr sid);
+            ("reason", JStr (Printf.sprintf "Non-integer 'fusion_dim' on stage '%s' (fail-closed)" sid)) ]
+        :: !refusals;
+      999999
+  in
+  let parse_num_chunks (sid : string) (sj : jval) (params : jval) : int =
+    match jget "num_chunks" sj with
+    | Some (JInt c) when c >= 0 -> c
+    | Some (JInt c) ->
+      has_unrecognized := true;
+      refusals :=
+        JObj
+          [ ("stage", JStr sid);
+            ("reason", JStr (Printf.sprintf "Negative 'num_chunks'=%d on stage '%s' (fail-closed)" c sid)) ]
+        :: !refusals;
+      0
+    | Some JNull | None ->
+      (match jget "num_chunks" params with
+       | Some (JInt c) when c >= 0 -> c
+       | Some (JInt c) ->
+         has_unrecognized := true;
+         refusals :=
+           JObj
+             [ ("stage", JStr sid);
+               ("reason", JStr (Printf.sprintf "Negative params.num_chunks=%d on stage '%s' (fail-closed)" c sid)) ]
+           :: !refusals;
+         0
+       | Some JNull | None -> max 1 safe_w
+       | Some _ ->
+         has_unrecognized := true;
+         refusals :=
+           JObj
+             [ ("stage", JStr sid);
+               ("reason", JStr (Printf.sprintf "Non-integer params.num_chunks on stage '%s' (fail-closed)" sid)) ]
+           :: !refusals;
+         0)
+    | Some _ ->
+      has_unrecognized := true;
+      refusals :=
+        JObj
+          [ ("stage", JStr sid);
+            ("reason", JStr (Printf.sprintf "Non-integer 'num_chunks' on stage '%s' (fail-closed)" sid)) ]
+        :: !refusals;
+      0
+  in
+  let parse_stage_rop_raw (sid : string) (sj : jval) (params : jval) : string option =
+    match jget "reduce_op" sj with
+    | Some (JStr s) -> Some s
+    | Some JNull | None ->
+      (match jget "reduce_op" params with
+       | Some (JStr s) -> Some s
+       | Some JNull | None -> Some "sum"
+       | Some _ ->
+         has_unrecognized := true;
+         refusals :=
+           JObj
+             [ ("stage", JStr sid);
+               ("reason", JStr (Printf.sprintf "Non-string params.reduce_op on stage '%s' (fail-closed)" sid)) ]
+           :: !refusals;
+         None)
+    | Some _ ->
+      has_unrecognized := true;
+      refusals :=
+        JObj
+          [ ("stage", JStr sid);
+            ("reason", JStr (Printf.sprintf "Non-string 'reduce_op' on stage '%s' (fail-closed)" sid)) ]
+        :: !refusals;
+      None
+  in
+  let orig_region_kind_json (id : string) (tag : K.region_combinator_tag) (m : K.fusion_exec_mode) : jval =
+    match Hashtbl.find_opt stage_table id with
+    | Some sj ->
+      (match jstr_opt "region_kind" sj with
+       | Some rk -> JStr rk
+       | None ->
+         (match m with
+          | K.ModeInKernelRegion -> JStr (gf_region_tag_str tag)
+          | K.ModeDualStreamChunk -> JNull))
+    | None ->
+      (match m with
+       | K.ModeInKernelRegion -> JStr (gf_region_tag_str tag)
+       | K.ModeDualStreamChunk -> JNull)
+  in
+  let orig_op (id : string) (def : string) : string =
+    match Hashtbl.find_opt stage_table id with
+    | Some sj -> jstr_def "op" def sj
+    | None -> def
+  in
+  let serialize_fused_stage (fs : K.fused_generic_stage) : jval =
+    let idx = !out_idx in
+    incr out_idx;
+    match fs with
+    | K.FgsUnfused (K.GsCompute c) ->
+      let id = native_string c.K.cts_stage_id in
+      let op = orig_op id "compute" in
+      let rk =
+        match Hashtbl.find_opt stage_table id with
+        | Some sj -> (match jget "region_kind" sj with Some v -> v | None -> JNull)
+        | None -> JNull
+      in
+      let fdim =
+        match Hashtbl.find_opt stage_table id with
+        | Some sj -> (match jget "fusion_dim" sj with Some v -> v | None -> JNull)
+        | None -> JNull
+      in
+      let rop =
+        match Hashtbl.find_opt stage_table id with
+        | Some sj -> (match jget "reduce_op" sj with Some v -> v | None -> JNull)
+        | None -> JNull
+      in
+      JObj
+        [ ("id", JStr id);
+          ("kind", JStr "GsCompute");
+          ("op", JStr op);
+          ("fusion_dim", fdim);
+          ("reduce_op", rop);
+          ("region_kind", rk);
+          ("mode", JStr "ModeUnfused");
+          ("params", merged_params [ id ]);
+          ("source_stages", JArr [ JStr id ]) ]
+    | K.FgsUnfused (K.GsCollective coll) ->
+      let id = native_string coll.K.gcd_id in
+      let op = orig_op id "collective" in
+      let fdim =
+        match Hashtbl.find_opt stage_table id with
+        | Some sj -> (match jget "fusion_dim" sj with Some v -> v | None -> JInt coll.K.gcd_axis)
+        | None -> JInt coll.K.gcd_axis
+      in
+      JObj
+        [ ("id", JStr id);
+          ("kind", JStr "GsCollective");
+          ("op", JStr op);
+          ("fusion_dim", fdim);
+          ("reduce_op", JStr (gf_reduce_op_str coll.K.gcd_rop));
+          ("region_kind", JNull);
+          ("mode", JStr "ModeUnfused");
+          ("params", merged_params [ id ]);
+          ("source_stages", JArr [ JStr id ]) ]
+    | K.FgsProducerPipe (prod, coll, axis, num_chunks, mode) ->
+      let pid = native_string prod.K.cts_stage_id in
+      let cid = native_string coll.K.gcd_id in
+      let pop = orig_op pid "compute" in
+      let cop = orig_op cid "collective" in
+      let fused_op =
+        match mode with
+        | K.ModeInKernelRegion -> gf_mode1_fused_op coll.K.gcd_kind (pop ^ "+" ^ cop)
+        | K.ModeDualStreamChunk -> pop ^ "+" ^ cop
+      in
+      let base_p = merged_params [ pid; cid ] in
+      let params =
+        match base_p with
+        | JObj kvs ->
+          let kvs = ("collective", JStr cop) :: List.remove_assoc "collective" kvs in
+          let kvs = ("num_chunks", JInt num_chunks) :: List.remove_assoc "num_chunks" kvs in
+          JObj kvs
+        | other -> other
+      in
+      JObj
+        [ ("id", JStr (Printf.sprintf "fg_%d_producer_pipe" idx));
+          ("kind", JStr "FgsProducerPipe");
+          ("op", JStr fused_op);
+          ("fusion_dim", JInt axis);
+          ("reduce_op", JStr (gf_reduce_op_str coll.K.gcd_rop));
+          ("region_kind", orig_region_kind_json pid prod.K.cts_region_tag mode);
+          ("mode", JStr (gf_mode_str mode));
+          ("params", params);
+          ("source_stages", JArr [ JStr pid; JStr cid ]) ]
+    | K.FgsConsumerPipe (coll, cons, axis, num_chunks, mode) ->
+      let cid = native_string coll.K.gcd_id in
+      let nid = native_string cons.K.cts_stage_id in
+      let cop = orig_op cid "collective" in
+      let nop = orig_op nid "compute" in
+      let fused_op =
+        match mode with
+        | K.ModeInKernelRegion -> gf_mode1_fused_op coll.K.gcd_kind (cop ^ "+" ^ nop)
+        | K.ModeDualStreamChunk -> cop ^ "+" ^ nop
+      in
+      let base_p = merged_params [ cid; nid ] in
+      let params =
+        match base_p with
+        | JObj kvs ->
+          let kvs = ("collective", JStr cop) :: List.remove_assoc "collective" kvs in
+          let kvs = ("num_chunks", JInt num_chunks) :: List.remove_assoc "num_chunks" kvs in
+          JObj kvs
+        | other -> other
+      in
+      JObj
+        [ ("id", JStr (Printf.sprintf "fg_%d_consumer_pipe" idx));
+          ("kind", JStr "FgsConsumerPipe");
+          ("op", JStr fused_op);
+          ("fusion_dim", JInt axis);
+          ("reduce_op", JStr (gf_reduce_op_str coll.K.gcd_rop));
+          ("region_kind", orig_region_kind_json nid cons.K.cts_region_tag mode);
+          ("mode", JStr (gf_mode_str mode));
+          ("params", params);
+          ("source_stages", JArr [ JStr cid; JStr nid ]) ]
+    | K.FgsMonoidRing (p2p, step, axis, _w) ->
+      let cid = native_string p2p.K.gcd_id in
+      let sid = native_string step.K.cts_stage_id in
+      let cop = orig_op cid "p2p_exchange" in
+      let sop = orig_op sid "compute" in
+      let base_p = merged_params [ cid; sid ] in
+      let params =
+        match base_p with
+        | JObj kvs ->
+          let kvs = ("collective", JStr cop) :: List.remove_assoc "collective" kvs in
+          JObj kvs
+        | other -> other
+      in
+      JObj
+        [ ("id", JStr (Printf.sprintf "fg_%d_ring_online" idx));
+          ("kind", JStr "FgsRingOnline");
+          ("op", JStr (cop ^ "+" ^ sop));
+          ("fusion_dim", JInt axis);
+          ("reduce_op", JStr (gf_reduce_op_str p2p.K.gcd_rop));
+          ("region_kind", JNull);
+          ("mode", JStr "ModeDualStreamOverlap");
+          ("params", params);
+          ("source_stages", JArr [ JStr cid; JStr sid ]) ]
+  in
+  let record_unfused_pair_refusals (fused : K.fused_generic_stage list) =
+    let rec scan = function
+      | K.FgsUnfused (K.GsCompute prod) :: (K.FgsUnfused (K.GsCollective coll) :: _ as rest) ->
+        let pid = native_string prod.K.cts_stage_id in
+        let cid = native_string coll.K.gcd_id in
+        let reason =
+          if safe_w < 2 then
+            Printf.sprintf "world_size=%d < 2 refused by GenericTileFusion.can_fuse_producer_pipe" safe_w
+          else if coll.K.gcd_num_chunks < 1 then
+            "num_chunks < 1 refused by GenericTileFusion.can_fuse_producer_pipe"
+          else if coll.K.gcd_axis >= List.length prod.K.cts_axis_roles then
+            Printf.sprintf "fusion_dim=%d out of range for %s axis_roles (rank=%d)"
+              coll.K.gcd_axis pid (List.length prod.K.cts_axis_roles)
+          else
+            match gf_nth_role prod.K.cts_axis_roles coll.K.gcd_axis with
+            | K.AxisCoupled ->
+              Printf.sprintf "AxisCoupled on dim=%d refused by GenericTileFusion.can_fuse_producer_pipe"
+                coll.K.gcd_axis
+            | K.AxisHomomorphic r when r <> coll.K.gcd_rop ->
+              Printf.sprintf "mismatched AxisHomomorphic(%s) vs collective reduce_op=%s refused"
+                (gf_reduce_op_str r) (gf_reduce_op_str coll.K.gcd_rop)
+            | K.AxisHomomorphic _ ->
+              "AxisHomomorphic incompatible with non-reduction collective in producer_pipe"
+            | K.AxisOnlineMonoid _ ->
+              "AxisOnlineMonoid incompatible with producer_pipe"
+            | K.AxisIndependent ->
+              "collective kind or buffer distribution incompatible with producer_pipe"
+        in
+        refusals :=
+          JObj
+            [ ("stages", JArr [ JStr pid; JStr cid ]);
+              ("direction", JStr "producer_pipe");
+              ("reason", JStr reason) ]
+          :: !refusals;
+        scan rest
+      | K.FgsUnfused (K.GsCollective coll) :: (K.FgsUnfused (K.GsCompute cons) :: _ as rest) ->
+        let cid = native_string coll.K.gcd_id in
+        let nid = native_string cons.K.cts_stage_id in
+        let is_ring_coll =
+          match coll.K.gcd_kind with
+          | K.CollP2PExchange | K.CollRingAttentionKV -> true
+          | _ -> false
+        in
+        let dir = if is_ring_coll then "monoid_ring" else "consumer_pipe" in
+        let reason =
+          if safe_w < 2 then
+            Printf.sprintf "world_size=%d < 2 refused by GenericTileFusion" safe_w
+          else if coll.K.gcd_num_chunks < 1 then
+            "num_chunks < 1 refused by GenericTileFusion"
+          else if coll.K.gcd_axis >= List.length cons.K.cts_axis_roles then
+            Printf.sprintf "fusion_dim=%d out of range for %s axis_roles (rank=%d)"
+              coll.K.gcd_axis nid (List.length cons.K.cts_axis_roles)
+          else
+            match gf_nth_role cons.K.cts_axis_roles coll.K.gcd_axis with
+            | K.AxisOnlineMonoid false ->
+              Printf.sprintf "non-commutative AxisOnlineMonoid(false) on dim=%d refused by GenericTileFusion.can_fuse_monoid_ring"
+                coll.K.gcd_axis
+            | K.AxisOnlineMonoid true when not is_ring_coll ->
+              "AxisOnlineMonoid requires P2PExchange or RingAttentionKV collective"
+            | K.AxisCoupled ->
+              Printf.sprintf "AxisCoupled on dim=%d refused by GenericTileFusion.can_fuse_consumer_pipe"
+                coll.K.gcd_axis
+            | K.AxisHomomorphic _ ->
+              Printf.sprintf "AxisHomomorphic on dim=%d refused by GenericTileFusion.can_fuse_consumer_pipe (requires AxisIndependent)"
+                coll.K.gcd_axis
+            | _ ->
+              Printf.sprintf "collective kind or axis role incompatible with %s" dir
+        in
+        refusals :=
+          JObj
+            [ ("stages", JArr [ JStr cid; JStr nid ]);
+              ("direction", JStr dir);
+              ("reason", JStr reason) ]
+          :: !refusals;
+        scan rest
+      | _ :: rest -> scan rest
+      | [] -> ()
+    in
+    scan fused
+  in
+  let flush_segment () =
+    if !coq_stages <> [] then begin
+      let seg_dists = !dists in
+      let fused = K.fuse_generic_stages safe_w seg_dists !coq_stages in
+      if not (K.generic_fusion_plan_ok safe_w seg_dists fused) then all_plans_ok := false;
+      record_unfused_pair_refusals fused;
+      List.iter (fun fs -> out_stages_rev := serialize_fused_stage fs :: !out_stages_rev) fused;
+      dists := [ K.DistReplicated ];
+      coq_stages := [];
+      cur_buf := 0;
+      prev_was_collective := false
+    end
+  in
+  List.iteri
+    (fun idx sj ->
+       match sj with
+       | JObj _ ->
+       let sid = jstr_def "id" (Printf.sprintf "g_%d" idx) sj in
+       let raw_kind_opt =
+         match jget "kind" sj with
+         | Some (JStr s) -> Some s
+         | _ -> None
+       in
+       let raw_op = jstr_def "op" "" sj in
+       let params = match jget "params" sj with Some p -> p | None -> JObj [] in
+       Hashtbl.replace stage_table sid sj;
+       (match raw_kind_opt with
+        | None ->
+          flush_segment ();
+          has_unrecognized := true;
+          refusals :=
+            JObj
+              [ ("stage", JStr sid);
+                ("reason", JStr (Printf.sprintf "Missing or non-string stage 'kind' on stage '%s' (fail-closed)" sid)) ]
+            :: !refusals;
+          incr out_idx;
+          out_stages_rev := sj :: !out_stages_rev
+        | Some raw_kind ->
+       let skind = String.lowercase_ascii (String.trim raw_kind) in
+       match skind with
+       | "fgsproducerpipe" | "fgsconsumerpipe" | "fgsmonoidring" | "fgsringonline" ->
+         flush_segment ();
+         let coll_op = jstr_def "collective" raw_op params in
+         let rop_raw_opt = parse_stage_rop_raw sid sj params in
+         let safe_ax = parse_fusion_dim sid sj params [ "dim"; "cat_dim" ] in
+         let num_chunks = parse_num_chunks sid sj params in
+         let roles, supports_in_kernel, region_tag = parse_compute_attrs sid sj params in
+         let mode =
+           if String.lowercase_ascii (String.trim (jstr_def "mode" "" sj)) = "modeinkernelregion"
+           then K.ModeInKernelRegion
+           else K.ModeDualStreamChunk
+         in
+         let rop_parsed =
+           match rop_raw_opt with
+           | Some s -> parse_gf_reduce_op_opt s
+           | None -> None
+         in
+         (match parse_coll_kind coll_op, rop_parsed with
+          | Some ck, Some rop ->
+            let in_d, out_d = gf_coll_dist_pair ck safe_ax in
+            let seg_dists, fgs =
+              match skind with
+              | "fgsproducerpipe" ->
+                let seg_dists = [ K.DistReplicated; in_d; out_d ] in
+                let prod =
+                  { K.cts_stage_id = coq_string sid;
+                    K.cts_rank = List.length roles;
+                    K.cts_axis_roles = roles;
+                    K.cts_supports_in_kernel = supports_in_kernel;
+                    K.cts_region_tag = region_tag;
+                    K.cts_in_buf = 0;
+                    K.cts_out_buf = 1 }
+                in
+                let coll =
+                  { K.gcd_id = coq_string (sid ^ "_coll");
+                    K.gcd_kind = ck;
+                    K.gcd_axis = safe_ax;
+                    K.gcd_rop = rop;
+                    K.gcd_num_chunks = num_chunks;
+                    K.gcd_in_buf = 1;
+                    K.gcd_out_buf = 2 }
+                in
+                (seg_dists, K.FgsProducerPipe (prod, coll, safe_ax, num_chunks, mode))
+              | "fgsconsumerpipe" ->
+                let seg_dists = [ in_d; out_d; K.DistReplicated ] in
+                let coll =
+                  { K.gcd_id = coq_string (sid ^ "_coll");
+                    K.gcd_kind = ck;
+                    K.gcd_axis = safe_ax;
+                    K.gcd_rop = rop;
+                    K.gcd_num_chunks = num_chunks;
+                    K.gcd_in_buf = 0;
+                    K.gcd_out_buf = 1 }
+                in
+                let cons =
+                  { K.cts_stage_id = coq_string sid;
+                    K.cts_rank = List.length roles;
+                    K.cts_axis_roles = roles;
+                    K.cts_supports_in_kernel = supports_in_kernel;
+                    K.cts_region_tag = region_tag;
+                    K.cts_in_buf = 1;
+                    K.cts_out_buf = 2 }
+                in
+                (seg_dists, K.FgsConsumerPipe (coll, cons, safe_ax, num_chunks, mode))
+              | _ ->
+                let seg_dists = [ in_d; out_d; K.DistReplicated ] in
+                let coll =
+                  { K.gcd_id = coq_string (sid ^ "_coll");
+                    K.gcd_kind = ck;
+                    K.gcd_axis = safe_ax;
+                    K.gcd_rop = rop;
+                    K.gcd_num_chunks = num_chunks;
+                    K.gcd_in_buf = 0;
+                    K.gcd_out_buf = 1 }
+                in
+                let step =
+                  { K.cts_stage_id = coq_string sid;
+                    K.cts_rank = List.length roles;
+                    K.cts_axis_roles = roles;
+                    K.cts_supports_in_kernel = supports_in_kernel;
+                    K.cts_region_tag = region_tag;
+                    K.cts_in_buf = 1;
+                    K.cts_out_buf = 2 }
+                in
+                (seg_dists, K.FgsMonoidRing (coll, step, safe_ax, safe_w))
+            in
+            let ok = K.generic_fusion_plan_ok safe_w seg_dists [ fgs ] in
+            if not ok then begin
+              all_plans_ok := false;
+              refusals :=
+                JObj
+                  [ ("stage", JStr sid);
+                    ("reason", JStr (Printf.sprintf "pre-fused stage '%s' (%s) rejected by GenericTileFusion.generic_fusion_plan_ok" sid raw_kind)) ]
+                :: !refusals
+            end;
+            let src_stages =
+              match jget "source_stages" sj with
+              | Some (JArr _ as arr) -> arr
+              | _ -> JArr [ JStr sid ]
+            in
+            incr out_idx;
+            out_stages_rev :=
+              JObj
+                [ ("id", JStr sid);
+                  ("kind", JStr (if skind = "fgsmonoidring" then "FgsRingOnline" else raw_kind));
+                  ("op", JStr raw_op);
+                  ("fusion_dim", JInt safe_ax);
+                  ("reduce_op", JStr (gf_reduce_op_str rop));
+                  ("region_kind", (match jget "region_kind" sj with Some v -> v | None -> JNull));
+                  ("mode", JStr (gf_mode_str mode));
+                  ("params", params);
+                  ("source_stages", src_stages) ]
+              :: !out_stages_rev
+          | None, _ ->
+            has_unrecognized := true;
+            all_plans_ok := false;
+            refusals :=
+              JObj
+                [ ("stage", JStr sid);
+                  ("reason", JStr (Printf.sprintf "Unknown collective op '%s' in pre-fused stage '%s'" coll_op sid)) ]
+              :: !refusals;
+            incr out_idx;
+            out_stages_rev := sj :: !out_stages_rev
+          | _, None ->
+            has_unrecognized := true;
+            all_plans_ok := false;
+            (match rop_raw_opt with
+             | Some rop_raw ->
+               refusals :=
+                 JObj
+                   [ ("stage", JStr sid);
+                     ("reason", JStr (Printf.sprintf "Unknown reduce_op '%s' in pre-fused stage '%s'" rop_raw sid)) ]
+                 :: !refusals
+             | None -> ());
+            incr out_idx;
+            out_stages_rev := sj :: !out_stages_rev)
+       | "gscollective" | "collective" ->
+         let rop_raw_opt = parse_stage_rop_raw sid sj params in
+         let rop_parsed =
+           match rop_raw_opt with
+           | Some s -> parse_gf_reduce_op_opt s
+           | None -> None
+         in
+         (match parse_coll_kind raw_op, rop_parsed with
+          | None, _ ->
+            flush_segment ();
+            has_unrecognized := true;
+            refusals :=
+              JObj
+                [ ("stage", JStr sid);
+                  ("reason", JStr (Printf.sprintf "Unknown collective op '%s' kept unfused (fail-closed)" raw_op)) ]
+              :: !refusals;
+            incr out_idx;
+            out_stages_rev :=
+              JObj
+                [ ("id", JStr sid);
+                  ("kind", JStr "GsCollective");
+                  ("op", JStr raw_op);
+                  ("fusion_dim", (match jget "fusion_dim" sj with Some v -> v | None -> JNull));
+                  ("reduce_op", (match jget "reduce_op" sj with Some v -> v | None -> JNull));
+                  ("region_kind", JNull);
+                  ("mode", JStr "ModeUnfused");
+                  ("params", params);
+                  ("source_stages", JArr [ JStr sid ]) ]
+              :: !out_stages_rev
+          | _, None ->
+            flush_segment ();
+            has_unrecognized := true;
+            let rop_label =
+              match rop_raw_opt with
+              | Some rop_raw ->
+                refusals :=
+                  JObj
+                    [ ("stage", JStr sid);
+                      ("reason", JStr (Printf.sprintf "Unknown reduce_op '%s' on collective '%s' (fail-closed)" rop_raw raw_op)) ]
+                  :: !refusals;
+                JStr rop_raw
+              | None -> JNull
+            in
+            incr out_idx;
+            out_stages_rev :=
+              JObj
+                [ ("id", JStr sid);
+                  ("kind", JStr "GsCollective");
+                  ("op", JStr raw_op);
+                  ("fusion_dim", (match jget "fusion_dim" sj with Some v -> v | None -> JNull));
+                  ("reduce_op", rop_label);
+                  ("region_kind", JNull);
+                  ("mode", JStr "ModeUnfused");
+                  ("params", params);
+                  ("source_stages", JArr [ JStr sid ]) ]
+              :: !out_stages_rev
+          | Some ck, Some rop ->
+            let safe_ax = parse_fusion_dim sid sj params [ "cat_dim"; "gather_axis"; "dim" ] in
+            let num_chunks = parse_num_chunks sid sj params in
+            let in_d, out_d = gf_coll_dist_pair ck safe_ax in
+            let in_b =
+              if not !prev_was_collective then begin
+                set_buf_dist !cur_buf in_d;
+                !cur_buf
+              end else if gf_coll_dist_compatible ck (get_buf_dist !cur_buf) then
+                !cur_buf
+              else
+                alloc_buf in_d
+            in
+            let out_b = alloc_buf out_d in
+            let coll =
+              { K.gcd_id = coq_string sid;
+                K.gcd_kind = ck;
+                K.gcd_axis = safe_ax;
+                K.gcd_rop = rop;
+                K.gcd_num_chunks = num_chunks;
+                K.gcd_in_buf = in_b;
+                K.gcd_out_buf = out_b }
+            in
+            coq_stages := !coq_stages @ [ K.GsCollective coll ];
+            cur_buf := out_b;
+            prev_was_collective := true)
+       | "gscompute" | "compute" ->
+         (match jget "fusion_dim" sj with
+          | None | Some JNull | Some (JInt _) -> ()
+          | Some _ ->
+            has_unrecognized := true;
+            refusals :=
+              JObj
+                [ ("stage", JStr sid);
+                  ("reason", JStr (Printf.sprintf "Non-integer 'fusion_dim' on compute stage '%s' (fail-closed)" sid)) ]
+              :: !refusals);
+         let roles, supports_in_kernel, region_tag = parse_compute_attrs sid sj params in
+         let in_b = !cur_buf in
+         let out_b = alloc_buf K.DistReplicated in
+         let comp =
+           { K.cts_stage_id = coq_string sid;
+             K.cts_rank = List.length roles;
+             K.cts_axis_roles = roles;
+             K.cts_supports_in_kernel = supports_in_kernel;
+             K.cts_region_tag = region_tag;
+             K.cts_in_buf = in_b;
+             K.cts_out_buf = out_b }
+         in
+         coq_stages := !coq_stages @ [ K.GsCompute comp ];
+         cur_buf := out_b;
+         prev_was_collective := false
+       | "fgsunfused" ->
+         flush_segment ();
+         incr out_idx;
+         out_stages_rev := sj :: !out_stages_rev
+       | _ ->
+         flush_segment ();
+         has_unrecognized := true;
+         refusals :=
+           JObj
+             [ ("stage", JStr sid);
+               ("reason", JStr (Printf.sprintf "Unknown stage kind '%s' on stage '%s' (fail-closed)" raw_kind sid)) ]
+           :: !refusals;
+         incr out_idx;
+         out_stages_rev := sj :: !out_stages_rev)
+       | _ ->
+         flush_segment ();
+         has_unrecognized := true;
+         refusals :=
+           JObj
+             [ ("stage", JStr (Printf.sprintf "stage_%d" idx));
+               ("reason", JStr (Printf.sprintf "Stage entry at index %d is not a JSON object (fail-closed)" idx)) ]
+           :: !refusals)
+    raw_stages;
+  flush_segment ();
+  let plan_ok = (not !has_unrecognized) && !all_plans_ok in
+  let out_stages = List.rev !out_stages_rev in
+  let t1 = Unix.gettimeofday () in
+  let resp =
+    JObj
+      [ ("status", JStr (if plan_ok then "verified" else "unverified"));
+        ("pipeline_ok", JBool plan_ok);
+        ("verified_by", JStr "Kcert.Analyses.collective.GenericTileFusion.fuse_generic_stages");
+        ("elapsed_ms", JFloat ((t1 -. t0) *. 1000.0));
+        ("stages", JArr out_stages);
+        ("fusion_refusals", JArr (List.rev !refusals)) ]
+  in
+  Printf.printf "%s\n" (render_json resp)
+  | _ ->
+    let t1 = Unix.gettimeofday () in
+    let resp =
+      JObj
+        [ ("status", JStr "unverified");
+          ("pipeline_ok", JBool false);
+          ("verified_by", JStr "Kcert.Analyses.collective.GenericTileFusion.fuse_generic_stages");
+          ("elapsed_ms", JFloat ((t1 -. t0) *. 1000.0));
+          ("stages", JArr []);
+          ("fusion_refusals",
+           JArr
+             [ JObj
+                 [ ("stage", JStr "<root>");
+                   ("reason", JStr "Top-level JSON must be an object (fail-closed)") ] ]) ]
+    in
+    Printf.printf "%s\n" (render_json resp)
 
 let parse_flag_kv (args : string list) : (string * string) list =
   let rec go acc = function
@@ -1178,6 +2406,41 @@ let run_check_negatives () =
        [ mk_hld 0 0 2 0 true false true;
          mk_hld 1 1 1 0 true false true ]) ]
   in
+  let mk_dso_desc local_slot sym_bank epoch_base num_syncs comp_stream comm_stream
+      covers_all_ranks has_ready_event has_done_event comp_fifo_from_prev comm_fifo_from_prev =
+    { K.dcd_local_slot = local_slot;
+      K.dcd_sym_bank = sym_bank;
+      K.dcd_epoch_base = epoch_base;
+      K.dcd_num_syncs = num_syncs;
+      K.dcd_comp_stream = comp_stream;
+      K.dcd_comm_stream = comm_stream;
+      K.dcd_covers_all_ranks = covers_all_ranks;
+      K.dcd_has_ready_event = has_ready_event;
+      K.dcd_has_done_event = has_done_event;
+      K.dcd_comp_fifo_from_prev = comp_fifo_from_prev;
+      K.dcd_comm_fifo_from_prev = comm_fifo_from_prev }
+  in
+  let generic_fusion_and_dso_negatives : (string * (unit -> bool)) list =
+    [ ( "gf_neg_coupled_axis_producer", fun () ->
+        K.can_fuse_producer_pipe 8 K.gf_example_dists K.gf_rmsnorm_coupled K.gf_rs_hidden K.ModeInKernelRegion
+        || K.can_fuse_producer_pipe 8 K.gf_example_dists K.gf_rmsnorm_coupled K.gf_rs_hidden K.ModeDualStreamChunk );
+      ( "gf_neg_coupled_axis_consumer", fun () ->
+        K.can_fuse_consumer_pipe 8 K.gf_example_dists K.gf_ag_kdim K.gf_gemm_kdim_hom K.ModeDualStreamChunk
+        || K.can_fuse_consumer_pipe 8 K.gf_example_dists K.gf_ag_kdim K.gf_gemm_kdim_coupled K.ModeDualStreamChunk );
+      ( "gf_neg_mismatched_hom_op", fun () ->
+        K.can_fuse_producer_pipe 8 K.gf_example_dists K.gf_gemm_row_sum K.gf_ar_max K.ModeInKernelRegion
+        || K.can_fuse_producer_pipe 8 K.gf_example_dists K.gf_gemm_row_sum K.gf_ar_max K.ModeDualStreamChunk );
+      ( "gf_neg_non_commutative_monoid_ring", fun () ->
+        K.can_fuse_monoid_ring 8 K.gf_example_dists K.gf_p2p_ring K.gf_deltanet_noncomm_scan );
+      ( "dso_neg_missing_ready_event", fun () ->
+        K.dual_stream_plan_ok 2 2
+          [ mk_dso_desc 0 0 0 1 10 20 true false true false false;
+            mk_dso_desc 1 1 1 1 10 20 true true true false false ] );
+      ( "dso_neg_missing_done_wait", fun () ->
+        K.dual_stream_plan_ok 2 2
+          [ mk_dso_desc 0 0 0 1 10 20 true true false false false;
+            mk_dso_desc 1 1 1 1 10 20 true true true false false ] ) ]
+  in
   let items =
     List.map
       (fun (name, proto) ->
@@ -1209,6 +2472,16 @@ let run_check_negatives () =
              "  {\"name\": %s, \"rejected\": %b, \"elapsed_ms\": %.6f}"
              (json_escape name) (not accepted) elapsed_ms)
         stream_negatives
+    @ List.map
+        (fun (name, check_fn) ->
+           let t0 = Unix.gettimeofday () in
+           let accepted = check_fn () in
+           let t1 = Unix.gettimeofday () in
+           let elapsed_ms = (t1 -. t0) *. 1000.0 in
+           Printf.sprintf
+             "  {\"name\": %s, \"rejected\": %b, \"elapsed_ms\": %.6f}"
+             (json_escape name) (not accepted) elapsed_ms)
+        generic_fusion_and_dso_negatives
   in
   Printf.printf "[\n%s\n]\n" (String.concat ",\n" items)
 
@@ -1233,6 +2506,7 @@ let () =
     run_emit_ibgda_bytes "kcert_ibgda_alltoall_bytes" K.ckir_ibgda_alltoall_bytes_labelled rest
   | [ _; "compile-ir" ] -> run_compile_ir ()
   | [ _; "compile-pipeline" ] -> run_compile_pipeline ()
+  | [ _; "fuse-generic-ir" ] -> run_fuse_generic_ir ()
   | [ _; "check-negatives" ] -> run_check_negatives ()
   | [ _; "verify-pipelines" ] -> run_verify_pipelines ()
   | _ ->

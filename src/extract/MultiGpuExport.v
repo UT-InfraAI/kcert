@@ -21,7 +21,9 @@ From Kcert.Analyses.collective Require Import
   MultiGpuProtocolChecker
   CollectiveKernelIR
   ShardedFusionPass
-  HostStreamBankReuse.
+  HostStreamBankReuse
+  GenericTileFusion
+  DualStreamOverlap.
 From Kcert.Emit Require Import
   MultiGpuKernelEmitter
   MultiGpuFusedKernels
@@ -39,6 +41,25 @@ Extraction "outputs/multigpu/kcert_multigpu_core.ml"
   gemm_allreduce_rmsnorm_sharded_pipeline
   fuse_sharded_stages
   fuse_sharded_pipeline
+  fuse_generic_stages
+  fuse_generic_pipeline
+  generic_fusion_plan_ok
+  generic_fusion_ok
+  can_fuse_producer_pipe
+  can_fuse_consumer_pipe
+  can_fuse_monoid_ring
+  gf_example_dists
+  gf_rmsnorm_coupled
+  gf_rs_hidden
+  gf_ag_kdim
+  gf_gemm_kdim_hom
+  gf_gemm_kdim_coupled
+  gf_gemm_row_sum
+  gf_ar_max
+  gf_p2p_ring
+  gf_deltanet_noncomm_scan
+  dual_stream_plan_ok
+  mk_dso_chunk_desc
   compile_ckir_program
   ckir_allgather_bytes_labelled
   ckir_alltoall_bytes_labelled
@@ -53,6 +74,13 @@ Extraction "outputs/multigpu/kcert_multigpu_core.ml"
   ckir_ibgda_allgather_bytes_labelled
   ckir_ibgda_allreduce_typed_labelled
   ckir_ibgda_alltoall_bytes_labelled
+  ckir_region_op_tag
+  ckir_region_allgather_labelled
+  ckir_region_alltoall_labelled
+  ckir_region_allreduce_labelled
+  ckir_async_p2p_exchange_bytes_labelled
+  ckir_async_allgather_bytes_labelled
+  ckir_async_alltoall_bytes_labelled
   ckir_neg_ibgda_missing_quiet
   ckir_neg_ibgda_generic_fence_not_quiet
   host_stream_plan_ok
