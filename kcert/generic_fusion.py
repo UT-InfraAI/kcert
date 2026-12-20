@@ -7,7 +7,8 @@ Implements KCert's generic compute-communication fusion frontend and runtime:
    with ``register_fake`` meta implementations, intercepts ``torch.distributed``
    calls during ``make_fx(..., tracing_mode="fake")``, and enforces strict
    soundness gates (autograd refusal, rank-dependence detection, exception-safe
-   fallback, and one-time cache-miss all-rank 63-bit plan hash consensus).
+   fallback, and local multi-rank fake-tensor trace equivalence
+   (``rank=0`` vs ``rank=1``)).
 
 2. **ATen ``tile_axis_role`` Propagator**:
    Propagates per-axis roles across the traced tensor DAG using the lattice
@@ -38,6 +39,7 @@ from enum import Enum
 import hashlib
 import inspect
 import json
+import math
 import os
 from pathlib import Path
 import subprocess
@@ -1113,9 +1115,9 @@ def detect_mode1_region_kind(ops: Sequence[str], *, dtypes: Sequence[str] = ()) 
     ):
         return RegionComputeKind.FUSED_ADAM_STEP
 
-    # 3. BlockFp8Dequant: float8/int8 cast (_to_copy/to) + block scale multiply
+    # 3. BlockFp8Dequant: float8 cast (_to_copy/to) + block scale multiply
     if (
-        any(dt in ("fp8", "float8_e4m3fn", "float8_e5m2", "int8", "uint8") for dt in dtypes)
+        any(dt in ("fp8", "float8_e4m3fn", "float8_e5m2") for dt in dtypes)
         and ("_to_copy" in op_set or "to" in op_set)
         and "mul" in op_set
     ):
@@ -1454,17 +1456,19 @@ def validate_generic_fusion_ir(
 
 
 # ---------------------------------------------------------------------------
-# FX Fake-Tensor Tracer with Soundness Gates & One-Time All-Rank Consensus
+# FX Fake-Tensor Tracer with Soundness Gates & Local Multi-Rank Trace Equivalence
 # ---------------------------------------------------------------------------
 
 
 class _FxTraceState:
-    def __init__(self, *, rank: int, world_size: int) -> None:
+    def __init__(self, *, rank: int, world_size: int, expected_group: Any = None) -> None:
         self.rank = rank
         self.world_size = world_size
+        self.expected_group = expected_group
         self.rank_dependent = False
         self.dynamic_splits = False
         self.saw_p2p = False
+        self.non_default_group = False
         self.collectives_seen: list[str] = []
 
 
@@ -1488,14 +1492,32 @@ def _intercept_dist_for_fx_trace(state: _FxTraceState) -> Iterator[None]:
 
     saved: dict[str, Any] = {}
 
+    def _check_group(group: Any) -> None:
+        if group is None:
+            return
+        if state.expected_group is not None and group is state.expected_group:
+            return
+        if (
+            state.expected_group is None
+            and dist is not None
+            and dist.is_initialized()
+            and getattr(dist, "group", None) is not None
+            and group is dist.group.WORLD
+        ):
+            return
+        state.non_default_group = True
+
     def _trace_get_rank(group: Any = None) -> int:
+        _check_group(group)
         state.rank_dependent = True
         return state.rank
 
     def _trace_get_world_size(group: Any = None) -> int:
+        _check_group(group)
         return state.world_size
 
     def _trace_all_reduce(tensor: Any, op: Any = None, group: Any = None, async_op: bool = False) -> Any:
+        _check_group(group)
         op_str = _reduce_op_name(op) or "sum"
         state.collectives_seen.append("all_reduce")
         res = torch.ops.kcert_fx_dist.all_reduce(tensor, op_str)
@@ -1503,12 +1525,14 @@ def _intercept_dist_for_fx_trace(state: _FxTraceState) -> Iterator[None]:
         return _FakeWork(tensor) if async_op else None
 
     def _trace_all_gather_into_tensor(output_tensor: Any, input_tensor: Any, group: Any = None, async_op: bool = False) -> Any:
+        _check_group(group)
         state.collectives_seen.append("all_gather_into_tensor")
         res = torch.ops.kcert_fx_dist.all_gather_into_tensor(input_tensor, state.world_size)
         output_tensor.copy_(res.reshape(output_tensor.shape))
         return _FakeWork(output_tensor) if async_op else None
 
     def _trace_all_gather(tensor_list: Any, tensor: Any, group: Any = None, async_op: bool = False) -> Any:
+        _check_group(group)
         state.collectives_seen.append("all_gather")
         stacked = torch.ops.kcert_fx_dist.all_gather(tensor, state.world_size)
         for i, out_t in enumerate(tensor_list):
@@ -1516,6 +1540,7 @@ def _intercept_dist_for_fx_trace(state: _FxTraceState) -> Iterator[None]:
         return _FakeWork(stacked) if async_op else None
 
     def _trace_reduce_scatter_tensor(output: Any, input: Any, op: Any = None, group: Any = None, async_op: bool = False) -> Any:
+        _check_group(group)
         op_str = _reduce_op_name(op) or "sum"
         state.collectives_seen.append("reduce_scatter_tensor")
         res = torch.ops.kcert_fx_dist.reduce_scatter_tensor(input, state.world_size, op_str)
@@ -1530,6 +1555,7 @@ def _intercept_dist_for_fx_trace(state: _FxTraceState) -> Iterator[None]:
         group: Any = None,
         async_op: bool = False,
     ) -> Any:
+        _check_group(group)
         state.collectives_seen.append("all_to_all_single")
         if output_split_sizes is not None or input_split_sizes is not None:
             state.dynamic_splits = True
@@ -1538,6 +1564,7 @@ def _intercept_dist_for_fx_trace(state: _FxTraceState) -> Iterator[None]:
         return _FakeWork(output) if async_op else None
 
     def _trace_all_to_all(output_tensor_list: Any, input_tensor_list: Any, group: Any = None, async_op: bool = False) -> Any:
+        _check_group(group)
         state.collectives_seen.append("all_to_all")
         stacked = torch.stack([t.contiguous() for t in input_tensor_list], dim=0)
         res = torch.ops.kcert_fx_dist.all_to_all(stacked, state.world_size)
@@ -1550,6 +1577,7 @@ def _intercept_dist_for_fx_trace(state: _FxTraceState) -> Iterator[None]:
         state.collectives_seen.append("batch_isend_irecv")
         works: list[Any] = []
         for op in p2p_op_list:
+            _check_group(getattr(op, "group", None))
             t = getattr(op, "tensor", None)
             if isinstance(t, torch.Tensor):
                 res = torch.ops.kcert_fx_dist.p2p_exchange(t, 0, 0)
@@ -1580,31 +1608,10 @@ def _intercept_dist_for_fx_trace(state: _FxTraceState) -> Iterator[None]:
 
 
 def _plan_digest63(plan_payload: Mapping[str, Any]) -> int:
-    """Deterministic non-zero 60-bit positive integer digest for all-rank consensus."""
+    """Deterministic non-zero 60-bit positive integer digest for plan identification."""
     raw = json.dumps(plan_payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     digest = int(hashlib.sha256(raw).hexdigest()[:15], 16)
     return digest if digest != 0 else 1
-
-
-def _all_rank_consensus_digest(
-    local_digest: int,
-    *,
-    world_size: int,
-    device: Any,
-    group: Any = None,
-) -> bool:
-    """One-time cache-miss all-rank plan consensus using a single ``all_reduce(MAX)`` on ``[h, -h]``."""
-    if world_size <= 1 or dist is None or not dist.is_initialized() or torch is None:
-        return local_digest != 0
-    # [max_h, -min_h] reduced with MAX gives both max and min in ONE collective!
-    dev = device if (device is not None and getattr(device, "type", None) == "cuda") else torch.device("cpu")
-    pair_t = torch.tensor([int(local_digest), -int(local_digest)], dtype=torch.int64, device=dev)
-    with _internal_dist_guard():
-        orig_ar = _ORIG_DIST_FUNCS.get("all_reduce", dist.all_reduce)
-        orig_ar(pair_t, op=dist.ReduceOp.MAX, group=group)
-    max_h = int(pair_t[0].item())
-    min_h = -int(pair_t[1].item())
-    return (min_h != 0) and (min_h == max_h)
 
 
 def _check_source_rank_dependence(fn: Callable[..., Any]) -> bool:
@@ -1690,6 +1697,12 @@ def _resolve_torch_dtype(dt_name: str) -> Any:
         "f16": torch.float16,
     }
     return mapping.get(str(dt_name).replace("torch.", "").lower())
+
+
+def _is_fp8_e4m3fn_dtype(dtype: Any) -> bool:
+    if torch is None:
+        return False
+    return hasattr(torch, "float8_e4m3fn") and dtype == torch.float8_e4m3fn
 
 
 def _is_fp8_or_u8_dtype(dtype: Any) -> bool:
@@ -1847,11 +1860,27 @@ def _try_plan_triton_fp8_alltoall(
                     for kw in sub.keywords:
                         if kw.arg in ("output_split_sizes", "input_split_sizes", "async_op"):
                             return False
+                        if kw.arg == "group":
+                            if not (
+                                (isinstance(kw.value, ast.Constant) and kw.value.value is None)
+                                or (isinstance(kw.value, ast.Name) and kw.value.id == "group" and "group" in sample_kwargs)
+                            ):
+                                return False
                     if not (isinstance(sub.args[0], ast.Name) and isinstance(sub.args[1], ast.Name)):
                         return False
                     saw_a2a = True
                     a2a_out_var = sub.args[0].id
                     a2a_in_var = sub.args[1].id
+                if cname == "get_world_size":
+                    if sub.args:
+                        return False
+                    for kw in sub.keywords:
+                        if kw.arg == "group":
+                            if not (
+                                (isinstance(kw.value, ast.Constant) and kw.value.value is None)
+                                or (isinstance(kw.value, ast.Name) and kw.value.id == "group" and "group" in sample_kwargs)
+                            ):
+                                return False
             elif isinstance(sub, ast.BinOp):
                 # Allow integer shape arithmetic (e.g. local_y.numel() // world_size, chunk_numel % block_size);
                 # refuse any BinOp directly on tensor variables (e.g. x + bias, out * scale)!
@@ -2382,66 +2411,173 @@ def _analyze_fx_graph_for_fusion(
         and len(dist_nodes) == 2
         and all(op in ("all_gather", "all_gather_into_tensor") for _, _, op in dist_nodes)
         and output_arity == 2
-        and _ops_subset(_LAYOUT_ALLOC_OPS | {"mul", "neg", "add", "_to_copy", "to"})
-        and all_op_names.count("mul") == 4
+        and _ops_subset(_LAYOUT_ALLOC_OPS | {"mul", "neg", "add", "_to_copy", "to", "expand", "broadcast_to"})
         and all_op_names.count("add") == 2
-        and all_op_names.count("neg") == 2
+        and all_op_names.count("mul") in (4, 6)
+        and all_op_names.count("neg") in (0, 2)
     ):
-        # Trace exact (q, k, cos, sin) placeholders from the two add nodes feeding dist_nodes!
+        # Trace exact (q, k, cos, sin) placeholders AND exact rotate_half([-x[..., D//2:], x[..., :D//2]])!
         add_nodes = [n for idx, n, op in all_op_nodes if op == "add" and idx < first_dist_idx]
         d0_in = dist_nodes[0][1].args[0] if dist_nodes[0][1].args else None
         d1_in = dist_nodes[1][1].args[0] if dist_nodes[1][1].args else None
-        q_add = _walk_to_ph(d0_in, _LAYOUT_ALLOC_OPS)
-        # Walk through contiguous/clone/view to reach the two add nodes
+
         def _strip_layout(n: Any) -> Any:
             cur = n
-            while getattr(cur, "op", None) == "call_function" and _op_name_of(cur) in ("clone", "contiguous", "view", "reshape", "copy_", "detach"):
+            seen: set[int] = set()
+            while cur is not None and id(cur) not in seen and getattr(cur, "op", None) == "call_function" and _op_name_of(cur) in ("clone", "contiguous", "view", "reshape", "copy_", "detach"):
+                seen.add(id(cur))
                 cur = cur.args[1] if _op_name_of(cur) == "copy_" and len(cur.args) >= 2 else cur.args[0]
             return cur
 
+        def _strip_id_cast(n: Any) -> Any:
+            cur = n
+            seen: set[int] = set()
+            while cur is not None and id(cur) not in seen and getattr(cur, "op", None) == "call_function" and _op_name_of(cur) in (_IDENTITY_COPY_OPS | {"_to_copy", "to"}):
+                seen.add(id(cur))
+                cur = cur.args[1] if (_op_name_of(cur) == "copy_" and len(cur.args) >= 2) else (cur.args[0] if cur.args else None)
+            return cur
+
+        _CS_BROADCAST_OPS = _IDENTITY_COPY_OPS | {
+            "_to_copy", "to", "unsqueeze", "squeeze", "view", "reshape", "_unsafe_view", "expand", "broadcast_to",
+        }
+
+        def _rope_cs_shape_ok(cs_shape: Sequence[int], x_shape: Sequence[int]) -> bool:
+            b_x, s_x, _h_x, d_x = (int(v) for v in x_shape)
+            return tuple(int(v) for v in cs_shape) in {
+                (s_x, d_x),
+                (b_x, s_x, d_x),
+                (1, s_x, d_x),
+                (b_x, s_x, 1, d_x),
+                (1, s_x, 1, d_x),
+            }
+
+        def _match_cs_arg(arg: Any, x_shape: tuple[int, int, int, int]) -> Any | None:
+            cs_ph = _walk_to_ph(arg, _CS_BROADCAST_OPS)
+            if cs_ph is None or cs_ph not in ph_to_slot:
+                return None
+            cs_t = _slot_val(ph_to_slot[cs_ph])
+            if not isinstance(cs_t, torch.Tensor) or not _rope_cs_shape_ok(cs_t.shape, x_shape):
+                return None
+            arg_sh = _node_out_shape(arg)
+            if not arg_sh or len(arg_sh) > 4:
+                return None
+            aligned = (1,) * (4 - len(arg_sh)) + arg_sh
+            b_x, s_x, h_x, d_x = x_shape
+            if aligned[0] not in (1, b_x) or aligned[1] != s_x or aligned[2] not in (1, h_x) or aligned[3] != d_x:
+                return None
+            return cs_ph
+
+        def _is_half_slice(n: Any, x_ph: Any, half_idx: int, head_dim: int) -> bool:
+            cur = _strip_id_cast(n)
+            if getattr(cur, "op", None) != "call_function":
+                return False
+            op = _op_name_of(cur)
+            half = head_dim // 2
+            sh = _node_out_shape(cur)
+            if len(sh) != 4 or sh[3] != half:
+                return False
+            if op == "slice":
+                if not cur.args or _strip_id_cast(cur.args[0]) is not x_ph:
+                    return False
+                dim = cur.args[1] if len(cur.args) >= 2 else cur.kwargs.get("dim", 0)
+                start = cur.args[2] if len(cur.args) >= 3 else cur.kwargs.get("start", None)
+                end = cur.args[3] if len(cur.args) >= 4 else cur.kwargs.get("end", None)
+                step = cur.args[4] if len(cur.args) >= 5 else cur.kwargs.get("step", 1)
+                if not isinstance(dim, int) or isinstance(dim, bool) or _norm_dim(int(dim), 4) != 3:
+                    return False
+                if step not in (None, 1):
+                    return False
+                if half_idx == 0:
+                    return start in (None, 0) and isinstance(end, int) and not isinstance(end, bool) and int(end) == half
+                return (
+                    isinstance(start, int) and not isinstance(start, bool) and int(start) == half
+                    and (end is None or (isinstance(end, int) and not isinstance(end, bool) and int(end) >= head_dim))
+                )
+            if op == "narrow":
+                if len(cur.args) < 4 or _strip_id_cast(cur.args[0]) is not x_ph:
+                    return False
+                dim, start, length = cur.args[1], cur.args[2], cur.args[3]
+                if not all(isinstance(v, int) and not isinstance(v, bool) for v in (dim, start, length)):
+                    return False
+                return _norm_dim(int(dim), 4) == 3 and int(length) == half and int(start) == (0 if half_idx == 0 else half)
+            if op == "getitem" and len(cur.args) >= 2 and cur.args[1] == half_idx:
+                sp = cur.args[0]
+                if getattr(sp, "op", None) != "call_function" or not sp.args:
+                    return False
+                sp_op = _op_name_of(sp)
+                if sp_op not in ("chunk", "split", "split_with_sizes"):
+                    return False
+                if _strip_id_cast(sp.args[0]) is not x_ph:
+                    return False
+                dim = sp.args[2] if len(sp.args) >= 3 else sp.kwargs.get("dim", 0)
+                if not isinstance(dim, int) or isinstance(dim, bool) or _norm_dim(int(dim), 4) != 3:
+                    return False
+                if sp_op == "chunk":
+                    return len(sp.args) >= 2 and sp.args[1] == 2
+                if sp_op == "split":
+                    return len(sp.args) >= 2 and sp.args[1] == half
+                return len(sp.args) >= 2 and isinstance(sp.args[1], (list, tuple)) and list(sp.args[1]) == [half, half]
+            return False
+
+        def _is_neg_hi_half(n: Any, x_ph: Any, head_dim: int) -> bool:
+            cur = _strip_id_cast(n)
+            if getattr(cur, "op", None) != "call_function":
+                return False
+            op = _op_name_of(cur)
+            if op == "neg" and cur.args:
+                return _is_half_slice(cur.args[0], x_ph, 1, head_dim)
+            if op == "mul" and len(cur.args) >= 2:
+                a0, a1 = cur.args[0], cur.args[1]
+                if isinstance(a1, (int, float)) and not isinstance(a1, bool) and float(a1) == -1.0:
+                    return _is_half_slice(a0, x_ph, 1, head_dim)
+                if isinstance(a0, (int, float)) and not isinstance(a0, bool) and float(a0) == -1.0:
+                    return _is_half_slice(a1, x_ph, 1, head_dim)
+            return False
+
+        def _is_rotate_half(n: Any, x_ph: Any, head_dim: int) -> bool:
+            cur = _strip_id_cast(n)
+            if getattr(cur, "op", None) != "call_function" or _op_name_of(cur) not in ("cat", "concat"):
+                return False
+            if not cur.args:
+                return False
+            d_arg = cur.args[1] if len(cur.args) >= 2 else cur.kwargs.get("dim", 0)
+            if not isinstance(d_arg, int) or isinstance(d_arg, bool) or _norm_dim(int(d_arg), 4) != 3:
+                return False
+            elems = cur.args[0]
+            if not isinstance(elems, (list, tuple)) or len(elems) != 2:
+                return False
+            return _is_neg_hi_half(elems[0], x_ph, head_dim) and _is_half_slice(elems[1], x_ph, 0, head_dim)
+
         q_add_n = _strip_layout(d0_in)
         k_add_n = _strip_layout(d1_in)
-        _ = q_add
         if len(add_nodes) == 2 and q_add_n in add_nodes and k_add_n in add_nodes and q_add_n is not k_add_n:
             def _parse_rope_add(an: Any) -> tuple[Any | None, Any | None, Any | None]:
                 if len(an.args) < 2:
                     return None, None, None
                 m0, m1 = an.args[0], an.args[1]
-                if not (getattr(m0, "op", None) == "call_function" and _op_name_of(m0) == "mul"):
+                if not (getattr(m0, "op", None) == "call_function" and _op_name_of(m0) == "mul" and len(m0.args) >= 2):
                     return None, None, None
-                if not (getattr(m1, "op", None) == "call_function" and _op_name_of(m1) == "mul"):
+                if not (getattr(m1, "op", None) == "call_function" and _op_name_of(m1) == "mul" and len(m1.args) >= 2):
                     return None, None, None
-                # Distinguish direct (x * cos) vs rotated (cat([-x2, x1]) * sin)
-                m0_has_neg = any(_op_name_of(x) == "neg" for x in _reachable_nodes(m0) if getattr(x, "op", None) == "call_function")
-                m1_has_neg = any(_op_name_of(x) == "neg" for x in _reachable_nodes(m1) if getattr(x, "op", None) == "call_function")
-                if m0_has_neg == m1_has_neg:
-                    return None, None, None
-                direct_m, rot_m = (m1, m0) if m0_has_neg else (m0, m1)
-                dm_phs = [
-                    _walk_to_ph(a, _LAYOUT_ALLOC_OPS | {"_to_copy", "to"})
-                    for a in direct_m.args[:2]
-                ]
-                rm_phs = [_reachable_phs(a) for a in rot_m.args[:2]]
-                if any(p is None for p in dm_phs) or len(dm_phs) != 2:
-                    return None, None, None
-                # The tensor with 4D is x, the other is cos; in rot_m the non-x placeholder is sin
-                p_a, p_b = dm_phs[0], dm_phs[1]
-                s_a, s_b = ph_to_slot.get(p_a), ph_to_slot.get(p_b)
-                if s_a is None or s_b is None:
-                    return None, None, None
-                t_a, t_b = _slot_val(s_a), _slot_val(s_b)
-                if not (isinstance(t_a, torch.Tensor) and isinstance(t_b, torch.Tensor)):
-                    return None, None, None
-                if t_a.dim() == 4 and t_b.dim() in (2, 3, 4) and (t_b.dim() != 4 or int(t_b.shape[2]) == 1):
-                    x_ph, cos_ph = p_a, p_b
-                elif t_b.dim() == 4 and t_a.dim() in (2, 3, 4) and (t_a.dim() != 4 or int(t_a.shape[2]) == 1):
-                    x_ph, cos_ph = p_b, p_a
-                else:
-                    return None, None, None
-                sin_cands = (rm_phs[0] | rm_phs[1]) - {x_ph}
-                if len(sin_cands) != 1 or x_ph not in (rm_phs[0] | rm_phs[1]):
-                    return None, None, None
-                return x_ph, cos_ph, next(iter(sin_cands))
+                for direct_m, rot_m in ((m0, m1), (m1, m0)):
+                    for xa, ca in ((direct_m.args[0], direct_m.args[1]), (direct_m.args[1], direct_m.args[0])):
+                        x_ph = _strip_id_cast(xa)
+                        if getattr(x_ph, "op", None) != "placeholder" or x_ph not in ph_to_slot:
+                            continue
+                        x_t = _slot_val(ph_to_slot[x_ph])
+                        if not isinstance(x_t, torch.Tensor) or x_t.dim() != 4:
+                            continue
+                        x_shape = (int(x_t.shape[0]), int(x_t.shape[1]), int(x_t.shape[2]), int(x_t.shape[3]))
+                        if x_shape[3] < 2 or x_shape[3] % 2 != 0:
+                            continue
+                        cos_ph = _match_cs_arg(ca, x_shape)
+                        if cos_ph is None or cos_ph is x_ph:
+                            continue
+                        for ra, sa in ((rot_m.args[0], rot_m.args[1]), (rot_m.args[1], rot_m.args[0])):
+                            sin_ph = _match_cs_arg(sa, x_shape)
+                            if sin_ph is not None and sin_ph is not x_ph and _is_rotate_half(ra, x_ph, x_shape[3]):
+                                return x_ph, cos_ph, sin_ph
+                return None, None, None
 
             q_ph, cos_ph0, sin_ph0 = _parse_rope_add(q_add_n)
             k_ph, cos_ph1, sin_ph1 = _parse_rope_add(k_add_n)
@@ -2467,10 +2603,10 @@ def _analyze_fx_graph_for_fusion(
                     and int(k_a.shape[-1]) % 2 == 0
                     and q_a.dtype == k_a.dtype
                     and _is_float_mode1_dtype(q_a.dtype)
-                    and cos_a.dim() in (2, 3, 4)
-                    and sin_a.dim() in (2, 3, 4)
-                    and int(cos_a.shape[-1]) == int(q_a.shape[-1])
-                    and int(sin_a.shape[-1]) == int(q_a.shape[-1])
+                    and _rope_cs_shape_ok(cos_a.shape, q_a.shape)
+                    and _rope_cs_shape_ok(sin_a.shape, q_a.shape)
+                    and _rope_cs_shape_ok(cos_a.shape, k_a.shape)
+                    and _rope_cs_shape_ok(sin_a.shape, k_a.shape)
                 ):
                     exp_q_sh = (int(q_a.shape[0]), world_size * int(q_a.shape[1]), int(q_a.shape[2]), int(q_a.shape[3]))
                     exp_k_sh = (int(k_a.shape[0]), world_size * int(k_a.shape[1]), int(k_a.shape[2]), int(k_a.shape[3]))
@@ -2536,7 +2672,7 @@ def _analyze_fx_graph_for_fusion(
     # 2. Mode 1: Fused Adam + AllGather (e.g., PKB #43_fused_adam_grad_unshard_allgather)
     _ADAM_ALLOWED_OPS = _LAYOUT_ALLOC_OPS | {
         "mul", "mul_", "add", "add_", "sub", "sub_", "div", "div_", "true_divide",
-        "addcmul", "addcmul_", "addcdiv", "addcdiv_", "sqrt", "rsqrt", "pow", "neg",
+        "addcmul", "addcmul_", "addcdiv", "addcdiv_", "sqrt", "rsqrt", "pow", "square", "neg",
         "_to_copy", "to",
     }
     if (
@@ -2555,7 +2691,12 @@ def _analyze_fx_graph_for_fusion(
         u_op = _op_name_of(cur_u) if getattr(cur_u, "op", None) == "call_function" else ""
         sqrt_nodes = [n for idx, n, op in all_op_nodes if idx < first_dist_idx and op in ("sqrt", "rsqrt")]
 
-        if u_op in ("add", "add_", "sub", "sub_", "addcdiv", "addcdiv_") and len(sqrt_nodes) == 1:
+        if (
+            u_op in ("add", "add_", "sub", "sub_", "addcdiv", "addcdiv_")
+            and len(sqrt_nodes) == 1
+            and _op_name_of(sqrt_nodes[0]) == "sqrt"
+        ):
+            sqrt_n = sqrt_nodes[0]
             w_base = cur_u.args[0] if cur_u.args else None
             w_ph = _walk_to_ph(w_base, frozenset({"clone", "contiguous", "detach", "alias", "_to_copy", "to"}))
             # Soundness check for NO weight decay: w_ph (and any clone/view of w_ph) must ONLY feed cur_u!
@@ -2572,105 +2713,81 @@ def _analyze_fx_graph_for_fusion(
                 if any((a in w_chain_nodes) for a in n.args if hasattr(a, "op")):
                     w_arith_users.append(n)
 
-            # Identify g_ph, m_ph, v_ph from the graph topology AND verify descent sign (-lr)!
-            v_branch_phs = _reachable_phs(sqrt_nodes[0])
+            # Identify g_ph, m_ph, v_ph from the graph topology
+            v_branch_phs = _reachable_phs(sqrt_n)
             step_rhs = cur_u.args[1] if len(cur_u.args) >= 2 else None
             m_branch_phs: set[Any] = set()
             adam_div_node: Any | None = None
+            denom_node: Any | None = None
             if u_op in ("addcdiv", "addcdiv_") and len(cur_u.args) >= 3:
                 m_branch_phs = _reachable_phs(cur_u.args[1])
+                denom_node = cur_u.args[2]
             elif step_rhs is not None:
                 div_nodes = [
                     n for n in _reachable_nodes(step_rhs)
                     if getattr(n, "op", None) == "call_function"
                     and _op_name_of(n) in ("div", "true_divide")
-                    and sqrt_nodes[0] in _reachable_nodes(n.args[1])
+                    and sqrt_n in _reachable_nodes(n.args[1])
                 ]
                 if len(div_nodes) == 1:
                     adam_div_node = div_nodes[0]
                     m_branch_phs = _reachable_phs(adam_div_node.args[0])
+                    denom_node = adam_div_node.args[1]
 
-            def _scalar_chain_sign(node: Any, stop_node: Any | None = None) -> int | None:
-                sign = 1
+            def _peel_scalar_scale(node: Any, stop_node: Any | None = None) -> tuple[Any | None, float | None]:
+                """Peel identity/copy/cast/neg/scalar-mul/scalar-div ops, returning ``(base_node, factor)``."""
+                factor = 1.0
                 cur = node
                 seen: set[int] = set()
                 while cur is not None and id(cur) not in seen:
                     if stop_node is not None and cur is stop_node:
-                        return sign
+                        return cur, factor
                     seen.add(id(cur))
                     if getattr(cur, "op", None) != "call_function":
-                        return sign if stop_node is None else None
+                        return (cur, factor) if stop_node is None else (None, None)
                     op = _op_name_of(cur)
                     if op in ("clone", "contiguous", "detach", "alias", "_to_copy", "to", "view", "reshape"):
                         cur = cur.args[0] if cur.args else None
                     elif op == "neg":
-                        sign = -sign
+                        factor = -factor
                         cur = cur.args[0] if cur.args else None
                     elif op in ("mul", "mul_"):
                         if len(cur.args) < 2:
-                            return None
+                            return None, None
                         a0, a1 = cur.args[0], cur.args[1]
                         if isinstance(a1, (int, float)) and not isinstance(a1, bool):
                             if float(a1) == 0.0:
-                                return None
-                            if float(a1) < 0.0:
-                                sign = -sign
+                                return None, None
+                            factor *= float(a1)
                             cur = a0
                         elif isinstance(a0, (int, float)) and not isinstance(a0, bool):
                             if float(a0) == 0.0:
-                                return None
-                            if float(a0) < 0.0:
-                                sign = -sign
+                                return None, None
+                            factor *= float(a0)
                             cur = a1
                         else:
-                            return sign if stop_node is None else None
+                            return (cur, factor) if stop_node is None else (None, None)
                     elif op in ("div", "div_", "true_divide"):
                         if len(cur.args) < 2:
-                            return None
+                            return None, None
                         a0, a1 = cur.args[0], cur.args[1]
                         if isinstance(a1, (int, float)) and not isinstance(a1, bool):
                             if float(a1) == 0.0:
-                                return None
-                            if float(a1) < 0.0:
-                                sign = -sign
+                                return None, None
+                            factor /= float(a1)
                             cur = a0
                         else:
-                            return sign if stop_node is None else None
+                            return (cur, factor) if stop_node is None else (None, None)
                     else:
-                        return sign if stop_node is None else None
-                return None
-
-            descent_sign_ok = False
-            if u_op in ("addcdiv", "addcdiv_") and len(cur_u.args) >= 3:
-                val_kw = cur_u.kwargs.get("value", 1.0)
-                if isinstance(val_kw, (int, float)) and not isinstance(val_kw, bool) and float(val_kw) != 0.0:
-                    op_s = -1 if float(val_kw) < 0.0 else 1
-                    num_s = _scalar_chain_sign(cur_u.args[1])
-                    den_s = _scalar_chain_sign(cur_u.args[2])
-                    if num_s is not None and den_s is not None and (op_s * num_s * den_s) == -1:
-                        descent_sign_ok = True
-            elif adam_div_node is not None and step_rhs is not None:
-                alpha_kw = cur_u.kwargs.get("alpha", 1.0)
-                if isinstance(alpha_kw, (int, float)) and not isinstance(alpha_kw, bool) and float(alpha_kw) != 0.0:
-                    base_s = -1 if u_op in ("sub", "sub_") else 1
-                    op_s = base_s * (-1 if float(alpha_kw) < 0.0 else 1)
-                    step_s = _scalar_chain_sign(step_rhs, stop_node=adam_div_node)
-                    num_s = _scalar_chain_sign(adam_div_node.args[0])
-                    den_s = _scalar_chain_sign(adam_div_node.args[1])
-                    if (
-                        step_s is not None
-                        and num_s is not None
-                        and den_s is not None
-                        and (op_s * step_s * num_s * den_s) == -1
-                    ):
-                        descent_sign_ok = True
+                        return (cur, factor) if stop_node is None else (None, None)
+                return None, None
 
             shared_gv = v_branch_phs & m_branch_phs
             v_only = v_branch_phs - shared_gv
             m_only = m_branch_phs - shared_gv
 
             if (
-                descent_sign_ok
+                denom_node is not None
                 and w_ph is not None
                 and len(w_arith_users) == 1
                 and w_arith_users[0] is cur_u
@@ -2724,33 +2841,199 @@ def _analyze_fx_graph_for_fusion(
                     w_mut = _ph_mutated_inplace(w_ph)
                     mutation_consistent = adam_post_ok and (m_mut == v_mut == w_mut)
 
-                    # Resolve scalar slots (lr, beta1, beta2, eps, step) cleanly
+                    # P1-6: Resolve scalar slots ONLY by explicit parameter name (NEVER guess by position!)
                     scalar_slots: dict[str, int | str] = {}
                     if fn is not None:
                         try:
                             sig = inspect.signature(fn)
-                            for p_idx, pname in enumerate(sig.parameters.keys()):
+                            for p_idx, (pname, param) in enumerate(sig.parameters.items()):
                                 if pname in ("lr", "beta1", "beta2", "eps", "step"):
-                                    if p_idx < pos_count:
+                                    if param.kind in (
+                                        inspect.Parameter.POSITIONAL_ONLY,
+                                        inspect.Parameter.POSITIONAL_OR_KEYWORD,
+                                    ) and p_idx < pos_count:
                                         scalar_slots[pname] = p_idx
                                     elif pname in sample_kwargs:
                                         scalar_slots[pname] = pname
                         except (ValueError, TypeError):
                             pass
                     if len(scalar_slots) < 5:
-                        pos_scalars = [
-                            i for i, a in enumerate(sample_args)
-                            if not (torch is not None and isinstance(a, torch.Tensor))
-                        ]
-                        if len(pos_scalars) >= 5:
-                            for nm, s_i in zip(("lr", "beta1", "beta2", "eps", "step"), pos_scalars[:5]):
-                                scalar_slots.setdefault(nm, s_i)
-                        elif all(k in sample_kwargs for k in ("lr", "beta1", "beta2", "eps", "step")):
-                            for nm in ("lr", "beta1", "beta2", "eps", "step"):
-                                scalar_slots.setdefault(nm, nm)
+                        for nm in ("lr", "beta1", "beta2", "eps", "step"):
+                            if nm not in scalar_slots and nm in sample_kwargs:
+                                scalar_slots[nm] = nm
+
+                    # Verify exact Adam equations: eps OUTSIDE sqrt, bias correction (1 - beta**step),
+                    # exact beta1/beta2 EMA formulas, and descent step (-lr)!
+                    adam_math_ok = False
+                    if len(scalar_slots) == 5:
+                        lr_v = _slot_val(scalar_slots["lr"])
+                        b1_v = _slot_val(scalar_slots["beta1"])
+                        b2_v = _slot_val(scalar_slots["beta2"])
+                        eps_v = _slot_val(scalar_slots["eps"])
+                        step_v = _slot_val(scalar_slots["step"])
+                        scalars_valid = (
+                            isinstance(lr_v, (int, float)) and not isinstance(lr_v, bool) and float(lr_v) > 0.0
+                            and isinstance(b1_v, (int, float)) and not isinstance(b1_v, bool) and 0.0 <= float(b1_v) < 1.0
+                            and isinstance(b2_v, (int, float)) and not isinstance(b2_v, bool) and 0.0 <= float(b2_v) < 1.0
+                            and isinstance(eps_v, (int, float)) and not isinstance(eps_v, bool) and float(eps_v) >= 0.0
+                            and isinstance(step_v, int) and not isinstance(step_v, bool) and int(step_v) >= 1
+                        )
+                        if scalars_valid:
+                            lr_f, b1_f, b2_f, eps_f, step_i = (
+                                float(lr_v), float(b1_v), float(b2_v), float(eps_v), int(step_v)
+                            )
+                            bc1_f = 1.0 - math.pow(b1_f, step_i)
+                            bc2_f = 1.0 - math.pow(b2_f, step_i)
+
+                            # 1. Verify eps is added OUTSIDE sqrt: denom = add(scale * sqrt(pre_scale * v_ema), eps)
+                            d_cur = denom_node
+                            while getattr(d_cur, "op", None) == "call_function" and _op_name_of(d_cur) in (
+                                "clone", "contiguous", "detach", "alias", "_to_copy", "to", "view", "reshape"
+                            ):
+                                d_cur = d_cur.args[0] if d_cur.args else None
+                            denom_ok = False
+                            v_ema_node: Any | None = None
+                            if getattr(d_cur, "op", None) == "call_function" and _op_name_of(d_cur) in ("add", "add_") and len(d_cur.args) >= 2:
+                                d_alpha = d_cur.kwargs.get("alpha", 1.0)
+                                if isinstance(d_alpha, (int, float)) and not isinstance(d_alpha, bool):
+                                    da0, da1 = d_cur.args[0], d_cur.args[1]
+                                    sqrt_term: Any | None = None
+                                    eps_term: float | None = None
+                                    if isinstance(da1, (int, float)) and not isinstance(da1, bool):
+                                        sqrt_term, eps_term = da0, float(da1) * float(d_alpha)
+                                    elif isinstance(da0, (int, float)) and not isinstance(da0, bool) and float(d_alpha) == 1.0:
+                                        sqrt_term, eps_term = da1, float(da0)
+                                    if (
+                                        sqrt_term is not None
+                                        and eps_term is not None
+                                        and math.isclose(eps_term, eps_f, rel_tol=1e-5, abs_tol=1e-12)
+                                    ):
+                                        post_base, post_scale = _peel_scalar_scale(sqrt_term, stop_node=sqrt_n)
+                                        pre_base, pre_scale = _peel_scalar_scale(sqrt_n.args[0])
+                                        if (
+                                            post_base is sqrt_n
+                                            and post_scale is not None and post_scale > 0.0
+                                            and pre_base is not None
+                                            and pre_scale is not None and pre_scale > 0.0
+                                            and bc2_f > 0.0
+                                            and math.isclose(
+                                                post_scale * math.sqrt(pre_scale),
+                                                1.0 / math.sqrt(bc2_f),
+                                                rel_tol=1e-5,
+                                                abs_tol=1e-7,
+                                            )
+                                        ):
+                                            denom_ok = True
+                                            v_ema_node = pre_base
+
+                            # 2. Verify v_ema_node == v * beta2 + (g * g) * (1 - beta2) (NO +eps inside sqrt!)
+                            def _is_g_sq(n: Any) -> bool:
+                                base_n, sc = _peel_scalar_scale(n)
+                                if base_n is None or sc is None or not math.isclose(sc, 1.0, rel_tol=1e-5, abs_tol=1e-9):
+                                    return False
+                                if getattr(base_n, "op", None) != "call_function":
+                                    return False
+                                bop = _op_name_of(base_n)
+                                if bop == "mul" and len(base_n.args) >= 2:
+                                    b0, s0 = _peel_scalar_scale(base_n.args[0])
+                                    b1, s1 = _peel_scalar_scale(base_n.args[1])
+                                    return b0 is g_ph and b1 is g_ph and s0 is not None and s1 is not None and math.isclose(s0 * s1, 1.0, rel_tol=1e-5, abs_tol=1e-9)
+                                if bop == "square" and base_n.args:
+                                    b0, s0 = _peel_scalar_scale(base_n.args[0])
+                                    return b0 is g_ph and s0 is not None and math.isclose(s0, 1.0, rel_tol=1e-5, abs_tol=1e-9)
+                                if bop == "pow" and len(base_n.args) >= 2 and isinstance(base_n.args[1], (int, float)) and not isinstance(base_n.args[1], bool) and float(base_n.args[1]) == 2.0:
+                                    b0, s0 = _peel_scalar_scale(base_n.args[0])
+                                    return b0 is g_ph and s0 is not None and math.isclose(s0, 1.0, rel_tol=1e-5, abs_tol=1e-9)
+                                return False
+
+                            v_ema_ok = False
+                            if denom_ok and getattr(v_ema_node, "op", None) == "call_function":
+                                vop = _op_name_of(v_ema_node)
+                                if vop in ("addcmul", "addcmul_") and len(v_ema_node.args) >= 3:
+                                    val_kw = v_ema_node.kwargs.get("value", 1.0)
+                                    vb, vs = _peel_scalar_scale(v_ema_node.args[0])
+                                    g0b, g0s = _peel_scalar_scale(v_ema_node.args[1])
+                                    g1b, g1s = _peel_scalar_scale(v_ema_node.args[2])
+                                    if (
+                                        isinstance(val_kw, (int, float)) and not isinstance(val_kw, bool)
+                                        and vb is v_ph and vs is not None and math.isclose(vs, b2_f, rel_tol=1e-5, abs_tol=1e-7)
+                                        and g0b is g_ph and g1b is g_ph and g0s is not None and g1s is not None
+                                        and math.isclose(float(val_kw) * g0s * g1s, 1.0 - b2_f, rel_tol=1e-5, abs_tol=1e-7)
+                                    ):
+                                        v_ema_ok = True
+                                elif vop in ("add", "add_") and len(v_ema_node.args) >= 2:
+                                    a_kw = v_ema_node.kwargs.get("alpha", 1.0)
+                                    if isinstance(a_kw, (int, float)) and not isinstance(a_kw, bool):
+                                        va0, va1 = v_ema_node.args[0], v_ema_node.args[1]
+                                        for v_cand, g_cand, v_alpha, g_alpha in (
+                                            (va0, va1, 1.0, float(a_kw)),
+                                            (va1, va0, float(a_kw), 1.0),
+                                        ):
+                                            vb, vs = _peel_scalar_scale(v_cand)
+                                            gb, gs = _peel_scalar_scale(g_cand)
+                                            if (
+                                                vb is v_ph and vs is not None
+                                                and math.isclose(vs * v_alpha, b2_f, rel_tol=1e-5, abs_tol=1e-7)
+                                                and gb is not None and gs is not None
+                                                and _is_g_sq(gb)
+                                                and math.isclose(gs * g_alpha, 1.0 - b2_f, rel_tol=1e-5, abs_tol=1e-7)
+                                            ):
+                                                v_ema_ok = True
+                                                break
+
+                            # 3. Verify descent step + m bias correction (-lr / bc1) and m_ema == m*beta1 + g*(1-beta1)
+                            m_ema_node: Any | None = None
+                            total_m_scale: float | None = None
+                            if v_ema_ok:
+                                if u_op in ("addcdiv", "addcdiv_") and len(cur_u.args) >= 3:
+                                    val_kw = cur_u.kwargs.get("value", 1.0)
+                                    if isinstance(val_kw, (int, float)) and not isinstance(val_kw, bool):
+                                        mb, ms = _peel_scalar_scale(cur_u.args[1])
+                                        if mb is not None and ms is not None:
+                                            m_ema_node = mb
+                                            total_m_scale = float(val_kw) * ms
+                                elif adam_div_node is not None and step_rhs is not None:
+                                    alpha_kw = cur_u.kwargs.get("alpha", 1.0)
+                                    if isinstance(alpha_kw, (int, float)) and not isinstance(alpha_kw, bool):
+                                        base_s = -1.0 if u_op in ("sub", "sub_") else 1.0
+                                        st_b, st_s = _peel_scalar_scale(step_rhs, stop_node=adam_div_node)
+                                        mb, ms = _peel_scalar_scale(adam_div_node.args[0])
+                                        if st_b is adam_div_node and st_s is not None and mb is not None and ms is not None:
+                                            m_ema_node = mb
+                                            total_m_scale = base_s * float(alpha_kw) * st_s * ms
+
+                            m_ema_ok = False
+                            if (
+                                m_ema_node is not None
+                                and total_m_scale is not None
+                                and bc1_f > 0.0
+                                and math.isclose(total_m_scale, -lr_f / bc1_f, rel_tol=1e-5, abs_tol=1e-9)
+                                and getattr(m_ema_node, "op", None) == "call_function"
+                                and _op_name_of(m_ema_node) in ("add", "add_")
+                                and len(m_ema_node.args) >= 2
+                            ):
+                                ma_kw = m_ema_node.kwargs.get("alpha", 1.0)
+                                if isinstance(ma_kw, (int, float)) and not isinstance(ma_kw, bool):
+                                    ma0, ma1 = m_ema_node.args[0], m_ema_node.args[1]
+                                    for m_cand, g_cand, m_alpha, g_alpha in (
+                                        (ma0, ma1, 1.0, float(ma_kw)),
+                                        (ma1, ma0, float(ma_kw), 1.0),
+                                    ):
+                                        mb, ms = _peel_scalar_scale(m_cand)
+                                        gb, gs = _peel_scalar_scale(g_cand)
+                                        if (
+                                            mb is m_ph and ms is not None
+                                            and math.isclose(ms * m_alpha, b1_f, rel_tol=1e-5, abs_tol=1e-7)
+                                            and gb is g_ph and gs is not None
+                                            and math.isclose(gs * g_alpha, 1.0 - b1_f, rel_tol=1e-5, abs_tol=1e-7)
+                                        ):
+                                            m_ema_ok = True
+                                            break
+                            adam_math_ok = denom_ok and v_ema_ok and m_ema_ok
 
                     if (
                         mutation_consistent
+                        and adam_math_ok
                         and len(scalar_slots) == 5
                         and isinstance(g_a, torch.Tensor)
                         and isinstance(w_a, torch.Tensor)
@@ -2823,18 +3106,21 @@ def _analyze_fx_graph_for_fusion(
     ):
         mul_node = next(n for _, n, op in all_op_nodes if op == "mul")
         mul_phs = list(_reachable_phs(mul_node))
-        if len(mul_phs) == 2 and all(p in ph_to_slot for p in mul_phs):
+        if len(mul_phs) == 2 and all(p in ph_to_slot for p in mul_phs) and len(mul_node.args) >= 2:
             s0, s1 = ph_to_slot[mul_phs[0]], ph_to_slot[mul_phs[1]]
             t0, t1 = _slot_val(s0), _slot_val(s1)
+            # P0-2: Pure-PyTorch Pattern 3 MUST require actual torch.float8_e4m3fn (NEVER raw uint8!)
             if isinstance(t0, torch.Tensor) and isinstance(t1, torch.Tensor):
-                if _is_fp8_or_u8_dtype(t0.dtype) and t1.dtype == torch.float32:
+                if _is_fp8_e4m3fn_dtype(t0.dtype) and t1.dtype == torch.float32:
+                    y_ph, s_ph = mul_phs[0], mul_phs[1]
                     y_slot, s_slot, local_y, local_s = s0, s1, t0, t1
-                elif _is_fp8_or_u8_dtype(t1.dtype) and t0.dtype == torch.float32:
+                elif _is_fp8_e4m3fn_dtype(t1.dtype) and t0.dtype == torch.float32:
+                    y_ph, s_ph = mul_phs[1], mul_phs[0]
                     y_slot, s_slot, local_y, local_s = s1, s0, t1, t0
                 else:
-                    y_slot = s_slot = local_y = local_s = None
+                    y_ph = s_ph = y_slot = s_slot = local_y = local_s = None
             else:
-                y_slot = s_slot = local_y = local_s = None
+                y_ph = s_ph = y_slot = s_slot = local_y = local_s = None
 
             if local_y is not None and local_s is not None:
                 bs_slot: int | str | None = None
@@ -2860,13 +3146,135 @@ def _analyze_fx_graph_for_fusion(
                 post_ops_ok = _is_exact_output_chain(
                     output_items[0], dist_nodes[0][1], exp_fp8_a2a_sh, allow_dtype_cast=True
                 )
+
+                # P0-2: Verify exact flat block-size `bs` scale mapping:
+                # 1) y operand preserves flat linear order from y_ph
+                # 2) s operand broadcasts/repeats s_ph[i // bs] onto every flat element i
+                # 3) mul_node -> dist_node preserves flat linear order into exp_fp8_a2a_sh
+                _ORDER_PRESERVING_OPS = _IDENTITY_COPY_OPS | _SHAPE_PRESERVING_VIEW_OPS | {
+                    "_to_copy", "to", "unsqueeze", "squeeze",
+                }
+
+                def _is_order_preserving_chain(node: Any, src: Any, expected_numel: int) -> bool:
+                    cur = node
+                    seen: set[int] = set()
+                    while cur is not None and id(cur) not in seen:
+                        sh = _node_out_shape(cur)
+                        if math.prod(sh) != expected_numel:
+                            return False
+                        if cur is src:
+                            return True
+                        seen.add(id(cur))
+                        if getattr(cur, "op", None) != "call_function":
+                            return False
+                        op = _op_name_of(cur)
+                        if op not in _ORDER_PRESERVING_OPS:
+                            return False
+                        cur = cur.args[1] if (op == "copy_" and len(cur.args) >= 2) else (cur.args[0] if cur.args else None)
+                    return False
+
+                def _suffix_broadcast_ok(pre_sh: tuple[int, ...], tgt_sh: tuple[int, ...], n_s: int, block_sz: int) -> bool:
+                    if math.prod(pre_sh) != n_s or math.prod(tgt_sh) != n_s * block_sz:
+                        return False
+                    if len(pre_sh) > len(tgt_sh):
+                        return False
+                    aligned = (1,) * (len(tgt_sh) - len(pre_sh)) + pre_sh
+                    # Find a split point k where tgt_sh[:k] matches aligned[:k] (product n_s)
+                    # and aligned[k:] are all 1s (product of tgt_sh[k:] == block_sz).
+                    for k in range(len(tgt_sh) + 1):
+                        if math.prod(tgt_sh[:k]) == n_s and math.prod(tgt_sh[k:]) == block_sz:
+                            if all(aligned[j] == tgt_sh[j] for j in range(k)) and all(aligned[j] == 1 for j in range(k, len(tgt_sh))):
+                                return True
+                    return False
+
+                def _verify_fp8_block_scale_structure() -> bool:
+                    if num_el == 0:
+                        return int(local_s.numel()) == 0
+                    if bs <= 0 or num_el % bs != 0 or int(local_s.numel()) * bs != num_el:
+                        return False
+                    n_s = int(local_s.numel())
+                    a0, a1 = mul_node.args[0], mul_node.args[1]
+                    if _is_order_preserving_chain(a0, y_ph, num_el):
+                        y_arg, s_arg = a0, a1
+                    elif _is_order_preserving_chain(a1, y_ph, num_el):
+                        y_arg, s_arg = a1, a0
+                    else:
+                        return False
+                    m_sh = _node_out_shape(mul_node)
+                    if math.prod(m_sh) != num_el:
+                        return False
+                    d_in_node = dist_nodes[0][1].args[0] if dist_nodes[0][1].args else None
+                    if not (
+                        _node_out_shape(d_in_node) == exp_fp8_a2a_sh
+                        and _is_order_preserving_chain(d_in_node, mul_node, num_el)
+                    ):
+                        return False
+                    # Walk s_arg back to s_ph recording any expand/broadcast_to/repeat_interleave
+                    chain: list[Any] = []
+                    cur = s_arg
+                    seen: set[int] = set()
+                    while cur is not None and id(cur) not in seen and cur is not s_ph:
+                        seen.add(id(cur))
+                        if getattr(cur, "op", None) != "call_function":
+                            return False
+                        op = _op_name_of(cur)
+                        if op not in (_ORDER_PRESERVING_OPS | {"expand", "broadcast_to", "repeat_interleave"}):
+                            return False
+                        chain.append(cur)
+                        cur = cur.args[1] if (op == "copy_" and len(cur.args) >= 2) else (cur.args[0] if cur.args else None)
+                    if cur is not s_ph:
+                        return False
+                    chain.reverse()  # from s_ph -> s_arg
+                    expanded = False
+                    pre_sh = tuple(int(d) for d in local_s.shape)
+                    for step_n in chain:
+                        sop = _op_name_of(step_n)
+                        step_sh = _node_out_shape(step_n)
+                        if sop in _ORDER_PRESERVING_OPS:
+                            if not expanded:
+                                if math.prod(step_sh) != n_s:
+                                    return False
+                                pre_sh = step_sh
+                            else:
+                                if math.prod(step_sh) != num_el:
+                                    return False
+                        elif sop == "repeat_interleave":
+                            if expanded:
+                                return False
+                            rep = step_n.args[1] if len(step_n.args) >= 2 else step_n.kwargs.get("repeats")
+                            rep_dim = step_n.args[2] if len(step_n.args) >= 3 else step_n.kwargs.get("dim", None)
+                            if not isinstance(rep, int) or isinstance(rep, bool) or int(rep) != bs:
+                                return False
+                            if rep_dim is not None:
+                                if not isinstance(rep_dim, int) or isinstance(rep_dim, bool):
+                                    return False
+                                nd = _norm_dim(int(rep_dim), len(pre_sh))
+                                if not (0 <= nd < len(pre_sh)) or math.prod(pre_sh[nd + 1 :]) != 1:
+                                    return False
+                            if math.prod(step_sh) != num_el:
+                                return False
+                            expanded = True
+                        elif sop in ("expand", "broadcast_to"):
+                            if expanded:
+                                if step_sh != m_sh or math.prod(step_sh) != num_el:
+                                    return False
+                            else:
+                                if not _suffix_broadcast_ok(pre_sh, step_sh, n_s, bs):
+                                    return False
+                                expanded = True
+                    s_sh = _node_out_shape(s_arg)
+                    if expanded:
+                        return s_sh == m_sh and _node_out_shape(y_arg) == m_sh
+                    return _suffix_broadcast_ok(pre_sh, m_sh, n_s, bs) and _node_out_shape(y_arg) == m_sh
+
                 if (
                     post_ops_ok
                     and _resolve_torch_dtype(out_dt_str) is not None
                     and local_y.dim() >= 1
                     and int(local_y.shape[0]) % world_size == 0
                     and bs > 0
-                    and (num_el == 0 or (num_el % world_size == 0 and chunk_el % bs == 0 and int(local_s.numel()) >= num_el // bs))
+                    and (num_el == 0 or (num_el % world_size == 0 and chunk_el % bs == 0 and int(local_s.numel()) * bs == num_el))
+                    and _verify_fp8_block_scale_structure()
                 ):
                     dec = FusionSoundnessDecision(
                         admitted=True,
@@ -3038,23 +3446,273 @@ def _analyze_fx_graph_for_fusion(
                         and q_t.shape == k_t.shape == v_t.shape
                         and int(q_t.shape[2]) % world_size == 0
                     ):
-                        exp_ul_sh = tuple(int(d) for d in q_t.shape)
-                        if dist_nodes[-1][2] == "all_to_all":
-                            ul_post_ok = _is_all_gather_cat_chain(
-                                output_items[0], dist_nodes[-1][1], exp_ul_sh, expected_cat_dim=2
-                            )
+                        b_u, s_u, h_u, d_u = (int(q_t.shape[0]), int(q_t.shape[1]), int(q_t.shape[2]), int(q_t.shape[3]))
+                        h_loc_u = h_u // world_size
+                        s_full_u = s_u * world_size
+                        exp_ul_sh = (b_u, s_u, h_u, d_u)
+                        exp_sdpa_sh = (b_u, h_loc_u, s_full_u, d_u)
+                        sdpa_in_shapes = _node_in_shapes(sdpa_node)
+                        sdpa_val_raw = sdpa_node.meta.get("val")
+                        sdpa_out_node = sdpa_node
+                        if isinstance(sdpa_val_raw, (tuple, list)) and sdpa_val_raw and isinstance(sdpa_val_raw[0], torch.Tensor):
+                            sdpa_out_sh = tuple(int(d) for d in sdpa_val_raw[0].shape)
+                            gi_nodes = [
+                                n for _, n, op in all_op_nodes
+                                if op == "getitem" and len(n.args) >= 2 and n.args[0] is sdpa_node and n.args[1] == 0
+                            ]
+                            if gi_nodes:
+                                sdpa_out_node = gi_nodes[0]
                         else:
-                            ul_post_ok = (
-                                _node_out_shape(output_items[0]) == exp_ul_sh
-                                and all(
-                                    op in (_IDENTITY_COPY_OPS | _SHAPE_PRESERVING_VIEW_OPS | {"permute", "transpose"})
-                                    for idx, _, op in all_op_nodes
-                                    if idx > post_last_dist_idx
-                                )
-                            )
-                        if ul_post_ok:
-                            sdpa_in_shapes = _node_in_shapes(sdpa_node)
                             sdpa_out_sh = _node_out_shape(sdpa_node)
+
+                        def _strip_id_only(n: Any) -> Any:
+                            cur = n
+                            seen: set[int] = set()
+                            while cur is not None and id(cur) not in seen and getattr(cur, "op", None) == "call_function" and _op_name_of(cur) in _IDENTITY_COPY_OPS:
+                                seen.add(id(cur))
+                                cur = cur.args[1] if (_op_name_of(cur) == "copy_" and len(cur.args) >= 2) else (cur.args[0] if cur.args else None)
+                            return cur
+
+                        def _is_t12_node(n: Any) -> bool:
+                            if getattr(n, "op", None) != "call_function":
+                                return False
+                            op = _op_name_of(n)
+                            if op == "transpose" and len(n.args) >= 3:
+                                a1, a2 = n.args[1], n.args[2]
+                                if isinstance(a1, int) and not isinstance(a1, bool) and isinstance(a2, int) and not isinstance(a2, bool):
+                                    return {_norm_dim(int(a1), 4), _norm_dim(int(a2), 4)} == {1, 2}
+                            if op == "permute" and len(n.args) >= 2 and isinstance(n.args[1], (list, tuple)) and len(n.args[1]) == 4:
+                                if all(isinstance(x, int) and not isinstance(x, bool) for x in n.args[1]):
+                                    return [_norm_dim(int(x), 4) for x in n.args[1]] == [0, 2, 1, 3]
+                            return False
+
+                        def _is_split_dim_stack(
+                            stack_node: Any,
+                            src_pred: Callable[[Any], bool],
+                            split_dim: int,
+                            chunk_len: int,
+                        ) -> bool:
+                            st = _strip_id_only(stack_node)
+                            if getattr(st, "op", None) != "call_function" or _op_name_of(st) != "stack" or not st.args:
+                                return False
+                            st_dim = st.args[1] if len(st.args) >= 2 else st.kwargs.get("dim", 0)
+                            if not isinstance(st_dim, int) or isinstance(st_dim, bool) or int(st_dim) != 0:
+                                return False
+                            elems = st.args[0]
+                            if not isinstance(elems, (list, tuple)) or len(elems) != world_size:
+                                return False
+                            for r_idx, elem in enumerate(elems):
+                                ec = _strip_id_only(elem)
+                                if getattr(ec, "op", None) != "call_function":
+                                    return False
+                                eop = _op_name_of(ec)
+                                if eop == "getitem" and len(ec.args) >= 2 and ec.args[1] == r_idx:
+                                    sp = ec.args[0]
+                                    if getattr(sp, "op", None) != "call_function" or not sp.args:
+                                        return False
+                                    sp_op = _op_name_of(sp)
+                                    if sp_op not in ("tensor_split", "split", "split_with_sizes", "chunk"):
+                                        return False
+                                    if not src_pred(sp.args[0]):
+                                        return False
+                                    dim_a = sp.args[2] if len(sp.args) >= 3 else sp.kwargs.get("dim", 0)
+                                    if not isinstance(dim_a, int) or isinstance(dim_a, bool) or _norm_dim(int(dim_a), 4) != split_dim:
+                                        return False
+                                    if sp_op in ("tensor_split", "chunk"):
+                                        if len(sp.args) < 2 or sp.args[1] != world_size:
+                                            return False
+                                    elif sp_op == "split":
+                                        if len(sp.args) < 2 or sp.args[1] != chunk_len:
+                                            return False
+                                    else:
+                                        if len(sp.args) < 2 or not isinstance(sp.args[1], (list, tuple)) or list(sp.args[1]) != [chunk_len] * world_size:
+                                            return False
+                                elif eop == "slice" and ec.args and src_pred(ec.args[0]):
+                                    dim_a = ec.args[1] if len(ec.args) >= 2 else ec.kwargs.get("dim", 0)
+                                    st_a = ec.args[2] if len(ec.args) >= 3 else ec.kwargs.get("start", None)
+                                    en_a = ec.args[3] if len(ec.args) >= 4 else ec.kwargs.get("end", None)
+                                    step_a = ec.args[4] if len(ec.args) >= 5 else ec.kwargs.get("step", 1)
+                                    if not isinstance(dim_a, int) or isinstance(dim_a, bool) or _norm_dim(int(dim_a), 4) != split_dim:
+                                        return False
+                                    if step_a not in (None, 1):
+                                        return False
+                                    exp_st = r_idx * chunk_len
+                                    exp_en = (r_idx + 1) * chunk_len
+                                    st_ok = (st_a == exp_st) or (exp_st == 0 and st_a is None)
+                                    en_ok = (en_a == exp_en) or (r_idx == world_size - 1 and (en_a is None or (isinstance(en_a, int) and en_a >= exp_en)))
+                                    if not (st_ok and en_ok):
+                                        return False
+                                elif eop == "narrow" and len(ec.args) >= 4 and src_pred(ec.args[0]):
+                                    dim_a, st_a, ln_a = ec.args[1], ec.args[2], ec.args[3]
+                                    if not all(isinstance(v, int) and not isinstance(v, bool) for v in (dim_a, st_a, ln_a)):
+                                        return False
+                                    if _norm_dim(int(dim_a), 4) != split_dim or int(st_a) != r_idx * chunk_len or int(ln_a) != chunk_len:
+                                        return False
+                                else:
+                                    return False
+                            return True
+
+                        def _propagate_ulysses_labels(
+                            src_node: Any,
+                            dst_node: Any,
+                            init_labels: list[tuple[str, int]],
+                            *,
+                            allow_split: tuple[str, list[tuple[str, int]]] | None = None,
+                            allow_merge: tuple[tuple[str, str], tuple[str, int]] | None = None,
+                        ) -> list[tuple[str, int]] | None:
+                            chain: list[Any] = []
+                            cur = dst_node
+                            seen: set[int] = set()
+                            while cur is not None and id(cur) not in seen and cur is not src_node:
+                                seen.add(id(cur))
+                                if getattr(cur, "op", None) != "call_function":
+                                    return None
+                                op = _op_name_of(cur)
+                                if op not in (_IDENTITY_COPY_OPS | _SHAPE_PRESERVING_VIEW_OPS | {"transpose", "permute"}):
+                                    return None
+                                chain.append(cur)
+                                cur = cur.args[1] if (op == "copy_" and len(cur.args) >= 2) else (cur.args[0] if cur.args else None)
+                            if cur is not src_node:
+                                return None
+                            chain.reverse()
+                            labels = list(init_labels)
+                            for st in chain:
+                                op = _op_name_of(st)
+                                out_s = _node_out_shape(st)
+                                if op in _IDENTITY_COPY_OPS:
+                                    if tuple(sz for _, sz in labels) != out_s:
+                                        return None
+                                elif op == "transpose" and len(st.args) >= 3:
+                                    a1, a2 = st.args[1], st.args[2]
+                                    if not (isinstance(a1, int) and not isinstance(a1, bool) and isinstance(a2, int) and not isinstance(a2, bool)):
+                                        return None
+                                    d0, d1 = _norm_dim(int(a1), len(labels)), _norm_dim(int(a2), len(labels))
+                                    if not (0 <= d0 < len(labels) and 0 <= d1 < len(labels)):
+                                        return None
+                                    labels[d0], labels[d1] = labels[d1], labels[d0]
+                                elif op == "permute" and len(st.args) >= 2 and isinstance(st.args[1], (list, tuple)) and len(st.args[1]) == len(labels):
+                                    if not all(isinstance(x, int) and not isinstance(x, bool) for x in st.args[1]):
+                                        return None
+                                    perm = [_norm_dim(int(x), len(labels)) for x in st.args[1]]
+                                    if sorted(perm) != list(range(len(labels))):
+                                        return None
+                                    labels = [labels[p] for p in perm]
+                                elif op in _SHAPE_PRESERVING_VIEW_OPS:
+                                    cur_s = tuple(sz for _, sz in labels)
+                                    if out_s == cur_s:
+                                        continue
+                                    matched = False
+                                    if allow_split is not None:
+                                        sp_name, sp_rep = allow_split
+                                        for idx_l, (nm, _sz) in enumerate(labels):
+                                            if nm == sp_name:
+                                                cand = labels[:idx_l] + list(sp_rep) + labels[idx_l + 1 :]
+                                                if tuple(sz for _, sz in cand) == out_s:
+                                                    labels = cand
+                                                    matched = True
+                                                    break
+                                    if not matched and allow_merge is not None:
+                                        (m0, m1), m_rep = allow_merge
+                                        for idx_l in range(len(labels) - 1):
+                                            if labels[idx_l][0] == m0 and labels[idx_l + 1][0] == m1:
+                                                cand = labels[:idx_l] + [m_rep] + labels[idx_l + 2 :]
+                                                if tuple(sz for _, sz in cand) == out_s:
+                                                    labels = cand
+                                                    matched = True
+                                                    break
+                                    if not matched:
+                                        return None
+                                else:
+                                    return None
+                                if tuple(sz for _, sz in labels) != out_s:
+                                    return None
+                            return labels
+
+                        def _verify_ulysses_seq_first_layout() -> bool:
+                            if sdpa_out_sh != exp_sdpa_sh or len(sdpa_in_shapes) < 3:
+                                return False
+                            if not all(sh == exp_sdpa_sh for sh in sdpa_in_shapes[:3]):
+                                return False
+                            pre_a2a = [(idx, n, op) for idx, n, op in dist_nodes if idx < sdpa_idx]
+                            post_a2a = [(idx, n, op) for idx, n, op in dist_nodes if idx > sdpa_idx]
+                            if len(pre_a2a) != 3 or len(post_a2a) != 1:
+                                return False
+                            used_pre: set[Any] = set()
+                            for sdpa_in, x_ph in (
+                                (sdpa_node.args[0], q_ph),
+                                (sdpa_node.args[1], k_ph),
+                                (sdpa_node.args[2], v_ph),
+                            ):
+                                reach = _reachable_nodes(sdpa_in)
+                                matching_pre = [(idx, n, op) for idx, n, op in pre_a2a if n in reach]
+                                if len(matching_pre) != 1:
+                                    return False
+                                _, d_pre_n, d_pre_op = matching_pre[0]
+                                if d_pre_n in used_pre or not d_pre_n.args:
+                                    return False
+                                used_pre.add(d_pre_n)
+                                if d_pre_op == "all_to_all":
+                                    if not _is_split_dim_stack(
+                                        d_pre_n.args[0], lambda x: _strip_id_only(x) is x_ph, 2, h_loc_u
+                                    ):
+                                        return False
+                                    t12 = _strip_id_only(sdpa_in)
+                                    if not _is_t12_node(t12) or not t12.args:
+                                        return False
+                                    if not _is_all_gather_cat_chain(
+                                        t12.args[0], d_pre_n, (b_u, s_full_u, h_loc_u, d_u), expected_cat_dim=1
+                                    ):
+                                        return False
+                                else:
+                                    # all_to_all_single: verify H (dim=2) is split & placed on dim 0, then gathered onto S (dim=1) and laid out as [B, H_loc, S_full, D]
+                                    in_lbls = _propagate_ulysses_labels(
+                                        x_ph,
+                                        d_pre_n.args[0],
+                                        [("B", b_u), ("S", s_u), ("H", h_u), ("D", d_u)],
+                                        allow_split=("H", [("WS_H", world_size), ("H_loc", h_loc_u)]),
+                                    )
+                                    if in_lbls is None or not in_lbls or in_lbls[0] != ("WS_H", world_size):
+                                        return False
+                                    after_lbls = [("WS_S", world_size)] + in_lbls[1:]
+                                    sdpa_lbls = _propagate_ulysses_labels(
+                                        d_pre_n,
+                                        sdpa_in,
+                                        after_lbls,
+                                        allow_merge=(("WS_S", "S"), ("S_full", s_full_u)),
+                                    )
+                                    if sdpa_lbls != [("B", b_u), ("H_loc", h_loc_u), ("S_full", s_full_u), ("D", d_u)]:
+                                        return False
+                            _, d_post_n, d_post_op = post_a2a[0]
+                            if not d_post_n.args:
+                                return False
+                            if d_post_op == "all_to_all":
+                                def _is_sdpa_t12(node: Any) -> bool:
+                                    t12 = _strip_id_only(node)
+                                    return _is_t12_node(t12) and bool(t12.args) and (_strip_id_only(t12.args[0]) is sdpa_out_node)
+
+                                if not _is_split_dim_stack(d_post_n.args[0], _is_sdpa_t12, 1, s_u):
+                                    return False
+                                return _is_all_gather_cat_chain(
+                                    output_items[0], d_post_n, exp_ul_sh, expected_cat_dim=2
+                                )
+                            post_in_lbls = _propagate_ulysses_labels(
+                                sdpa_out_node,
+                                d_post_n.args[0],
+                                [("B", b_u), ("H_loc", h_loc_u), ("S_full", s_full_u), ("D", d_u)],
+                                allow_split=("S_full", [("WS_S", world_size), ("S", s_u)]),
+                            )
+                            if post_in_lbls is None or not post_in_lbls or post_in_lbls[0] != ("WS_S", world_size):
+                                return False
+                            post_after_lbls = [("WS_H", world_size)] + post_in_lbls[1:]
+                            out_lbls = _propagate_ulysses_labels(
+                                d_post_n,
+                                output_items[0],
+                                post_after_lbls,
+                                allow_merge=(("WS_H", "H_loc"), ("H", h_u)),
+                            )
+                            return out_lbls == [("B", b_u), ("S", s_u), ("H", h_u), ("D", d_u)]
+
+                        if _verify_ulysses_seq_first_layout():
                             dec = check_fusion_axis_soundness(
                                 direction="consumer_pipe",
                                 collective_op="all_to_all",
@@ -3123,33 +3781,79 @@ def _analyze_fx_graph_for_fusion(
                 no_transpose_layout = frozenset({"clone", "contiguous", "detach", "alias", "copy_"})
 
                 # Check #11_allgather_gemm_AT pattern: transpose(A) -> AG -> view(K,M) -> mm(B.T, A_global_t) -> transpose(0,1)
+                def _is_2d_transpose_of(node: Any, src_node: Any, expected_shape: tuple[int, int]) -> bool:
+                    if _node_out_shape(node) != expected_shape:
+                        return False
+                    cur = node
+                    seen: set[int] = set()
+                    while cur is not None and id(cur) not in seen and getattr(cur, "op", None) == "call_function" and _op_name_of(cur) in _IDENTITY_COPY_OPS:
+                        seen.add(id(cur))
+                        cur = cur.args[1] if (_op_name_of(cur) == "copy_" and len(cur.args) >= 2) else (cur.args[0] if cur.args else None)
+                    if getattr(cur, "op", None) != "call_function":
+                        return False
+                    op = _op_name_of(cur)
+                    if op == "t" and cur.args:
+                        inner = cur.args[0]
+                    elif op == "transpose" and len(cur.args) >= 3:
+                        a1, a2 = cur.args[1], cur.args[2]
+                        if not (isinstance(a1, int) and not isinstance(a1, bool) and isinstance(a2, int) and not isinstance(a2, bool)):
+                            return False
+                        if {_norm_dim(int(a1), 2), _norm_dim(int(a2), 2)} != {0, 1}:
+                            return False
+                        inner = cur.args[0]
+                    else:
+                        return False
+                    return _is_exact_output_chain(inner, src_node, (expected_shape[1], expected_shape[0]))
+
+                def _is_order_preserving_reshape_chain(node: Any, src_node: Any, expected_shape: tuple[int, ...]) -> bool:
+                    if _node_out_shape(node) != expected_shape:
+                        return False
+                    exp_numel = math.prod(expected_shape)
+                    cur = node
+                    seen: set[int] = set()
+                    while cur is not None and id(cur) not in seen:
+                        if math.prod(_node_out_shape(cur)) != exp_numel:
+                            return False
+                        if cur is src_node:
+                            return True
+                        seen.add(id(cur))
+                        if getattr(cur, "op", None) != "call_function":
+                            return False
+                        op = _op_name_of(cur)
+                        if op in _IDENTITY_COPY_OPS:
+                            cur = cur.args[1] if (op == "copy_" and len(cur.args) >= 2) else (cur.args[0] if cur.args else None)
+                        elif op in _SHAPE_PRESERVING_VIEW_OPS:
+                            cur = cur.args[0] if cur.args else None
+                        else:
+                            return False
+                    return False
+
                 a_ph_at = _walk_to_ph(d_node.args[0], frozenset({"transpose", "t", "clone", "contiguous", "detach"})) if d_node.args else None
                 b_ph_at = _walk_to_ph(c_node.args[0], frozenset({"transpose", "t", "clone", "contiguous", "detach"})) if c_node.args else None
-                out_is_c_t = (
-                    getattr(output_items[0], "op", None) == "call_function"
-                    and _op_name_of(output_items[0]) in ("transpose", "t")
-                    and output_items[0].args
-                    and output_items[0].args[0] is c_node
-                )
                 is_at_pattern = False
                 if (
                     d_op == "all_gather_into_tensor"
                     and pre_has_t
-                    and out_is_c_t
                     and a_ph_at is not None and b_ph_at is not None and a_ph_at is not b_ph_at
                     and a_ph_at in ph_to_slot and b_ph_at in ph_to_slot
                     and len(c_node.args) >= 2
-                    and d_node in _reachable_nodes(c_node.args[1])
                 ):
                     a_at_t, b_at_t = _slot_val(ph_to_slot[a_ph_at]), _slot_val(ph_to_slot[b_ph_at])
                     if (
                         isinstance(a_at_t, torch.Tensor) and isinstance(b_at_t, torch.Tensor)
                         and a_at_t.dim() == 2 and b_at_t.dim() == 2
                         and int(a_at_t.shape[1]) * world_size == int(b_at_t.shape[0])
-                        and _node_out_shape(output_items[0]) == (int(a_at_t.shape[0]), int(b_at_t.shape[1]))
                         and post_ops.count("transpose") + post_ops.count("t") == 2
                     ):
-                        is_at_pattern = True
+                        m_at, kloc_at = int(a_at_t.shape[0]), int(a_at_t.shape[1])
+                        k_at, n_at = int(b_at_t.shape[0]), int(b_at_t.shape[1])
+                        if (
+                            _is_2d_transpose_of(d_node.args[0], a_ph_at, (kloc_at, m_at))
+                            and _is_2d_transpose_of(c_node.args[0], b_ph_at, (n_at, k_at))
+                            and _is_order_preserving_reshape_chain(c_node.args[1], d_node, (k_at, m_at))
+                            and _is_2d_transpose_of(output_items[0], c_node, (m_at, n_at))
+                        ):
+                            is_at_pattern = True
 
                 # Direct (non-AT) pattern: A_local -> AG -> (cat?) -> mm(A_global, B) -> output
                 a_ph_dir = _walk_to_ph(d_node.args[0], no_transpose_layout) if d_node.args else None
@@ -3179,48 +3883,62 @@ def _analyze_fx_graph_for_fusion(
                     if is_at_pattern:
                         cat_dim = 1
 
-                    if cat_dim == 0 and isinstance(a_t, torch.Tensor) and isinstance(b_t, torch.Tensor) and a_t.dim() == 2 and b_t.dim() == 2:
-                        dec = check_fusion_axis_soundness(
-                            direction="consumer_pipe",
-                            collective_op=d_op,
-                            collective_dim=0,
-                            compute_op=c_op,
-                            input_shapes=in_shapes,
-                            output_shape=out_sh,
-                            input_index=0,
-                        )
-                        decisions.append(dec)
-                        if dec.admitted:
-                            admitted_mode = dec.mode
-                            admitted_pipe = "FgsConsumerPipe"
-                            plan_params.update(
-                                {
-                                    "pattern": "allgather_dim0_gemm",
-                                    "collective": d_op,
-                                    "compute": c_op,
-                                    "dim": 0,
-                                    "arg_slots": {"a": a_slot, "b": b_slot},
-                                }
+                    # P1-2: Strictly verify inter-stage chain from d_node -> c_node.args[0] (no slice/narrow/reversed cat!)
+                    if cat_dim == 0 and is_direct_pattern and isinstance(a_t, torch.Tensor) and isinstance(b_t, torch.Tensor) and a_t.dim() == 2 and b_t.dim() == 2:
+                        exp_ag0_sh = (world_size * int(a_t.shape[0]), int(a_t.shape[1]))
+                        ag0_chain_ok = (
+                            int(a_t.shape[1]) == int(b_t.shape[0])
+                            and out_sh == (world_size * int(a_t.shape[0]), int(b_t.shape[1]))
+                            and _is_exact_output_chain(d_node.args[0], a_ph_dir, (int(a_t.shape[0]), int(a_t.shape[1])))
+                            and _is_exact_output_chain(c_node.args[1], b_ph_dir, (int(b_t.shape[0]), int(b_t.shape[1])))
+                            and (
+                                _is_exact_output_chain(c_node.args[0], d_node, exp_ag0_sh)
+                                if d_op == "all_gather_into_tensor"
+                                else _is_all_gather_cat_chain(c_node.args[0], d_node, exp_ag0_sh, expected_cat_dim=0)
                             )
-                            stages_override = [
-                                GenericFusionStage(
-                                    id=f"d_{d_idx}_{d_op}",
-                                    kind="GsCollective",
-                                    op=d_op,
-                                    fusion_dim=0,
-                                    reduce_op="sum",
-                                ),
-                                GenericFusionStage(
-                                    id=f"c_{c_idx}_{c_op}",
-                                    kind="GsCompute",
-                                    op=c_op,
-                                    axis_roles=(
-                                        AxisSpec(AxisRole.INDEPENDENT, reason="gemm_M"),
-                                        AxisSpec(AxisRole.HOMOMORPHIC, reduce_op="sum", reason="gemm_K"),
+                        )
+                        if ag0_chain_ok:
+                            dec = check_fusion_axis_soundness(
+                                direction="consumer_pipe",
+                                collective_op=d_op,
+                                collective_dim=0,
+                                compute_op=c_op,
+                                input_shapes=in_shapes,
+                                output_shape=out_sh,
+                                input_index=0,
+                            )
+                            decisions.append(dec)
+                            if dec.admitted:
+                                admitted_mode = dec.mode
+                                admitted_pipe = "FgsConsumerPipe"
+                                plan_params.update(
+                                    {
+                                        "pattern": "allgather_dim0_gemm",
+                                        "collective": d_op,
+                                        "compute": c_op,
+                                        "dim": 0,
+                                        "arg_slots": {"a": a_slot, "b": b_slot},
+                                    }
+                                )
+                                stages_override = [
+                                    GenericFusionStage(
+                                        id=f"d_{d_idx}_{d_op}",
+                                        kind="GsCollective",
+                                        op=d_op,
+                                        fusion_dim=0,
+                                        reduce_op="sum",
                                     ),
-                                    mode=FusionMode.MODE2_DUAL_STREAM,
-                                ),
-                            ]
+                                    GenericFusionStage(
+                                        id=f"c_{c_idx}_{c_op}",
+                                        kind="GsCompute",
+                                        op=c_op,
+                                        axis_roles=(
+                                            AxisSpec(AxisRole.INDEPENDENT, reason="gemm_M"),
+                                            AxisSpec(AxisRole.HOMOMORPHIC, reduce_op="sum", reason="gemm_K"),
+                                        ),
+                                        mode=FusionMode.MODE2_DUAL_STREAM,
+                                    ),
+                                ]
                     elif cat_dim == 1:
                         # Soundness check along K (cat_dim=1): MUST refuse ConsumerPipe on K!
                         dec_k = check_fusion_axis_soundness(
@@ -3233,8 +3951,20 @@ def _analyze_fx_graph_for_fusion(
                             input_index=0,
                         )
                         decisions.append(dec_k)
+                        ag1_chain_ok = False
+                        if isinstance(a_t, torch.Tensor) and isinstance(b_t, torch.Tensor) and a_t.dim() == 2 and b_t.dim() == 2:
+                            if is_at_pattern:
+                                ag1_chain_ok = True
+                            elif is_direct_pattern and d_op == "all_gather":
+                                exp_ag1_sh = (int(a_t.shape[0]), world_size * int(a_t.shape[1]))
+                                ag1_chain_ok = (
+                                    _is_exact_output_chain(d_node.args[0], a_ph_dir, (int(a_t.shape[0]), int(a_t.shape[1])))
+                                    and _is_exact_output_chain(c_node.args[1], b_ph_dir, (int(b_t.shape[0]), int(b_t.shape[1])))
+                                    and _is_all_gather_cat_chain(c_node.args[0], d_node, exp_ag1_sh, expected_cat_dim=1)
+                                )
                         if (
-                            isinstance(a_t, torch.Tensor) and isinstance(b_t, torch.Tensor)
+                            ag1_chain_ok
+                            and isinstance(a_t, torch.Tensor) and isinstance(b_t, torch.Tensor)
                             and a_t.dim() == 2 and b_t.dim() == 2
                             and int(a_t.shape[0]) >= 512
                             and int(a_t.shape[0]) % 2 == 0
@@ -3517,7 +4247,8 @@ def trace_and_plan_generic_fusion(
             return {k: _distinct_trace_input(v) for k, v in obj.items()}
         return obj
 
-    state = _FxTraceState(rank=rank, world_size=world_size)
+    expected_group = sample_kwargs.get("group", None)
+    state = _FxTraceState(rank=rank, world_size=world_size, expected_group=expected_group)
     pos_args = tuple(_distinct_trace_input(a) for a in sample_args)
     kw_keys = tuple(sample_kwargs.keys())
     kw_vals = tuple(_distinct_trace_input(sample_kwargs[k]) for k in kw_keys)
@@ -3552,6 +4283,17 @@ def trace_and_plan_generic_fusion(
             refusal_reason=f"fx_trace_failed:{type(exc).__name__}:{exc}",
         )
 
+    if state.non_default_group:
+        return GenericFusionPlan(
+            fn_name=fn_name,
+            world_size=world_size,
+            admitted=False,
+            mode=FusionMode.UNFUSED,
+            pipe_kind="PathBFallback",
+            stages=(),
+            refusal_reason="non_default_process_group",
+        )
+
     if state.rank_dependent:
         # Verify whether dist.get_rank() actually influenced the traced graph
         # (allows unused `rank = dist.get_rank()` as in PKB #16 while rejecting
@@ -3563,11 +4305,11 @@ def trace_and_plan_generic_fusion(
             for alt_r in range(world_size):
                 if alt_r == rank:
                     continue
-                alt_state = _FxTraceState(rank=alt_r, world_size=world_size)
+                alt_state = _FxTraceState(rank=alt_r, world_size=world_size, expected_group=expected_group)
                 try:
                     with _intercept_dist_for_fx_trace(alt_state):
                         alt_gm = make_fx(_flat_wrapper, tracing_mode="fake")(*pos_args, *kw_vals)
-                    if _fx_graph_signature(alt_gm) != base_sig:
+                    if alt_state.non_default_group or _fx_graph_signature(alt_gm) != base_sig:
                         all_identical = False
                         break
                 except Exception:
@@ -4160,6 +4902,10 @@ def _cache_key_elem(v: Any, *, bucket_pos_int: bool = False) -> Any:
         return ("tuple", tuple(_cache_key_elem(x) for x in v))
     if isinstance(v, dict):
         return ("dict", tuple((str(k), _cache_key_elem(val, bucket_pos_int=(k == "step"))) for k, val in sorted(v.items(), key=lambda kv: str(kv[0]))))
+    if dist is not None and getattr(dist, "ProcessGroup", None) is not None and isinstance(v, dist.ProcessGroup):
+        if dist.is_initialized() and getattr(dist, "group", None) is not None and v is dist.group.WORLD:
+            return ("pg", "WORLD")
+        return ("pg", id(v))
     return ("obj", type(v).__name__)
 
 
@@ -4188,10 +4934,7 @@ def _make_cache_key(
 
 _STRUCTURAL_PATH_B_REFUSALS = frozenset(
     {
-        "no_admitted_fusion_pair",
-        "no_collectives_in_traced_graph",
         "rank_dependent_control_flow_ast",
-        "rank_dependent_control_flow_traced",
     }
 )
 
@@ -4306,11 +5049,10 @@ class CompiledShardedFunction:
         )
 
         if not plan.admitted:
-            is_structural = (
-                plan.refusal_reason in _STRUCTURAL_PATH_B_REFUSALS
-                or plan.refusal_reason.startswith("fx_trace_failed:")
-            )
-            if is_structural and not self._plan_cache:
+            # P1-4: Only latch _permanent_path_b on genuinely function-level static AST
+            # refusals (independent of argument shapes/dtypes/groups). Shape/dtype/trace
+            # refusals are cached per-key in _fallback_keys so later fusible calls still fuse!
+            if plan.refusal_reason in _STRUCTURAL_PATH_B_REFUSALS and not self._plan_cache:
                 self._permanent_path_b = True
             self._cache_put(key, "PATH_B_FALLBACK")
             self._fallback_keys.add(key)

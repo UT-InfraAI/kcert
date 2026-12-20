@@ -1346,7 +1346,26 @@ class CollectivesMixin:
                     "all_gather", "ibgda_unsupported_op:all_gather_varlen",
                     tensor_list, tensor, group=group, async_op=async_op,
                 )
+            if any(int(t.device.index) != dev for t in tensor_list):
+                return self._fallback(
+                    "all_gather", "mismatched_cuda_device",
+                    tensor_list, tensor, group=group, async_op=async_op,
+                )
             pool = self._get_pool_resolved(pg, _rk, ws, _key, dev)
+            if isinstance(pool, _IbgdaPool):
+                return self._fallback(
+                    "all_gather", "ibgda_unsupported_op:all_gather_varlen",
+                    tensor_list, tensor, group=group, async_op=async_op,
+                )
+            if (
+                "alltoall_varlen_bytes" not in self._capabilities
+                and "alltoall_bytes" not in self._capabilities
+                and "async_alltoall_bytes" not in self._capabilities
+            ):
+                return self._fallback(
+                    "all_gather", "subcommand_unavailable:alltoall_varlen_bytes",
+                    tensor_list, tensor, group=group, async_op=async_op,
+                )
 
             def _exec_varlen(on_cs: bool) -> None:
                 src_u8 = (
@@ -1486,6 +1505,13 @@ class CollectivesMixin:
                 "reduce_scatter_tensor", f"unsupported_dtype:{input.dtype}",
                 output, input, op=op, group=group, async_op=async_op,
             )
+        if dt_str == "f16" and op_str == "sum":
+            max_abs = self.fp16_max_abs_sum
+            if not (0 < max_abs and (2048 * max_abs < (2048 - (ws - 1)) * 65504 - 1)):
+                return self._fallback(
+                    "reduce_scatter_tensor", f"fp16_sum_overflow_bound:{max_abs}",
+                    output, input, op=op, group=group, async_op=async_op,
+                )
 
         dev = int(output.device.index)
         pool = self._get_pool_resolved(pg, rk, ws, _key, dev)
@@ -1618,21 +1644,61 @@ class CollectivesMixin:
                 "reduce_scatter", "world_size_gt_8",
                 output, input_list, op=op, group=group, async_op=async_op,
             )
-        if async_op and output.is_cuda and all(t.is_cuda for t in input_list):
-            dev = int(output.device.index)
-            pool = self._get_pool_resolved(pg, _rk, ws, _key, dev)
-            if not isinstance(pool, _IbgdaPool):
-                def _exec_rs_list(_cs: Any) -> None:
-                    stacked = torch.cat([t.contiguous().reshape(-1) for t in input_list], dim=0)
-                    self.reduce_scatter_tensor(
-                        output, stacked, op=op, group=group,
-                        async_op=False, _record_stats=False, _on_comm_stream=True,
-                    )
-                work = self._launch_async_on_comm_stream(pool, dev, (output, input_list), _exec_rs_list)
-                self._stats.record_certified("reduce_scatter_tensor")
-                return work
+        if not (output.is_cuda and all(t.is_cuda for t in input_list)):
+            return self._fallback(
+                "reduce_scatter", "cpu_tensor",
+                output, input_list, op=op, group=group, async_op=async_op,
+            )
+        out_elems = int(output.numel())
+        total_elems = sum(int(t.numel()) for t in input_list)
+        if total_elems % ws != 0 or out_elems != total_elems // ws:
+            return self._fallback(
+                "reduce_scatter", "uneven_reducescatter_numel",
+                output, input_list, op=op, group=group, async_op=async_op,
+            )
+        op_str = _reduce_op_name(op)
+        if op_str is None:
+            return self._fallback(
+                "reduce_scatter", f"unsupported_reduce_op:{op}",
+                output, input_list, op=op, group=group, async_op=async_op,
+            )
+        dt_str = _typed_dtype_name(output.dtype)
+        if dt_str is None or any(t.dtype != output.dtype for t in input_list):
+            return self._fallback(
+                "reduce_scatter", f"unsupported_dtype:{output.dtype}",
+                output, input_list, op=op, group=group, async_op=async_op,
+            )
+        if dt_str == "f16" and op_str == "sum":
+            max_abs = self.fp16_max_abs_sum
+            if not (0 < max_abs and (2048 * max_abs < (2048 - (ws - 1)) * 65504 - 1)):
+                return self._fallback(
+                    "reduce_scatter", f"fp16_sum_overflow_bound:{max_abs}",
+                    output, input_list, op=op, group=group, async_op=async_op,
+                )
+        dev = int(output.device.index)
+        pool = self._get_pool_resolved(pg, _rk, ws, _key, dev)
+        if isinstance(pool, _IbgdaPool):
+            return self._fallback(
+                "reduce_scatter", "ibgda_unsupported_op:reduce_scatter",
+                output, input_list, op=op, group=group, async_op=async_op,
+            )
+        if "reducescatter_typed" not in self._capabilities:
+            return self._fallback(
+                "reduce_scatter", f"subcommand_unavailable:reducescatter_typed({dt_str},{op_str})",
+                output, input_list, op=op, group=group, async_op=async_op,
+            )
+        if async_op:
+            def _exec_rs_list(_cs: Any) -> None:
+                stacked = torch.cat([t.contiguous().reshape(-1) for t in input_list], dim=0)
+                self.reduce_scatter_tensor(
+                    output, stacked, op=op, group=group,
+                    async_op=False, _record_stats=False, _on_comm_stream=True,
+                )
+            work = self._launch_async_on_comm_stream(pool, dev, (output, input_list), _exec_rs_list)
+            self._stats.record_certified("reduce_scatter_tensor")
+            return work
         stacked = torch.cat([t.contiguous().reshape(-1) for t in input_list], dim=0)
-        return self.reduce_scatter_tensor(output, stacked, op=op, group=group, async_op=async_op)
+        return self.reduce_scatter_tensor(output, stacked, op=op, group=group, async_op=False)
 
     def all_to_all_single(
         self,
@@ -3740,12 +3806,28 @@ class CollectivesMixin:
         group: Any = None,
     ) -> Any:
         """Execute certified Mode 1 ``fused_region_allgather:adam``."""
+        if isinstance(step, bool) or int(step) < 1:
+            raise ValueError(f"fused_adam_allgather requires step >= 1, got {step!r}")
+        if not (
+            grad_shard.shape == master_shard.shape == exp_avg.shape == exp_avg_sq.shape
+            and int(grad_shard.numel()) == int(master_shard.numel()) == int(exp_avg.numel()) == int(exp_avg_sq.numel())
+        ):
+            raise ValueError(
+                f"fused_adam_allgather requires matching tensor shapes, got "
+                f"grad={tuple(grad_shard.shape)}, master={tuple(master_shard.shape)}, "
+                f"exp_avg={tuple(exp_avg.shape)}, exp_avg_sq={tuple(exp_avg_sq.shape)}"
+            )
         pg, rk, ws, _key = self._resolve_group(group)
         nelems = int(grad_shard.numel())
         bc1_inv = float(1.0 / (1.0 - math.pow(float(beta1), int(step))))
         bc2_inv = float(1.0 / (1.0 - math.pow(float(beta2), int(step))))
+        out_shape = (
+            (ws * int(master_shard.shape[0]), *(int(d) for d in master_shard.shape[1:]))
+            if master_shard.dim() >= 1
+            else (ws,)
+        )
 
-        if ws == 1 or nelems == 0:
+        if ws == 1:
             m = exp_avg if mutate_state else exp_avg.clone()
             v = exp_avg_sq if mutate_state else exp_avg_sq.clone()
             w = master_shard if mutate_state else master_shard.clone()
@@ -3754,7 +3836,10 @@ class CollectivesMixin:
                 v.mul_(beta2).addcmul_(grad_shard, grad_shard, value=1.0 - beta2)
                 w.add_((m * bc1_inv).div((v * bc2_inv).sqrt().add(eps)).mul(-lr))
             self._stats.record_noop("fused_region_allgather:adam")
-            return w.reshape(-1)
+            return w.reshape(master_shard.shape)
+        if nelems == 0:
+            self._stats.record_noop("fused_region_allgather:adam")
+            return torch.empty(out_shape, dtype=master_shard.dtype, device=master_shard.device)
         if ws > 8:
             raise ValueError(f"fused_adam_allgather supports world_size <= 8, got {ws}")
         if "fused_region_allgather" not in self._capabilities:
@@ -3790,7 +3875,7 @@ class CollectivesMixin:
             v_c = exp_avg_sq.to(dtype=master_shard.dtype).clone().contiguous()
             w_c = master_shard.clone().contiguous()
 
-        gathered = torch.empty((ws * nelems,), dtype=master_shard.dtype, device=master_shard.device)
+        gathered = torch.empty(out_shape, dtype=master_shard.dtype, device=master_shard.device)
         pair, bidx = pool.get_stg_bank_pair(max(total_bytes, 16))
         stg = pair.stg_allocs[bidx]
         sig_alloc, ep_mgr, ep_base = pool.acquire_signal_epoch(

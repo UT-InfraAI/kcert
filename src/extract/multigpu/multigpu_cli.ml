@@ -1244,7 +1244,7 @@ let gf_region_tag_str (tag : K.region_combinator_tag) : string =
   match tag with
   | K.RcIdentity -> "RcIdentity"
   | K.RcAffineScaleBias -> "RcAffineScaleBias"
-  | K.RcUnaryAct -> "RcUnaryAct(ReLU)"
+  | K.RcUnaryAct -> "RcUnaryAct"
   | K.RcRoPEPair -> "RcRoPEPair"
   | K.RcBlockFp8Dequant -> "RcBlockFp8Dequant"
   | K.RcFusedAdamStep -> "RcFusedAdamStep"
@@ -1379,10 +1379,10 @@ let parse_dso_chunk_j (invalid : bool ref) (reasons : string list ref)
     { K.dcd_local_slot = f_int "local_slot" 0 cj;
       K.dcd_sym_bank = f_int "sym_bank" 0 cj;
       K.dcd_epoch_base = f_int "epoch_base" 0 cj;
-      K.dcd_num_syncs = f_int "num_syncs" 1 cj;
+      K.dcd_num_syncs = f_int "num_syncs" 0 cj;
       K.dcd_comp_stream = f_int "comp_stream" 0 cj;
       K.dcd_comm_stream = f_int "comm_stream" 1 cj;
-      K.dcd_covers_all_ranks = f_bool "covers_all_ranks" true cj;
+      K.dcd_covers_all_ranks = f_bool "covers_all_ranks" false cj;
       K.dcd_has_ready_event = f_bool "has_ready_event" false cj;
       K.dcd_has_done_event = f_bool "has_done_event" false cj;
       K.dcd_comp_fifo_from_prev = f_bool "comp_fifo_from_prev" false cj;
@@ -1730,8 +1730,25 @@ let run_fuse_generic_ir () =
   let orig_region_kind_json (id : string) (tag : K.region_combinator_tag) (m : K.fusion_exec_mode) : jval =
     match Hashtbl.find_opt stage_table id with
     | Some sj ->
-      (match jstr_opt "region_kind" sj with
-       | Some rk -> JStr rk
+      let params = match jget "params" sj with Some p -> p | None -> JObj [] in
+      let raw_rk =
+        match jstr_opt "region_kind" sj with
+        | Some rk -> Some rk
+        | None ->
+          (match jstr_opt "region_kind" params with
+           | Some rk -> Some rk
+           | None ->
+             (match jstr_opt "region_tag" params with
+              | Some rk -> Some rk
+              | None -> jstr_opt "region" params))
+      in
+      (match raw_rk with
+       | Some rk ->
+         (match String.lowercase_ascii (String.trim rk) with
+          | "relu" | "rcunaryact(relu)" -> JStr "RcUnaryAct(ReLU)"
+          | "square" | "rcunaryact(square)" -> JStr "RcUnaryAct(Square)"
+          | "abs" | "rcunaryact(abs)" -> JStr "RcUnaryAct(Abs)"
+          | _ -> JStr rk)
        | None ->
          (match m with
           | K.ModeInKernelRegion -> JStr (gf_region_tag_str tag)

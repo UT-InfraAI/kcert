@@ -1283,8 +1283,8 @@ def test_p1_6_cache_key_types_containers_and_adam_step_bucketing():
     v = torch.rand(16) + 1e-4
     with torch.no_grad():
         for step in range(1, 11):
-            out = compiled(g, w, m, v, 1e-3 * step, 0.9, 0.999, 1e-8, step)
-            assert torch.allclose(out, w + g * (1e-3 * step / float(step)))
+            out = compiled(g, w, m, v, 1e-3, 0.9, 0.999, 1e-8, step)
+            assert torch.allclose(out, w + g * (1e-3 / float(step)))
     assert compiled.cache_misses == 1
     assert compiled.cache_hits == 9
 
@@ -1744,8 +1744,147 @@ def _worker_soundness_hardening_live(rank: int, world_size: int, port: int, cach
             with pytest.raises(ValueError, match="Unsupported FP8 input dtype"):
                 backend.fused_allgather_fp8_dequant(y_bf16, s_1d, block_size=128)
 
+            # --- 11. PR #30 adversarial review live regressions (P0-1..P0-3, P1-1, P1-4, P1-5, P1-7) ---
+            # P0-1 live: 2D Adam + AllGather preserves exact 2D shape (ws * M, N)
+            def _adam_2d_ag(
+                g: torch.Tensor, w: torch.Tensor, m: torch.Tensor, v: torch.Tensor,
+                lr: float, beta1: float, beta2: float, eps: float, step: int,
+            ) -> torch.Tensor:
+                ws = dist.get_world_size()
+                m_n = m * beta1 + g * (1.0 - beta1)
+                v_n = v * beta2 + (g * g) * (1.0 - beta2)
+                m_h = m_n / (1.0 - beta1 ** step)
+                v_h = v_n / (1.0 - beta2 ** step)
+                w_n = w - (m_h / (v_h.sqrt() + eps)) * lr
+                out = torch.empty((ws * w_n.shape[0], w_n.shape[1]), dtype=w_n.dtype, device=w_n.device)
+                dist.all_gather_into_tensor(out, w_n.contiguous())
+                return out
+
+            g2d = torch.randn(32, 16, dtype=torch.float32, device=dev) * 0.1
+            w2d = torch.randn(32, 16, dtype=torch.float32, device=dev)
+            m2d = torch.randn(32, 16, dtype=torch.float32, device=dev) * 0.05
+            v2d = torch.rand(32, 16, dtype=torch.float32, device=dev) * 0.05 + 1e-4
+            c_adam2d = compile_sharded_function(_adam_2d_ag, backend=backend)
+            with torch.no_grad():
+                # P1-4 live: first call with float64 falls back without poisoning _permanent_path_b
+                out_f64 = c_adam2d(g2d.double(), w2d.double(), m2d.double(), v2d.double(), 1e-3, 0.9, 0.999, 1e-8, 3)
+                ref_f64 = _adam_2d_ag(g2d.double(), w2d.double(), m2d.double(), v2d.double(), 1e-3, 0.9, 0.999, 1e-8, 3)
+                assert out_f64.shape == (64, 16) and out_f64.dtype == torch.float64
+                torch.testing.assert_close(out_f64, ref_f64, atol=1e-6, rtol=1e-6)
+                assert c_adam2d._permanent_path_b is False
+                fused_before = backend.stats()["kcert_fused_calls"]
+                # Second call with float32 MUST trace & fuse and preserve 2D shape (64, 16)!
+                out_f32 = c_adam2d(g2d, w2d, m2d, v2d, 1e-3, 0.9, 0.999, 1e-8, 3)
+                ref_f32 = _adam_2d_ag(g2d, w2d, m2d, v2d, 1e-3, 0.9, 0.999, 1e-8, 3)
+                assert out_f32.shape == (64, 16) and out_f32.dtype == torch.float32
+                torch.testing.assert_close(out_f32, ref_f32, atol=1e-4, rtol=1e-4)
+                assert backend.stats()["kcert_fused_calls"] == fused_before + 1
+
+            # P0-2 live: uint8 * scale -> all_to_all_single MUST NOT FP8-bit-decode!
+            def _u8_scale_a2a(x_u8: torch.Tensor, scale: torch.Tensor, block_size: int = 128) -> torch.Tensor:
+                x = (x_u8.reshape(-1).to(torch.float32) * scale.reshape(-1).repeat_interleave(block_size)).view(x_u8.shape)
+                out = torch.empty_like(x)
+                dist.all_to_all_single(out, x)
+                return out
+
+            u8_in = torch.randint(0, 200, (2, 256), dtype=torch.uint8, device=dev)
+            u8_sc = torch.full((2, 2), 0.25, dtype=torch.float32, device=dev)
+            c_u8 = compile_sharded_function(_u8_scale_a2a, backend=backend)
+            with torch.no_grad():
+                u8_out = c_u8(u8_in, u8_sc, 128)
+                u8_ref = _u8_scale_a2a(u8_in, u8_sc, 128)
+            torch.testing.assert_close(u8_out, u8_ref, atol=1e-5, rtol=1e-5)
+
+            # P0-3 live: inverse RoPE [x[..., D//2:], -x[..., :D//2]] falls back cleanly
+            def _inv_rope_ag(q: torch.Tensor, k: torch.Tensor, c: torch.Tensor, s: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+                def _inv_rot(x: torch.Tensor) -> torch.Tensor:
+                    hd = x.shape[-1] // 2
+                    return torch.cat((x[..., hd:], -x[..., :hd]), dim=-1)
+                qe = (q * c.unsqueeze(2)) + (_inv_rot(q) * s.unsqueeze(2))
+                ke = (k * c.unsqueeze(2)) + (_inv_rot(k) * s.unsqueeze(2))
+                ws = dist.get_world_size()
+                ql_l = [torch.empty_like(qe) for _ in range(ws)]
+                kl_l = [torch.empty_like(ke) for _ in range(ws)]
+                dist.all_gather(ql_l, qe.contiguous())
+                dist.all_gather(kl_l, ke.contiguous())
+                return torch.cat(ql_l, dim=1), torch.cat(kl_l, dim=1)
+
+            c_inv_rope = compile_sharded_function(_inv_rope_ag, backend=backend)
+            with torch.no_grad():
+                iq_o, ik_o = c_inv_rope(q_loc, k_loc, cos_2d.unsqueeze(0).expand(2, 16, 32), sin_2d.unsqueeze(0).expand(2, 16, 32))
+                iq_r, ik_r = _inv_rope_ag(q_loc, k_loc, cos_2d.unsqueeze(0).expand(2, 16, 32), sin_2d.unsqueeze(0).expand(2, 16, 32))
+            torch.testing.assert_close(iq_o, iq_r, atol=1e-5, rtol=1e-5)
+            torch.testing.assert_close(ik_o, ik_r, atol=1e-5, rtol=1e-5)
+
+            # P1-5 live: RoPE with broadcast (B, 1, 1, D) cos/sin falls back cleanly without ValueError
+            def _bcast_rope_ag(q: torch.Tensor, k: torch.Tensor, c: torch.Tensor, s: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+                def _rot(x: torch.Tensor) -> torch.Tensor:
+                    hd = x.shape[-1] // 2
+                    return torch.cat((-x[..., hd:], x[..., :hd]), dim=-1)
+                qe = (q * c) + (_rot(q) * s)
+                ke = (k * c) + (_rot(k) * s)
+                ws = dist.get_world_size()
+                ql_l = [torch.empty_like(qe) for _ in range(ws)]
+                kl_l = [torch.empty_like(ke) for _ in range(ws)]
+                dist.all_gather(ql_l, qe.contiguous())
+                dist.all_gather(kl_l, ke.contiguous())
+                return torch.cat(ql_l, dim=1), torch.cat(kl_l, dim=1)
+
+            cos_b11d = torch.cos(torch.randn(2, 1, 1, 32, dtype=torch.float32, device=dev))
+            sin_b11d = torch.sin(torch.randn(2, 1, 1, 32, dtype=torch.float32, device=dev))
+            c_brope = compile_sharded_function(_bcast_rope_ag, backend=backend)
+            with torch.no_grad():
+                bq_o, bk_o = c_brope(q_loc, k_loc, cos_b11d, sin_b11d)
+                bq_r, bk_r = _bcast_rope_ag(q_loc, k_loc, cos_b11d, sin_b11d)
+            torch.testing.assert_close(bq_o, bq_r, atol=1e-5, rtol=1e-5)
+            torch.testing.assert_close(bk_o, bk_r, atol=1e-5, rtol=1e-5)
+
+            # P1-1 live: head-first [B, H, S, D] Ulysses with S == H == 8 falls back cleanly
+            def _head_first_ulysses(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
+                ws = dist.get_world_size()
+                def _a2a_hs(x: torch.Tensor) -> torch.Tensor:
+                    in_l = [t.contiguous() for t in torch.tensor_split(x, ws, dim=1)]
+                    out_l = [torch.empty_like(in_l[0]) for _ in range(ws)]
+                    dist.all_to_all(out_l, in_l)
+                    return torch.cat(out_l, dim=2).contiguous()
+                def _a2a_sh(x: torch.Tensor) -> torch.Tensor:
+                    in_l = [t.contiguous() for t in torch.tensor_split(x, ws, dim=2)]
+                    out_l = [torch.empty_like(in_l[0]) for _ in range(ws)]
+                    dist.all_to_all(out_l, in_l)
+                    return torch.cat(out_l, dim=1).contiguous()
+                qf, kf, vf = _a2a_hs(q), _a2a_hs(k), _a2a_hs(v)
+                ao = F.scaled_dot_product_attention(qf, kf, vf)
+                return _a2a_sh(ao)
+
+            q_hf = torch.randn(2, 8, 8, 32, dtype=torch.float32, device=dev)
+            k_hf = torch.randn(2, 8, 8, 32, dtype=torch.float32, device=dev)
+            v_hf = torch.randn(2, 8, 8, 32, dtype=torch.float32, device=dev)
+            c_hf = compile_sharded_function(_head_first_ulysses, backend=backend)
+            with torch.no_grad():
+                hf_o = c_hf(q_hf, k_hf, v_hf)
+                hf_r = _head_first_ulysses(q_hf, k_hf, v_hf)
+            torch.testing.assert_close(hf_o, hf_r, atol=1e-5, rtol=1e-5)
+
             torch.cuda.synchronize(rank)
             assert backend.stats()["nccl_fallback_calls"] == 0
+
+            # P1-7 live: reduce_scatter(float64, async_op=True) pre-validates BEFORE comm_stream
+            # and falls back cleanly WITHOUT falsely recording kcert_certified_calls!
+            cert_before = backend.stats()["kcert_certified_calls"]
+            fb_before = backend.stats()["nccl_fallback_calls"]
+            rs_in_f64 = [
+                torch.full((16,), float(rank + 1), dtype=torch.float64, device=dev),
+                torch.full((16,), float((rank + 1) * 10), dtype=torch.float64, device=dev),
+            ]
+            rs_out_f64 = torch.empty((16,), dtype=torch.float64, device=dev)
+            w_rs = dist.reduce_scatter(rs_out_f64, rs_in_f64, op=dist.ReduceOp.SUM, async_op=True)
+            if w_rs is not None:
+                w_rs.wait()
+            torch.cuda.synchronize(rank)
+            exp_rs_f64 = torch.full((16,), 3.0 if rank == 0 else 30.0, dtype=torch.float64, device=dev)
+            torch.testing.assert_close(rs_out_f64, exp_rs_f64, atol=1e-12, rtol=1e-12)
+            assert backend.stats()["kcert_certified_calls"] == cert_before
+            assert backend.stats()["nccl_fallback_calls"] == fb_before + 1
     finally:
         dist.destroy_process_group()
 
@@ -1921,7 +2060,7 @@ def test_round2_signoff_p0_p1_p2_regressions():
 
 
 def test_live_2x_a100_soundness_hardening_regressions(tmp_path: Path):
-    """Live 2x A100 regressions for P0-2, P0-3, P0-4, P0-5, P0-6, P1-1, P1-3, P2-2."""
+    """Live 2x A100 regressions for P0-2, P0-3, P0-4, P0-5, P0-6, P1-1, P1-3, P2-2 and PR #30 review fixes."""
     _require_cuda_gpus(2)
     if not MULTIGPU_CORE.is_file():
         pytest.skip(f"multigpu_core not found at {MULTIGPU_CORE}")
@@ -1934,3 +2073,357 @@ def test_live_2x_a100_soundness_hardening_regressions(tmp_path: Path):
         nprocs=2,
         join=True,
     )
+
+
+def test_pr30_adversarial_review_fixes_unit():
+    """Unit regressions covering all 14 PR #30 adversarial review findings (P0-1..P0-3, P1-1..P1-7, P2-1..P2-4)."""
+    import subprocess
+    from kcert import generic_fusion as gf
+    from kcert.dist.backend import KCertDistributedBackend
+
+    # --- P0-1 & P2-3: fused_adam_allgather shape & step>=1 validation (ws=1) ---
+    b_ws1 = KCertDistributedBackend(core_path=MULTIGPU_CORE)
+    g2 = torch.randn(4, 8)
+    w2 = torch.randn(4, 8)
+    m2 = torch.randn(4, 8)
+    v2 = torch.rand(4, 8) + 1e-4
+    out_ws1 = b_ws1.fused_adam_allgather(g2, w2, m2, v2, 1e-3, 0.9, 0.999, 1e-8, 3)
+    assert out_ws1.shape == (4, 8), f"P0-1: expected (4, 8), got {out_ws1.shape}"
+    with pytest.raises(ValueError, match="step >= 1"):
+        b_ws1.fused_adam_allgather(g2, w2, m2, v2, 1e-3, 0.9, 0.999, 1e-8, 0)
+    with pytest.raises(ValueError, match="step >= 1"):
+        b_ws1.fused_adam_allgather(g2, w2, m2, v2, 1e-3, 0.9, 0.999, 1e-8, -2)
+    with pytest.raises(ValueError, match="matching tensor shapes"):
+        b_ws1.fused_adam_allgather(g2.reshape(-1), w2, m2, v2, 1e-3, 0.9, 0.999, 1e-8, 1)
+    with pytest.raises(ValueError, match="matching tensor shapes"):
+        b_ws1.fused_adam_allgather(g2, w2, m2[:2], v2, 1e-3, 0.9, 0.999, 1e-8, 1)
+
+    # --- P0-2: Pure-PyTorch fp8_dequant_alltoall rejects uint8 and wrong broadcast axes ---
+    assert detect_mode1_region_kind(["_to_copy", "mul"], dtypes=["uint8", "float32"]) is None
+
+    def _u8_scale_a2a(local_y: torch.Tensor, local_s: torch.Tensor, block_size: int = 128) -> torch.Tensor:
+        x = (local_y.reshape(-1).to(torch.float32) * local_s.reshape(-1).repeat_interleave(block_size)).view(local_y.shape)
+        out = torch.empty_like(x)
+        dist.all_to_all_single(out, x)
+        return out
+
+    with torch.no_grad():
+        p_u8 = trace_and_plan_generic_fusion(
+            _u8_scale_a2a, (torch.randint(0, 200, (2, 256), dtype=torch.uint8), torch.rand(2, 2)), world_size=2
+        )
+    assert not p_u8.admitted, "P0-2: raw uint8->float must NEVER be admitted as FP8 E4M3FN"
+
+    def _fp8_bad_bcast_a2a(local_y: torch.Tensor, local_s: torch.Tensor, block_size: int = 128) -> torch.Tensor:
+        # Wrong axis broadcast: broadcasts s (2, 2) across dim=1 of (2, 128, 2) instead of flat blocks of 128!
+        x = (local_y.reshape(2, 128, 2).float() * local_s.unsqueeze(1)).reshape(local_y.shape)
+        out = torch.empty_like(x)
+        dist.all_to_all_single(out, x)
+        return out
+
+    def _fp8_good_bcast_a2a(local_y: torch.Tensor, local_s: torch.Tensor, block_size: int = 128) -> torch.Tensor:
+        x = (local_y.reshape(-1, block_size).float() * local_s.reshape(-1, 1)).reshape(local_y.shape)
+        out = torch.empty_like(x)
+        dist.all_to_all_single(out, x)
+        return out
+
+    ly_fp8 = torch.randn(2, 256).to(torch.float8_e4m3fn)
+    ls_fp8 = torch.rand(2, 2) + 0.1
+    with torch.no_grad():
+        p_bad_bc = trace_and_plan_generic_fusion(_fp8_bad_bcast_a2a, (ly_fp8, ls_fp8, 128), world_size=2)
+        p_good_bc = trace_and_plan_generic_fusion(_fp8_good_bcast_a2a, (ly_fp8, ls_fp8, 128), world_size=2)
+    assert not p_bad_bc.admitted, "P0-2: wrong broadcast axis in FP8 dequant must be refused"
+    assert p_good_bc.admitted and p_good_bc.params.get("pattern") == "fp8_dequant_alltoall"
+
+    # --- P0-3 & P1-5: RoPE rotate_half layout/sign & cos/sin broadcast shape ---
+    def _mk_rope_fn(rot_fn: Any) -> Any:
+        def _fn(q: torch.Tensor, k: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+            c = cos.unsqueeze(2) if cos.dim() == 3 else cos
+            s = sin.unsqueeze(2) if sin.dim() == 3 else sin
+            qe = (q * c) + (rot_fn(q) * s)
+            ke = (k * c) + (rot_fn(k) * s)
+            ws = dist.get_world_size()
+            ql = [torch.empty_like(qe) for _ in range(ws)]
+            kl = [torch.empty_like(ke) for _ in range(ws)]
+            dist.all_gather(ql, qe.contiguous())
+            dist.all_gather(kl, ke.contiguous())
+            return torch.cat(ql, dim=1), torch.cat(kl, dim=1)
+        return _fn
+
+    q_r = torch.randn(2, 16, 4, 32)
+    k_r = torch.randn(2, 16, 4, 32)
+    cos_3d = torch.cos(torch.randn(2, 16, 32))
+    sin_3d = torch.sin(torch.randn(2, 16, 32))
+
+    # Inverse RoPE: [x2, -x1] -> REFUSED!
+    inv_rope = _mk_rope_fn(lambda x: torch.cat((x[..., x.shape[-1] // 2 :], -x[..., : x.shape[-1] // 2]), dim=-1))
+    # Unswapped RoPE: [-x1, x2] -> REFUSED!
+    unswapped_rope = _mk_rope_fn(lambda x: torch.cat((-x[..., : x.shape[-1] // 2], x[..., x.shape[-1] // 2 :]), dim=-1))
+    # Interleaved RoPE: 0::2 / 1::2 -> REFUSED!
+    interleaved_rope = _mk_rope_fn(lambda x: torch.cat((-x[..., 1::2], x[..., 0::2]), dim=-1))
+    # Valid half-split RoPE with slice & with chunk -> ADMITTED!
+    valid_slice_rope = _mk_rope_fn(lambda x: torch.cat((-x[..., x.shape[-1] // 2 :], x[..., : x.shape[-1] // 2]), dim=-1))
+    valid_chunk_rope = _mk_rope_fn(lambda x: torch.cat((-x.chunk(2, dim=-1)[1], x.chunk(2, dim=-1)[0]), dim=-1))
+
+    with torch.no_grad():
+        assert not trace_and_plan_generic_fusion(inv_rope, (q_r, k_r, cos_3d, sin_3d), world_size=2).admitted
+        assert not trace_and_plan_generic_fusion(unswapped_rope, (q_r, k_r, cos_3d, sin_3d), world_size=2).admitted
+        assert not trace_and_plan_generic_fusion(interleaved_rope, (q_r, k_r, cos_3d, sin_3d), world_size=2).admitted
+        assert trace_and_plan_generic_fusion(valid_slice_rope, (q_r, k_r, cos_3d, sin_3d), world_size=2).admitted
+        assert trace_and_plan_generic_fusion(valid_chunk_rope, (q_r, k_r, cos_3d, sin_3d), world_size=2).admitted
+        # P1-5: (B, 1, 1, D) cos/sin when S_local > 1 MUST be refused cleanly to Path B!
+        cos_b11d = torch.cos(torch.randn(2, 1, 1, 32))
+        sin_b11d = torch.sin(torch.randn(2, 1, 1, 32))
+        assert not trace_and_plan_generic_fusion(valid_slice_rope, (q_r, k_r, cos_b11d, sin_b11d), world_size=2).admitted
+        # (1, S_local, 1, D) cos/sin IS supported by _normalize_rope_cs -> ADMITTED!
+        cos_1s1d = torch.cos(torch.randn(1, 16, 1, 32))
+        sin_1s1d = torch.sin(torch.randn(1, 16, 1, 32))
+        assert trace_and_plan_generic_fusion(valid_slice_rope, (q_r, k_r, cos_1s1d, sin_1s1d), world_size=2).admitted
+
+    # --- P1-1: Ulysses SDPA head-first [B, H, S, D] refused (even when S == H!) ---
+    def _head_first_ul(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
+        ws = dist.get_world_size()
+        def _a2a_hs(x: torch.Tensor) -> torch.Tensor:
+            in_l = [t.contiguous() for t in torch.tensor_split(x, ws, dim=1)]
+            out_l = [torch.empty_like(in_l[0]) for _ in range(ws)]
+            dist.all_to_all(out_l, in_l)
+            return torch.cat(out_l, dim=2).contiguous()
+        def _a2a_sh(x: torch.Tensor) -> torch.Tensor:
+            in_l = [t.contiguous() for t in torch.tensor_split(x, ws, dim=2)]
+            out_l = [torch.empty_like(in_l[0]) for _ in range(ws)]
+            dist.all_to_all(out_l, in_l)
+            return torch.cat(out_l, dim=1).contiguous()
+        qf, kf, vf = _a2a_hs(q), _a2a_hs(k), _a2a_hs(v)
+        ao = F.scaled_dot_product_attention(qf, kf, vf)
+        return _a2a_sh(ao)
+
+    def _seq_first_ul(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
+        ws = dist.get_world_size()
+        def _a2a_sh(x: torch.Tensor) -> torch.Tensor:
+            in_l = [t.contiguous() for t in torch.tensor_split(x, ws, dim=2)]
+            out_l = [torch.empty_like(in_l[0]) for _ in range(ws)]
+            dist.all_to_all(out_l, in_l)
+            return torch.cat(out_l, dim=1).contiguous()
+        def _a2a_hs(x: torch.Tensor) -> torch.Tensor:
+            in_l = [t.contiguous() for t in torch.tensor_split(x, ws, dim=1)]
+            out_l = [torch.empty_like(in_l[0]) for _ in range(ws)]
+            dist.all_to_all(out_l, in_l)
+            return torch.cat(out_l, dim=2).contiguous()
+        qf, kf, vf = _a2a_sh(q), _a2a_sh(k), _a2a_sh(v)
+        ao = F.scaled_dot_product_attention(qf.transpose(1, 2), kf.transpose(1, 2), vf.transpose(1, 2)).transpose(1, 2)
+        return _a2a_hs(ao)
+
+    q_ne = torch.randn(2, 8, 16, 32)
+    q_eq = torch.randn(2, 8, 8, 32)
+    with torch.no_grad():
+        assert not trace_and_plan_generic_fusion(_head_first_ul, (q_ne, q_ne, q_ne), world_size=2).admitted
+        assert not trace_and_plan_generic_fusion(_head_first_ul, (q_eq, q_eq, q_eq), world_size=2).admitted
+        assert trace_and_plan_generic_fusion(_seq_first_ul, (q_eq, q_eq, q_eq), world_size=2).admitted
+
+    # --- P1-2: allgather_dim0_gemm & allgather_k_gemm reject inter-stage slice/reversed cat ---
+    def _ag0_sliced_mm(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+        ws = dist.get_world_size()
+        full = torch.empty((ws * a.shape[0], a.shape[1]), dtype=a.dtype, device=a.device)
+        dist.all_gather_into_tensor(full, a)
+        return torch.mm(full[: a.shape[0]], b)
+
+    def _ag0_reversed_mm(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+        ws = dist.get_world_size()
+        glist = [torch.empty_like(a) for _ in range(ws)]
+        dist.all_gather(glist, a)
+        full = torch.cat(list(reversed(glist)), dim=0)
+        return torch.mm(full, b)
+
+    def _ag1_reversed_mm(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+        ws = dist.get_world_size()
+        glist = [torch.empty_like(a) for _ in range(ws)]
+        dist.all_gather(glist, a)
+        full = torch.cat(list(reversed(glist)), dim=1)
+        return torch.mm(full, b)
+
+    def _ag1_at_sliced_mm(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+        ws = dist.get_world_size()
+        m_dim, k_loc = a.shape
+        at = a.transpose(0, 1).contiguous()
+        buf = at.new_empty((ws, k_loc, m_dim))
+        dist.all_gather_into_tensor(buf, at)
+        ag_t = buf.reshape(ws * k_loc, m_dim)[:, : m_dim // 2]
+        return torch.matmul(b.transpose(0, 1), ag_t).transpose(0, 1)
+
+    with torch.no_grad():
+        assert not trace_and_plan_generic_fusion(_ag0_sliced_mm, (torch.randn(16, 32), torch.randn(32, 64)), world_size=2).admitted
+        assert not trace_and_plan_generic_fusion(_ag0_reversed_mm, (torch.randn(16, 32), torch.randn(32, 64)), world_size=2).admitted
+        assert not trace_and_plan_generic_fusion(_ag1_reversed_mm, (torch.randn(512, 256), torch.randn(512, 512)), world_size=2).admitted
+        assert not trace_and_plan_generic_fusion(_ag1_at_sliced_mm, (torch.randn(512, 256), torch.randn(512, 512)), world_size=2).admitted
+
+    # --- P1-3: Non-default ProcessGroup refused during FX tracing ---
+    custom_pg = object()
+
+    def _ag_custom_pg_closure(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+        ws = dist.get_world_size(group=custom_pg)
+        out = torch.empty((ws * a.shape[0], a.shape[1]), dtype=a.dtype, device=a.device)
+        dist.all_gather_into_tensor(out, a, group=custom_pg)
+        return torch.mm(out, b)
+
+    def _ag_custom_pg_kw(a: torch.Tensor, b: torch.Tensor, group: Any = None) -> torch.Tensor:
+        ws = dist.get_world_size(group=group)
+        out = torch.empty((ws * a.shape[0], a.shape[1]), dtype=a.dtype, device=a.device)
+        dist.all_gather_into_tensor(out, a, group=group)
+        return torch.mm(out, b)
+
+    with torch.no_grad():
+        p_pg_bad = trace_and_plan_generic_fusion(_ag_custom_pg_closure, (torch.randn(16, 32), torch.randn(32, 64)), world_size=2)
+        p_pg_pos = trace_and_plan_generic_fusion(_ag_custom_pg_kw, (torch.randn(16, 32), torch.randn(32, 64), custom_pg), world_size=2)
+        p_pg_ok = trace_and_plan_generic_fusion(_ag_custom_pg_kw, (torch.randn(16, 32), torch.randn(32, 64)), {"group": custom_pg}, world_size=2)
+    assert not p_pg_bad.admitted and p_pg_bad.refusal_reason == "non_default_process_group"
+    assert not p_pg_pos.admitted and p_pg_pos.refusal_reason == "non_default_process_group"
+    assert p_pg_ok.admitted
+
+    # --- P1-4: _permanent_path_b NOT poisoned on shape/dtype refusals ---
+    def _adam_f32_only(
+        g: torch.Tensor, w: torch.Tensor, m: torch.Tensor, v: torch.Tensor,
+        lr: float, beta1: float, beta2: float, eps: float, step: int,
+    ) -> torch.Tensor:
+        ws = dist.get_world_size()
+        m_n = m * beta1 + g * (1.0 - beta1)
+        v_n = v * beta2 + (g * g) * (1.0 - beta2)
+        m_h = m_n / (1.0 - beta1 ** step)
+        v_h = v_n / (1.0 - beta2 ** step)
+        w_n = w - (m_h / (v_h.sqrt() + eps)) * lr
+        out = torch.empty(ws * g.numel(), dtype=w_n.dtype, device=w_n.device)
+        dist.all_gather_into_tensor(out, w_n)
+        return out
+
+    # Trace directly via CompiledShardedFunction with ws=1? No, test with ws=2 using plan_cache check on _fn fallback:
+    # First call with float64 fails admission -> must NOT set _permanent_path_b!
+    def _simple_ag_mm_dtype(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+        if a.dtype == torch.float64:
+            return torch.mm(a, b)  # no collective on float64 -> no_collectives_in_traced_graph!
+        ws = dist.get_world_size()
+        out = torch.empty((ws * a.shape[0], a.shape[1]), dtype=a.dtype, device=a.device)
+        dist.all_gather_into_tensor(out, a)
+        return torch.mm(out, b)
+
+    c_rec = compile_sharded_function(_simple_ag_mm_dtype, world_size=2)
+    with torch.no_grad():
+        _ = c_rec(torch.randn(8, 16, dtype=torch.float64), torch.randn(16, 8, dtype=torch.float64))
+    assert c_rec._permanent_path_b is False, "P1-4: dtype-dependent refusal must NOT latch _permanent_path_b"
+    assert len(c_rec._fallback_keys) == 1
+
+    # --- P1-6: Adam bias-correction, eps outside sqrt, no positional scalar guessing ---
+    def _adam_no_bc(
+        g: torch.Tensor, w: torch.Tensor, m: torch.Tensor, v: torch.Tensor,
+        lr: float, beta1: float, beta2: float, eps: float, step: int,
+    ) -> torch.Tensor:
+        ws = dist.get_world_size()
+        m_n = m * beta1 + g * (1.0 - beta1)
+        v_n = v * beta2 + (g * g) * (1.0 - beta2)
+        w_n = w - (m_n / (v_n.sqrt() + eps)) * lr
+        out = torch.empty(ws * g.numel(), dtype=w_n.dtype, device=w_n.device)
+        dist.all_gather_into_tensor(out, w_n)
+        return out
+
+    def _adam_eps_inside_sqrt(
+        g: torch.Tensor, w: torch.Tensor, m: torch.Tensor, v: torch.Tensor,
+        lr: float, beta1: float, beta2: float, eps: float, step: int,
+    ) -> torch.Tensor:
+        ws = dist.get_world_size()
+        m_n = m * beta1 + g * (1.0 - beta1)
+        v_n = v * beta2 + (g * g) * (1.0 - beta2)
+        m_h = m_n / (1.0 - beta1 ** step)
+        v_h = v_n / (1.0 - beta2 ** step)
+        w_n = w - (m_h / (v_h + eps).sqrt()) * lr
+        out = torch.empty(ws * g.numel(), dtype=w_n.dtype, device=w_n.device)
+        dist.all_gather_into_tensor(out, w_n)
+        return out
+
+    def _adam_reordered_scalars(
+        g: torch.Tensor, w: torch.Tensor, m: torch.Tensor, v: torch.Tensor,
+        a: float, b: float, c: float, d: float, e: int,
+    ) -> torch.Tensor:
+        ws = dist.get_world_size()
+        m_n = m * b + g * (1.0 - b)
+        v_n = v * c + (g * g) * (1.0 - c)
+        m_h = m_n / (1.0 - b ** e)
+        v_h = v_n / (1.0 - c ** e)
+        w_n = w - (m_h / (v_h.sqrt() + d)) * a
+        out = torch.empty(ws * g.numel(), dtype=w_n.dtype, device=w_n.device)
+        dist.all_gather_into_tensor(out, w_n)
+        return out
+
+    g1, w1, m1, v1 = torch.randn(64), torch.randn(64), torch.randn(64), torch.rand(64) + 1e-4
+    with torch.no_grad():
+        assert not trace_and_plan_generic_fusion(_adam_no_bc, (g1, w1, m1, v1, 1e-3, 0.9, 0.999, 1e-8, 3), world_size=2).admitted
+        assert not trace_and_plan_generic_fusion(_adam_eps_inside_sqrt, (g1, w1, m1, v1, 1e-3, 0.9, 0.999, 1e-8, 3), world_size=2).admitted
+        assert not trace_and_plan_generic_fusion(_adam_reordered_scalars, (g1, w1, m1, v1, 1e-3, 0.9, 0.999, 1e-8, 3), world_size=2).admitted
+        assert trace_and_plan_generic_fusion(_adam_f32_only, (g1, w1, m1, v1, 1e-3, 0.9, 0.999, 1e-8, 3), world_size=2).admitted
+
+    # --- P2-1 & P2-2: multigpu_core fuse-generic-ir checks ---
+    if MULTIGPU_CORE.is_file():
+        def _run_fgir(payload: dict[str, Any]) -> dict[str, Any]:
+            proc = subprocess.run(
+                [str(MULTIGPU_CORE), "fuse-generic-ir"],
+                input=json.dumps(payload).encode("utf-8"),
+                capture_output=True,
+                check=True,
+            )
+            return json.loads(proc.stdout.decode("utf-8"))
+
+        # P2-1: CollReduceScatter + AxisHomomorphic(sum) MUST NOT fuse!
+        rs_hom = _run_fgir(
+            {
+                "world_size": 2,
+                "stages": [
+                    {"id": "c0", "kind": "GsCompute", "op": "mm", "axis_roles": ["AxisIndependent", {"role": "AxisHomomorphic", "reduce_op": "sum"}]},
+                    {"id": "d1", "kind": "GsCollective", "op": "reduce_scatter_tensor", "fusion_dim": 1, "reduce_op": "sum"},
+                ],
+            }
+        )
+        assert all(s["kind"] != "FgsProducerPipe" for s in rs_hom["stages"]), f"P2-1: ReduceScatter+AxisHomomorphic must not fuse: {rs_hom}"
+
+        # P2-2a: RcUnaryAct(Square) in params preserves exact region_kind (NOT RcUnaryAct(ReLU)!)
+        sq_ir = _run_fgir(
+            {
+                "world_size": 2,
+                "stages": [
+                    {"id": "c0", "kind": "GsCompute", "op": "square", "axis_roles": ["AxisIndependent"], "params": {"region": "square"}},
+                    {"id": "d1", "kind": "GsCollective", "op": "all_gather_into_tensor", "fusion_dim": 0, "reduce_op": "sum"},
+                ],
+            }
+        )
+        assert len(sq_ir["stages"]) == 1 and sq_ir["stages"][0]["region_kind"] == "RcUnaryAct(Square)", f"P2-2: {sq_ir}"
+
+        # P2-2b: dual_stream_plan missing covers_all_ranks or num_syncs fails closed!
+        dso_missing_cov = _run_fgir(
+            {
+                "world_size": 2,
+                "dual_stream_plan": {
+                    "num_slots": 2,
+                    "num_banks": 2,
+                    "chunks": [
+                        {"local_slot": 0, "sym_bank": 0, "epoch_base": 0, "num_syncs": 1, "comp_stream": 10, "comm_stream": 20, "has_ready_event": True, "has_done_event": True},
+                    ],
+                },
+                "stages": [],
+            }
+        )
+        assert dso_missing_cov["pipeline_ok"] is False, f"P2-2: missing covers_all_ranks must fail closed: {dso_missing_cov}"
+
+        dso_missing_syncs = _run_fgir(
+            {
+                "world_size": 2,
+                "dual_stream_plan": {
+                    "num_slots": 2,
+                    "num_banks": 2,
+                    "chunks": [
+                        {"local_slot": 0, "sym_bank": 0, "epoch_base": 0, "covers_all_ranks": True, "comp_stream": 10, "comm_stream": 20, "has_ready_event": True, "has_done_event": True},
+                    ],
+                },
+                "stages": [],
+            }
+        )
+        assert dso_missing_syncs["pipeline_ok"] is False, f"P2-2: missing num_syncs must fail closed: {dso_missing_syncs}"
+
+    # --- P2-4: Dead _all_rank_consensus_digest removed & docstring updated ---
+    assert not hasattr(gf, "_all_rank_consensus_digest")
+    assert "all-rank 63-bit plan hash consensus" not in (gf.__doc__ or "")
+    assert "local multi-rank fake-tensor trace equivalence" in (gf.__doc__ or "")

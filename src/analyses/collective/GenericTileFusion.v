@@ -206,12 +206,12 @@ Definition coll_dist_okb (dists : list buffer_distribution)
 Definition producer_axis_compatibleb (kind : collective_stage_kind)
     (rop : gf_reduce_op) (role : tile_axis_role) : bool :=
   match kind with
-  | CollAllGather | CollAllToAll =>
+  | CollAllGather | CollAllToAll | CollReduceScatter =>
       match role with
       | AxisIndependent => true
       | _ => false
       end
-  | CollReduceScatter | CollAllReduce =>
+  | CollAllReduce =>
       match role with
       | AxisIndependent => true
       | AxisHomomorphic r => gf_reduce_op_eqb r rop
@@ -254,6 +254,8 @@ Definition can_fuse_consumer_pipe (W : nat) (dists : list buffer_distribution)
   (2 <=? W) &&
   (1 <=? gcd_num_chunks coll) &&
   (gcd_out_buf coll =? cts_in_buf consumer) &&
+  negb (cts_out_buf consumer =? cts_in_buf consumer) &&
+  negb (cts_out_buf consumer =? gcd_in_buf coll) &&
   (cts_rank consumer =? length (cts_axis_roles consumer)) &&
   (gcd_axis coll <? length (cts_axis_roles consumer)) &&
   mode_legalb consumer mode &&
@@ -279,6 +281,8 @@ Definition can_fuse_monoid_ring (W : nat) (dists : list buffer_distribution)
   (2 <=? W) &&
   (1 <=? gcd_num_chunks p2p) &&
   (gcd_out_buf p2p =? cts_in_buf step) &&
+  negb (cts_out_buf step =? cts_in_buf step) &&
+  negb (cts_out_buf step =? gcd_in_buf p2p) &&
   (cts_rank step =? length (cts_axis_roles step)) &&
   (gcd_axis p2p <? length (cts_axis_roles step)) &&
   coll_dist_okb dists p2p &&
@@ -520,9 +524,11 @@ Theorem can_fuse_producer_pipe_sound : forall W dists prod coll mode,
   (mode = ModeInKernelRegion -> cts_supports_in_kernel prod = true) /\
   local_buf_okb dists (cts_in_buf prod) = true /\
   coll_dist_okb dists coll = true /\
-  ((gcd_kind coll = CollAllGather \/ gcd_kind coll = CollAllToAll) /\
+  ((gcd_kind coll = CollAllGather \/
+    gcd_kind coll = CollAllToAll \/
+    gcd_kind coll = CollReduceScatter) /\
      axis_role_at prod (gcd_axis coll) = AxisIndependent \/
-   (gcd_kind coll = CollReduceScatter \/ gcd_kind coll = CollAllReduce) /\
+   gcd_kind coll = CollAllReduce /\
      (axis_role_at prod (gcd_axis coll) = AxisIndependent \/
       axis_role_at prod (gcd_axis coll) = AxisHomomorphic (gcd_rop coll))).
 Proof.
@@ -552,14 +558,12 @@ Proof.
   destruct (gcd_kind coll) eqn:Ek;
     destruct (axis_role_at prod (gcd_axis coll)) as [|r|c|] eqn:Er;
     try discriminate.
-  - right. split; [right; reflexivity | left; reflexivity].
+  - right. split; [reflexivity | left; reflexivity].
   - apply gf_reduce_op_eqb_spec in Hcompat. subst r.
-    right. split; [right; reflexivity | right; reflexivity].
-  - right. split; [left; reflexivity | left; reflexivity].
-  - apply gf_reduce_op_eqb_spec in Hcompat. subst r.
-    right. split; [left; reflexivity | right; reflexivity].
+    right. split; [reflexivity | right; reflexivity].
+  - left. split; [right; right; reflexivity | reflexivity].
   - left. split; [left; reflexivity | reflexivity].
-  - left. split; [right; reflexivity | reflexivity].
+  - left. split; [right; left; reflexivity | reflexivity].
 Qed.
 
 Theorem can_fuse_consumer_pipe_sound : forall W dists coll consumer mode,
@@ -567,6 +571,8 @@ Theorem can_fuse_consumer_pipe_sound : forall W dists coll consumer mode,
   2 <= W /\
   1 <= gcd_num_chunks coll /\
   gcd_out_buf coll = cts_in_buf consumer /\
+  cts_out_buf consumer <> cts_in_buf consumer /\
+  cts_out_buf consumer <> gcd_in_buf coll /\
   cts_rank consumer = length (cts_axis_roles consumer) /\
   gcd_axis coll < length (cts_axis_roles consumer) /\
   (mode = ModeInKernelRegion -> cts_supports_in_kernel consumer = true) /\
@@ -580,10 +586,12 @@ Proof.
   intros W dists coll consumer mode Hok.
   unfold can_fuse_consumer_pipe in Hok.
   repeat rewrite Bool.andb_true_iff in Hok.
-  destruct Hok as [[[[[[[[[HW Hch] Hbuf] Hrank] Hax] Hmode] Hdist] Hloc] Hkind] Hrole].
+  destruct Hok as [[[[[[[[[[[HW Hch] Hbuf] Hnoalias_in] Hnoalias_coll] Hrank] Hax] Hmode] Hdist] Hloc] Hkind] Hrole].
   apply Nat.leb_le in HW.
   apply Nat.leb_le in Hch.
   apply Nat.eqb_eq in Hbuf.
+  apply Bool.negb_true_iff, Nat.eqb_neq in Hnoalias_in.
+  apply Bool.negb_true_iff, Nat.eqb_neq in Hnoalias_coll.
   apply Nat.eqb_eq in Hrank.
   apply Nat.ltb_lt in Hax.
   rewrite mode_legalb_spec in Hmode.
@@ -601,6 +609,8 @@ Theorem can_fuse_monoid_ring_sound : forall W dists p2p step,
   2 <= W /\
   1 <= gcd_num_chunks p2p /\
   gcd_out_buf p2p = cts_in_buf step /\
+  cts_out_buf step <> cts_in_buf step /\
+  cts_out_buf step <> gcd_in_buf p2p /\
   cts_rank step = length (cts_axis_roles step) /\
   gcd_axis p2p < length (cts_axis_roles step) /\
   coll_dist_okb dists p2p = true /\
@@ -611,10 +621,12 @@ Proof.
   intros W dists p2p step Hok.
   unfold can_fuse_monoid_ring in Hok.
   repeat rewrite Bool.andb_true_iff in Hok.
-  destruct Hok as [[[[[[[[HW Hch] Hbuf] Hrank] Hax] Hdist] Hloc] Hkind] Hrole].
+  destruct Hok as [[[[[[[[[[HW Hch] Hbuf] Hnoalias_in] Hnoalias_p2p] Hrank] Hax] Hdist] Hloc] Hkind] Hrole].
   apply Nat.leb_le in HW.
   apply Nat.leb_le in Hch.
   apply Nat.eqb_eq in Hbuf.
+  apply Bool.negb_true_iff, Nat.eqb_neq in Hnoalias_in.
+  apply Bool.negb_true_iff, Nat.eqb_neq in Hnoalias_p2p.
   apply Nat.eqb_eq in Hrank.
   apply Nat.ltb_lt in Hax.
   repeat split; try assumption.
