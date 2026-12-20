@@ -3,6 +3,16 @@
   "mean_pct_all_14_tasks": 59.6,
   "mean_pct_13_non_mamba": 64.0,
   "mean_pct_8_compute_mm": 71.5,
+  "compute_mm_8_tasks": [
+    "matmul",
+    "transpose_matmul",
+    "add_rmsnorm_matmul",
+    "rmsnorm_matmul",
+    "matmul_add_rmsnorm",
+    "swiglu",
+    "lora",
+    "gqa_full"
+  ],
   "tasks": {
     "matmul": {
       "active_ms": 6.5133,

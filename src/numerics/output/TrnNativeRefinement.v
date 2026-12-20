@@ -1756,6 +1756,12 @@ Theorem trn1_dual_engine_psum_drain_refined :
     print_trn_nki_kernel target cfg = Some code ->
     (exists gen,
        trn_target_gen target = Some gen /\
+       trn_kind_supported_on_genb gen (tkc_kind cfg) = true /\
+       (exists st_base,
+          trn_lifecycle_run gen (trn_target_sbuf_bytes gen) trn_lifecycle_init
+            (trn_kernel_lifecycle_ops cfg) = Some st_base /\
+          trn_lifecycle_inv (trn_target_sbuf_bytes gen) st_base /\
+          (forall b, trn_psum_bank_validb b = true -> tls_psum_banks st_base b = PsumEmpty)) /\
        trn_port_legalb gen TrnVector TrnOpTensorCopy = true /\
        trn_port_legalb gen TrnScalar (TrnOpActivation TrnPsum TrnSbuf) = true /\
        exists st',
@@ -1771,11 +1777,13 @@ Theorem trn1_dual_engine_psum_drain_refined :
          (map psum banks)).
 Proof.
   intros target cfg code Hemit.
-  pose proof (trn_nki_emit_lifecycle_sound target cfg code Hemit) as [gen [Hgen _]].
+  pose proof (trn_nki_emit_lifecycle_sound target cfg code Hemit) as [gen [Hgen [Hsup Hlife]]].
   split.
   - exists gen.
     destruct (trn_dual_engine_drain_ports_legal gen) as [Hve [_ [Hse _]]].
     split; [exact Hgen|].
+    split; [exact Hsup|].
+    split; [exact Hlife|].
     split; [exact Hve|].
     split; [exact Hse|].
     apply trn_lifecycle_checkb_sound.
@@ -1792,8 +1800,16 @@ Theorem trn1_vec_to_scalar_offload_adamw_refined :
   forall target cfg code,
     tkc_kind cfg = TrnKindAdamW ->
     print_trn_nki_kernel target cfg = Some code ->
+    trn_kernel_lifecycle_ops cfg = trn_adamw_inplace_ops /\
+    (0 < tkc_m cfg /\ 0 < tkc_n cfg)%nat /\
     (exists gen,
        trn_target_gen target = Some gen /\
+       trn_kind_supported_on_genb gen TrnKindAdamW = true /\
+       (exists st_base,
+          trn_lifecycle_run gen (trn_target_sbuf_bytes gen) trn_lifecycle_init
+            trn_adamw_inplace_ops = Some st_base /\
+          trn_lifecycle_inv (trn_target_sbuf_bytes gen) st_base /\
+          (forall b, trn_psum_bank_validb b = true -> tls_psum_banks st_base b = PsumEmpty)) /\
        exists st',
          trn_lifecycle_run gen (trn_target_sbuf_bytes gen) trn_lifecycle_init
            trn_adamw_se_offload_ops = Some st' /\
@@ -1826,11 +1842,26 @@ Theorem trn1_vec_to_scalar_offload_adamw_refined :
        (Qabs (p_hw - p_ref) <=
          lr * (Qabs m_ref * eps_inv + (Qabs inv_ref + eps_inv) * eps_m))%Q).
 Proof.
-  intros target cfg code _ Hemit.
-  pose proof (trn_nki_emit_lifecycle_sound target cfg code Hemit) as [gen [Hgen _]].
+  intros target cfg code Hkind Hemit.
+  pose proof (trn_nki_emit_lifecycle_sound target cfg code Hemit) as [gen [Hgen [Hsup Hlife]]].
+  assert (Hops : trn_kernel_lifecycle_ops cfg = trn_adamw_inplace_ops).
+  { unfold trn_kernel_lifecycle_ops. rewrite Hkind. reflexivity. }
+  rewrite Hops in Hlife.
+  rewrite Hkind in Hsup.
+  apply print_trn_nki_kernel_some_valid in Hemit.
+  apply trn_kernel_config_validb_parts in Hemit as [_ [_ [_ [_ [Hdims _]]]]].
+  unfold trn_kernel_dims_validb in Hdims. rewrite Hkind in Hdims.
+  repeat rewrite Bool.andb_true_iff in Hdims.
+  destruct Hdims as [[[Hm Hn] _] _].
+  apply Nat.ltb_lt in Hm, Hn.
   destruct trn_adamw_se_offload_alg_equiv as [Hsq [Hsc Hvh]].
+  split; [exact Hops|].
+  split; [split; assumption|].
   split.
-  - exists gen. split; [exact Hgen|].
+  - exists gen.
+    split; [exact Hgen|].
+    split; [exact Hsup|].
+    split; [exact Hlife|].
     apply trn_lifecycle_checkb_sound.
     destruct gen; cbn [trn_target_sbuf_bytes].
     + exact trn_adamw_se_offload_lifecycle_ok.
@@ -1853,8 +1884,16 @@ Theorem trn1_partition_pack_128_rope_refined :
   forall target cfg code,
     tkc_kind cfg = TrnKindRope ->
     print_trn_nki_kernel target cfg = Some code ->
+    trn_kernel_lifecycle_ops cfg = trn_rope_streaming_ops /\
+    (0 < tkc_m cfg /\ 0 < tkc_n cfg)%nat /\
     (exists gen,
        trn_target_gen target = Some gen /\
+       trn_kind_supported_on_genb gen TrnKindRope = true /\
+       (exists st_base,
+          trn_lifecycle_run gen (trn_target_sbuf_bytes gen) trn_lifecycle_init
+            trn_rope_streaming_ops = Some st_base /\
+          trn_lifecycle_inv (trn_target_sbuf_bytes gen) st_base /\
+          (forall b, trn_psum_bank_validb b = true -> tls_psum_banks st_base b = PsumEmpty)) /\
        exists st',
          trn_lifecycle_run gen (trn_target_sbuf_bytes gen) trn_lifecycle_init
            trn_rope_pack128_ops = Some st' /\
@@ -1881,10 +1920,25 @@ Theorem trn1_partition_pack_128_rope_refined :
        trn_pack128_inv P l' = (chunk, p, l) /\
        (y0 * y0 + y1 * y1 == x0_pack P l' * x0_pack P l' + x1_pack P l' * x1_pack P l')%Q).
 Proof.
-  intros target cfg code _ Hemit.
-  pose proof (trn_nki_emit_lifecycle_sound target cfg code Hemit) as [gen [Hgen _]].
+  intros target cfg code Hkind Hemit.
+  pose proof (trn_nki_emit_lifecycle_sound target cfg code Hemit) as [gen [Hgen [Hsup Hlife]]].
+  assert (Hops : trn_kernel_lifecycle_ops cfg = trn_rope_streaming_ops).
+  { unfold trn_kernel_lifecycle_ops. rewrite Hkind. reflexivity. }
+  rewrite Hops in Hlife.
+  rewrite Hkind in Hsup.
+  apply print_trn_nki_kernel_some_valid in Hemit.
+  apply trn_kernel_config_validb_parts in Hemit as [_ [_ [_ [_ [Hdims _]]]]].
+  unfold trn_kernel_dims_validb in Hdims. rewrite Hkind in Hdims.
+  repeat rewrite Bool.andb_true_iff in Hdims.
+  destruct Hdims as [[Hm Hn] _].
+  apply Nat.ltb_lt in Hm, Hn.
+  split; [exact Hops|].
+  split; [split; assumption|].
   split.
-  - exists gen. split; [exact Hgen|].
+  - exists gen.
+    split; [exact Hgen|].
+    split; [exact Hsup|].
+    split; [exact Hlife|].
     apply trn_lifecycle_checkb_sound.
     destruct gen; cbn [trn_target_sbuf_bytes].
     + exact trn_rope_pack128_lifecycle_ok.
@@ -1899,9 +1953,17 @@ Theorem trn1_swiglu_all_weights_sbuf_refined :
   forall target cfg code,
     tkc_kind cfg = TrnKindSwiGlu ->
     print_trn_nki_kernel target cfg = Some code ->
+    trn_kernel_lifecycle_ops cfg = trn_swiglu_dual_proj_ops /\
+    (0 < tkc_m cfg /\ 0 < tkc_n cfg /\ 0 < tkc_k cfg)%nat /\
     trn_swiglu_weights_bytes = 18 * 1024 * 1024 /\
     (exists gen,
        trn_target_gen target = Some gen /\
+       trn_kind_supported_on_genb gen TrnKindSwiGlu = true /\
+       (exists st_base,
+          trn_lifecycle_run gen (trn_target_sbuf_bytes gen) trn_lifecycle_init
+            trn_swiglu_dual_proj_ops = Some st_base /\
+          trn_lifecycle_inv (trn_target_sbuf_bytes gen) st_base /\
+          (forall b, trn_psum_bank_validb b = true -> tls_psum_banks st_base b = PsumEmpty)) /\
        trn_swiglu_all_weights_total_bytes < trn_sbuf_bytes gen /\
        exists st',
          trn_lifecycle_run gen (trn_target_sbuf_bytes gen) trn_lifecycle_init
@@ -1942,12 +2004,27 @@ Theorem trn1_swiglu_all_weights_sbuf_refined :
           (Qabs (y_bf16 - y_ref) <=
             (1 + u_bf16) * eps_swiglu + u_bf16 * Qabs y_ref + eta_bf16)%Q)).
 Proof.
-  intros target cfg code _ Hemit.
-  pose proof (trn_nki_emit_lifecycle_sound target cfg code Hemit) as [gen [Hgen _]].
+  intros target cfg code Hkind Hemit.
+  pose proof (trn_nki_emit_lifecycle_sound target cfg code Hemit) as [gen [Hgen [Hsup Hlife]]].
+  assert (Hops : trn_kernel_lifecycle_ops cfg = trn_swiglu_dual_proj_ops).
+  { unfold trn_kernel_lifecycle_ops. rewrite Hkind. reflexivity. }
+  rewrite Hops in Hlife.
+  rewrite Hkind in Hsup.
+  apply print_trn_nki_kernel_some_valid in Hemit.
+  apply trn_kernel_config_validb_parts in Hemit as [_ [_ [_ [_ [Hdims _]]]]].
+  unfold trn_kernel_dims_validb in Hdims. rewrite Hkind in Hdims.
+  repeat rewrite Bool.andb_true_iff in Hdims.
+  destruct Hdims as [[Hm Hn] Hk].
+  apply Nat.ltb_lt in Hm, Hn, Hk.
   destruct trn_swiglu_all_weights_sbuf_capacity_ok as [Hw [Hcap2 Hcap3]].
+  split; [exact Hops|].
+  split; [repeat split; assumption|].
   split; [exact Hw|].
   split.
-  - exists gen. split; [exact Hgen|].
+  - exists gen.
+    split; [exact Hgen|].
+    split; [exact Hsup|].
+    split; [exact Hlife|].
     split.
     + destruct gen; [exact Hcap2 | exact Hcap3].
     + apply trn_lifecycle_checkb_sound.
@@ -1962,8 +2039,16 @@ Theorem trn1_mamba_fused_exp_scale_refined :
   forall target cfg code,
     tkc_kind cfg = TrnKindMambaScan ->
     print_trn_nki_kernel target cfg = Some code ->
+    trn_kernel_lifecycle_ops cfg = trn_mamba_scan_ops /\
+    (0 < tkc_m cfg /\ 0 < tkc_n cfg /\ 0 < tkc_k cfg)%nat /\
     (exists gen,
        trn_target_gen target = Some gen /\
+       trn_kind_supported_on_genb gen TrnKindMambaScan = true /\
+       (exists st_base,
+          trn_lifecycle_run gen (trn_target_sbuf_bytes gen) trn_lifecycle_init
+            trn_mamba_scan_ops = Some st_base /\
+          trn_lifecycle_inv (trn_target_sbuf_bytes gen) st_base /\
+          (forall b, trn_psum_bank_validb b = true -> tls_psum_banks st_base b = PsumEmpty)) /\
        exists st',
          trn_lifecycle_run gen (trn_target_sbuf_bytes gen) trn_lifecycle_init
            trn_mamba_fused_exp_ops = Some st' /\
@@ -1998,10 +2083,25 @@ Theorem trn1_mamba_fused_exp_scale_refined :
        Forall (fun p => (Qabs (fst p - snd p) <= inject_Z (Z.of_nat (length xs)) * eps)%Q)
          (combine (trn_affine_scan_perturbed h0 xs errs) (trn_affine_scan h0 xs))).
 Proof.
-  intros target cfg code _ Hemit.
-  pose proof (trn_nki_emit_lifecycle_sound target cfg code Hemit) as [gen [Hgen _]].
+  intros target cfg code Hkind Hemit.
+  pose proof (trn_nki_emit_lifecycle_sound target cfg code Hemit) as [gen [Hgen [Hsup Hlife]]].
+  assert (Hops : trn_kernel_lifecycle_ops cfg = trn_mamba_scan_ops).
+  { unfold trn_kernel_lifecycle_ops. rewrite Hkind. reflexivity. }
+  rewrite Hops in Hlife.
+  rewrite Hkind in Hsup.
+  apply print_trn_nki_kernel_some_valid in Hemit.
+  apply trn_kernel_config_validb_parts in Hemit as [_ [_ [_ [_ [Hdims _]]]]].
+  unfold trn_kernel_dims_validb in Hdims. rewrite Hkind in Hdims.
+  repeat rewrite Bool.andb_true_iff in Hdims.
+  destruct Hdims as [[Hm Hn] Hk].
+  apply Nat.ltb_lt in Hm, Hn, Hk.
+  split; [exact Hops|].
+  split; [repeat split; assumption|].
   split.
-  - exists gen. split; [exact Hgen|].
+  - exists gen.
+    split; [exact Hgen|].
+    split; [exact Hsup|].
+    split; [exact Hlife|].
     apply trn_lifecycle_checkb_sound.
     destruct gen; cbn [trn_target_sbuf_bytes].
     + exact trn_mamba_fused_exp_lifecycle_ok.
