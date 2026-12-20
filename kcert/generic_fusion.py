@@ -213,6 +213,8 @@ class GenericFusionPlan:
     verified_by: str = "python:aten_axis_propagator"
     plan_digest63: int = 0
     params: dict[str, Any] = field(default_factory=dict)
+    spliced_gm: Any = field(default=None, repr=False, compare=False)
+    group_registry: dict[int, Any] = field(default_factory=dict, repr=False, compare=False)
 
     def to_ir_dict(self, target: str = "a100@v0") -> dict[str, Any]:
         return {
@@ -1460,16 +1462,98 @@ def validate_generic_fusion_ir(
 # ---------------------------------------------------------------------------
 
 
+class _FakeProcessGroup:
+    """Lightweight ProcessGroup proxy returned by intercepted ``dist.new_group`` during FX tracing."""
+
+    def __init__(self, ranks: tuple[int, ...], group_slot_id: int, rank: int = 0) -> None:
+        self.ranks: tuple[int, ...] = tuple(int(r) for r in ranks)
+        self.group_slot_id: int = int(group_slot_id)
+        self._global_rank: int = int(rank)
+
+    def size(self) -> int:
+        return len(self.ranks)
+
+    def rank(self) -> int:
+        if self._global_rank in self.ranks:
+            return self.ranks.index(self._global_rank)
+        return -1
+
+    def __repr__(self) -> str:
+        return f"_FakeProcessGroup(ranks={self.ranks}, slot={self.group_slot_id})"
+
+
 class _FxTraceState:
-    def __init__(self, *, rank: int, world_size: int, expected_group: Any = None) -> None:
+    def __init__(
+        self,
+        *,
+        rank: int,
+        world_size: int,
+        expected_group: Any = None,
+        arg_groups: Mapping[int, tuple[int | str, Any]] | None = None,
+        allow_real_new_group: bool = False,
+    ) -> None:
         self.rank = rank
         self.world_size = world_size
         self.expected_group = expected_group
+        self.allow_real_new_group = bool(allow_real_new_group)
         self.rank_dependent = False
         self.dynamic_splits = False
         self.saw_p2p = False
         self.non_default_group = False
         self.collectives_seen: list[str] = []
+        self.collective_group_slots: list[int] = []
+        self.collective_world_sizes: list[int] = []
+        # group_slot_id 0 is always WORLD / default group
+        self.group_registry: dict[int, Any] = {0: ("world", None)}
+        self.group_obj_to_slot: dict[int, int] = {}
+        self.group_obj_world_sizes: dict[int, int] = {}
+        self._next_group_slot: int = 1
+        if expected_group is not None:
+            self.group_obj_to_slot[id(expected_group)] = self._next_group_slot
+            self.group_registry[self._next_group_slot] = ("kw", "group")
+            self.group_obj_world_sizes[id(expected_group)] = int(world_size)
+            self._next_group_slot += 1
+        if arg_groups:
+            for obj_id, (arg_slot, pg_obj) in arg_groups.items():
+                if obj_id in self.group_obj_to_slot:
+                    continue
+                sid = self._next_group_slot
+                self._next_group_slot += 1
+                self.group_obj_to_slot[obj_id] = sid
+                kind = "arg" if isinstance(arg_slot, int) else "kw"
+                self.group_registry[sid] = (kind, arg_slot)
+                ws_pg = int(world_size)
+                if dist is not None and dist.is_initialized():
+                    try:
+                        ws_pg = int(dist.get_world_size(group=pg_obj))
+                    except Exception:
+                        ws_pg = int(world_size)
+                self.group_obj_world_sizes[obj_id] = ws_pg
+
+    def register_new_group(self, ranks: Sequence[int] | None) -> _FakeProcessGroup:
+        if ranks is None:
+            rtup = tuple(range(self.world_size))
+        else:
+            rtup = tuple(int(r) for r in ranks)
+        sid = self._next_group_slot
+        self._next_group_slot += 1
+        fpg = _FakeProcessGroup(rtup, sid, rank=self.rank)
+        self.group_registry[sid] = ("new_group", rtup)
+        self.group_obj_to_slot[id(fpg)] = sid
+        self.group_obj_world_sizes[id(fpg)] = len(rtup)
+        return fpg
+
+    def register_existing_new_group(self, ranks: Sequence[int] | None, pg: Any) -> Any:
+        if ranks is None:
+            rtup = tuple(range(self.world_size))
+        else:
+            rtup = tuple(int(r) for r in ranks)
+        sid = self._next_group_slot
+        self._next_group_slot += 1
+        self.group_registry[sid] = ("new_group", rtup)
+        self.group_obj_to_slot[id(pg)] = sid
+        self.group_obj_world_sizes[id(pg)] = len(rtup)
+        return pg
 
 
 class _FakeWork:
@@ -1492,58 +1576,86 @@ def _intercept_dist_for_fx_trace(state: _FxTraceState) -> Iterator[None]:
 
     saved: dict[str, Any] = {}
 
-    def _check_group(group: Any) -> None:
+    def _resolve_group_slot_and_ws(group: Any) -> tuple[int, int]:
         if group is None:
-            return
-        if state.expected_group is not None and group is state.expected_group:
-            return
+            return 0, state.world_size
+        if isinstance(group, _FakeProcessGroup):
+            return group.group_slot_id, len(group.ranks)
         if (
-            state.expected_group is None
-            and dist is not None
+            dist is not None
             and dist.is_initialized()
             and getattr(dist, "group", None) is not None
             and group is dist.group.WORLD
         ):
-            return
+            return 0, state.world_size
+        sid = state.group_obj_to_slot.get(id(group))
+        if sid is not None:
+            return sid, state.group_obj_world_sizes.get(id(group), state.world_size)
+        if state.expected_group is not None and group is state.expected_group:
+            return 1, state.world_size
         state.non_default_group = True
+        return -1, state.world_size
+
+    def _trace_new_group(ranks: Any = None, *args: Any, **kwargs: Any) -> Any:
+        if state.allow_real_new_group and "new_group" in saved and dist is not None and dist.is_initialized():
+            real_pg = saved["new_group"](ranks, *args, **kwargs)
+            return state.register_existing_new_group(ranks, real_pg)
+        return state.register_new_group(ranks)
 
     def _trace_get_rank(group: Any = None) -> int:
-        _check_group(group)
+        _sid, _ws = _resolve_group_slot_and_ws(group)
         state.rank_dependent = True
+        if isinstance(group, _FakeProcessGroup):
+            if state.rank in group.ranks:
+                return group.ranks.index(state.rank)
+            return 0
+        if group is not None and "get_rank" in saved and dist is not None and dist.is_initialized():
+            try:
+                return int(saved["get_rank"](group))
+            except Exception:
+                pass
         return state.rank
 
     def _trace_get_world_size(group: Any = None) -> int:
-        _check_group(group)
-        return state.world_size
+        _sid, grp_ws = _resolve_group_slot_and_ws(group)
+        return grp_ws
 
     def _trace_all_reduce(tensor: Any, op: Any = None, group: Any = None, async_op: bool = False) -> Any:
-        _check_group(group)
+        sid, grp_ws = _resolve_group_slot_and_ws(group)
         op_str = _reduce_op_name(op) or "sum"
         state.collectives_seen.append("all_reduce")
+        state.collective_group_slots.append(sid)
+        state.collective_world_sizes.append(grp_ws)
         res = torch.ops.kcert_fx_dist.all_reduce(tensor, op_str)
         tensor.copy_(res)
         return _FakeWork(tensor) if async_op else None
 
     def _trace_all_gather_into_tensor(output_tensor: Any, input_tensor: Any, group: Any = None, async_op: bool = False) -> Any:
-        _check_group(group)
+        sid, grp_ws = _resolve_group_slot_and_ws(group)
         state.collectives_seen.append("all_gather_into_tensor")
-        res = torch.ops.kcert_fx_dist.all_gather_into_tensor(input_tensor, state.world_size)
+        state.collective_group_slots.append(sid)
+        state.collective_world_sizes.append(grp_ws)
+        res = torch.ops.kcert_fx_dist.all_gather_into_tensor(input_tensor, grp_ws)
         output_tensor.copy_(res.reshape(output_tensor.shape))
         return _FakeWork(output_tensor) if async_op else None
 
     def _trace_all_gather(tensor_list: Any, tensor: Any, group: Any = None, async_op: bool = False) -> Any:
-        _check_group(group)
+        sid, grp_ws = _resolve_group_slot_and_ws(group)
         state.collectives_seen.append("all_gather")
-        stacked = torch.ops.kcert_fx_dist.all_gather(tensor, state.world_size)
+        state.collective_group_slots.append(sid)
+        state.collective_world_sizes.append(grp_ws)
+        stacked = torch.ops.kcert_fx_dist.all_gather(tensor, grp_ws)
         for i, out_t in enumerate(tensor_list):
             out_t.copy_(stacked[i].reshape(out_t.shape))
         return _FakeWork(stacked) if async_op else None
 
     def _trace_reduce_scatter_tensor(output: Any, input: Any, op: Any = None, group: Any = None, async_op: bool = False) -> Any:
-        _check_group(group)
+        sid, grp_ws = _resolve_group_slot_and_ws(group)
         op_str = _reduce_op_name(op) or "sum"
         state.collectives_seen.append("reduce_scatter_tensor")
-        res = torch.ops.kcert_fx_dist.reduce_scatter_tensor(input, state.world_size, op_str)
+        state.collective_group_slots.append(sid)
+        state.collective_world_sizes.append(grp_ws)
+        res = torch.ops.kcert_fx_dist.reduce_scatter_tensor(input, grp_ws, op_str)
         output.copy_(res.reshape(output.shape))
         return _FakeWork(output) if async_op else None
 
@@ -1555,19 +1667,23 @@ def _intercept_dist_for_fx_trace(state: _FxTraceState) -> Iterator[None]:
         group: Any = None,
         async_op: bool = False,
     ) -> Any:
-        _check_group(group)
+        sid, grp_ws = _resolve_group_slot_and_ws(group)
         state.collectives_seen.append("all_to_all_single")
+        state.collective_group_slots.append(sid)
+        state.collective_world_sizes.append(grp_ws)
         if output_split_sizes is not None or input_split_sizes is not None:
             state.dynamic_splits = True
-        res = torch.ops.kcert_fx_dist.all_to_all_single(input, state.world_size)
+        res = torch.ops.kcert_fx_dist.all_to_all_single(input, grp_ws)
         output.copy_(res.reshape(output.shape))
         return _FakeWork(output) if async_op else None
 
     def _trace_all_to_all(output_tensor_list: Any, input_tensor_list: Any, group: Any = None, async_op: bool = False) -> Any:
-        _check_group(group)
+        sid, grp_ws = _resolve_group_slot_and_ws(group)
         state.collectives_seen.append("all_to_all")
+        state.collective_group_slots.append(sid)
+        state.collective_world_sizes.append(grp_ws)
         stacked = torch.stack([t.contiguous() for t in input_tensor_list], dim=0)
-        res = torch.ops.kcert_fx_dist.all_to_all(stacked, state.world_size)
+        res = torch.ops.kcert_fx_dist.all_to_all(stacked, grp_ws)
         for i, out_t in enumerate(output_tensor_list):
             out_t.copy_(res[i].reshape(out_t.shape))
         return _FakeWork(res) if async_op else None
@@ -1577,15 +1693,18 @@ def _intercept_dist_for_fx_trace(state: _FxTraceState) -> Iterator[None]:
         state.collectives_seen.append("batch_isend_irecv")
         works: list[Any] = []
         for op in p2p_op_list:
-            _check_group(getattr(op, "group", None))
+            sid, grp_ws = _resolve_group_slot_and_ws(getattr(op, "group", None))
             t = getattr(op, "tensor", None)
             if isinstance(t, torch.Tensor):
+                state.collective_group_slots.append(sid)
+                state.collective_world_sizes.append(grp_ws)
                 res = torch.ops.kcert_fx_dist.p2p_exchange(t, 0, 0)
                 works.append(_FakeWork(res))
         return works or [_FakeWork()]
 
     overrides = {
         "is_initialized": lambda: state.world_size > 1,
+        "new_group": _trace_new_group,
         "get_rank": _trace_get_rank,
         "get_world_size": _trace_get_world_size,
         "all_reduce": _trace_all_reduce,
@@ -2069,6 +2188,479 @@ _LAYOUT_ALLOC_OPS = frozenset(
     }
 )
 
+_RNG_OPS = frozenset(
+    {
+        "rand", "randn", "randint", "randperm", "normal", "uniform",
+        "bernoulli", "multinomial", "dropout", "native_dropout", "fused_dropout",
+        "rand_like", "randn_like", "randint_like", "exponential_", "normal_", "uniform_",
+    }
+)
+
+_INPLACE_MUTATING_OPS = frozenset(
+    {
+        "add_", "sub_", "mul_", "div_", "copy_", "zero_", "fill_",
+        "addcmul_", "addcdiv_", "clamp_", "relu_", "silu_", "gelu_",
+        "scatter_", "index_put_", "masked_fill_", "bernoulli_", "normal_", "uniform_",
+    }
+)
+
+_VIEW_ALIAS_OPS = frozenset(
+    {
+        "view", "reshape", "_unsafe_view", "slice", "select", "narrow",
+        "transpose", "permute", "t", "expand", "broadcast_to", "unsqueeze",
+        "squeeze", "as_strided", "alias", "detach", "split", "chunk",
+        "unbind", "getitem", "movedim", "moveaxis", "swapaxes", "swapdims",
+        "diagonal", "flatten", "unflatten", "real", "imag", "view_as_real",
+        "view_as_complex", "conj_physical",
+    }
+)
+
+
+def _is_inplace_mutating_op(op: str) -> bool:
+    if op in _INPLACE_MUTATING_OPS or op == "setitem":
+        return True
+    return op.endswith("_") and not op.endswith("__") and op != "_"
+
+
+def _root_storage_node(n: Any) -> Any:
+    """Walk backward through view/slice/reshape/transpose/expand/select/permute/alias chains to storage root."""
+    cur = n
+    seen: set[int] = set()
+    while cur is not None and id(cur) not in seen and getattr(cur, "op", None) == "call_function":
+        seen.add(id(cur))
+        tstr = str(cur.target)
+        if "kcert_fx_dist" in tstr:
+            break
+        op = _normalize_aten_name(cur.target)
+        if (op in _VIEW_ALIAS_OPS or _is_inplace_mutating_op(op)) and cur.args and hasattr(cur.args[0], "op"):
+            cur = cur.args[0]
+            continue
+        break
+    return cur
+
+_SPLICED_EXEC_TLS = threading.local()
+_CUDA_CC_MAJOR_CACHE: dict[int, int] = {}
+
+
+def _cuda_cc_major(device: Any) -> int:
+    if torch is None or not torch.cuda.is_available():
+        return 0
+    idx = int(device.index) if getattr(device, "index", None) is not None else int(torch.cuda.current_device())
+    cc = _CUDA_CC_MAJOR_CACHE.get(idx)
+    if cc is None:
+        cc = int(torch.cuda.get_device_capability(idx)[0])
+        _CUDA_CC_MAJOR_CACHE[idx] = cc
+    return cc
+
+
+@contextmanager
+def _spliced_exec_context(backend: Any, group_resolver: Callable[[int], Any]) -> Iterator[None]:
+    prev_b = getattr(_SPLICED_EXEC_TLS, "backend", None)
+    prev_g = getattr(_SPLICED_EXEC_TLS, "group_resolver", None)
+    prev_dg = getattr(_SPLICED_EXEC_TLS, "default_group", None)
+    _SPLICED_EXEC_TLS.backend = backend
+    _SPLICED_EXEC_TLS.group_resolver = group_resolver
+    _SPLICED_EXEC_TLS.default_group = None
+    try:
+        yield
+    finally:
+        _SPLICED_EXEC_TLS.backend = prev_b
+        _SPLICED_EXEC_TLS.group_resolver = prev_g
+        _SPLICED_EXEC_TLS.default_group = prev_dg
+
+
+def _get_spliced_backend_and_group(group_slot_id: int) -> tuple[Any, Any]:
+    backend = getattr(_SPLICED_EXEC_TLS, "backend", None)
+    if backend is None:
+        from kcert.dist.backend import get_default_backend
+
+        backend = get_default_backend()
+    resolver = getattr(_SPLICED_EXEC_TLS, "group_resolver", None)
+    if resolver is not None:
+        return backend, resolver(int(group_slot_id))
+    return backend, getattr(_SPLICED_EXEC_TLS, "default_group", None)
+
+
+def _str_to_reduce_op(op_str: str) -> Any:
+    if dist is None:
+        return None
+    s = str(op_str).strip().lower()
+    if s == "max":
+        return dist.ReduceOp.MAX
+    if s == "min":
+        return dist.ReduceOp.MIN
+    return dist.ReduceOp.SUM
+
+
+def _kcert_spliced_async_ag_launch(x: Any, world_size: int, group_slot_id: int) -> tuple[Any, Any]:
+    """Launch non-blocking ``all_gather_into_tensor`` on high-priority ``pool.comm_stream``."""
+    backend, pg = _get_spliced_backend_and_group(group_slot_id)
+    x_c = x if x.is_contiguous() else x.contiguous()
+    ws = int(world_size)
+    if ws <= 1:
+        return x_c.unsqueeze(0), None
+    buf = torch.empty((ws, *x_c.shape), dtype=x_c.dtype, device=x_c.device)
+    work = backend.all_gather_into_tensor(buf, x_c, group=pg, async_op=True)
+    return buf, work
+
+
+def _kcert_spliced_async_ag_wait_cat(
+    handle: tuple[Any, Any], cat_dim: int, expected_shape: tuple[int, ...] | None = None
+) -> Any:
+    """Wait GPU-side on prefetched AllGather handle and assemble along ``cat_dim``."""
+    buf, work = handle
+    if work is not None:
+        work.wait()
+    ws = int(buf.shape[0])
+    if ws == 1:
+        out = buf.squeeze(0)
+    elif int(cat_dim) == 0:
+        out = buf.reshape(ws * int(buf.shape[1]), *buf.shape[2:])
+    else:
+        out = torch.cat(buf.unbind(0), dim=int(cat_dim))
+    if expected_shape is not None and tuple(out.shape) != tuple(expected_shape):
+        out = out.reshape(expected_shape)
+    return out
+
+
+def _kcert_spliced_async_ag_wait(
+    handle: tuple[Any, Any], stacked: bool, expected_shape: tuple[int, ...] | None = None
+) -> Any:
+    """Wait GPU-side on prefetched AllGather handle."""
+    buf, work = handle
+    if work is not None:
+        work.wait()
+    if stacked:
+        return buf
+    ws = int(buf.shape[0])
+    out = buf.reshape(ws * int(buf.shape[1]), *buf.shape[2:])
+    if expected_shape is not None and tuple(out.shape) != tuple(expected_shape):
+        out = out.reshape(expected_shape)
+    return out
+
+
+def _kcert_spliced_rope_allgather(
+    x: Any, cos: Any, sin: Any, world_size: int, group_slot_id: int
+) -> Any:
+    """Execute embedded Mode 1 ``RoPE + AllGather`` inside a spliced FX graph."""
+    backend, pg = _get_spliced_backend_and_group(group_slot_id)
+    caps: frozenset[str] = getattr(backend, "_capabilities", frozenset())
+    allow_bf16 = (
+        os.environ.get("KCERT_MODE1_BF16_ROPE", "0") == "1"
+        or "rope_exact_bf16" in caps
+        or "tp_gemm_rs_bf16_tc" in caps
+    )
+    can_mode1 = (
+        "fused_region_allgather" in caps
+        and x.is_cuda
+        and getattr(backend, "transport", "nvlink") != "ibgda"
+        and (x.dtype in (torch.float32, torch.float16) or (allow_bf16 and x.dtype == torch.bfloat16))
+    )
+    if can_mode1:
+        return backend.fused_rope_allgather_single(x, cos, sin, group=pg)
+    # Exact PyTorch RoPE + certified backend all_gather fallback (e.g. pre-Wave-2 BF16)
+    c = cos.unsqueeze(2) if cos.dim() == 3 else (cos.unsqueeze(0).unsqueeze(2) if cos.dim() == 2 else cos)
+    s = sin.unsqueeze(2) if sin.dim() == 3 else (sin.unsqueeze(0).unsqueeze(2) if sin.dim() == 2 else sin)
+    hd = int(x.shape[-1]) // 2
+    rot = torch.cat((-x[..., hd:], x[..., :hd]), dim=-1)
+    emb = (x * c) + (rot * s)
+    ws = int(world_size)
+    if ws <= 1:
+        return emb
+    buf = torch.empty((ws, *emb.shape), dtype=emb.dtype, device=emb.device)
+    backend.all_gather_into_tensor(buf, emb.contiguous(), group=pg, async_op=False)
+    return torch.cat(buf.unbind(0), dim=1)
+
+
+def _kcert_spliced_gemm_reducescatter(
+    a: Any, b: Any, world_size: int, reduce_op: str, group_slot_id: int
+) -> Any:
+    """Execute embedded ``GEMM + ReduceScatter`` inside a spliced FX graph."""
+    backend, pg = _get_spliced_backend_and_group(group_slot_id)
+    ws = int(world_size)
+    rop = _str_to_reduce_op(reduce_op)
+    caps: frozenset[str] = getattr(backend, "_capabilities", frozenset())
+    is_ipc = a.is_cuda and b.is_cuda and getattr(backend, "transport", "nvlink") != "ibgda" and 1 < ws <= 8
+    if is_ipc and reduce_op.lower() == "sum" and a.dim() == 2 and b.dim() == 2:
+        m_v, k_v = int(a.shape[0]), int(a.shape[1])
+        kb_v, n_v = int(b.shape[0]), int(b.shape[1])
+        if (
+            a.dtype == torch.float32
+            and b.dtype == torch.float32
+            and bool(torch.backends.cuda.matmul.allow_tf32)
+            and "tp_gemm_rs_tf32_bk32" in caps
+            and k_v == kb_v and m_v % (64 * ws) == 0 and n_v % 64 == 0 and k_v % 32 == 0
+        ):
+            return backend.gemm_reduce_scatter_tf32(a, b, group=pg)
+        if (
+            a.dtype in (torch.bfloat16, torch.float16)
+            and a.dtype == b.dtype
+            and k_v == kb_v and m_v % (64 * ws) == 0 and n_v % 64 == 0 and k_v % 32 == 0
+            and (_cuda_cc_major(a.device) >= 9 or (m_v * n_v * k_v <= 64 * 1024 * 1024))
+            and (
+                (a.dtype == torch.bfloat16 and ("tp_gemm_rs_bf16_tc" in caps or "hopper_wgmma_gemm_reducescatter_bf16" in caps))
+                or (a.dtype == torch.float16 and "tp_gemm_rs_f16_tc" in caps)
+            )
+        ):
+            return backend.gemm_reduce_scatter_bf16(a, b, group=pg)
+        if m_v >= 2048 and m_v % (2 * ws) == 0 and m_v * n_v * int(a.element_size()) >= 4 * 1024 * 1024:
+            shard_rows = m_v // ws
+
+            def _chunk_gemm(c: int, k_chunks: int) -> Any:
+                cs = shard_rows // k_chunks
+                a_slices = [a[r * shard_rows + c * cs : r * shard_rows + (c + 1) * cs] for r in range(ws)]
+                return torch.matmul(torch.cat(a_slices, dim=0), b)
+
+            return execute_dual_stream_producer_pipe(
+                backend, _chunk_gemm, collective="reduce_scatter_tensor", op=rop, num_chunks=2, group=pg,
+            )
+    c_full = torch.matmul(a, b)
+    if ws <= 1:
+        return c_full
+    out = torch.empty((int(c_full.shape[0]) // ws, *c_full.shape[1:]), dtype=c_full.dtype, device=c_full.device)
+    backend.reduce_scatter_tensor(out, c_full.contiguous(), op=rop, group=pg, async_op=False)
+    return out
+
+
+def _kcert_spliced_allgather_gemm(
+    a_local: Any, b: Any, world_size: int, cat_dim: int, group_slot_id: int
+) -> Any:
+    """Execute embedded ``AllGather + GEMM`` inside a spliced FX graph."""
+    backend, pg = _get_spliced_backend_and_group(group_slot_id)
+    ws = int(world_size)
+    if ws <= 1:
+        return torch.matmul(a_local, b)
+    caps: frozenset[str] = getattr(backend, "_capabilities", frozenset())
+    is_ipc = a_local.is_cuda and b.is_cuda and getattr(backend, "transport", "nvlink") != "ibgda" and 1 < ws <= 8
+    if int(cat_dim) == 0:
+        if (
+            is_ipc
+            and a_local.dtype == torch.bfloat16
+            and b.dtype == torch.bfloat16
+            and "tp_allgather_gemm_bf16_tc" in caps
+            and a_local.dim() == 2 and b.dim() == 2
+            and int(a_local.shape[0]) % 64 == 0
+            and int(b.shape[1]) % 64 == 0
+            and int(a_local.shape[1]) % 32 == 0
+            and int(a_local.shape[1]) == int(b.shape[0])
+        ):
+            return backend.allgather_gemm_bf16(a_local, b, group=pg)
+        return execute_dual_stream_consumer_pipe(
+            backend, a_local, lambda x: torch.matmul(x, b), group=pg,
+        )
+    return execute_dual_stream_allgather_k_gemm(backend, a_local, b, group=pg)
+
+
+def _kcert_spliced_square_sum_allreduce(
+    x: Any,
+    dim: Any,
+    keepdim: bool,
+    scale: float,
+    bias: float,
+    group_slot_id: int,
+    sum_dtype: Any = None,
+) -> Any:
+    """Execute embedded ``x.pow(2).sum(dim, keepdim[, dtype]) |> AllReduce(SUM) [+ affine(scale, bias)]``."""
+    backend, pg = _get_spliced_backend_and_group(group_slot_id)
+    if dim is None:
+        local_sq_sum = x.pow(2).sum(dtype=sum_dtype) if sum_dtype is not None else x.pow(2).sum()
+    elif sum_dtype is not None:
+        local_sq_sum = x.pow(2).sum(dim=dim, keepdim=bool(keepdim), dtype=sum_dtype)
+    else:
+        local_sq_sum = x.pow(2).sum(dim=dim, keepdim=bool(keepdim))
+    caps: frozenset[str] = getattr(backend, "_capabilities", frozenset())
+    has_affine = (scale != 1.0) or (bias != 0.0)
+    if (
+        has_affine
+        and "fused_region_allreduce" in caps
+        and local_sq_sum.is_cuda
+        and getattr(backend, "transport", "nvlink") != "ibgda"
+    ):
+        return backend.fused_allreduce_region(
+            local_sq_sum,
+            pro_reg="id",
+            epi_reg="affine",
+            reduce_op="sum",
+            scale=float(scale),
+            bias=float(bias),
+            group=pg,
+            out=local_sq_sum,
+        )
+    out = local_sq_sum.clone()
+    backend.all_reduce(out, op=_str_to_reduce_op("sum"), group=pg, async_op=False)
+    if scale != 1.0:
+        out = out * float(scale)
+    if bias != 0.0:
+        out = out + float(bias)
+    return out
+
+
+def _kcert_spliced_allreduce_region(
+    x: Any,
+    pro_reg: str,
+    epi_reg: str,
+    reduce_op: str,
+    scale: float,
+    bias: float,
+    group_slot_id: int,
+) -> Any:
+    """Execute embedded Mode 1 ``fused_region_allreduce`` inside a spliced FX graph."""
+    backend, pg = _get_spliced_backend_and_group(group_slot_id)
+    caps: frozenset[str] = getattr(backend, "_capabilities", frozenset())
+    if (
+        "fused_region_allreduce" in caps
+        and x.is_cuda
+        and getattr(backend, "transport", "nvlink") != "ibgda"
+    ):
+        return backend.fused_allreduce_region(
+            x,
+            pro_reg=pro_reg,
+            epi_reg=epi_reg,
+            reduce_op=reduce_op,
+            scale=float(scale),
+            bias=float(bias),
+            group=pg,
+        )
+    t = x.clone()
+    if pro_reg == "square":
+        t = t * t
+    elif pro_reg == "relu":
+        t = torch.relu(t)
+    elif pro_reg == "abs":
+        t = torch.abs(t)
+    backend.all_reduce(t, op=_str_to_reduce_op(reduce_op), group=pg, async_op=False)
+    if epi_reg == "affine":
+        t = t * float(scale) + float(bias)
+    return t
+
+
+def _kcert_runtime_collective(
+    coll_op: str, x: Any, world_size: int, op_str: str, group_slot_id: int
+) -> Any:
+    """Lower any remaining non-spliced ``kcert_fx_dist::*`` node to certified ``backend.<op>``."""
+    backend, pg = _get_spliced_backend_and_group(group_slot_id)
+    ws = int(world_size)
+    rop = _str_to_reduce_op(op_str)
+    if coll_op == "all_reduce":
+        out = x.clone()
+        backend.all_reduce(out, op=rop, group=pg, async_op=False)
+        return out
+    if coll_op == "all_gather_into_tensor":
+        x_c = x if x.is_contiguous() else x.contiguous()
+        out_shape = (ws * int(x_c.shape[0]), *x_c.shape[1:]) if x_c.dim() > 0 else (ws,)
+        out = torch.empty(out_shape, dtype=x_c.dtype, device=x_c.device)
+        backend.all_gather_into_tensor(out, x_c, group=pg, async_op=False)
+        return out
+    if coll_op == "all_gather":
+        x_c = x if x.is_contiguous() else x.contiguous()
+        out = torch.empty((ws, *x_c.shape), dtype=x_c.dtype, device=x_c.device)
+        backend.all_gather_into_tensor(out, x_c, group=pg, async_op=False)
+        return out
+    if coll_op == "reduce_scatter_tensor":
+        x_c = x if x.is_contiguous() else x.contiguous()
+        out_shape = (int(x_c.shape[0]) // ws, *x_c.shape[1:])
+        out = torch.empty(out_shape, dtype=x_c.dtype, device=x_c.device)
+        backend.reduce_scatter_tensor(out, x_c, op=rop, group=pg, async_op=False)
+        return out
+    if coll_op == "all_to_all_single":
+        x_c = x if x.is_contiguous() else x.contiguous()
+        out = torch.empty_like(x_c)
+        backend.all_to_all_single(out, x_c, group=pg, async_op=False)
+        return out
+    if coll_op == "all_to_all":
+        x_c = x if x.is_contiguous() else x.contiguous()
+        out = torch.empty_like(x_c)
+        backend.all_to_all_single(out, x_c, group=pg, async_op=False)
+        return out
+    raise RuntimeError(f"kcert.generic_fusion: unsupported runtime collective lowering {coll_op!r}")
+
+
+def is_convex_fx_subgraph(
+    gm: Any,
+    candidate_nodes: set[Any] | Sequence[Any],
+    *,
+    allowed_internal_copy_targets: set[Any] | None = None,
+) -> tuple[bool, str]:
+    """Verify DAG convexity, no RNG ops, and no escaping in-place mutations for ``candidate_nodes``.
+
+    A node subset ``S`` in FX DAG ``G`` is **convex** iff there is NO directed path
+    ``a -> u_1 -> ... -> u_k -> b`` with ``a, b in S`` and some ``u_i not in S``.
+    """
+    S = set(candidate_nodes)
+    if not S:
+        return False, "empty_subgraph"
+
+    graph = gm.graph if hasattr(gm, "graph") else gm
+    topo_idx: dict[Any, int] = {n: i for i, n in enumerate(graph.nodes)}
+    allowed_targets = set(allowed_internal_copy_targets or ())
+
+    def _node_op(n: Any) -> str:
+        tstr = str(n.target)
+        if "kcert_fx_dist" in tstr:
+            return tstr.split(".")[-2] if tstr.endswith(".default") else tstr.split(".")[-1]
+        return _normalize_aten_name(n.target)
+
+    # 1. No RNG ops and no escaping in-place mutations inside S
+    for n in S:
+        if getattr(n, "op", None) != "call_function":
+            continue
+        op = _node_op(n)
+        if op in _RNG_OPS:
+            return False, f"rng_op_in_subgraph:{op}"
+        if _is_inplace_mutating_op(op) and n.args:
+            tgt = n.args[0]
+            root = _root_storage_node(tgt)
+            # Never excuse an in-place mutation targeting a caller-supplied placeholder
+            # (whether directly or via any view/slice/reshape/transpose/alias chain).
+            if getattr(tgt, "op", None) == "placeholder" or getattr(root, "op", None) == "placeholder":
+                return False, f"escaping_inplace_mutation_on_placeholder:{getattr(root, 'name', tgt)}"
+            if root not in S:
+                if tgt is not root:
+                    return False, f"escaping_inplace_mutation_via_view:{getattr(root, 'name', root)}"
+                if root not in allowed_targets:
+                    return False, f"escaping_inplace_mutation:{getattr(root, 'name', root)}"
+                root_op = _node_op(root) if getattr(root, "op", None) == "call_function" else ""
+                if root_op not in ("empty", "empty_like", "new_empty", "zeros", "zeros_like"):
+                    return False, f"escaping_inplace_mutation:{getattr(root, 'name', root)}"
+                n_idx = topo_idx.get(n, 0)
+                for u in getattr(root, "users", ()):
+                    if u is not n and u not in S and topo_idx.get(u, 0) < n_idx:
+                        return False, f"external_pre_use_of_mutated_buffer:{getattr(root, 'name', root)}"
+
+    # 2. DAG convexity check: BFS forward from all external consumers of S.
+    # If any external path reaches back into S, S is non-convex!
+    visited_ext: set[Any] = set()
+    queue: list[Any] = []
+    for n in S:
+        for u in getattr(n, "users", ()):
+            if u not in S and u not in visited_ext:
+                visited_ext.add(u)
+                queue.append(u)
+
+    while queue:
+        cur = queue.pop()
+        for nxt in getattr(cur, "users", ()):
+            if nxt in S:
+                return False, f"non_convex_path_via:{cur.name}->{nxt.name}"
+            if nxt not in visited_ext:
+                visited_ext.add(nxt)
+                queue.append(nxt)
+
+    return True, "ok"
+
+
+def _clone_fx_graph_module(gm: Any) -> tuple[Any, dict[Any, Any]]:
+    """Clone ``gm`` into a fresh ``torch.fx.GraphModule`` returning ``(gm_clone, orig_to_clone)``."""
+    new_graph = torch.fx.Graph()
+    val_map: dict[Any, Any] = {}
+    ret = new_graph.graph_copy(gm.graph, val_map)
+    new_graph.output(ret)
+    # Preserve lightweight shape/dtype metadata without copying FakeTensors
+    for orig_n, clone_n in val_map.items():
+        if hasattr(orig_n, "meta") and "val" in orig_n.meta:
+            clone_n.meta["val"] = orig_n.meta["val"]
+    return torch.fx.GraphModule(gm, new_graph), val_map
+
 
 def _extract_sdpa_schema_attrs(sdpa_node: Any) -> tuple[bool, bool, float | None, Any | None]:
     """Bind ATen SDPA node args/kwargs via its PyTorch schema.
@@ -2124,6 +2716,9 @@ def _analyze_fx_graph_for_fusion(
     sample_kwargs: Mapping[str, Any] | None = None,
     core_path: Path | None = None,
     capabilities: frozenset[str] | None = None,
+    collective_group_slots: Sequence[int] | None = None,
+    collective_world_sizes: Sequence[int] | None = None,
+    group_registry: Mapping[int, Any] | None = None,
 ) -> GenericFusionPlan:
     """Analyze a fake-traced FX graph via ATen ``tile_axis_role`` propagation & build a certified plan."""
     sample_kwargs = sample_kwargs or {}
@@ -4092,6 +4687,28 @@ def _analyze_fx_graph_for_fusion(
                                 ),
                             ]
 
+    # 7. Phase 9 Convex Multi-Group FX Subgraph Splicer (Pattern A: Multi-AG Weight Prefetch;
+    #    Pattern B: Embedded RoPE+AG, SquareSum+AR (#18), GEMM+RS, AG+GEMM inside larger graphs)
+    spliced_gm_out: Any = None
+    eff_group_registry: dict[int, Any] = dict(group_registry or {0: ("world", None)})
+    if admitted_pipe == "PathBFallback" and not has_container_arg and not has_non_cf_op:
+        splice_res = _try_plan_subgraph_splicing(
+            gm,
+            fn_name=fn_name,
+            world_size=world_size,
+            dist_nodes=dist_nodes,
+            all_op_nodes=all_op_nodes,
+            node_roles=node_roles,
+            collective_group_slots=collective_group_slots,
+            collective_world_sizes=collective_world_sizes,
+            group_registry=eff_group_registry,
+            kw_keys=kw_keys,
+            core_path=core_path,
+            capabilities=capabilities,
+        )
+        if splice_res is not None:
+            return splice_res
+
     # Build topological stage list (sorted strictly by FX node index!)
     if stages_override is not None:
         stages = list(stages_override)
@@ -4131,9 +4748,14 @@ def _analyze_fx_graph_for_fusion(
         stages = [st for _, st in indexed_stages]
 
     admitted = admitted_pipe != "PathBFallback"
-    refusal_reason = "" if admitted else (
-        "; ".join(d.reason for d in decisions if not d.admitted) or "no_admitted_fusion_pair"
-    )
+    if admitted:
+        refusal_reason = ""
+    elif decisions and any(not d.admitted for d in decisions):
+        refusal_reason = "; ".join(d.reason for d in decisions if not d.admitted)
+    elif not any(op_name not in _LAYOUT_ALLOC_OPS for _, _, op_name in all_op_nodes):
+        refusal_reason = "no_local_compute_around_collective"
+    else:
+        refusal_reason = "no_admitted_fusion_pair"
     tentative = GenericFusionPlan(
         fn_name=fn_name,
         world_size=world_size,
@@ -4178,6 +4800,982 @@ def _analyze_fx_graph_for_fusion(
         verified_by=val_res.verified_by,
         plan_digest63=digest,
         params=plan_params,
+        spliced_gm=spliced_gm_out if final_ok else None,
+        group_registry=eff_group_registry,
+    )
+
+
+def _try_plan_subgraph_splicing(
+    gm: Any,
+    *,
+    fn_name: str,
+    world_size: int,
+    dist_nodes: Sequence[tuple[int, Any, str]],
+    all_op_nodes: Sequence[tuple[int, Any, str]],
+    node_roles: Mapping[str, tuple[AxisSpec, ...]],
+    collective_group_slots: Sequence[int] | None,
+    collective_world_sizes: Sequence[int] | None,
+    group_registry: Mapping[int, Any],
+    kw_keys: Sequence[str],
+    core_path: Path | None,
+    capabilities: frozenset[str] | None,
+) -> GenericFusionPlan | None:
+    """Partition multi-op FX graphs into convex spliced segments ``Prefix -> Fused -> Suffix``."""
+    if torch is None or not dist_nodes or world_size <= 1:
+        return None
+
+    gm_spliced, orig_to_clone = _clone_fx_graph_module(gm)
+
+    def _op_of(n: Any) -> str:
+        tstr = str(n.target)
+        if "kcert_fx_dist" in tstr:
+            return tstr.split(".")[-2] if tstr.endswith(".default") else tstr.split(".")[-1]
+        return _normalize_aten_name(n.target)
+
+    def _shape_of(n: Any) -> tuple[int, ...]:
+        v = n.meta.get("val") if hasattr(n, "meta") else None
+        return tuple(int(d) for d in v.shape) if (isinstance(v, torch.Tensor)) else ()
+
+    def _dtype_of(n: Any) -> Any:
+        v = n.meta.get("val") if hasattr(n, "meta") else None
+        return v.dtype if isinstance(v, torch.Tensor) else None
+
+    def _topo_index_map() -> dict[Any, int]:
+        return {n: i for i, n in enumerate(gm_spliced.graph.nodes)}
+
+    # Map each cloned kcert_fx_dist node to (coll_op, group_slot_id, grp_ws)
+    dist_meta: dict[Any, tuple[str, int, int]] = {}
+    for ord_idx, (_, orig_dn, coll_op) in enumerate(dist_nodes):
+        cn = orig_to_clone.get(orig_dn)
+        if cn is None:
+            continue
+        gslot = int(collective_group_slots[ord_idx]) if (collective_group_slots and ord_idx < len(collective_group_slots)) else 0
+        gws = int(collective_world_sizes[ord_idx]) if (collective_world_sizes and ord_idx < len(collective_world_sizes)) else int(world_size)
+        dist_meta[cn] = (coll_op, gslot, gws)
+
+    def _find_single_copy_out(d_node: Any) -> tuple[Any | None, Any | None, list[Any]]:
+        """Find ``copy_(buf, view?(d_node))`` emitted by tracer, or return ``(d_node, None, [])`` for functional collectives."""
+        inter: list[Any] = []
+        cur = d_node
+        for _ in range(4):
+            users = list(cur.users)
+            if len(users) == 1 and users[0].op == "call_function":
+                u = users[0]
+                uop = _op_of(u)
+                if uop == "copy_" and len(u.args) >= 2 and u.args[1] is cur:
+                    return u.args[0], u, inter
+                if uop in ("view", "reshape", "_unsafe_view", "contiguous", "clone"):
+                    inter.append(u)
+                    cur = u
+                    continue
+            break
+        # Functional collective (e.g. Dynamo _c10d_functional): output is d_node directly!
+        return d_node, None, []
+
+    def _find_all_gather_list_cat(d_node: Any, grp_ws: int) -> tuple[Any | None, int | None, set[Any]]:
+        """Find ``select(d_node, 0, r) -> copy_(buf_r, ...) -> cat([buf_0|cp_0..], dim=d)``."""
+        sels: dict[int, Any] = {}
+        copies: dict[int, Any] = {}
+        bufs: dict[int, Any] = {}
+        internal: set[Any] = {d_node}
+        for u in list(d_node.users):
+            if u.op != "call_function" or _op_of(u) != "select" or len(u.args) < 3:
+                continue
+            if u.args[0] is d_node and u.args[1] == 0 and isinstance(u.args[2], int):
+                r = int(u.args[2])
+                sels[r] = u
+                internal.add(u)
+                buf, cp, inter = _find_single_copy_out(u)
+                if buf is not None and cp is not None:
+                    bufs[r] = buf
+                    copies[r] = cp
+                    internal.update(inter)
+                    internal.add(cp)
+        if len(bufs) != grp_ws or set(bufs.keys()) != set(range(grp_ws)):
+            return None, None, set()
+        # Find common cat user taking [buf_0|copy_0, ..., buf_{ws-1}|copy_{ws-1}] in exact order 0..ws-1
+        cand_cats: list[Any] = []
+        for u in (*bufs[0].users, *copies[0].users):
+            if u.op == "call_function" and _op_of(u) in ("cat", "concat") and u not in cand_cats:
+                cand_cats.append(u)
+        for cat_n in cand_cats:
+            if not cat_n.args or not isinstance(cat_n.args[0], (list, tuple)) or len(cat_n.args[0]) != grp_ws:
+                continue
+            # Check exact rank order 0..ws-1 (refuses reversed lists!)
+            if all(cat_n.args[0][r] in (bufs[r], copies[r]) for r in range(grp_ws)):
+                d_arg = cat_n.args[1] if len(cat_n.args) >= 2 else cat_n.kwargs.get("dim", 0)
+                if isinstance(d_arg, int) and not isinstance(d_arg, bool):
+                    sh = _shape_of(cat_n)
+                    cat_dim = _norm_dim(int(d_arg), len(sh)) if sh else int(d_arg)
+                    internal.add(cat_n)
+                    for r in range(grp_ws):
+                        br = bufs[r]
+                        if (
+                            getattr(br, "op", None) == "call_function"
+                            and _op_of(br) in ("empty", "empty_like", "new_empty", "zeros", "zeros_like")
+                            and all(bu in (copies[r], cat_n) for bu in br.users)
+                        ):
+                            internal.add(br)
+                    return cat_n, cat_dim, internal
+        return None, None, set()
+
+    def _replace_post_copy_uses(buf_node: Any, copy_node: Any, rep_node: Any) -> None:
+        tmap = _topo_index_map()
+        cp_idx = tmap.get(copy_node, -1)
+        for u in list(buf_node.users):
+            if u is copy_node or u is rep_node:
+                continue
+            if tmap.get(u, -1) > cp_idx:
+                u.replace_input_with(buf_node, rep_node)
+        copy_node.replace_all_uses_with(rep_node)
+        if len(copy_node.users) == 0:
+            gm_spliced.graph.erase_node(copy_node)
+
+    def _has_external_compute(region_nodes: set[Any]) -> bool:
+        for n in gm_spliced.graph.nodes:
+            if n in region_nodes or n.op != "call_function":
+                continue
+            op = _op_of(n)
+            if op not in _LAYOUT_ALLOC_OPS and "kcert_fx_dist" not in str(n.target):
+                return True
+        return False
+
+    def _lower_remaining_fx_dist() -> None:
+        """Replace every remaining ``kcert_fx_dist::*`` node with ``_kcert_runtime_collective``."""
+        for n in list(gm_spliced.graph.nodes):
+            if n.op != "call_function" or "kcert_fx_dist" not in str(n.target):
+                continue
+            coll_op = _op_of(n)
+            if coll_op == "wait_work":
+                if n.args:
+                    n.replace_all_uses_with(n.args[0])
+                gm_spliced.graph.erase_node(n)
+                continue
+            _, gslot, gws = dist_meta.get(n, (coll_op, 0, int(world_size)))
+            op_str = "sum"
+            if coll_op == "all_reduce" and len(n.args) >= 2 and isinstance(n.args[1], str):
+                op_str = n.args[1]
+            elif coll_op == "reduce_scatter_tensor" and len(n.args) >= 3 and isinstance(n.args[2], str):
+                op_str = n.args[2]
+            with gm_spliced.graph.inserting_before(n):
+                rep = gm_spliced.graph.call_function(
+                    _kcert_runtime_collective,
+                    args=(coll_op, n.args[0], int(gws), op_str, int(gslot)),
+                )
+            n.replace_all_uses_with(rep)
+            gm_spliced.graph.erase_node(n)
+
+    def _finalize_spliced_plan(
+        spliced_names: list[str],
+        stages: list[GenericFusionStage],
+        decisions: list[FusionSoundnessDecision],
+        mode: FusionMode,
+        pipe_kind: str,
+    ) -> GenericFusionPlan | None:
+        _lower_remaining_fx_dist()
+        gm_spliced.graph.eliminate_dead_code()
+        gm_spliced.recompile()
+
+        p_params: dict[str, Any] = {
+            "pattern": "spliced_fx_subgraph",
+            "spliced_subgraphs": list(spliced_names),
+            "kw_keys": list(kw_keys),
+        }
+        tentative = GenericFusionPlan(
+            fn_name=fn_name,
+            world_size=world_size,
+            admitted=True,
+            mode=mode,
+            pipe_kind=pipe_kind,
+            stages=tuple(stages),
+            decisions=tuple(decisions),
+            params=p_params,
+        )
+        val_res = validate_generic_fusion_ir(
+            tentative.to_ir_dict(),
+            core_path=core_path,
+            capabilities=capabilities,
+            fail_closed=False,
+        )
+        if not val_res.ok:
+            return None
+        digest = _plan_digest63(
+            {
+                "fn_name": fn_name,
+                "world_size": world_size,
+                "admitted": True,
+                "mode": mode.value,
+                "pipe_kind": pipe_kind,
+                "params": p_params,
+                "stages": [s.to_dict() for s in stages],
+            }
+        )
+        return GenericFusionPlan(
+            fn_name=fn_name,
+            world_size=world_size,
+            admitted=True,
+            mode=mode,
+            pipe_kind=pipe_kind,
+            stages=val_res.stages if val_res.stages else tuple(stages),
+            decisions=tuple(decisions),
+            verified_by=val_res.verified_by,
+            plan_digest63=digest,
+            params=p_params,
+            spliced_gm=gm_spliced,
+            group_registry=dict(group_registry),
+        )
+
+    # ------------------------------------------------------------------
+    # Subgraph Pattern A: Multi-AllGather Weight Prefetch |> GEMMs (e.g. FSDP MLP / #48)
+    # ------------------------------------------------------------------
+    ag_candidates: list[dict[str, Any]] = []
+    tmap = _topo_index_map()
+    for dn, (coll_op, gslot, gws) in list(dist_meta.items()):
+        if coll_op not in ("all_gather", "all_gather_into_tensor") or gws <= 1:
+            continue
+        if coll_op == "all_gather":
+            cat_n, cat_dim, internal = _find_all_gather_list_cat(dn, gws)
+            if cat_n is None or cat_dim is None:
+                continue
+            out_node = cat_n
+            cp_node = None
+            buf_node = None
+        else:
+            buf_node, cp_node, inter = _find_single_copy_out(dn)
+            if buf_node is None:
+                continue
+            out_node = buf_node
+            cat_dim = 0
+            internal = ({dn, cp_node, *inter} if cp_node is not None else {dn})
+
+        # Find downstream GEMM consumers of out_node
+        def _downstream_gemms(start_n: Any, min_idx: int) -> list[Any]:
+            found: list[Any] = []
+            seen_d: set[Any] = set()
+            stack = [u for u in start_n.users if tmap.get(u, -1) > min_idx]
+            while stack:
+                cur = stack.pop()
+                if cur in seen_d:
+                    continue
+                seen_d.add(cur)
+                if cur.op == "call_function":
+                    cop = _op_of(cur)
+                    if cop in _MATMUL_OPS:
+                        found.append(cur)
+                    elif cop in _LAYOUT_ALLOC_OPS:
+                        stack.extend(cur.users)
+            return found
+
+        min_u_idx = tmap.get(cp_node, tmap.get(out_node, -1))
+        gemms = _downstream_gemms(out_node, min_u_idx)
+        if not gemms:
+            continue
+        # Require convexity of the AG assembly region
+        ok_conv, _ = is_convex_fx_subgraph(
+            gm_spliced,
+            internal,
+            allowed_internal_copy_targets={buf_node} if buf_node is not None else None,
+        )
+        if not ok_conv:
+            continue
+        ag_candidates.append(
+            {
+                "dn": dn,
+                "coll_op": coll_op,
+                "gslot": gslot,
+                "gws": gws,
+                "out_node": out_node,
+                "cp_node": cp_node,
+                "buf_node": buf_node,
+                "cat_dim": cat_dim,
+                "internal": internal,
+                "gemms": gemms,
+                "first_gemm_idx": min(tmap.get(g, 10**9) for g in gemms),
+                "out_shape": _shape_of(out_node),
+            }
+        )
+
+    if len(ag_candidates) >= 2:
+        # Ensure pairwise independence between the AllGather inputs so hoisting launches is valid
+        ag_dn_set = {c["dn"] for c in ag_candidates}
+
+        def _ancestors(node: Any) -> set[Any]:
+            vis: set[Any] = set()
+            st = [node]
+            while st:
+                cur = st.pop()
+                if not hasattr(cur, "op") or cur in vis:
+                    continue
+                vis.add(cur)
+                if cur.op == "call_function":
+                    for a in cur.args:
+                        if hasattr(a, "op"):
+                            st.append(a)
+                        elif isinstance(a, (list, tuple)):
+                            st.extend(sub for sub in a if hasattr(sub, "op"))
+            return vis
+
+        independent_ags = [
+            c for c in ag_candidates
+            if not (_ancestors(c["dn"].args[0]) & (ag_dn_set - {c["dn"]}))
+        ]
+        if len(independent_ags) >= 2:
+            independent_ags.sort(key=lambda c: c["first_gemm_idx"])
+            # Insert all async AG launches early (right before earliest AG / first GEMM, after their inputs),
+            # and insert deferred wait_cat right before each AG's earliest consumer!
+            tmap = _topo_index_map()
+            graph_nodes_list = list(gm_spliced.graph.nodes)
+            first_gemm_node = min(
+                (g for c in independent_ags for g in c["gemms"]),
+                key=lambda g: tmap.get(g, 10**9),
+            )
+            first_gemm_idx = tmap.get(first_gemm_node, 10**9)
+            handles: list[tuple[dict[str, Any], Any]] = []
+            for cand in independent_ags:
+                dn = cand["dn"]
+                src_node = dn.args[0]
+                dn_idx = tmap.get(dn, 0)
+                # Place async launch at dn if dn precedes first_gemm_node; otherwise only
+                # hoist before first_gemm_node when src_node is already defined before
+                # first_gemm_node and is not mutated in-place between first_gemm_node and dn.
+                if dn_idx < first_gemm_idx:
+                    anchor = dn
+                else:
+                    src_idx = tmap.get(src_node, 10**9)
+                    can_hoist = src_idx < first_gemm_idx
+                    if can_hoist:
+                        src_root = _root_storage_node(src_node)
+                        for mid_idx in range(first_gemm_idx, min(dn_idx, len(graph_nodes_list))):
+                            mid_n = graph_nodes_list[mid_idx]
+                            if mid_n.op == "call_function" and _is_inplace_mutating_op(_op_of(mid_n)) and mid_n.args:
+                                if _root_storage_node(mid_n.args[0]) is src_root:
+                                    can_hoist = False
+                                    break
+                    anchor = first_gemm_node if can_hoist else dn
+                with gm_spliced.graph.inserting_before(anchor):
+                    h_node = gm_spliced.graph.call_function(
+                        _kcert_spliced_async_ag_launch,
+                        args=(src_node, int(cand["gws"]), int(cand["gslot"])),
+                    )
+                handles.append((cand, h_node))
+
+            for cand, h_node in handles:
+                tmap = _topo_index_map()
+                out_node = cand["out_node"]
+                cp_node = cand["cp_node"]
+                min_idx = tmap.get(cp_node, tmap.get(out_node, -1))
+                post_users = [
+                    u for u in out_node.users
+                    if u is not cp_node and (cp_node is None or tmap.get(u, -1) > min_idx)
+                ]
+                wait_anchor = min(post_users, key=lambda u: tmap.get(u, 10**9)) if post_users else out_node
+                with gm_spliced.graph.inserting_before(wait_anchor):
+                    if cand["coll_op"] == "all_gather":
+                        w_node = gm_spliced.graph.call_function(
+                            _kcert_spliced_async_ag_wait_cat,
+                            args=(h_node, int(cand["cat_dim"]), tuple(cand["out_shape"]) or None),
+                        )
+                    else:
+                        w_node = gm_spliced.graph.call_function(
+                            _kcert_spliced_async_ag_wait,
+                            args=(h_node, False, tuple(cand["out_shape"]) or None),
+                        )
+                if cp_node is not None and cand["buf_node"] is not None:
+                    _replace_post_copy_uses(cand["buf_node"], cp_node, w_node)
+                else:
+                    out_node.replace_all_uses_with(w_node)
+                # Erase internal copy_ / cat / select / dn nodes in reverse topo order
+                for dead_n in sorted(cand["internal"], key=lambda x: _topo_index_map().get(x, -1), reverse=True):
+                    if dead_n in gm_spliced.graph.nodes and len(dead_n.users) == 0:
+                        gm_spliced.graph.erase_node(dead_n)
+
+            stages_a = [
+                GenericFusionStage(
+                    id="d_0_all_gather",
+                    kind="GsCollective",
+                    op="all_gather_into_tensor",
+                    fusion_dim=0,
+                    reduce_op="sum",
+                    params={"prefetch_count": len(independent_ags)},
+                ),
+                GenericFusionStage(
+                    id="c_1_mm",
+                    kind="GsCompute",
+                    op="mm",
+                    axis_roles=(
+                        AxisSpec(AxisRole.INDEPENDENT, reason="fsdp_prefetch_gemm_M"),
+                        AxisSpec(AxisRole.HOMOMORPHIC, reduce_op="sum", reason="fsdp_prefetch_gemm_K"),
+                    ),
+                    mode=FusionMode.MODE2_DUAL_STREAM,
+                ),
+            ]
+            dec_a = FusionSoundnessDecision(
+                admitted=True,
+                pipe_kind="FgsConsumerPipe",
+                mode=FusionMode.MODE2_DUAL_STREAM,
+                axis=0,
+                axis_spec=AxisSpec(AxisRole.INDEPENDENT, reason="fsdp_prefetch_gemm_M"),
+                reason=f"multi_allgather_weight_prefetch({len(independent_ags)}x AG |> GEMM)",
+            )
+            return _finalize_spliced_plan(
+                [f"multi_ag_weight_prefetch:{len(independent_ags)}"],
+                stages_a,
+                [dec_a],
+                FusionMode.MODE2_DUAL_STREAM,
+                "FgsConsumerPipe",
+            )
+
+    # ------------------------------------------------------------------
+    # Subgraph Pattern B: Embedded Convex (Compute, Collective) Subgraphs
+    # ------------------------------------------------------------------
+    spliced_names: list[str] = []
+    spliced_stages: list[GenericFusionStage] = []
+    spliced_decisions: list[FusionSoundnessDecision] = []
+    spliced_mode: FusionMode = FusionMode.MODE2_DUAL_STREAM
+    spliced_pipe: str = "FgsProducerPipe"
+    consumed_dist: set[Any] = set()
+
+    _ID_OPS = frozenset({"copy_", "clone", "contiguous", "detach", "alias"})
+    _CS_OPS = _ID_OPS | {"_to_copy", "to", "unsqueeze", "squeeze", "view", "reshape", "_unsafe_view", "expand", "broadcast_to"}
+
+    def _strip_id(n: Any) -> Any:
+        cur = n
+        seen: set[int] = set()
+        while cur is not None and id(cur) not in seen and getattr(cur, "op", None) == "call_function" and _op_of(cur) in _ID_OPS:
+            seen.add(id(cur))
+            cur = cur.args[1] if (_op_of(cur) == "copy_" and len(cur.args) >= 2) else (cur.args[0] if cur.args else None)
+        return cur
+
+    def _is_half_slice_any(n: Any, x_node: Any, half_idx: int, head_dim: int, collected: set[Any]) -> bool:
+        cur = n
+        local_nodes: set[Any] = set()
+        while getattr(cur, "op", None) == "call_function" and _op_of(cur) in (_ID_OPS | {"_to_copy", "to"}):
+            local_nodes.add(cur)
+            cur = cur.args[0] if cur.args else None
+        if getattr(cur, "op", None) != "call_function":
+            return False
+        op = _op_of(cur)
+        half = head_dim // 2
+        sh = _shape_of(cur)
+        if len(sh) != 4 or sh[3] != half:
+            return False
+        local_nodes.add(cur)
+        if op == "slice" and cur.args and _strip_id(cur.args[0]) is x_node:
+            dim = cur.args[1] if len(cur.args) >= 2 else cur.kwargs.get("dim", 0)
+            start = cur.args[2] if len(cur.args) >= 3 else cur.kwargs.get("start", None)
+            end = cur.args[3] if len(cur.args) >= 4 else cur.kwargs.get("end", None)
+            step = cur.args[4] if len(cur.args) >= 5 else cur.kwargs.get("step", 1)
+            if not isinstance(dim, int) or isinstance(dim, bool) or _norm_dim(int(dim), 4) != 3 or step not in (None, 1):
+                return False
+            ok = (
+                (start in (None, 0) and isinstance(end, int) and not isinstance(end, bool) and int(end) == half)
+                if half_idx == 0
+                else (isinstance(start, int) and not isinstance(start, bool) and int(start) == half and (end is None or (isinstance(end, int) and int(end) >= head_dim)))
+            )
+            if ok:
+                collected.update(local_nodes)
+            return ok
+        if op == "getitem" and len(cur.args) >= 2 and cur.args[1] == half_idx:
+            sp = cur.args[0]
+            if getattr(sp, "op", None) == "call_function" and _op_of(sp) == "chunk" and len(sp.args) >= 2 and sp.args[1] == 2:
+                dim = sp.args[2] if len(sp.args) >= 3 else sp.kwargs.get("dim", 0)
+                if isinstance(dim, int) and _norm_dim(int(dim), 4) == 3 and _strip_id(sp.args[0]) is x_node:
+                    local_nodes.add(sp)
+                    collected.update(local_nodes)
+                    return True
+        return False
+
+    def _is_rotate_half_any(n: Any, x_node: Any, head_dim: int, collected: set[Any]) -> bool:
+        cur = n
+        local_nodes: set[Any] = set()
+        while getattr(cur, "op", None) == "call_function" and _op_of(cur) in (_ID_OPS | {"_to_copy", "to"}):
+            local_nodes.add(cur)
+            cur = cur.args[0] if cur.args else None
+        if getattr(cur, "op", None) != "call_function" or _op_of(cur) not in ("cat", "concat") or not cur.args:
+            return False
+        d_arg = cur.args[1] if len(cur.args) >= 2 else cur.kwargs.get("dim", 0)
+        if not isinstance(d_arg, int) or isinstance(d_arg, bool) or _norm_dim(int(d_arg), 4) != 3:
+            return False
+        elems = cur.args[0]
+        if not isinstance(elems, (list, tuple)) or len(elems) != 2:
+            return False
+        local_nodes.add(cur)
+        neg_n = elems[0]
+        if getattr(neg_n, "op", None) == "call_function" and _op_of(neg_n) == "neg" and neg_n.args:
+            local_nodes.add(neg_n)
+            ok0 = _is_half_slice_any(neg_n.args[0], x_node, 1, head_dim, local_nodes)
+        else:
+            ok0 = False
+        ok1 = _is_half_slice_any(elems[1], x_node, 0, head_dim, local_nodes)
+        if ok0 and ok1:
+            collected.update(local_nodes)
+            return True
+        return False
+
+    def _peel_cs_root(n: Any, x_sh: tuple[int, int, int, int], collected: set[Any]) -> Any | None:
+        b_x, s_x, h_x, d_x = x_sh
+        sh = _shape_of(n)
+        if not sh or len(sh) > 4:
+            return None
+        aligned = (1,) * (4 - len(sh)) + sh
+        if aligned[0] not in (1, b_x) or aligned[1] != s_x or aligned[2] not in (1, h_x) or aligned[3] != d_x:
+            return None
+        cur = n
+        local_n: set[Any] = set()
+        while getattr(cur, "op", None) == "call_function" and _op_of(cur) in _CS_OPS and cur.args:
+            cur_sh = _shape_of(cur)
+            if cur_sh in {(s_x, d_x), (b_x, s_x, d_x), (1, s_x, d_x), (b_x, s_x, 1, d_x), (1, s_x, 1, d_x)}:
+                break
+            local_n.add(cur)
+            cur = cur.args[0]
+        cur_sh = _shape_of(cur)
+        if cur_sh in {(s_x, d_x), (b_x, s_x, d_x), (1, s_x, d_x), (b_x, s_x, 1, d_x), (1, s_x, 1, d_x)}:
+            collected.update(local_n)
+            return cur
+        return None
+
+    # B1: Embedded RoPE + AllGather (e.g., Residual -> RMSNorm -> RoPE -> AllGather -> Linear)
+    for dn, (coll_op, gslot, gws) in list(dist_meta.items()):
+        if dn in consumed_dist or coll_op not in ("all_gather", "all_gather_into_tensor") or gws <= 1:
+            continue
+        if coll_op == "all_gather":
+            out_n, cat_dim, ag_internal = _find_all_gather_list_cat(dn, gws)
+            if out_n is None or cat_dim != 1:
+                continue
+            cp_n, buf_n = None, None
+        else:
+            buf_n, cp_n, inter = _find_single_copy_out(dn)
+            if buf_n is None:
+                continue
+            out_n = buf_n
+            ag_internal = ({dn, cp_n, *inter} if cp_n is not None else {dn})
+
+        add_n = _strip_id(dn.args[0])
+        if getattr(add_n, "op", None) != "call_function" or _op_of(add_n) != "add" or len(add_n.args) < 2:
+            continue
+        m0, m1 = add_n.args[0], add_n.args[1]
+        if not (
+            getattr(m0, "op", None) == "call_function" and _op_of(m0) == "mul" and len(m0.args) >= 2
+            and getattr(m1, "op", None) == "call_function" and _op_of(m1) == "mul" and len(m1.args) >= 2
+        ):
+            continue
+        matched_rope: tuple[Any, Any, Any, set[Any]] | None = None
+        for direct_m, rot_m in ((m0, m1), (m1, m0)):
+            for xa, ca in ((direct_m.args[0], direct_m.args[1]), (direct_m.args[1], direct_m.args[0])):
+                x_n = _strip_id(xa)
+                x_sh = _shape_of(x_n)
+                if len(x_sh) != 4 or x_sh[3] < 2 or x_sh[3] % 2 != 0:
+                    continue
+                if not _is_float_mode1_dtype(_dtype_of(x_n)):
+                    continue
+                coll_n: set[Any] = {add_n, direct_m, rot_m}
+                cos_n = _peel_cs_root(ca, x_sh, coll_n)
+                if cos_n is None or cos_n is x_n:
+                    continue
+                for ra, sa in ((rot_m.args[0], rot_m.args[1]), (rot_m.args[1], rot_m.args[0])):
+                    sin_n = _peel_cs_root(sa, x_sh, coll_n)
+                    if sin_n is not None and sin_n is not x_n and _is_rotate_half_any(ra, x_n, x_sh[3], coll_n):
+                        matched_rope = (x_n, cos_n, sin_n, coll_n)
+                        break
+                if matched_rope is not None:
+                    break
+            if matched_rope is not None:
+                break
+        if matched_rope is None:
+            continue
+        x_n, cos_n, sin_n, rope_nodes = matched_rope
+        # Include any layout wrapper between add_n and dn
+        cur_w = dn.args[0]
+        while cur_w is not add_n and getattr(cur_w, "op", None) == "call_function" and _op_of(cur_w) in _ID_OPS:
+            rope_nodes.add(cur_w)
+            cur_w = cur_w.args[0]
+        region_S = rope_nodes | ag_internal
+        if not _has_external_compute(region_S):
+            continue
+        ok_conv, _ = is_convex_fx_subgraph(
+            gm_spliced, region_S, allowed_internal_copy_targets={buf_n} if buf_n is not None else None
+        )
+        if not ok_conv:
+            continue
+        # Ensure intermediate add_n does not escape to external users outside region_S
+        if any(u not in region_S for u in add_n.users):
+            continue
+
+        anchor = cp_n if cp_n is not None else out_n
+        with gm_spliced.graph.inserting_before(anchor):
+            rep = gm_spliced.graph.call_function(
+                _kcert_spliced_rope_allgather,
+                args=(x_n, cos_n, sin_n, int(gws), int(gslot)),
+            )
+        if cp_n is not None and buf_n is not None:
+            _replace_post_copy_uses(buf_n, cp_n, rep)
+        else:
+            out_n.replace_all_uses_with(rep)
+        for dead_n in sorted(region_S, key=lambda x: _topo_index_map().get(x, -1), reverse=True):
+            if dead_n in gm_spliced.graph.nodes and len(dead_n.users) == 0:
+                gm_spliced.graph.erase_node(dead_n)
+        consumed_dist.add(dn)
+        spliced_names.append("embedded_rope_allgather")
+        spliced_mode = FusionMode.MODE1_IN_KERNEL
+        spliced_pipe = "FgsProducerPipe"
+        spliced_stages.extend(
+            [
+                GenericFusionStage(
+                    id=f"c_{len(spliced_stages)}_rope_pair",
+                    kind="GsCompute",
+                    op="rope_pair",
+                    axis_roles=(
+                        AxisSpec(AxisRole.INDEPENDENT, reason="rope_batch"),
+                        AxisSpec(AxisRole.INDEPENDENT, reason="rope_seq"),
+                        AxisSpec(AxisRole.INDEPENDENT, reason="rope_head"),
+                        AxisSpec(AxisRole.COUPLED, reason="rope_half_pair_dim"),
+                    ),
+                    region_kind=RegionComputeKind.ROPE_PAIR,
+                    mode=FusionMode.MODE1_IN_KERNEL,
+                ),
+                GenericFusionStage(
+                    id=f"d_{len(spliced_stages) + 1}_{coll_op}",
+                    kind="GsCollective",
+                    op=coll_op,
+                    fusion_dim=1,
+                    reduce_op="sum",
+                ),
+            ]
+        )
+        spliced_decisions.append(
+            FusionSoundnessDecision(
+                admitted=True,
+                pipe_kind="FgsProducerPipe",
+                mode=FusionMode.MODE1_IN_KERNEL,
+                axis=1,
+                axis_spec=AxisSpec(AxisRole.INDEPENDENT, reason="rope_seq"),
+                region_kind=RegionComputeKind.ROPE_PAIR,
+                reason="embedded convex (rope_pair |> all_gather) dim=1 spliced",
+            )
+        )
+
+    # B2: Embedded SquareSum + AllReduce (+ optional /H + eps, e.g. #18_tp_rms_norm)
+    for dn, (coll_op, gslot, gws) in list(dist_meta.items()):
+        if dn in consumed_dist or coll_op != "all_reduce" or gws <= 1:
+            continue
+        rop = str(dn.args[1]).lower() if len(dn.args) >= 2 and isinstance(dn.args[1], str) else "sum"
+        if rop != "sum":
+            continue
+        buf_n, cp_n, inter = _find_single_copy_out(dn)
+        if buf_n is None:
+            continue
+        is_functional_ar = cp_n is None
+        src_sum_n = dn.args[0] if is_functional_ar else buf_n
+        if not is_functional_ar and buf_n is not dn.args[0]:
+            continue
+        if getattr(src_sum_n, "op", None) != "call_function":
+            continue
+        bop = _op_of(src_sum_n)
+        if bop == "sum" and src_sum_n.args:
+            sq_n = src_sum_n.args[0]
+            is_sq = False
+            x_src = None
+            if getattr(sq_n, "op", None) == "call_function":
+                sq_op = _op_of(sq_n)
+                if sq_op == "square" and sq_n.args:
+                    is_sq, x_src = True, sq_n.args[0]
+                elif sq_op == "pow" and len(sq_n.args) >= 2 and isinstance(sq_n.args[1], (int, float)) and float(sq_n.args[1]) == 2.0:
+                    is_sq, x_src = True, sq_n.args[0]
+            if is_sq and x_src is not None and _is_float_mode1_dtype(_dtype_of(src_sum_n)):
+                if sq_n.kwargs or (set(src_sum_n.kwargs.keys()) - {"dim", "keepdim", "dtype"}):
+                    continue
+                sum_dim = src_sum_n.args[1] if len(src_sum_n.args) >= 2 else src_sum_n.kwargs.get("dim", None)
+                sum_keepdim = bool(src_sum_n.args[2] if len(src_sum_n.args) >= 3 else src_sum_n.kwargs.get("keepdim", False))
+                sum_dtype = src_sum_n.args[3] if len(src_sum_n.args) >= 4 else src_sum_n.kwargs.get("dtype", None)
+                tmap = _topo_index_map()
+                cp_idx = tmap.get(cp_n, tmap.get(dn, -1))
+                if any(u is not src_sum_n for u in sq_n.users):
+                    continue
+                if is_functional_ar:
+                    if any(u is not dn for u in src_sum_n.users):
+                        continue
+                    region_S: set[Any] = {sq_n, src_sum_n, dn}
+                    out_ar_n = dn
+                    post_users = [u for u in dn.users if u not in region_S]
+                else:
+                    if any(u not in (dn, cp_n) and tmap.get(u, -1) < cp_idx for u in buf_n.users):
+                        continue
+                    region_S = {sq_n, buf_n, dn, cp_n, *inter}
+                    out_ar_nodes = {buf_n, cp_n}
+                    post_users = [
+                        u for u in (*buf_n.users, *cp_n.users)
+                        if u not in region_S and tmap.get(u, -1) > cp_idx
+                    ]
+                    post_users = list(dict.fromkeys(post_users))
+                scale_val = 1.0
+                bias_val = 0.0
+                exit_node: Any = None
+                if len(post_users) == 1 and post_users[0].op == "call_function":
+                    u0 = post_users[0]
+                    u0_op = _op_of(u0)
+                    ar_match = (u0.args[0] is dn) if is_functional_ar else (u0.args[0] in out_ar_nodes)
+                    if (
+                        u0_op in ("div", "true_divide")
+                        and not u0.kwargs
+                        and len(u0.args) >= 2
+                        and ar_match
+                        and isinstance(u0.args[1], (int, float))
+                        and not isinstance(u0.args[1], bool)
+                        and float(u0.args[1]) != 0.0
+                    ):
+                        scale_val = 1.0 / float(u0.args[1])
+                        region_S.add(u0)
+                        exit_node = u0
+                        u0_users = list(u0.users)
+                        if len(u0_users) == 1 and u0_users[0].op == "call_function" and _op_of(u0_users[0]) == "add" and len(u0_users[0].args) >= 2:
+                            u1 = u0_users[0]
+                            u1_kw_ok = (not u1.kwargs) or (
+                                set(u1.kwargs.keys()) == {"alpha"} and u1.kwargs["alpha"] == 1
+                            )
+                            a_other = u1.args[1] if u1.args[0] is u0 else (u1.args[0] if u1.args[1] is u0 else None)
+                            if u1_kw_ok and isinstance(a_other, (int, float)) and not isinstance(a_other, bool):
+                                bias_val = float(a_other)
+                                region_S.add(u1)
+                                exit_node = u1
+                if not _has_external_compute(region_S):
+                    continue
+                ok_conv, _ = is_convex_fx_subgraph(
+                    gm_spliced, region_S, allowed_internal_copy_targets={buf_n} if not is_functional_ar else None
+                )
+                if not ok_conv:
+                    continue
+                anchor = exit_node if exit_node is not None else (cp_n if cp_n is not None else dn)
+                with gm_spliced.graph.inserting_before(anchor):
+                    rep = gm_spliced.graph.call_function(
+                        _kcert_spliced_square_sum_allreduce,
+                        args=(x_src, sum_dim, sum_keepdim, float(scale_val), float(bias_val), int(gslot), sum_dtype),
+                    )
+                if exit_node is not None:
+                    exit_node.replace_all_uses_with(rep)
+                elif cp_n is not None:
+                    _replace_post_copy_uses(buf_n, cp_n, rep)
+                else:
+                    dn.replace_all_uses_with(rep)
+                for dead_n in sorted(region_S, key=lambda x: _topo_index_map().get(x, -1), reverse=True):
+                    if dead_n in gm_spliced.graph.nodes and len(dead_n.users) == 0:
+                        gm_spliced.graph.erase_node(dead_n)
+                consumed_dist.add(dn)
+                spliced_names.append("embedded_square_sum_allreduce")
+                spliced_mode = FusionMode.MODE1_IN_KERNEL
+                spliced_pipe = "FgsProducerPipe"
+                spliced_stages.extend(
+                    [
+                        GenericFusionStage(
+                            id=f"c_{len(spliced_stages)}_square_sum",
+                            kind="GsCompute",
+                            op="square",
+                            axis_roles=(AxisSpec(AxisRole.INDEPENDENT, reason="tp_rmsnorm_token_axis"),),
+                            region_kind=RegionComputeKind.UNARY_SQUARE,
+                            mode=FusionMode.MODE1_IN_KERNEL,
+                        ),
+                        GenericFusionStage(
+                            id=f"d_{len(spliced_stages) + 1}_all_reduce",
+                            kind="GsCollective",
+                            op="all_reduce",
+                            fusion_dim=0,
+                            reduce_op="sum",
+                        ),
+                    ]
+                )
+                spliced_decisions.append(
+                    FusionSoundnessDecision(
+                        admitted=True,
+                        pipe_kind="FgsProducerPipe",
+                        mode=FusionMode.MODE1_IN_KERNEL,
+                        axis=0,
+                        axis_spec=AxisSpec(AxisRole.INDEPENDENT, reason="tp_rmsnorm_token_axis"),
+                        region_kind=RegionComputeKind.UNARY_SQUARE,
+                        reason="embedded convex (square_sum |> all_reduce [+ affine]) spliced",
+                    )
+                )
+
+    # B3: Embedded GEMM + ReduceScatter (e.g., Linear -> SiLU -> GEMM -> ReduceScatter -> BiasAdd)
+    for dn, (coll_op, gslot, gws) in list(dist_meta.items()):
+        if dn in consumed_dist or coll_op != "reduce_scatter_tensor" or gws <= 1:
+            continue
+        rop = str(dn.args[2]).lower() if len(dn.args) >= 3 and isinstance(dn.args[2], str) else "sum"
+        if rop != "sum":
+            continue
+        buf_n, cp_n, inter = _find_single_copy_out(dn)
+        if buf_n is None:
+            continue
+        c_n = _strip_id(dn.args[0])
+        if getattr(c_n, "op", None) != "call_function" or _op_of(c_n) not in ("mm", "matmul") or len(c_n.args) < 2:
+            continue
+        a_n, b_n = c_n.args[0], c_n.args[1]
+        a_sh, b_sh, c_sh = _shape_of(a_n), _shape_of(b_n), _shape_of(c_n)
+        if len(a_sh) != 2 or len(b_sh) != 2 or len(c_sh) != 2 or c_sh[0] % gws != 0:
+            continue
+        # Collect layout chain between c_n and dn
+        mid_nodes: set[Any] = ({c_n, dn, cp_n, *inter} if cp_n is not None else {c_n, dn})
+        cur_m = dn.args[0]
+        while cur_m is not c_n and getattr(cur_m, "op", None) == "call_function" and _op_of(cur_m) in _ID_OPS:
+            mid_nodes.add(cur_m)
+            cur_m = cur_m.args[0]
+        if any(u not in mid_nodes for u in c_n.users):
+            continue
+        if not _has_external_compute(mid_nodes):
+            continue
+        dec = check_fusion_axis_soundness(
+            direction="producer_pipe",
+            collective_op="reduce_scatter_tensor",
+            collective_dim=0,
+            compute_op=_op_of(c_n),
+            input_shapes=[a_sh, b_sh],
+            output_shape=c_sh,
+            reduce_op="sum",
+        )
+        if not dec.admitted:
+            continue
+        ok_conv, _ = is_convex_fx_subgraph(
+            gm_spliced, mid_nodes, allowed_internal_copy_targets={buf_n} if cp_n is not None else None
+        )
+        if not ok_conv:
+            continue
+        anchor_rs = cp_n if cp_n is not None else dn
+        with gm_spliced.graph.inserting_before(anchor_rs):
+            rep = gm_spliced.graph.call_function(
+                _kcert_spliced_gemm_reducescatter,
+                args=(a_n, b_n, int(gws), "sum", int(gslot)),
+            )
+        if cp_n is not None:
+            _replace_post_copy_uses(buf_n, cp_n, rep)
+        else:
+            dn.replace_all_uses_with(rep)
+        for dead_n in sorted(mid_nodes, key=lambda x: _topo_index_map().get(x, -1), reverse=True):
+            if dead_n in gm_spliced.graph.nodes and len(dead_n.users) == 0:
+                gm_spliced.graph.erase_node(dead_n)
+        consumed_dist.add(dn)
+        spliced_names.append("embedded_gemm_reducescatter")
+        spliced_pipe = "FgsProducerPipe"
+        spliced_stages.extend(
+            [
+                GenericFusionStage(
+                    id=f"c_{len(spliced_stages)}_mm",
+                    kind="GsCompute",
+                    op="mm",
+                    axis_roles=(
+                        AxisSpec(AxisRole.INDEPENDENT, reason="gemm_M"),
+                        AxisSpec(AxisRole.INDEPENDENT, reason="gemm_N"),
+                    ),
+                    mode=FusionMode.MODE2_DUAL_STREAM,
+                ),
+                GenericFusionStage(
+                    id=f"d_{len(spliced_stages) + 1}_reduce_scatter_tensor",
+                    kind="GsCollective",
+                    op="reduce_scatter_tensor",
+                    fusion_dim=0,
+                    reduce_op="sum",
+                ),
+            ]
+        )
+        spliced_decisions.append(dec)
+
+    # B4: Embedded AllGather + GEMM (e.g., RMSNorm -> AllGather -> GEMM -> SiLU -> Residual)
+    for dn, (coll_op, gslot, gws) in list(dist_meta.items()):
+        if dn in consumed_dist or coll_op not in ("all_gather", "all_gather_into_tensor") or gws <= 1:
+            continue
+        if coll_op == "all_gather":
+            ag_out, cat_dim, ag_internal = _find_all_gather_list_cat(dn, gws)
+            if ag_out is None or cat_dim not in (0, 1):
+                continue
+            cp_n, buf_n = None, None
+        else:
+            buf_n, cp_n, inter = _find_single_copy_out(dn)
+            if buf_n is None:
+                continue
+            ag_out = buf_n
+            cat_dim = 0
+            ag_internal = ({dn, cp_n, *inter} if cp_n is not None else {dn})
+
+        tmap = _topo_index_map()
+        min_idx = tmap.get(cp_n, tmap.get(ag_out, -1))
+        raw_post = (*ag_out.users, *(cp_n.users if cp_n is not None else ()))
+        post_users = list(
+            dict.fromkeys(
+                u for u in raw_post
+                if u is not cp_n and (cp_n is None or tmap.get(u, -1) > min_idx)
+            )
+        )
+        if len(post_users) != 1 or post_users[0].op != "call_function":
+            continue
+        c_n = post_users[0]
+        if _op_of(c_n) not in ("mm", "matmul") or len(c_n.args) < 2 or c_n.args[0] not in (ag_out, cp_n):
+            continue
+        a_loc = dn.args[0]
+        b_n = c_n.args[1]
+        a_sh, b_sh, c_sh = _shape_of(a_loc), _shape_of(b_n), _shape_of(c_n)
+        if len(a_sh) != 2 or len(b_sh) != 2 or len(c_sh) != 2:
+            continue
+        region_S = ag_internal | {c_n}
+        if not _has_external_compute(region_S):
+            continue
+        ok_conv, _ = is_convex_fx_subgraph(
+            gm_spliced, region_S, allowed_internal_copy_targets={buf_n} if buf_n is not None else None
+        )
+        if not ok_conv:
+            continue
+        dec = check_fusion_axis_soundness(
+            direction="consumer_pipe",
+            collective_op=coll_op,
+            collective_dim=int(cat_dim),
+            compute_op=_op_of(c_n),
+            input_shapes=[_shape_of(ag_out), b_sh],
+            output_shape=c_sh,
+            input_index=0,
+        )
+        if not dec.admitted:
+            continue
+        with gm_spliced.graph.inserting_before(c_n):
+            rep = gm_spliced.graph.call_function(
+                _kcert_spliced_allgather_gemm,
+                args=(a_loc, b_n, int(gws), int(cat_dim), int(gslot)),
+            )
+        c_n.replace_all_uses_with(rep)
+        if cp_n is not None and cp_n in gm_spliced.graph.nodes:
+            gm_spliced.graph.erase_node(cp_n)
+        for dead_n in sorted(region_S, key=lambda x: _topo_index_map().get(x, -1), reverse=True):
+            if dead_n in gm_spliced.graph.nodes and len(dead_n.users) == 0:
+                gm_spliced.graph.erase_node(dead_n)
+        consumed_dist.add(dn)
+        spliced_names.append(f"embedded_allgather_dim{cat_dim}_gemm")
+        spliced_pipe = "FgsConsumerPipe"
+        spliced_stages.extend(
+            [
+                GenericFusionStage(
+                    id=f"d_{len(spliced_stages)}_{coll_op}",
+                    kind="GsCollective",
+                    op=coll_op,
+                    fusion_dim=int(cat_dim),
+                    reduce_op="sum",
+                ),
+                GenericFusionStage(
+                    id=f"c_{len(spliced_stages) + 1}_mm",
+                    kind="GsCompute",
+                    op="mm",
+                    axis_roles=(
+                        AxisSpec(AxisRole.INDEPENDENT, reason="gemm_M"),
+                        AxisSpec(AxisRole.HOMOMORPHIC, reduce_op="sum", reason="gemm_K"),
+                    ),
+                    mode=FusionMode.MODE2_DUAL_STREAM,
+                ),
+            ]
+        )
+        spliced_decisions.append(dec)
+
+    if not spliced_names:
+        return None
+    return _finalize_spliced_plan(
+        spliced_names,
+        spliced_stages,
+        spliced_decisions,
+        spliced_mode,
+        spliced_pipe,
     )
 
 
@@ -4190,6 +5788,7 @@ def trace_and_plan_generic_fusion(
     rank: int = 0,
     core_path: Path | None = None,
     capabilities: frozenset[str] | None = None,
+    allow_real_new_group: bool = False,
 ) -> GenericFusionPlan:
     """Capture an FX fake-tensor graph of ``fn`` under strict soundness gates and return a plan."""
     fn_name = getattr(fn, "__name__", "<anonymous>")
@@ -4236,6 +5835,8 @@ def trace_and_plan_generic_fusion(
     # object across multiple argument slots (e.g. ulysses(q, q, q)).
     def _distinct_trace_input(obj: Any) -> Any:
         if torch is not None and isinstance(obj, torch.Tensor):
+            if obj.is_sparse or obj.layout != torch.strided:
+                return obj
             return obj.detach().view_as(obj)
         if isinstance(obj, list):
             return [_distinct_trace_input(x) for x in obj]
@@ -4248,7 +5849,22 @@ def trace_and_plan_generic_fusion(
         return obj
 
     expected_group = sample_kwargs.get("group", None)
-    state = _FxTraceState(rank=rank, world_size=world_size, expected_group=expected_group)
+    pg_cls = getattr(dist, "ProcessGroup", None) if dist is not None else None
+    arg_groups: dict[int, tuple[int | str, Any]] = {}
+    if pg_cls is not None:
+        for idx_a, a_val in enumerate(sample_args):
+            if isinstance(a_val, pg_cls):
+                arg_groups[id(a_val)] = (idx_a, a_val)
+        for k_name, k_val in sample_kwargs.items():
+            if isinstance(k_val, pg_cls):
+                arg_groups[id(k_val)] = (k_name, k_val)
+    state = _FxTraceState(
+        rank=rank,
+        world_size=world_size,
+        expected_group=expected_group,
+        arg_groups=arg_groups,
+        allow_real_new_group=allow_real_new_group,
+    )
     pos_args = tuple(_distinct_trace_input(a) for a in sample_args)
     kw_keys = tuple(sample_kwargs.keys())
     kw_vals = tuple(_distinct_trace_input(sample_kwargs[k]) for k in kw_keys)
@@ -4301,15 +5917,32 @@ def trace_and_plan_generic_fusion(
         truly_rank_dependent = True
         if 1 < world_size <= 8:
             base_sig = _fx_graph_signature(gm)
+            base_grp_sig = tuple(
+                (state.group_registry.get(s), w)
+                for s, w in zip(state.collective_group_slots, state.collective_world_sizes)
+            )
             all_identical = True
             for alt_r in range(world_size):
                 if alt_r == rank:
                     continue
-                alt_state = _FxTraceState(rank=alt_r, world_size=world_size, expected_group=expected_group)
+                alt_state = _FxTraceState(
+                    rank=alt_r,
+                    world_size=world_size,
+                    expected_group=expected_group,
+                    arg_groups=arg_groups,
+                )
                 try:
                     with _intercept_dist_for_fx_trace(alt_state):
                         alt_gm = make_fx(_flat_wrapper, tracing_mode="fake")(*pos_args, *kw_vals)
-                    if alt_state.non_default_group or _fx_graph_signature(alt_gm) != base_sig:
+                    alt_grp_sig = tuple(
+                        (alt_state.group_registry.get(s), w)
+                        for s, w in zip(alt_state.collective_group_slots, alt_state.collective_world_sizes)
+                    )
+                    if (
+                        alt_state.non_default_group
+                        or _fx_graph_signature(alt_gm) != base_sig
+                        or alt_grp_sig != base_grp_sig
+                    ):
                         all_identical = False
                         break
                 except Exception:
@@ -4349,6 +5982,9 @@ def trace_and_plan_generic_fusion(
         sample_kwargs=sample_kwargs,
         core_path=core_path,
         capabilities=capabilities,
+        collective_group_slots=state.collective_group_slots,
+        collective_world_sizes=state.collective_world_sizes,
+        group_registry=state.group_registry,
     )
 
 
@@ -4965,6 +6601,8 @@ class CompiledShardedFunction:
         self._plan_cache: dict[tuple[Any, ...], GenericFusionPlan | str] = {}
         self._fallback_keys: set[tuple[Any, ...]] = set()
         self._permanent_path_b: bool = False
+        self._last_1t_fb: tuple[Any, ...] | None = None
+        self._last_2t_fb: tuple[Any, ...] | None = None
         self._step_pos_idx, self._can_bucket_step = _inspect_step_param_info(fn)
         self.cache_hits: int = 0
         self.cache_misses: int = 0
@@ -4995,13 +6633,70 @@ class CompiledShardedFunction:
             evicted = next(iter(self._plan_cache))
             self._plan_cache.pop(evicted, None)
             self._fallback_keys.discard(evicted)
+            self._last_1t_fb = None
+            self._last_2t_fb = None
         self._plan_cache[key] = value
+
+    def _record_last_fb(self, args: Sequence[Any], kwargs: Mapping[str, Any]) -> None:
+        if kwargs or torch is None:
+            return
+        n_args = len(args)
+        if n_args == 1:
+            a0 = args[0]
+            if type(a0) is torch.Tensor and a0.is_contiguous():
+                self._last_1t_fb = (a0.shape, a0.dtype, a0.device.type)
+        elif n_args == 2:
+            a0 = args[0]
+            a1 = args[1]
+            if type(a0) is torch.Tensor and a0.is_contiguous():
+                if type(a1) is torch.Tensor and a1.is_contiguous():
+                    self._last_2t_fb = (a0.shape, a0.dtype, a0.device.type, a1.shape, a1.dtype, a1.device.type)
+                elif type(a1) is bool:
+                    self._last_2t_fb = (a0.shape, a0.dtype, a0.device.type, bool, a1)
+                elif type(a1) is int and not (self._can_bucket_step and self._step_pos_idx == 1):
+                    self._last_2t_fb = (a0.shape, a0.dtype, a0.device.type, int, a1)
 
     def __call__(self, *args: Any, **kwargs: Any) -> Any:
         # Zero-overhead static passthrough (also preserves autograd identically since it calls self._fn directly!)
         if self._permanent_path_b:
             self.cache_hits += 1
             return self._fn(*args, **kwargs)
+
+        # Ultra-fast 1-tensor / 2-tensor positional last-fallback shortcut (zero cache-key allocation!)
+        if not kwargs and torch is not None:
+            n_args = len(args)
+            if n_args == 1:
+                last1 = self._last_1t_fb
+                if last1 is not None:
+                    a0 = args[0]
+                    if (
+                        type(a0) is torch.Tensor
+                        and not a0.requires_grad
+                        and a0.is_contiguous()
+                        and (a0.shape, a0.dtype, a0.device.type) == last1
+                    ):
+                        self.cache_hits += 1
+                        return self._fn(a0)
+            elif n_args == 2:
+                last2 = self._last_2t_fb
+                if last2 is not None:
+                    a0 = args[0]
+                    a1 = args[1]
+                    if type(a0) is torch.Tensor and not a0.requires_grad and a0.is_contiguous():
+                        if (
+                            type(a1) is torch.Tensor
+                            and not a1.requires_grad
+                            and a1.is_contiguous()
+                            and (a0.shape, a0.dtype, a0.device.type, a1.shape, a1.dtype, a1.device.type) == last2
+                        ):
+                            self.cache_hits += 1
+                            return self._fn(a0, a1)
+                        if type(a1) is bool and (a0.shape, a0.dtype, a0.device.type, bool, a1) == last2:
+                            self.cache_hits += 1
+                            return self._fn(a0, a1)
+                        if type(a1) is int and (a0.shape, a0.dtype, a0.device.type, int, a1) == last2:
+                            self.cache_hits += 1
+                            return self._fn(a0, a1)
 
         # Soundness Gate (P0-4a): Autograd check FIRST before ANY cache lookup!
         if torch is not None and torch.is_grad_enabled() and _any_tensor_requires_grad(args, kwargs):
@@ -5020,6 +6715,7 @@ class CompiledShardedFunction:
 
         if key in self._fallback_keys:
             self.cache_hits += 1
+            self._record_last_fb(args, kwargs)
             return self._fn(*args, **kwargs)
 
         cached = self._plan_cache.get(key)
@@ -5027,10 +6723,12 @@ class CompiledShardedFunction:
             self.cache_hits += 1
             if cached == "PATH_B_FALLBACK":
                 self._fallback_keys.add(key)
+                self._record_last_fb(args, kwargs)
                 return self._fn(*args, **kwargs)
             handled, res = self._execute_plan(cached, args, kwargs, ws)
             if not handled:
                 self._fallback_keys.add(key)
+                self._record_last_fb(args, kwargs)
             return res
 
         # Cache miss: trace & verify rank-independence locally (no conditional orig_ar -> zero deadlock/crash!)
@@ -5046,6 +6744,7 @@ class CompiledShardedFunction:
             rank=rk,
             core_path=core_path,
             capabilities=caps,
+            allow_real_new_group=bool(dist is not None and dist.is_initialized()),
         )
 
         if not plan.admitted:
@@ -5056,12 +6755,14 @@ class CompiledShardedFunction:
                 self._permanent_path_b = True
             self._cache_put(key, "PATH_B_FALLBACK")
             self._fallback_keys.add(key)
+            self._record_last_fb(args, kwargs)
             return self._fn(*args, **kwargs)
 
         self._cache_put(key, plan)
         handled, res = self._execute_plan(plan, args, kwargs, ws)
         if not handled:
             self._fallback_keys.add(key)
+            self._record_last_fb(args, kwargs)
         return res
 
     @staticmethod
@@ -5094,6 +6795,48 @@ class CompiledShardedFunction:
             and 1 < ws <= 8
         )
 
+        # --- Phase 9 Convex Spliced FX Subgraph Dispatch ---
+        if pattern == "spliced_fx_subgraph" and plan.spliced_gm is not None and is_ipc_cuda:
+            kw_keys_seq = plan.params.get("kw_keys")
+            reg = plan.group_registry
+            if not kw_keys_seq and (not reg or (len(reg) == 1 and reg.get(0) == ("world", None))):
+                prev_b = getattr(_SPLICED_EXEC_TLS, "backend", None)
+                prev_g = getattr(_SPLICED_EXEC_TLS, "group_resolver", None)
+                prev_dg = getattr(_SPLICED_EXEC_TLS, "default_group", None)
+                _SPLICED_EXEC_TLS.backend = backend
+                _SPLICED_EXEC_TLS.group_resolver = None
+                _SPLICED_EXEC_TLS.default_group = group
+                try:
+                    return True, plan.spliced_gm(*args)
+                finally:
+                    _SPLICED_EXEC_TLS.backend = prev_b
+                    _SPLICED_EXEC_TLS.group_resolver = prev_g
+                    _SPLICED_EXEC_TLS.default_group = prev_dg
+
+            kw_keys_list = list(kw_keys_seq or ())
+            reg = reg or {0: ("world", None)}
+            created_new_groups: dict[tuple[int, ...], Any] = {}
+
+            def _resolve_group_slot(slot_id: int) -> Any:
+                desc = reg.get(int(slot_id))
+                if not desc or desc[0] == "world":
+                    return group
+                kind, ref = desc
+                if kind == "arg":
+                    return args[int(ref)]
+                if kind == "kw":
+                    return kwargs.get(str(ref), group)
+                if kind == "new_group":
+                    rtup = tuple(int(r) for r in ref)
+                    if rtup not in created_new_groups and dist is not None and dist.is_initialized():
+                        created_new_groups[rtup] = dist.new_group(list(rtup))
+                    return created_new_groups.get(rtup, group)
+                return group
+
+            flat_call_args = (*args, *(kwargs[k] for k in kw_keys_list))
+            with _spliced_exec_context(backend, _resolve_group_slot):
+                return True, plan.spliced_gm(*flat_call_args)
+
         # --- Certified Mode 1 In-Kernel Fused Region Dispatch ---
         if self._enable_mode1 and is_ipc_cuda:
             if pattern == "rope_allgather" and "fused_region_allgather" in caps:
@@ -5101,10 +6844,13 @@ class CompiledShardedFunction:
                 k_loc = self._fetch_slot(arg_slots.get("k", 1), args, kwargs)
                 cos_loc = self._fetch_slot(arg_slots.get("cos", 2), args, kwargs)
                 sin_loc = self._fetch_slot(arg_slots.get("sin", 3), args, kwargs)
-                # In bf16, PyTorch's unfused (q*cos)+(rot*sin) double-rounds both products to bf16
-                # (1-ULP = 0.0625 around |x|~8), whereas fused FP32 RoPE rounds once; enable bf16
-                # automatically only when explicitly requested via KCERT_MODE1_BF16_ROPE=1.
-                allow_bf16_rope = os.environ.get("KCERT_MODE1_BF16_ROPE", "0") == "1"
+                # Auto-enable BF16 Mode 1 RoPE once Wave 2 lands bit-exact intermediate
+                # rounding (marked by rope_exact_bf16 or tp_gemm_rs_bf16_tc) or explicit env.
+                allow_bf16_rope = (
+                    os.environ.get("KCERT_MODE1_BF16_ROPE", "0") == "1"
+                    or "rope_exact_bf16" in caps
+                    or "tp_gemm_rs_bf16_tc" in caps
+                )
                 rope_dt_ok = (
                     q_loc.dtype in (torch.float32, torch.float16)
                     or (allow_bf16_rope and q_loc.dtype == torch.bfloat16)
@@ -5160,20 +6906,46 @@ class CompiledShardedFunction:
                     )
                     return True, (full, updated_hist)
 
-            if pattern == "gemm_reducescatter" and "tp_gemm_rs_tf32_bk32" in caps:
+            if pattern == "gemm_reducescatter":
                 a_loc = self._fetch_slot(arg_slots.get("a", 0), args, kwargs)
                 b_loc = self._fetch_slot(arg_slots.get("b", 1), args, kwargs)
-                if (
-                    a_loc.dtype == torch.float32
-                    and b_loc.dtype == torch.float32
-                    and bool(torch.backends.cuda.matmul.allow_tf32)
-                    and a_loc.dim() == 2
-                    and b_loc.dim() == 2
-                ):
+                if a_loc.dim() == 2 and b_loc.dim() == 2:
                     m_v, k_v = int(a_loc.shape[0]), int(a_loc.shape[1])
                     kb_v, n_v = int(b_loc.shape[0]), int(b_loc.shape[1])
-                    if k_v == kb_v and m_v % (64 * ws) == 0 and n_v % 64 == 0 and k_v % 32 == 0:
+                    if (
+                        "tp_gemm_rs_tf32_bk32" in caps
+                        and a_loc.dtype == torch.float32
+                        and b_loc.dtype == torch.float32
+                        and bool(torch.backends.cuda.matmul.allow_tf32)
+                        and k_v == kb_v and m_v % (64 * ws) == 0 and n_v % 64 == 0 and k_v % 32 == 0
+                    ):
                         return True, backend.gemm_reduce_scatter_tf32(a_loc, b_loc, group=group)
+                    if (
+                        a_loc.dtype in (torch.bfloat16, torch.float16)
+                        and a_loc.dtype == b_loc.dtype
+                        and k_v == kb_v and m_v % (64 * ws) == 0 and n_v % 64 == 0 and k_v % 32 == 0
+                        and (_cuda_cc_major(a_loc.device) >= 9 or (m_v * n_v * k_v <= 64 * 1024 * 1024))
+                        and (
+                            (a_loc.dtype == torch.bfloat16 and ("tp_gemm_rs_bf16_tc" in caps or "hopper_wgmma_gemm_reducescatter_bf16" in caps))
+                            or (a_loc.dtype == torch.float16 and "tp_gemm_rs_f16_tc" in caps)
+                        )
+                    ):
+                        return True, backend.gemm_reduce_scatter_bf16(a_loc, b_loc, group=group)
+
+            if pattern == "allgather_dim0_gemm" and "tp_allgather_gemm_bf16_tc" in caps:
+                a_loc = self._fetch_slot(arg_slots.get("a", 0), args, kwargs)
+                b_mat = self._fetch_slot(arg_slots.get("b", 1), args, kwargs)
+                if (
+                    a_loc.dtype == torch.bfloat16
+                    and b_mat.dtype == torch.bfloat16
+                    and a_loc.dim() == 2
+                    and b_mat.dim() == 2
+                    and int(a_loc.shape[0]) % 64 == 0
+                    and int(b_mat.shape[1]) % 64 == 0
+                    and int(a_loc.shape[1]) % 32 == 0
+                    and int(a_loc.shape[1]) == int(b_mat.shape[0])
+                ):
+                    return True, backend.allgather_gemm_bf16(a_loc, b_mat, group=group)
 
         # --- Certified Mode 2 Dual-Stream Overlap Dispatch ---
         if self._enable_mode2 and is_ipc_cuda:
@@ -5276,6 +7048,255 @@ def compile_sharded_function(
     )
 
 
+# ---------------------------------------------------------------------------
+# Public torch.compile Backend (torch.compile(fn, backend=kcert_torch_compile_backend))
+# ---------------------------------------------------------------------------
+
+
+def _normalize_dynamo_collectives_gm(
+    gm: Any,
+    example_inputs: Sequence[Any],
+    world_size: int,
+) -> tuple[Any, bool, bool, dict[int, Any], list[int], list[int], dict[Any, tuple[int, int]]]:
+    """Normalize ``_c10d_functional.*`` collective nodes in a Dynamo FX graph into ``kcert_fx_dist::*``.
+
+    Returns ``(gm_norm, saw_coll, ok, slot_to_pg, coll_group_slots, coll_world_sizes, node_to_slot)``.
+    Fails closed (``ok=False``) if any ``_c10d_functional`` op is unsupported or its process group
+    name cannot be resolved via ``dist.distributed_c10d._resolve_process_group``.
+    """
+    _ensure_fx_dist_custom_ops()
+    gm_norm, _ = _clone_fx_graph_module(gm)
+    saw_coll = False
+    group_name_to_slot: dict[str, int] = {}
+    slot_to_pg: dict[int, Any] = {}
+    node_to_slot: dict[Any, tuple[int, int]] = {}
+
+    def _resolve_gname(gname: Any) -> tuple[bool, int, int]:
+        if not isinstance(gname, str) or dist is None or not dist.is_initialized():
+            return False, 0, 0
+        resolver = getattr(getattr(dist, "distributed_c10d", None), "_resolve_process_group", None)
+        if resolver is None:
+            return False, 0, 0
+        try:
+            pg = resolver(gname)
+        except Exception:
+            return False, 0, 0
+        if pg is None:
+            return False, 0, 0
+        try:
+            gws = int(dist.get_world_size(pg))
+        except Exception:
+            return False, 0, 0
+        if gname not in group_name_to_slot:
+            sid = len(group_name_to_slot)
+            group_name_to_slot[gname] = sid
+            slot_to_pg[sid] = None if pg is dist.group.WORLD else pg
+        return True, group_name_to_slot[gname], gws
+
+    for node in list(gm_norm.graph.nodes):
+        if node.op != "call_function":
+            continue
+        tstr = str(node.target)
+        if "kcert_fx_dist" in tstr:
+            saw_coll = True
+            node_to_slot.setdefault(node, (0, int(world_size)))
+            continue
+        if "_c10d_functional" not in tstr:
+            continue
+        saw_coll = True
+        short = tstr.split(".")[-2] if tstr.endswith(".default") else tstr.split(".")[-1]
+        if short == "wait_tensor" and node.args:
+            node.replace_all_uses_with(node.args[0])
+            gm_norm.graph.erase_node(node)
+        elif short in ("all_reduce", "all_reduce_") and len(node.args) >= 3:
+            op_s = str(node.args[1]) if isinstance(node.args[1], str) else "sum"
+            ok_g, sid, gws = _resolve_gname(node.args[2])
+            if not ok_g:
+                return gm_norm, True, False, {}, [], [], {}
+            with gm_norm.graph.inserting_before(node):
+                rep = gm_norm.graph.call_function(
+                    torch.ops.kcert_fx_dist.all_reduce.default,
+                    args=(node.args[0], op_s),
+                )
+                if "val" in node.meta:
+                    rep.meta["val"] = node.meta["val"]
+                if short == "all_reduce_":
+                    # Preserve exact in-place mutation semantics on node.args[0]!
+                    out_rep = gm_norm.graph.call_function(
+                        torch.ops.aten.copy_.default,
+                        args=(node.args[0], rep),
+                    )
+                    if "val" in node.meta:
+                        out_rep.meta["val"] = node.meta["val"]
+                else:
+                    out_rep = rep
+            node_to_slot[rep] = (sid, gws)
+            node.replace_all_uses_with(out_rep)
+            gm_norm.graph.erase_node(node)
+        elif short == "all_gather_into_tensor" and len(node.args) >= 3:
+            ok_g, sid, gws = _resolve_gname(node.args[2])
+            if not ok_g:
+                return gm_norm, True, False, {}, [], [], {}
+            ws_a = int(node.args[1]) if isinstance(node.args[1], int) else gws
+            if ws_a != gws:
+                return gm_norm, True, False, {}, [], [], {}
+            with gm_norm.graph.inserting_before(node):
+                rep = gm_norm.graph.call_function(
+                    torch.ops.kcert_fx_dist.all_gather_into_tensor.default,
+                    args=(node.args[0], ws_a),
+                )
+            if "val" in node.meta:
+                rep.meta["val"] = node.meta["val"]
+            node_to_slot[rep] = (sid, gws)
+            node.replace_all_uses_with(rep)
+            gm_norm.graph.erase_node(node)
+        elif short == "reduce_scatter_tensor" and len(node.args) >= 4:
+            op_s = str(node.args[1]) if isinstance(node.args[1], str) else "sum"
+            ok_g, sid, gws = _resolve_gname(node.args[3])
+            if not ok_g:
+                return gm_norm, True, False, {}, [], [], {}
+            ws_a = int(node.args[2]) if isinstance(node.args[2], int) else gws
+            if ws_a != gws:
+                return gm_norm, True, False, {}, [], [], {}
+            with gm_norm.graph.inserting_before(node):
+                rep = gm_norm.graph.call_function(
+                    torch.ops.kcert_fx_dist.reduce_scatter_tensor.default,
+                    args=(node.args[0], ws_a, op_s),
+                )
+            if "val" in node.meta:
+                rep.meta["val"] = node.meta["val"]
+            node_to_slot[rep] = (sid, gws)
+            node.replace_all_uses_with(rep)
+            gm_norm.graph.erase_node(node)
+        else:
+            return gm_norm, True, False, {}, [], [], {}
+
+    coll_group_slots: list[int] = []
+    coll_world_sizes: list[int] = []
+    if saw_coll:
+        gm_norm.graph.eliminate_dead_code()
+        gm_norm.recompile()
+        for node in gm_norm.graph.nodes:
+            if node.op == "call_function" and "kcert_fx_dist" in str(node.target):
+                sid, gws = node_to_slot.get(node, (0, int(world_size)))
+                coll_group_slots.append(int(sid))
+                coll_world_sizes.append(int(gws))
+    return gm_norm, saw_coll, True, slot_to_pg, coll_group_slots, coll_world_sizes, node_to_slot
+
+
+def kcert_torch_compile_backend(
+    gm: Any,
+    example_inputs: list[Any],
+    *,
+    backend: Any = None,
+) -> Callable[..., Any]:
+    """``torch.compile`` backend applying KCert convex FX subgraph splicing & certified collectives.
+
+    Usage::
+
+        compiled = torch.compile(fn, backend=kcert.distributed.kcert_torch_compile_backend)
+    """
+    if torch is None:
+        return gm.forward
+
+    # Autograd safety: preserve backward hooks/gradients when any input requires grad.
+    if _any_tensor_requires_grad(example_inputs, {}):
+        return gm.forward
+
+    eff_backend = backend
+    if eff_backend is None:
+        from kcert.dist.backend import get_default_backend
+
+        eff_backend = get_default_backend()
+
+    ws = int(dist.get_world_size()) if (dist is not None and dist.is_initialized()) else 1
+    if ws <= 1:
+        return gm.forward
+
+    # First check if Dynamo preserved collective nodes directly in gm
+    (
+        gm_norm,
+        saw_coll,
+        ok_norm,
+        slot_to_pg,
+        coll_group_slots,
+        coll_world_sizes,
+        node_to_slot,
+    ) = _normalize_dynamo_collectives_gm(gm, example_inputs, ws)
+    if saw_coll and not ok_norm:
+        return gm.forward
+    if saw_coll:
+        # Ensure placeholders carry example_inputs metadata when missing
+        ph_nodes = [n for n in gm_norm.graph.nodes if n.op == "placeholder"]
+        for ph, ex in zip(ph_nodes, example_inputs):
+            if "val" not in ph.meta and isinstance(ex, torch.Tensor):
+                ph.meta["val"] = ex
+        caps = getattr(eff_backend, "_capabilities", None)
+        core_path = getattr(eff_backend, "core_path", None)
+        plan = _analyze_fx_graph_for_fusion(
+            gm_norm,
+            fn_name="torch_compile_gm",
+            world_size=ws,
+            sample_args=tuple(example_inputs),
+            sample_kwargs={},
+            core_path=core_path,
+            capabilities=caps,
+            collective_group_slots=coll_group_slots,
+            collective_world_sizes=coll_world_sizes,
+        )
+
+        def _resolve_sid(sid: int) -> Any:
+            return slot_to_pg.get(int(sid), None)
+
+        if plan.admitted and plan.spliced_gm is not None:
+            spliced_gm = plan.spliced_gm
+
+            def _run_spliced(*args: Any) -> Any:
+                if torch.is_grad_enabled() and _any_tensor_requires_grad(args, {}):
+                    return gm.forward(*args)
+                with _spliced_exec_context(eff_backend, _resolve_sid):
+                    return spliced_gm(*args)
+
+            return _run_spliced
+
+        # Even if no pair fused, lower any normalized kcert_fx_dist nodes to certified backend ops!
+        for node in list(gm_norm.graph.nodes):
+            if node.op == "call_function" and "kcert_fx_dist" in str(node.target):
+                tstr = str(node.target)
+                cop = tstr.split(".")[-2] if tstr.endswith(".default") else tstr.split(".")[-1]
+                sid, gws = node_to_slot.get(node, (0, int(ws)))
+                op_s = str(node.args[1]) if (cop == "all_reduce" and len(node.args) >= 2 and isinstance(node.args[1], str)) else (
+                    str(node.args[2]) if (cop == "reduce_scatter_tensor" and len(node.args) >= 3 and isinstance(node.args[2], str)) else "sum"
+                )
+                with gm_norm.graph.inserting_before(node):
+                    rep = gm_norm.graph.call_function(
+                        _kcert_runtime_collective,
+                        args=(cop, node.args[0], int(gws), op_s, int(sid)),
+                    )
+                node.replace_all_uses_with(rep)
+                gm_norm.graph.erase_node(node)
+        gm_norm.recompile()
+
+        def _run_lowered(*args: Any) -> Any:
+            if torch.is_grad_enabled() and _any_tensor_requires_grad(args, {}):
+                return gm.forward(*args)
+            with _spliced_exec_context(eff_backend, _resolve_sid):
+                return gm_norm(*args)
+
+        return _run_lowered
+
+    # Fallback: compile the pure FX GraphModule through compile_sharded_function if it calls dist.*
+    return gm.forward
+
+
+def make_kcert_torch_compile_backend(backend: Any = None) -> Callable[[Any, list[Any]], Callable[..., Any]]:
+    """Return a ``torch.compile`` backend callable bound to a specific ``KCertDistributedBackend``."""
+    def _bound_backend(gm: Any, example_inputs: list[Any]) -> Callable[..., Any]:
+        return kcert_torch_compile_backend(gm, example_inputs, backend=backend)
+
+    return _bound_backend
+
+
 __all__ = [
     "AxisRole",
     "AxisSpec",
@@ -5295,7 +7316,10 @@ __all__ = [
     "execute_dual_stream_producer_pipe",
     "execute_dual_stream_ulysses_sdpa",
     "execute_mode1_fused_region",
+    "is_convex_fx_subgraph",
     "join_axis_specs",
+    "kcert_torch_compile_backend",
+    "make_kcert_torch_compile_backend",
     "propagate_aten_axis_roles",
     "propagate_op_axis_roles",
     "trace_and_plan_generic_fusion",

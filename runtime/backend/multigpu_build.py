@@ -39,7 +39,7 @@ ALLOWED_FORMAT_MODIFIERS: dict[str, frozenset[str]] = {
 
 _SHA256_RE = re.compile(r"[0-9a-f]{64}")
 _SASS_INSTR_RE = re.compile(
-    r"^\s*/\*[0-9a-fA-F]+\*/\s+(?:@!?U?P\d+\s+)?([A-Z][A-Z0-9_.]*)"
+    r"^\s*/\*[0-9a-fA-F]+\*/\s+(?:@!?U?P(?:T|\d+)\s+)?([A-Z][A-Z0-9_.]*)"
 )
 
 
@@ -167,14 +167,20 @@ def _validate_ptx_with_format_contract(
     """Run ``mlir_nvvm.validate_ptx``, permitting only contract-declared modifiers."""
     approximations = mlir_nvvm.declared_approximations(binding)
     format_allowed = _allowed_format_modifiers(binding)
-    if not format_allowed:
+    needs_ptx81_norm = profile == "h100@v0" and b"multimem." in emitted
+    if not format_allowed and not needs_ptx81_norm:
         mlir_nvvm.validate_ptx(ptx, entry_point, native_abi, approximations, profile, emitted)
         return
 
-    # Mask only the exact opcodes allowed by the explicit format contract before
-    # invoking the strict validator so all other .ftz/.approx modifiers are refused.
+    # Mask only the exact opcodes allowed by the explicit format contract (and normalize
+    # .version 8.1 -> .version 8.0 for Hopper multimem PTX in this temporary validation
+    # copy while preserving .version 8.1 in the emitted PTX passed to ptxas) before
+    # invoking the strict validator so all other .ftz/.approx modifiers and ABI/target
+    # checks remain enforced.
     text = ptx.decode("ascii")
     masked = text
+    if needs_ptx81_norm:
+        masked = masked.replace(".version 8.1", ".version 8.0", 1)
     for opcode in format_allowed:
         sanitized = opcode.replace(".ftz", "")
         masked = re.sub(r"(?<![\w.])" + re.escape(opcode) + r"(?=\s)", sanitized, masked)
@@ -207,15 +213,34 @@ def audit_sass_collective_hygiene(sass_text: str) -> dict[str, Any]:
     membar_all_sys = _count_matching(lambda op: op == "MEMBAR.ALL.SYS" or op.startswith("MEMBAR.ALL.SYS."))
     membar_all_gpu = _count_matching(lambda op: op == "MEMBAR.ALL.GPU" or op.startswith("MEMBAR.ALL.GPU."))
     membar_any_sys = _count_matching(lambda op: op.startswith("MEMBAR") and ".SYS" in op)
-    stg_strong_sys = _count_matching(lambda op: op.startswith("STG") and ".STRONG.SYS" in op)
-    ldg_strong_sys = _count_matching(lambda op: op.startswith("LDG") and ".STRONG.SYS" in op)
+    stg_strong_sys = _count_matching(
+        lambda op: (op == "STG" or op.startswith("STG.")) and ".STRONG.SYS" in op
+    )
+    ldg_strong_sys = _count_matching(
+        lambda op: (op == "LDG" or op.startswith("LDG.")) and ".STRONG.SYS" in op
+    )
     bar_sync = _count_matching(lambda op: op == "BAR.SYNC" or op.startswith("BAR.SYNC."))
     ffma = _count_matching(lambda op: op == "FFMA" or op.startswith("FFMA."))
-    atomg_sys = _count_matching(lambda op: op.startswith("ATOMG") and ".SYS" in op)
-    atomg_gpu = _count_matching(lambda op: op.startswith("ATOMG") and ".GPU" in op)
-    redg_sys = _count_matching(lambda op: op.startswith("REDG") and ".SYS" in op)
+    atomg_sys = _count_matching(
+        lambda op: (op == "ATOMG" or op.startswith("ATOMG.")) and ".SYS" in op
+    )
+    atomg_gpu = _count_matching(
+        lambda op: (op == "ATOMG" or op.startswith("ATOMG.")) and ".GPU" in op
+    )
+    redg_sys = _count_matching(
+        lambda op: (op == "REDG" or op.startswith("REDG.")) and ".SYS" in op
+    )
     stg_total = _count_matching(lambda op: op == "STG" or op.startswith("STG."))
     ldg_total = _count_matching(lambda op: op == "LDG" or op.startswith("LDG."))
+    ldgmc = _count_matching(lambda op: op == "LDGMC" or op.startswith("LDGMC."))
+    multimem_total = _count_matching(
+        lambda op: (
+            op == "LDGMC"
+            or op.startswith("LDGMC.")
+            or op == "MULTIMEM"
+            or op.startswith("MULTIMEM.")
+        )
+    )
     sys_scope_total = membar_any_sys + stg_strong_sys + ldg_strong_sys + atomg_sys + redg_sys
 
     return {
@@ -230,6 +255,8 @@ def audit_sass_collective_hygiene(sass_text: str) -> dict[str, Any]:
         "REDG_SYS": redg_sys,
         "STG_TOTAL": stg_total,
         "LDG_TOTAL": ldg_total,
+        "LDGMC": ldgmc,
+        "MULTIMEM_TOTAL": multimem_total,
         "SYS_SCOPE_TOTAL": sys_scope_total,
         "has_sys_scope_ops": sys_scope_total > 0,
         "total_instructions": total_instructions,
@@ -351,6 +378,8 @@ def build_multigpu_emission(
             raise ValueError("The compiler executable sha256 is malformed")
 
     pipeline = mlir_nvvm.lowering_pipeline(optimization_recipe, target_profile)
+    if target_profile == "h100@v0" and b"multimem." in emitted:
+        pipeline = pipeline.replace("+ptx80", "+ptx81")
     flags = mlir_nvvm.ptxas_flags(target_profile)
     target_description = profiles.profile(target_profile)
     mlir_nvvm.validate_launch(normalized_binding, target_profile)

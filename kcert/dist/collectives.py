@@ -17,8 +17,10 @@ import math
 import sys
 from typing import Any, Sequence
 
+from kcert.dist.cuda_graph import get_active_cuda_graph_state
 from kcert.dist.launch import _CudaMemcpyHelper
 from kcert.dist.pools import (
+    _GraphCollectiveSlot,
     _IbgdaPool,
     _KCertWork,
     _ORIG_DIST_FUNCS,
@@ -36,7 +38,10 @@ from runtime.launch.multigpu_ibgda import (
     IbgdaLoadedKernel,
     load_or_compile_ibgda_cubin,
 )
-from runtime.launch.multigpu_ipc import IpcSymmetricAllocation
+from runtime.launch.multigpu_ipc import (
+    IpcSymmetricAllocation,
+    supports_multicast as _ipc_supports_multicast,
+)
 
 
 def _resolve_facade_attr(name: str, default: Any) -> Any:
@@ -59,6 +64,16 @@ def _tensors_disjoint(t_a: Any, bytes_a: int, t_b: Any, bytes_b: int) -> bool:
     if t_a.is_contiguous() and t_b.is_contiguous():
         return _ranges_disjoint(int(t_a.data_ptr()), bytes_a, int(t_b.data_ptr()), bytes_b)
     return int(t_a.untyped_storage().data_ptr()) != int(t_b.untyped_storage().data_ptr())
+
+
+def _forbid_cuda_graph_capture(op_name: str) -> None:
+    """Fail closed when an unsupported collective or transport is invoked inside CUDA Graph capture mode."""
+    if get_active_cuda_graph_state() is not None:
+        raise RuntimeError(
+            f"kcert.dist.cuda_graph: '{op_name}' does not support CUDA Graph capture; "
+            "only NVLink IPC equal-size all_reduce, all_gather_into_tensor/all_gather, "
+            "and single-peer batch_isend_irecv use certified per-CTA device-epoch kernels"
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -122,8 +137,32 @@ class CollectivesMixin:
     # Shared guard helpers
     # ------------------------------------------------------------------
 
-    def _is_ibgda_group(self, key: tuple[int, ...]) -> bool:
-        return self.transport == "ibgda" or isinstance(self._pools.get(key), _IbgdaPool)
+    def _checked_fallback(self, op_name: str, reason: str, *args: Any, **kwargs: Any) -> Any:
+        _forbid_cuda_graph_capture(f"{op_name}[fallback:{reason}]")
+        return self._fallback(op_name, reason, *args, **kwargs)
+
+    def _is_ibgda_group(self, key: tuple[int, ...], device_id: int | None = None) -> bool:
+        if self.transport == "ibgda":
+            return True
+        if not getattr(self, "_has_ibgda_pools", True):
+            return False
+        pool = (
+            dict.get(self._pools, (int(device_id), key))
+            if (device_id is not None and isinstance(self._pools, dict))
+            else self._pools.get(key)
+        )
+        return isinstance(pool, _IbgdaPool)
+
+    def _typed_dtype_name_for_backend(self, dtype: Any) -> str | None:
+        dmap = getattr(self, "_dtype_tag_map", None)
+        if dmap is not None:
+            return dmap.get(dtype)
+        allow_f64 = "f64" in getattr(self, "_supported_dtypes", frozenset())
+        return _typed_dtype_name(dtype, allow_f64=allow_f64)
+
+    def supports_multicast(self, device_id: int = 0) -> bool:
+        """Return True iff ``device_id`` supports NVSwitch hardware multicast (``multimem``)."""
+        return bool(_ipc_supports_multicast(int(device_id)))
 
     def _current_cuda_stream(self, device_id: int) -> tuple[Any, int]:
         if torch is not None and torch.cuda.is_available():
@@ -592,6 +631,361 @@ class CollectivesMixin:
             pool, src_u8, dst_u8, slice_bytes, self._exec_ibgda_alltoall_ptrs, slice_2d_src=True
         )
 
+    def _exec_ibgda_reducescatter(
+        self,
+        pool: _IbgdaPool,
+        output: Any,
+        input_t: Any,
+        dt_str: str,
+        op_str: str,
+    ) -> None:
+        ws = pool.world_size
+        is_f16_sum = dt_str == "f16" and op_str == "sum"
+        if is_f16_sum:
+            max_abs = self.fp16_max_abs_sum
+            if not (0 < max_abs and (2048 * max_abs < (2048 - (ws - 1)) * 65504 - 1)):
+                raise ValueError(
+                    f"kcert.distributed: IBGDA FP16 sum overflow guard rejected "
+                    f"fp16_max_abs_sum={max_abs} for world_size={ws}"
+                )
+        out_elems = int(output.numel())
+        total_elems = int(input_t.numel())
+        elem_size = int(input_t.element_size())
+        max_chunk_out = max(1, (pool.max_stg_bytes // ws) // elem_size)
+        if out_elems > max_chunk_out:
+            in_2d = input_t.contiguous().view(ws, out_elems)
+            out_contig = output.is_contiguous()
+            out_flat = (
+                output.reshape(-1)
+                if out_contig
+                else torch.empty((out_elems,), dtype=output.dtype, device=output.device)
+            )
+            off = 0
+            while off < out_elems:
+                sz = min(max_chunk_out, out_elems - off)
+                sub_in = in_2d[:, off : off + sz].contiguous()
+                self._exec_ibgda_reducescatter(pool, out_flat[off : off + sz], sub_in, dt_str, op_str)
+                off += sz
+            if not out_contig:
+                output.copy_(out_flat.view(output.shape), non_blocking=True)
+            return
+
+        total_bytes = total_elems * elem_size
+        out_bytes = out_elems * elem_size
+        blocks, threads = _choose_grid(total_bytes, ws)
+        kernel_key = f"kcert_ibgda_reducescatter_{dt_str}_{op_str}"
+        cli_args = [
+            "emit-ibgda-reducescatter",
+            "--world-size", str(ws),
+            "--elems", str(max(total_elems, 1)),
+            "--dtype", dt_str,
+            "--op", op_str,
+            "--blocks", str(blocks),
+            "--threads", str(threads),
+        ]
+        if is_f16_sum:
+            cli_args.extend(["--fp16-max", str(self.fp16_max_abs_sum)])
+        loaded = self._get_or_compile_ibgda_kernel(
+            pool,
+            kernel_key=kernel_key,
+            entry_point=kernel_key,
+            cli_args=cli_args,
+            is_f16_sum=is_f16_sum,
+        )
+        in_c = input_t if input_t.is_contiguous() else input_t.contiguous()
+        out_contig = output.is_contiguous()
+        out_work = output if out_contig else torch.empty_like(output).contiguous()
+        self._launch_ibgda_collective(
+            pool,
+            loaded,
+            stg_bytes=total_bytes,
+            src_bytes=total_bytes,
+            src_ptr=int(in_c.data_ptr()),
+            dst_ptr=int(out_work.data_ptr()),
+            count=out_elems,
+            blocks=blocks,
+            threads=threads,
+            post_launch_copy=None if out_contig else (lambda: output.copy_(out_work, non_blocking=True)),
+        )
+
+    def _exec_ibgda_p2p_exchange(
+        self,
+        pool: _IbgdaPool,
+        send_ptr: int,
+        recv_ptr: int,
+        send_peer: int,
+        recv_peer: int,
+        send_bytes: int,
+        recv_bytes: int,
+        *,
+        _agreed_max_b: int | None = None,
+    ) -> None:
+        ws = pool.world_size
+        local_max_b = max(int(send_bytes), int(recv_bytes), 16)
+        if _agreed_max_b is not None:
+            agreed_max_b = max(int(_agreed_max_b), 16)
+        elif ws > 2 and dist is not None and dist.is_initialized():
+            max_t = torch.tensor([local_max_b], dtype=torch.int64, device=f"cuda:{pool.device_id}")
+            with _internal_dist_guard():
+                _ORIG_DIST_FUNCS["all_reduce"](max_t, op=dist.ReduceOp.MAX, group=pool.group)
+            agreed_max_b = max(int(max_t.item()), 16)
+        else:
+            agreed_max_b = local_max_b
+
+        if agreed_max_b > pool.max_stg_bytes:
+            chunk = max(16, pool.max_stg_bytes & ~15)
+            off = 0
+            while off < agreed_max_b:
+                s_sz = max(0, min(chunk, int(send_bytes) - off))
+                r_sz = max(0, min(chunk, int(recv_bytes) - off))
+                s_p = (send_ptr + off) if s_sz > 0 else send_ptr
+                r_p = (recv_ptr + off) if r_sz > 0 else recv_ptr
+                self._exec_ibgda_p2p_exchange(
+                    pool,
+                    s_p,
+                    r_p,
+                    send_peer if s_sz > 0 else pool.rank,
+                    recv_peer if r_sz > 0 else pool.rank,
+                    s_sz,
+                    r_sz,
+                    _agreed_max_b=min(chunk, agreed_max_b - off),
+                )
+                off += chunk
+            return
+
+        blocks, threads = _choose_grid(agreed_max_b, ws)
+        loaded = self._get_or_compile_ibgda_kernel(
+            pool,
+            kernel_key="kcert_ibgda_p2p_exchange_bytes",
+            entry_point="kcert_ibgda_p2p_exchange_bytes",
+            cli_args=[
+                "emit-ibgda-p2p-exchange-bytes",
+                "--world-size", str(ws),
+                "--bytes", str(agreed_max_b),
+                "--blocks", str(blocks),
+                "--threads", str(threads),
+            ],
+        )
+        stream, stream_ptr = self._current_cuda_stream(pool.device_id)
+        # nvshmem_malloc inside acquire_banks is collective: every rank must request identical sizes.
+        bidx, stg_alloc, src_alloc = pool.acquire_banks(agreed_max_b, agreed_max_b, stream)
+        if send_bytes > 0:
+            self._fallback_d2d_copy(pool, src_alloc.local_ptr, send_ptr, int(send_bytes), stream_ptr)
+        epoch = pool.next_epoch()
+        if hasattr(pool.ctx, "launch_ibgda_p2p"):
+            pool.ctx.launch_ibgda_p2p(
+                loaded,
+                sym_stg=stg_alloc.local_ptr,
+                sym_sig=pool.sym_sig.local_ptr,
+                local_src=src_alloc.local_ptr,
+                local_dst=recv_ptr,
+                send_peer=int(send_peer),
+                recv_peer=int(recv_peer),
+                send_bytes=int(send_bytes),
+                recv_bytes=int(recv_bytes),
+                rank=pool.rank,
+                world_size=ws,
+                epoch=epoch,
+                grid_dim=(blocks, 1, 1),
+                block_dim=(threads, 1, 1),
+                stream=stream,
+            )
+        else:
+            pool.ctx.launch_ibgda(
+                loaded,
+                sym_stg=stg_alloc.local_ptr,
+                sym_sig=pool.sym_sig.local_ptr,
+                local_src=src_alloc.local_ptr,
+                local_dst=recv_ptr,
+                count=int(agreed_max_b),
+                rank=pool.rank,
+                world_size=ws,
+                epoch=epoch,
+                grid_dim=(blocks, 1, 1),
+                block_dim=(threads, 1, 1),
+                stream=stream,
+            )
+        pool.record_bank(stream, bidx)
+
+    # ------------------------------------------------------------------
+    # Certified Multi-GPU CUDA Graph Collective Primitives (per-CTA device epochs)
+    # ------------------------------------------------------------------
+
+    def _exec_graph_allreduce(
+        self,
+        pool: _SymmetricStagingPool,
+        pg: Any,
+        tensor: Any,
+        dt_str: str,
+        op_str: str,
+        graph_state: Any,
+    ) -> None:
+        if "graph_allreduce_typed" not in self._capabilities:
+            raise RuntimeError(
+                "kcert.dist.cuda_graph: multigpu_core does not expose 'graph_allreduce_typed'; "
+                "rebuild Wave 2 multigpu_core to capture multi-GPU all_reduce in CUDA Graphs"
+            )
+        ws = pool.world_size
+        dev = pool.device_id
+        n_elems = int(tensor.numel())
+        elem_size = int(tensor.element_size())
+        total_bytes = n_elems * elem_size
+        blocks, threads = _choose_grid(total_bytes, ws)
+        fp16_arg = self.fp16_max_abs_sum if (dt_str == "f16" and op_str == "sum") else 0
+        art, loaded, _num_ch, _req_ep = self._get_hot_kernel(
+            (dev, "graph_allreduce_typed", ws, n_elems, blocks, threads, dt_str, op_str, fp16_arg),
+            lambda: [
+                "compile", "graph_allreduce_typed", str(ws), str(n_elems),
+                str(blocks), str(threads), dt_str, op_str, str(fp16_arg),
+            ],
+            group=pg,
+            pool=pool,
+            default_max_ep=2,
+        )
+        slot: _GraphCollectiveSlot = graph_state.acquire_slot(
+            pool, max(ws * total_bytes, 16), blocks, need_out_banks=False
+        )
+        t_c = tensor if tensor.is_contiguous() else tensor.contiguous()
+        t_ptr = int(t_c.data_ptr())
+        self._fast_launch_graph(
+            pool,
+            art,
+            loaded,
+            [
+                ("pointer", t_ptr),
+                ("pointer", t_ptr),
+                ("pointer", slot.stg_b0.peer_table_ptr),
+                ("pointer", slot.stg_b1.peer_table_ptr),
+                ("pointer", slot.sig_alloc.peer_table_ptr),
+                ("pointer", int(slot.dev_epochs.data_ptr())),
+                ("i32", pool.rank),
+                ("i64", int(n_elems)),
+            ],
+        )
+        if t_c is not tensor:
+            tensor.copy_(t_c, non_blocking=True)
+
+    def _exec_graph_allgather_ptrs(
+        self,
+        pool: _SymmetricStagingPool,
+        pg: Any,
+        src_ptr: int,
+        dst_ptr: int,
+        shard_bytes: int,
+        graph_state: Any,
+    ) -> _GraphCollectiveSlot:
+        if "graph_allgather_bytes" not in self._capabilities:
+            raise RuntimeError(
+                "kcert.dist.cuda_graph: multigpu_core does not expose 'graph_allgather_bytes'; "
+                "rebuild Wave 2 multigpu_core to capture multi-GPU all_gather in CUDA Graphs"
+            )
+        ws = pool.world_size
+        dev = pool.device_id
+        total_bytes = ws * shard_bytes
+        blocks, threads = _choose_grid(total_bytes, ws)
+        art, loaded, _num_ch, _req_ep = self._get_hot_kernel(
+            (dev, "graph_allgather_bytes", ws, blocks, threads),
+            lambda: ["compile", "graph_allgather_bytes", str(ws), "16", str(blocks), str(threads)],
+            group=pg,
+            pool=pool,
+            default_max_ep=2,
+        )
+        slot: _GraphCollectiveSlot = graph_state.acquire_slot(
+            pool, max(total_bytes, 16), blocks, need_out_banks=False
+        )
+        self._fast_launch_graph(
+            pool,
+            art,
+            loaded,
+            [
+                ("pointer", src_ptr),
+                ("pointer", slot.stg_b0.peer_table_ptr),
+                ("pointer", slot.stg_b1.peer_table_ptr),
+                ("pointer", slot.sig_alloc.peer_table_ptr),
+                ("pointer", dst_ptr),
+                ("pointer", int(slot.dev_epochs.data_ptr())),
+                ("i32", pool.rank),
+                ("i64", int(shard_bytes)),
+            ],
+        )
+        return slot
+
+    def _exec_graph_p2p(
+        self,
+        pool: _SymmetricStagingPool,
+        pg: Any,
+        send_ptr: int,
+        recv_ptr: int,
+        send_peer: int,
+        recv_peer: int,
+        send_bytes: int,
+        recv_bytes: int,
+        graph_state: Any,
+    ) -> _GraphCollectiveSlot:
+        if "graph_p2p_exchange_bytes" not in self._capabilities:
+            raise RuntimeError(
+                "kcert.dist.cuda_graph: multigpu_core does not expose 'graph_p2p_exchange_bytes'; "
+                "rebuild Wave 2 multigpu_core to capture multi-GPU batch_isend_irecv in CUDA Graphs"
+            )
+        ws = pool.world_size
+        dev = pool.device_id
+        max_b = max(int(send_bytes), int(recv_bytes), 16)
+        call_idx = graph_state.slot_cursor
+        if ws > 2:
+            cached_max = graph_state.p2p_agreed_bytes.get(call_idx)
+            if cached_max is None:
+                if graph_state.capturing:
+                    raise RuntimeError(
+                        "kcert.dist.cuda_graph: P2P slot missing warmup consensus size during active capture; "
+                        "ensure warmup >= 1 executes the same P2P ops"
+                    )
+                if dist is not None and dist.is_initialized():
+                    max_t = torch.tensor([max_b], dtype=torch.int64, device=f"cuda:{dev}")
+                    with _internal_dist_guard():
+                        _ORIG_DIST_FUNCS["all_reduce"](max_t, op=dist.ReduceOp.MAX, group=pg)
+                    agreed_max_b = max(int(max_t.item()), 16)
+                else:
+                    agreed_max_b = max_b
+                graph_state.p2p_agreed_bytes[call_idx] = agreed_max_b
+            else:
+                if max_b > cached_max:
+                    raise RuntimeError(
+                        f"kcert.dist.cuda_graph: P2P bytes {max_b} exceed warmup consensus {cached_max} at slot {call_idx}"
+                    )
+                agreed_max_b = cached_max
+        else:
+            agreed_max_b = max_b
+        blocks, threads = _choose_grid(agreed_max_b, ws)
+        art, loaded, _num_ch, _req_ep = self._get_hot_kernel(
+            (dev, "graph_p2p_exchange_bytes", ws, blocks, threads),
+            lambda: ["compile", "graph_p2p_exchange_bytes", str(ws), "16", str(blocks), str(threads)],
+            group=pg,
+            pool=pool,
+            default_max_ep=2,
+        )
+        slot: _GraphCollectiveSlot = graph_state.acquire_slot(
+            pool, agreed_max_b, blocks, need_out_banks=False
+        )
+        self._fast_launch_graph(
+            pool,
+            art,
+            loaded,
+            [
+                ("pointer", send_ptr),
+                ("pointer", slot.stg_b0.peer_table_ptr),
+                ("pointer", slot.stg_b1.peer_table_ptr),
+                ("pointer", slot.sig_alloc.peer_table_ptr),
+                ("pointer", recv_ptr),
+                ("pointer", int(slot.dev_epochs.data_ptr())),
+                ("i32", pool.rank),
+                ("i32", int(send_peer)),
+                ("i32", int(recv_peer)),
+                ("i64", int(send_bytes)),
+                ("i64", int(recv_bytes)),
+            ],
+        )
+        return slot
+
     # ------------------------------------------------------------------
     # Internal certified NVLink byte-exchange primitives
     # ------------------------------------------------------------------
@@ -752,37 +1146,37 @@ class CollectivesMixin:
         """Certified all-gather of ``shard_bytes`` raw bytes per rank via ``allgather_bytes``."""
         w = pool.world_size
         max_total = 8 * 1024 * 1024
+        comm_bank = pool.next_comm_scratch_bank() if on_comm_stream else None
+        src_aligned = _ensure_aligned16_u8(pool, src_u8, comm_bank=comm_bank)
+        src_base_ptr = int(src_aligned.data_ptr())
         if w * shard_bytes > max_total and shard_bytes > 0:
+            # Zero-alloc streaming: chunk_shard is 16B-aligned so src_base_ptr + off is
+            # already contiguous and 16B-aligned; copy directly from stg into dst_2d!
             chunk_shard = max(16, (max_total // w) & ~15)
             dst_2d = dst_u8[: w * shard_bytes].view(w, shard_bytes)
-            tmp_chunk = torch.empty((w * chunk_shard,), dtype=torch.uint8, device=src_u8.device)
-            if on_comm_stream and pool._comm_stream is not None:
-                tmp_chunk.record_stream(pool._comm_stream)
             off = 0
             while off < shard_bytes:
                 sz = min(chunk_shard, shard_bytes - off)
-                sub_src = src_u8[off : off + sz].contiguous()
-                if on_comm_stream and pool._comm_stream is not None:
-                    sub_src.record_stream(pool._comm_stream)
-                self._exec_allgather_bytes(
+                stg = self._exec_allgather_bytes_ptrs(
                     pool,
                     group,
-                    sub_src,
-                    tmp_chunk[: w * sz],
+                    src_base_ptr + off,
+                    0,
                     sz,
                     on_comm_stream=on_comm_stream,
                 )
-                dst_2d[:, off : off + sz].copy_(tmp_chunk[: w * sz].view(w, sz), non_blocking=True)
+                dst_2d[:, off : off + sz].copy_(
+                    self._alloc_u8_view(stg)[: w * sz].view(w, sz),
+                    non_blocking=True,
+                )
                 off += sz
             return
         total_bytes = w * shard_bytes
-        comm_bank = pool.next_comm_scratch_bank() if on_comm_stream else None
-        src_aligned = _ensure_aligned16_u8(pool, src_u8, comm_bank=comm_bank)
         dst_contig = dst_u8.is_contiguous()
         stg = self._exec_allgather_bytes_ptrs(
             pool,
             group,
-            int(src_aligned.data_ptr()),
+            src_base_ptr,
             int(dst_u8.data_ptr()) if dst_contig else 0,
             shard_bytes,
             on_comm_stream=on_comm_stream,
@@ -1071,21 +1465,22 @@ class CollectivesMixin:
                 self._stats.record_noop("all_reduce")
             return self._wrap_async(async_op, tensor.device.index if tensor.is_cuda else 0)
         if not self._ws_supported(ws, _key):
-            return self._fallback("all_reduce", "world_size_gt_8", tensor, op=op, group=group, async_op=async_op)
+            return self._checked_fallback("all_reduce", "world_size_gt_8", tensor, op=op, group=group, async_op=async_op)
         if not tensor.is_cuda:
-            return self._fallback("all_reduce", "cpu_tensor", tensor, op=op, group=group, async_op=async_op)
+            return self._checked_fallback("all_reduce", "cpu_tensor", tensor, op=op, group=group, async_op=async_op)
 
         op_str = _reduce_op_name(op)
-        dt_str = _typed_dtype_name(tensor.dtype)
+        dt_str = self._typed_dtype_name_for_backend(tensor.dtype)
         if op_str is None:
-            return self._fallback("all_reduce", f"unsupported_reduce_op:{op}", tensor, op=op, group=group, async_op=async_op)
+            return self._checked_fallback("all_reduce", f"unsupported_reduce_op:{op}", tensor, op=op, group=group, async_op=async_op)
         if dt_str is None:
-            return self._fallback("all_reduce", f"unsupported_dtype:{tensor.dtype}", tensor, op=op, group=group, async_op=async_op)
+            return self._checked_fallback("all_reduce", f"unsupported_dtype:{tensor.dtype}", tensor, op=op, group=group, async_op=async_op)
 
         n_elems = int(tensor.numel())
         dev = int(tensor.device.index)
         pool = self._get_pool_resolved(pg, _rk, ws, _key, dev)
         if isinstance(pool, _IbgdaPool):
+            _forbid_cuda_graph_capture("all_reduce[ibgda]")
             if async_op and not _on_comm_stream:
                 work = self._launch_async_on_comm_stream(
                     pool, dev, (tensor,), lambda _cs: self._exec_ibgda_allreduce(pool, tensor, dt_str, op_str)
@@ -1094,6 +1489,15 @@ class CollectivesMixin:
                     self._stats.record_certified("all_reduce")
                 return work
             self._exec_ibgda_allreduce(pool, tensor, dt_str, op_str)
+            if _record_stats:
+                self._stats.record_certified("all_reduce")
+            return self._wrap_async(async_op, dev)
+
+        graph_state = get_active_cuda_graph_state()
+        if graph_state is not None:
+            if _on_comm_stream:
+                _forbid_cuda_graph_capture("all_reduce[comm_stream]")
+            self._exec_graph_allreduce(pool, pg, tensor, dt_str, op_str, graph_state)
             if _record_stats:
                 self._stats.record_certified("all_reduce")
             return self._wrap_async(async_op, dev)
@@ -1117,7 +1521,7 @@ class CollectivesMixin:
                 twoshot_subcmd = cand_sub
 
         if not use_twoshot and "allreduce_typed" not in self._capabilities:
-            return self._fallback(
+            return self._checked_fallback(
                 "all_reduce",
                 f"subcommand_unavailable:allreduce_typed({dt_str},{op_str})",
                 tensor,
@@ -1133,18 +1537,83 @@ class CollectivesMixin:
                 )
                 return
             tensor_contig = tensor.is_contiguous()
-            max_chunk_elems = 4 * 1024 * 1024
+            # Byte-cap chunks at 8 MiB across all dtypes (including f64/i64) with zero
+            # per-chunk tensor allocations via direct pointer offsets.
+            max_chunk_elems = max(1, (8 * 1024 * 1024) // elem_size)
             if n_elems > max_chunk_elems:
-                flat = tensor.contiguous().view(-1)
-                if on_cs and pool._comm_stream is not None:
+                flat = tensor.view(-1) if tensor_contig else tensor.contiguous().view(-1)
+                if on_cs and pool._comm_stream is not None and not tensor_contig:
                     flat.record_stream(pool._comm_stream)
+                base_ptr = int(flat.data_ptr())
+                vec_elems = 4 if tensor.dtype == torch.float32 else 8
+                cand_twoshot = (
+                    "twoshot_allreduce"
+                    if tensor.dtype == torch.float32
+                    else ("twoshot_allreduce_bf16" if tensor.dtype == torch.bfloat16 else "twoshot_allreduce_f16")
+                )
+                can_chunk_twoshot = (
+                    op_str == "sum"
+                    and tensor.dtype in (torch.float32, torch.bfloat16, torch.float16)
+                    and cand_twoshot in self._capabilities
+                )
                 off = 0
                 while off < n_elems:
                     sz = min(max_chunk_elems, n_elems - off)
-                    self.all_reduce(
-                        flat[off : off + sz], op=op, group=pg,
-                        async_op=False, _record_stats=False, _on_comm_stream=on_cs,
-                    )
+                    chunk_ptr = base_ptr + off * elem_size
+                    chunk_bytes = sz * elem_size
+                    if (
+                        can_chunk_twoshot
+                        and 4096 <= sz <= 4 * 1024 * 1024
+                        and sz % (ws * vec_elems) == 0
+                        and (chunk_ptr % 16) == 0
+                    ):
+                        c_blocks, c_threads = (1, 256) if on_cs else _choose_grid(chunk_bytes, ws)
+                        if cand_twoshot == "twoshot_allreduce_f16":
+                            art_c, loaded_c, _nch, _rep = self._get_hot_kernel(
+                                (dev, cand_twoshot, ws, sz, c_blocks, c_threads, self.fp16_max_abs_sum),
+                                lambda _sz=sz, _cb=c_blocks, _ct=c_threads: [
+                                    "compile", cand_twoshot, str(ws), str(_sz), str(_cb), str(_ct), str(self.fp16_max_abs_sum)
+                                ],
+                                group=pg, pool=pool, default_max_ep=2,
+                            )
+                        else:
+                            art_c, loaded_c, _nch, _rep = self._get_hot_kernel(
+                                (dev, cand_twoshot, ws, sz, c_blocks, c_threads),
+                                lambda _sz=sz, _cb=c_blocks, _ct=c_threads: [
+                                    "compile", cand_twoshot, str(ws), str(_sz), str(_cb), str(_ct)
+                                ],
+                                group=pg, pool=pool, default_max_ep=2,
+                            )
+                        pair_c, bidx_c = pool.get_bank_pair(chunk_bytes)
+                        out_c = pair_c.out_allocs[bidx_c]
+                        tbl_c = pair_c.combined_tables[bidx_c]
+                        sig_c, ep_mgr_c, ep_base_c = pool.acquire_signal_epoch(num_channels=1, required_max_ep=2)
+                        self._fast_launch_6(
+                            pool, art_c, loaded_c, chunk_ptr, out_c.local_ptr,
+                            int(tbl_c.data_ptr()), sig_c.peer_table_ptr, pool.rank, ep_base_c, ep_mgr_c,
+                            copy_dst=chunk_ptr, copy_src=out_c.local_ptr, copy_bytes=chunk_bytes, bank_idx=bidx_c,
+                        )
+                    else:
+                        c_blocks, c_threads = (1, 256) if on_cs else _choose_grid(chunk_bytes, ws)
+                        art_c, loaded_c, nch_c, rep_c = self._get_hot_kernel(
+                            (dev, "allreduce_typed", ws, sz, c_blocks, c_threads, dt_str, op_str, self.fp16_max_abs_sum),
+                            lambda _sz=sz, _cb=c_blocks, _ct=c_threads: [
+                                "compile", "allreduce_typed", str(ws), str(_sz),
+                                str(_cb), str(_ct), dt_str, op_str, str(self.fp16_max_abs_sum),
+                            ],
+                            group=pg, pool=pool, default_max_ep=2,
+                        )
+                        pair_c, bidx_c = pool.get_bank_pair(max((sz + ws) * elem_size, 16))
+                        out_c = pair_c.out_allocs[bidx_c]
+                        tbl_c = pair_c.combined_tables[bidx_c]
+                        sig_c, ep_mgr_c, ep_base_c = pool.acquire_signal_epoch(
+                            num_channels=nch_c, required_max_ep=rep_c,
+                        )
+                        self._fast_launch_6(
+                            pool, art_c, loaded_c, chunk_ptr, out_c.local_ptr,
+                            int(tbl_c.data_ptr()), sig_c.peer_table_ptr, pool.rank, ep_base_c, ep_mgr_c,
+                            copy_dst=chunk_ptr, copy_src=out_c.local_ptr, copy_bytes=chunk_bytes, bank_idx=bidx_c,
+                        )
                     off += sz
                 if not tensor_contig:
                     tensor.copy_(flat.view(tensor.shape), non_blocking=True)
@@ -1230,12 +1699,12 @@ class CollectivesMixin:
             self._stats.record_noop("all_gather_into_tensor")
             return self._wrap_async(async_op, output_tensor.device.index if output_tensor.is_cuda else 0)
         if not self._ws_supported(ws, _key):
-            return self._fallback(
+            return self._checked_fallback(
                 "all_gather_into_tensor", "world_size_gt_8",
                 output_tensor, input_tensor, group=group, async_op=async_op,
             )
         if not (output_tensor.is_cuda and input_tensor.is_cuda):
-            return self._fallback(
+            return self._checked_fallback(
                 "all_gather_into_tensor", "cpu_tensor",
                 output_tensor, input_tensor, group=group, async_op=async_op,
             )
@@ -1244,6 +1713,7 @@ class CollectivesMixin:
         pool = self._get_pool_resolved(pg, _rk, ws, _key, dev)
         out_contig = output_tensor.is_contiguous()
         if isinstance(pool, _IbgdaPool):
+            _forbid_cuda_graph_capture("all_gather_into_tensor[ibgda]")
             def _exec_ibgda() -> None:
                 if ws * shard_bytes <= pool.max_stg_bytes and out_contig and input_tensor.is_contiguous():
                     self._exec_ibgda_allgather_ptrs(
@@ -1272,8 +1742,22 @@ class CollectivesMixin:
             self._stats.record_certified("all_gather_into_tensor")
             return self._wrap_async(async_op, dev)
 
+        graph_state = get_active_cuda_graph_state()
+        if graph_state is not None:
+            if _on_comm_stream:
+                _forbid_cuda_graph_capture("all_gather_into_tensor[comm_stream]")
+            src_c = input_tensor if input_tensor.is_contiguous() else input_tensor.contiguous()
+            dst_work = output_tensor if out_contig else torch.empty_like(output_tensor).contiguous()
+            self._exec_graph_allgather_ptrs(
+                pool, pg, int(src_c.data_ptr()), int(dst_work.data_ptr()), shard_bytes, graph_state
+            )
+            if not out_contig:
+                output_tensor.copy_(dst_work, non_blocking=True)
+            self._stats.record_certified("all_gather_into_tensor")
+            return self._wrap_async(async_op, dev)
+
         if "allgather_bytes" not in self._capabilities and "async_allgather_bytes" not in self._capabilities:
-            return self._fallback(
+            return self._checked_fallback(
                 "all_gather_into_tensor", "subcommand_unavailable:allgather_bytes",
                 output_tensor, input_tensor, group=group, async_op=async_op,
             )
@@ -1334,26 +1818,27 @@ class CollectivesMixin:
             self._stats.record_noop("all_gather")
             return self._wrap_async(async_op, tensor.device.index if tensor.is_cuda else 0)
         if not self._ws_supported(ws, _key):
-            return self._fallback("all_gather", "world_size_gt_8", tensor_list, tensor, group=group, async_op=async_op)
+            return self._checked_fallback("all_gather", "world_size_gt_8", tensor_list, tensor, group=group, async_op=async_op)
         if not tensor.is_cuda or any(not t.is_cuda for t in tensor_list):
-            return self._fallback("all_gather", "cpu_tensor", tensor_list, tensor, group=group, async_op=async_op)
+            return self._checked_fallback("all_gather", "cpu_tensor", tensor_list, tensor, group=group, async_op=async_op)
 
         dev = int(tensor.device.index)
         is_varlen = len(out_sizes) == ws and (len(set(out_sizes)) > 1 or out_sizes[0] != shard_bytes)
         if is_varlen:
+            _forbid_cuda_graph_capture("all_gather[varlen]")
             if self._is_ibgda_group(_key):
-                return self._fallback(
+                return self._checked_fallback(
                     "all_gather", "ibgda_unsupported_op:all_gather_varlen",
                     tensor_list, tensor, group=group, async_op=async_op,
                 )
             if any(int(t.device.index) != dev for t in tensor_list):
-                return self._fallback(
+                return self._checked_fallback(
                     "all_gather", "mismatched_cuda_device",
                     tensor_list, tensor, group=group, async_op=async_op,
                 )
             pool = self._get_pool_resolved(pg, _rk, ws, _key, dev)
             if isinstance(pool, _IbgdaPool):
-                return self._fallback(
+                return self._checked_fallback(
                     "all_gather", "ibgda_unsupported_op:all_gather_varlen",
                     tensor_list, tensor, group=group, async_op=async_op,
                 )
@@ -1362,7 +1847,7 @@ class CollectivesMixin:
                 and "alltoall_bytes" not in self._capabilities
                 and "async_alltoall_bytes" not in self._capabilities
             ):
-                return self._fallback(
+                return self._checked_fallback(
                     "all_gather", "subcommand_unavailable:alltoall_varlen_bytes",
                     tensor_list, tensor, group=group, async_op=async_op,
                 )
@@ -1406,12 +1891,29 @@ class CollectivesMixin:
             return self._wrap_async(async_op, dev)
 
         pool = self._get_pool_resolved(pg, _rk, ws, _key, dev)
+        if isinstance(pool, _IbgdaPool):
+            _forbid_cuda_graph_capture("all_gather[ibgda]")
+        graph_state = get_active_cuda_graph_state()
+        if graph_state is not None:
+            if _on_comm_stream or not isinstance(pool, _SymmetricStagingPool):
+                _forbid_cuda_graph_capture("all_gather[comm_stream]")
+            src_c = tensor if tensor.is_contiguous() else tensor.contiguous()
+            gathered_u8 = torch.empty((ws * shard_bytes,), dtype=torch.uint8, device=f"cuda:{dev}")
+            self._exec_graph_allgather_ptrs(
+                pool, pg, int(src_c.data_ptr()), int(gathered_u8.data_ptr()), shard_bytes, graph_state
+            )
+            for r, out_t in enumerate(tensor_list):
+                chunk = gathered_u8[r * shard_bytes : (r + 1) * shard_bytes].view(out_t.dtype).view(out_t.shape)
+                out_t.copy_(chunk, non_blocking=True)
+            self._stats.record_certified("all_gather")
+            return self._wrap_async(async_op, dev)
+
         if (
             not isinstance(pool, _IbgdaPool)
             and "allgather_bytes" not in self._capabilities
             and "async_allgather_bytes" not in self._capabilities
         ):
-            return self._fallback(
+            return self._checked_fallback(
                 "all_gather", "subcommand_unavailable:allgather_bytes",
                 tensor_list, tensor, group=group, async_op=async_op,
             )
@@ -1421,21 +1923,59 @@ class CollectivesMixin:
                 src_u8 = tensor.contiguous().reshape(-1).view(torch.uint8)
                 gathered_u8 = torch.empty((ws * shard_bytes,), dtype=torch.uint8, device=f"cuda:{dev}")
                 self._exec_ibgda_allgather_bytes(pool, src_u8, gathered_u8, shard_bytes)
-            else:
-                if ws * shard_bytes <= 8 * 1024 * 1024:
-                    cbank = pool.next_comm_scratch_bank() if on_cs else None
-                    src_ptr, _src_keepalive = self._aligned16_src_ptr(pool, tensor, comm_bank=cbank)
-                    stg = self._exec_allgather_bytes_ptrs(
-                        pool, pg, src_ptr, 0, shard_bytes, on_comm_stream=on_cs
-                    )
-                    gathered_u8 = self._alloc_u8_view(stg)[: ws * shard_bytes]
+                for r, out_t in enumerate(tensor_list):
+                    chunk = gathered_u8[r * shard_bytes : (r + 1) * shard_bytes].view(out_t.dtype).view(out_t.shape)
+                    out_t.copy_(chunk, non_blocking=True)
+                return
+
+            cbank = pool.next_comm_scratch_bank() if on_cs else None
+            src_ptr, _src_keepalive = self._aligned16_src_ptr(pool, tensor, comm_bank=cbank)
+            max_total = 8 * 1024 * 1024
+            if ws * shard_bytes <= max_total:
+                stg = self._exec_allgather_bytes_ptrs(
+                    pool, pg, src_ptr, 0, shard_bytes, on_comm_stream=on_cs
+                )
+                cur_s_ptr = int(torch.cuda.current_stream(dev).cuda_stream)
+                out_u8_view = None
+                for r, out_t in enumerate(tensor_list):
+                    if out_t.is_contiguous():
+                        _CudaMemcpyHelper.d2d_async(
+                            pool.ctx.cuda, int(out_t.data_ptr()), stg.local_ptr + r * shard_bytes, shard_bytes, cur_s_ptr
+                        )
+                    else:
+                        if out_u8_view is None:
+                            out_u8_view = self._alloc_u8_view(stg)[: ws * shard_bytes]
+                        chunk = out_u8_view[r * shard_bytes : (r + 1) * shard_bytes].view(out_t.dtype).view(out_t.shape)
+                        out_t.copy_(chunk, non_blocking=True)
+                return
+
+            # Zero-alloc >8 MiB streaming directly into each output tensor!
+            chunk_shard = max(16, (max_total // ws) & ~15)
+            cur_s_ptr = int(torch.cuda.current_stream(dev).cuda_stream)
+            dst_entries: list[tuple[Any, bool, Any, int]] = []
+            for out_t in tensor_list:
+                is_c = out_t.is_contiguous()
+                if is_c:
+                    dst_entries.append((out_t, True, None, int(out_t.data_ptr())))
                 else:
-                    src_u8 = tensor.contiguous().reshape(-1).view(torch.uint8)
-                    gathered_u8 = torch.empty((ws * shard_bytes,), dtype=torch.uint8, device=f"cuda:{dev}")
-                    self._exec_allgather_bytes(pool, pg, src_u8, gathered_u8, shard_bytes, on_comm_stream=on_cs)
-            for r, out_t in enumerate(tensor_list):
-                chunk = gathered_u8[r * shard_bytes : (r + 1) * shard_bytes].view(out_t.dtype).view(out_t.shape)
-                out_t.copy_(chunk, non_blocking=True)
+                    tmp_u8 = torch.empty((shard_bytes,), dtype=torch.uint8, device=f"cuda:{dev}")
+                    if on_cs and pool._comm_stream is not None:
+                        tmp_u8.record_stream(pool._comm_stream)
+                    dst_entries.append((out_t, False, tmp_u8, int(tmp_u8.data_ptr())))
+            off = 0
+            while off < shard_bytes:
+                sz = min(chunk_shard, shard_bytes - off)
+                stg = self._exec_allgather_bytes_ptrs(
+                    pool, pg, src_ptr + off, 0, sz, on_comm_stream=on_cs
+                )
+                for r, (_, _, _, dst_base) in enumerate(dst_entries):
+                    _CudaMemcpyHelper.d2d_async(
+                        pool.ctx.cuda, dst_base + off, stg.local_ptr + r * sz, sz, cur_s_ptr
+                    )
+                off += sz
+            for out_t, is_c, tmp_u8, _ in dst_entries:
+                if not is_c and tmp_u8 is not None:
+                    out_t.copy_(tmp_u8.view(out_t.dtype).view(out_t.shape), non_blocking=True)
 
         if async_op and not _on_comm_stream:
             work = self._launch_async_on_comm_stream(
@@ -1458,6 +1998,7 @@ class CollectivesMixin:
         _record_stats: bool = True,
         _on_comm_stream: bool = False,
     ) -> Any:
+        _forbid_cuda_graph_capture("reduce_scatter_tensor")
         pg, rk, ws, _key = self._resolve_group(group)
         out_elems = int(output.numel())
         if ws == 1:
@@ -1470,45 +2011,46 @@ class CollectivesMixin:
             if _record_stats:
                 self._stats.record_noop("reduce_scatter_tensor")
             return self._wrap_async(async_op, output.device.index if output.is_cuda else 0)
-        if self._is_ibgda_group(_key):
-            return self._fallback(
+        ibgda_rs_ok = "emit-ibgda-reducescatter" in self._capabilities
+        if self._is_ibgda_group(_key) and not ibgda_rs_ok:
+            return self._checked_fallback(
                 "reduce_scatter_tensor", "ibgda_unsupported_op:reduce_scatter_tensor",
                 output, input, op=op, group=group, async_op=async_op,
             )
-        if ws > 8:
-            return self._fallback(
+        if not self._ws_supported(ws, _key):
+            return self._checked_fallback(
                 "reduce_scatter_tensor", "world_size_gt_8",
                 output, input, op=op, group=group, async_op=async_op,
             )
         if not (output.is_cuda and input.is_cuda):
-            return self._fallback(
+            return self._checked_fallback(
                 "reduce_scatter_tensor", "cpu_tensor",
                 output, input, op=op, group=group, async_op=async_op,
             )
 
         total_elems = int(input.numel())
         if total_elems % ws != 0 or out_elems != total_elems // ws:
-            return self._fallback(
+            return self._checked_fallback(
                 "reduce_scatter_tensor", "uneven_reducescatter_numel",
                 output, input, op=op, group=group, async_op=async_op,
             )
 
         op_str = _reduce_op_name(op)
-        dt_str = _typed_dtype_name(input.dtype)
+        dt_str = self._typed_dtype_name_for_backend(input.dtype)
         if op_str is None:
-            return self._fallback(
+            return self._checked_fallback(
                 "reduce_scatter_tensor", f"unsupported_reduce_op:{op}",
                 output, input, op=op, group=group, async_op=async_op,
             )
         if dt_str is None or output.dtype != input.dtype:
-            return self._fallback(
+            return self._checked_fallback(
                 "reduce_scatter_tensor", f"unsupported_dtype:{input.dtype}",
                 output, input, op=op, group=group, async_op=async_op,
             )
         if dt_str == "f16" and op_str == "sum":
             max_abs = self.fp16_max_abs_sum
             if not (0 < max_abs and (2048 * max_abs < (2048 - (ws - 1)) * 65504 - 1)):
-                return self._fallback(
+                return self._checked_fallback(
                     "reduce_scatter_tensor", f"fp16_sum_overflow_bound:{max_abs}",
                     output, input, op=op, group=group, async_op=async_op,
                 )
@@ -1516,42 +2058,99 @@ class CollectivesMixin:
         dev = int(output.device.index)
         pool = self._get_pool_resolved(pg, rk, ws, _key, dev)
         if isinstance(pool, _IbgdaPool):
-            return self._fallback(
-                "reduce_scatter_tensor", "ibgda_unsupported_op:reduce_scatter_tensor",
-                output, input, op=op, group=group, async_op=async_op,
-            )
+            if not ibgda_rs_ok:
+                return self._checked_fallback(
+                    "reduce_scatter_tensor", "ibgda_unsupported_op:reduce_scatter_tensor",
+                    output, input, op=op, group=group, async_op=async_op,
+                )
+            if async_op and not _on_comm_stream:
+                work = self._launch_async_on_comm_stream(
+                    pool, dev, (output, input), lambda _cs: self._exec_ibgda_reducescatter(pool, output, input, dt_str, op_str)
+                )
+                if _record_stats:
+                    self._stats.record_certified("reduce_scatter_tensor")
+                return work
+            self._exec_ibgda_reducescatter(pool, output, input, dt_str, op_str)
+            if _record_stats:
+                self._stats.record_certified("reduce_scatter_tensor")
+            return self._wrap_async(async_op, dev)
         if "reducescatter_typed" not in self._capabilities:
-            return self._fallback(
+            return self._checked_fallback(
                 "reduce_scatter_tensor", f"subcommand_unavailable:reducescatter_typed({dt_str},{op_str})",
                 output, input, op=op, group=group, async_op=async_op,
             )
 
         def _exec_rs(on_cs: bool) -> None:
-            max_chunk_total = (4 * 1024 * 1024 // ws) * ws
+            elem_size = int(input.element_size())
+            align_elems = max(1, 16 // elem_size)
+            raw_chunk_out = max(1, ((8 * 1024 * 1024) // elem_size) // ws)
+            max_chunk_out = (
+                max(1, (raw_chunk_out // align_elems) * align_elems)
+                if raw_chunk_out >= align_elems
+                else raw_chunk_out
+            )
+            max_chunk_total = max_chunk_out * ws
             if total_elems > max_chunk_total:
-                chunk_per_rank = max_chunk_total // ws
-                in_2d = input.contiguous().view(ws, out_elems)
-                if on_cs and pool._comm_stream is not None:
-                    in_2d.record_stream(pool._comm_stream)
+                # Zero-alloc streaming using pooled scratch buffer for strided rank slices
+                chunk_per_rank = max_chunk_out
+                in_c = input if input.is_contiguous() else input.contiguous()
+                if on_cs and getattr(pool, "_comm_stream", None) is not None and in_c is not input:
+                    in_c.record_stream(pool._comm_stream)
                 out_contig = output.is_contiguous()
-                out_flat = (
-                    output.reshape(-1)
+                out_work = (
+                    output
                     if out_contig
                     else torch.empty((out_elems,), dtype=output.dtype, device=f"cuda:{dev}")
                 )
+                in_base = int(in_c.data_ptr())
+                out_base = int(out_work.data_ptr())
+                pool_ctx = getattr(pool, "ctx", None)
+                cur_s_ptr = (
+                    int(torch.cuda.current_stream(dev).cuda_stream)
+                    if (pool_ctx is not None and torch is not None and torch.cuda.is_available())
+                    else 0
+                )
+                cbank = pool.next_comm_scratch_bank() if on_cs else None
+                scratch_in_bytes = max(ws * chunk_per_rank * elem_size, 16)
+                scratch_in = (
+                    pool.get_comm_scratch_u8(scratch_in_bytes, cbank)
+                    if on_cs
+                    else pool.get_local_scratch_u8(scratch_in_bytes)
+                )
+                scratch_in_ptr = int(scratch_in.data_ptr())
                 off = 0
                 while off < out_elems:
                     sz = min(chunk_per_rank, out_elems - off)
-                    sub_in = in_2d[:, off : off + sz].contiguous()
-                    if on_cs and pool._comm_stream is not None:
-                        sub_in.record_stream(pool._comm_stream)
-                    self.reduce_scatter_tensor(
-                        out_flat[off : off + sz], sub_in,
-                        op=op, group=pg, async_op=False, _record_stats=False, _on_comm_stream=on_cs,
+                    sz_bytes = sz * elem_size
+                    sub_total = ws * sz
+                    if pool_ctx is not None:
+                        for r in range(ws):
+                            src_r_ptr = in_base + (r * out_elems + off) * elem_size
+                            _CudaMemcpyHelper.d2d_async(
+                                pool_ctx.cuda, scratch_in_ptr + r * sz_bytes, src_r_ptr, sz_bytes, cur_s_ptr
+                            )
+                    c_blocks, c_threads = (1, 256) if on_cs else _choose_grid(sub_total * elem_size, ws)
+                    art_c, loaded_c, nch_c, rep_c = self._get_hot_kernel(
+                        (dev, "reducescatter_typed", ws, sub_total, c_blocks, c_threads, dt_str, op_str, self.fp16_max_abs_sum),
+                        lambda _st=sub_total, _cb=c_blocks, _ct=c_threads: [
+                            "compile", "reducescatter_typed", str(ws), str(_st),
+                            str(_cb), str(_ct), dt_str, op_str, str(self.fp16_max_abs_sum),
+                        ],
+                        group=pg, pool=pool, default_max_ep=2,
+                    )
+                    pair_c, bidx_c = pool.get_stg_bank_pair(max((sub_total + ws) * elem_size, 16))
+                    stg_c = pair_c.stg_allocs[bidx_c]
+                    sig_c, ep_mgr_c, ep_base_c = pool.acquire_signal_epoch(
+                        num_channels=nch_c, required_max_ep=rep_c,
+                    )
+                    self._fast_launch_6(
+                        pool, art_c, loaded_c, scratch_in_ptr, out_base + off * elem_size,
+                        stg_c.peer_table_ptr, sig_c.peer_table_ptr, pool.rank, ep_base_c, ep_mgr_c,
+                        bank_idx=bidx_c,
                     )
                     off += sz
                 if not out_contig:
-                    output.copy_(out_flat.view(output.shape), non_blocking=True)
+                    output.copy_(out_work.view(output.shape), non_blocking=True)
                 return
 
             elem_size = int(input.element_size())
@@ -1625,6 +2224,7 @@ class CollectivesMixin:
         group: Any = None,
         async_op: bool = False,
     ) -> Any:
+        _forbid_cuda_graph_capture("reduce_scatter")
         pg, _rk, ws, _key = self._resolve_group(group)
         if ws == 1:
             if len(input_list) > 0 and int(output.numel()) > 0:
@@ -1634,56 +2234,69 @@ class CollectivesMixin:
         if int(output.numel()) == 0:
             self._stats.record_noop("reduce_scatter")
             return self._wrap_async(async_op, output.device.index if output.is_cuda else 0)
-        if self._is_ibgda_group(_key):
-            return self._fallback(
+        ibgda_rs_ok = "emit-ibgda-reducescatter" in self._capabilities
+        if self._is_ibgda_group(_key) and not ibgda_rs_ok:
+            return self._checked_fallback(
                 "reduce_scatter", "ibgda_unsupported_op:reduce_scatter",
                 output, input_list, op=op, group=group, async_op=async_op,
             )
-        if ws > 8:
-            return self._fallback(
+        if not self._ws_supported(ws, _key):
+            return self._checked_fallback(
                 "reduce_scatter", "world_size_gt_8",
                 output, input_list, op=op, group=group, async_op=async_op,
             )
         if not (output.is_cuda and all(t.is_cuda for t in input_list)):
-            return self._fallback(
+            return self._checked_fallback(
                 "reduce_scatter", "cpu_tensor",
                 output, input_list, op=op, group=group, async_op=async_op,
             )
         out_elems = int(output.numel())
         total_elems = sum(int(t.numel()) for t in input_list)
         if total_elems % ws != 0 or out_elems != total_elems // ws:
-            return self._fallback(
+            return self._checked_fallback(
                 "reduce_scatter", "uneven_reducescatter_numel",
                 output, input_list, op=op, group=group, async_op=async_op,
             )
         op_str = _reduce_op_name(op)
         if op_str is None:
-            return self._fallback(
+            return self._checked_fallback(
                 "reduce_scatter", f"unsupported_reduce_op:{op}",
                 output, input_list, op=op, group=group, async_op=async_op,
             )
-        dt_str = _typed_dtype_name(output.dtype)
+        dt_str = self._typed_dtype_name_for_backend(output.dtype)
         if dt_str is None or any(t.dtype != output.dtype for t in input_list):
-            return self._fallback(
+            return self._checked_fallback(
                 "reduce_scatter", f"unsupported_dtype:{output.dtype}",
                 output, input_list, op=op, group=group, async_op=async_op,
             )
         if dt_str == "f16" and op_str == "sum":
             max_abs = self.fp16_max_abs_sum
             if not (0 < max_abs and (2048 * max_abs < (2048 - (ws - 1)) * 65504 - 1)):
-                return self._fallback(
+                return self._checked_fallback(
                     "reduce_scatter", f"fp16_sum_overflow_bound:{max_abs}",
                     output, input_list, op=op, group=group, async_op=async_op,
                 )
         dev = int(output.device.index)
         pool = self._get_pool_resolved(pg, _rk, ws, _key, dev)
         if isinstance(pool, _IbgdaPool):
-            return self._fallback(
-                "reduce_scatter", "ibgda_unsupported_op:reduce_scatter",
-                output, input_list, op=op, group=group, async_op=async_op,
-            )
+            if not ibgda_rs_ok:
+                return self._checked_fallback(
+                    "reduce_scatter", "ibgda_unsupported_op:reduce_scatter",
+                    output, input_list, op=op, group=group, async_op=async_op,
+                )
+            if async_op:
+                def _exec_ibgda_rs_list(_cs: Any) -> None:
+                    stacked = torch.cat([t.contiguous().reshape(-1) for t in input_list], dim=0)
+                    self._exec_ibgda_reducescatter(pool, output, stacked, dt_str, op_str)
+                work = self._launch_async_on_comm_stream(pool, dev, (output, input_list), _exec_ibgda_rs_list)
+                self._stats.record_certified("reduce_scatter")
+                return work
+            stacked = torch.cat([t.contiguous().reshape(-1) for t in input_list], dim=0)
+            self._exec_ibgda_reducescatter(pool, output, stacked, dt_str, op_str)
+            self._stats.record_certified("reduce_scatter")
+            return self._wrap_async(async_op, dev)
         if "reducescatter_typed" not in self._capabilities:
-            return self._fallback(
+            return self._checked_fallback(
                 "reduce_scatter", f"subcommand_unavailable:reducescatter_typed({dt_str},{op_str})",
                 output, input_list, op=op, group=group, async_op=async_op,
             )
@@ -1713,6 +2326,7 @@ class CollectivesMixin:
         _allow_varlen_fastpath: bool = True,
         _on_comm_stream: bool = False,
     ) -> Any:
+        _forbid_cuda_graph_capture("all_to_all_single")
         pg, rk, ws, _key = self._resolve_group(group)
         if ws == 1:
             if int(output.numel()) > 0 and int(input.numel()) > 0:
@@ -1721,7 +2335,7 @@ class CollectivesMixin:
                 self._stats.record_noop("all_to_all_single")
             return self._wrap_async(async_op, output.device.index if output.is_cuda else 0)
         if not self._ws_supported(ws, _key):
-            return self._fallback(
+            return self._checked_fallback(
                 "all_to_all_single", "world_size_gt_8",
                 output, input,
                 output_split_sizes=output_split_sizes,
@@ -1729,7 +2343,7 @@ class CollectivesMixin:
                 group=group, async_op=async_op,
             )
         if not (output.is_cuda and input.is_cuda):
-            return self._fallback(
+            return self._checked_fallback(
                 "all_to_all_single", "cpu_tensor",
                 output, input,
                 output_split_sizes=output_split_sizes,
@@ -1778,7 +2392,7 @@ class CollectivesMixin:
         pool = self._get_pool_resolved(pg, rk, ws, _key, dev)
         if isinstance(pool, _IbgdaPool):
             if has_in_splits or has_out_splits:
-                return self._fallback(
+                return self._checked_fallback(
                     "all_to_all_single", "ibgda_unsupported_op:all_to_all_single_varlen",
                     output, input,
                     output_split_sizes=output_split_sizes,
@@ -1824,7 +2438,7 @@ class CollectivesMixin:
             and "alltoall_bytes" not in self._capabilities
             and "async_alltoall_bytes" not in self._capabilities
         ):
-            return self._fallback(
+            return self._checked_fallback(
                 "all_to_all_single", "subcommand_unavailable:alltoall_bytes",
                 output, input,
                 output_split_sizes=output_split_sizes,
@@ -2135,7 +2749,7 @@ class CollectivesMixin:
             if can_varlen and "alltoall_bytes" not in self._capabilities:
                 all_fit_pre = self._all_ranks_fit_varlen_cap(pool, pg, fits_local)
                 if not all_fit_pre:
-                    return self._fallback(
+                    return self._checked_fallback(
                         "all_to_all_single", "subcommand_unavailable:alltoall_bytes",
                         output, input,
                         output_split_sizes=output_split_sizes,
@@ -2285,7 +2899,7 @@ class CollectivesMixin:
         if can_varlen and "alltoall_bytes" not in self._capabilities:
             all_fit_sync = self._all_ranks_fit_varlen_cap(pool, pg, fits_local)
             if not all_fit_sync:
-                return self._fallback(
+                return self._checked_fallback(
                     "all_to_all_single", "subcommand_unavailable:alltoall_bytes",
                     output, input,
                     output_split_sizes=output_split_sizes,
@@ -2308,6 +2922,7 @@ class CollectivesMixin:
         *,
         _on_comm_stream: bool = False,
     ) -> Any:
+        _forbid_cuda_graph_capture("all_to_all")
         pg, _rk, ws, _key = self._resolve_group(group)
         if ws == 1:
             if len(output_tensor_list) > 0 and len(input_tensor_list) > 0:
@@ -2319,12 +2934,12 @@ class CollectivesMixin:
                 async_op, output_tensor_list[0].device.index if output_tensor_list and output_tensor_list[0].is_cuda else 0
             )
         if not self._ws_supported(ws, _key):
-            return self._fallback(
+            return self._checked_fallback(
                 "all_to_all", "world_size_gt_8",
                 output_tensor_list, input_tensor_list, group=group, async_op=async_op,
             )
         if any(not t.is_cuda for t in (*output_tensor_list, *input_tensor_list)):
-            return self._fallback(
+            return self._checked_fallback(
                 "all_to_all", "cpu_tensor",
                 output_tensor_list, input_tensor_list, group=group, async_op=async_op,
             )
@@ -2344,7 +2959,7 @@ class CollectivesMixin:
                 and in_splits[0] == out_splits[0]
             )
             if not equal_sized:
-                return self._fallback(
+                return self._checked_fallback(
                     "all_to_all", "ibgda_unsupported_op:all_to_all_varlen",
                     output_tensor_list, input_tensor_list, group=group, async_op=async_op,
                 )
@@ -2710,6 +3325,7 @@ class CollectivesMixin:
         _record_stats: bool = True,
         _on_comm_stream: bool = False,
     ) -> Any:
+        _forbid_cuda_graph_capture("broadcast")
         pg, rk, ws, _key = self._resolve_group(group)
         total_bytes = int(tensor.numel()) * int(tensor.element_size())
         if ws == 1 or total_bytes == 0:
@@ -2718,36 +3334,69 @@ class CollectivesMixin:
             return self._wrap_async(async_op, tensor.device.index if tensor.is_cuda else 0)
         extra = {"group_src": group_src} if group_src is not None else {}
         if self._is_ibgda_group(_key):
-            return self._fallback("broadcast", "ibgda_unsupported_op:broadcast", tensor, src=src, group=group, async_op=async_op, **extra)
+            return self._checked_fallback("broadcast", "ibgda_unsupported_op:broadcast", tensor, src=src, group=group, async_op=async_op, **extra)
         if ws > 8:
-            return self._fallback("broadcast", "world_size_gt_8", tensor, src=src, group=group, async_op=async_op, **extra)
+            return self._checked_fallback("broadcast", "world_size_gt_8", tensor, src=src, group=group, async_op=async_op, **extra)
         if not tensor.is_cuda:
-            return self._fallback("broadcast", "cpu_tensor", tensor, src=src, group=group, async_op=async_op)
+            return self._checked_fallback("broadcast", "cpu_tensor", tensor, src=src, group=group, async_op=async_op)
 
         root = int(group_src) if group_src is not None else self._to_group_rank(pg, src)
         dev = int(tensor.device.index)
         pool = self._get_pool_resolved(pg, rk, ws, _key, dev)
         if isinstance(pool, _IbgdaPool):
-            return self._fallback("broadcast", "ibgda_unsupported_op:broadcast", tensor, src=src, group=group, async_op=async_op, **extra)
+            return self._checked_fallback("broadcast", "ibgda_unsupported_op:broadcast", tensor, src=src, group=group, async_op=async_op, **extra)
         if "broadcast_bytes" not in self._capabilities:
-            return self._fallback("broadcast", "subcommand_unavailable:broadcast_bytes", tensor, src=src, group=group, async_op=async_op, **extra)
+            return self._checked_fallback("broadcast", "subcommand_unavailable:broadcast_bytes", tensor, src=src, group=group, async_op=async_op, **extra)
 
         def _exec_bcast(on_cs: bool) -> None:
             max_chunk_bytes = 8 * 1024 * 1024
             if total_bytes > max_chunk_bytes:
-                flat_u8 = tensor.contiguous().reshape(-1).view(torch.uint8)
-                if on_cs and pool._comm_stream is not None:
-                    flat_u8.record_stream(pool._comm_stream)
+                t_contig = tensor.is_contiguous()
+                if t_contig and (int(tensor.data_ptr()) % 16 == 0):
+                    work_t = tensor
+                    base_ptr = int(tensor.data_ptr())
+                else:
+                    work_t = tensor.contiguous().reshape(-1).view(torch.uint8)
+                    if on_cs and pool._comm_stream is not None:
+                        work_t.record_stream(pool._comm_stream)
+                    if rk == root and (int(work_t.data_ptr()) % 16 != 0):
+                        work_t = _ensure_aligned16_u8(pool, work_t, comm_bank=pool.next_comm_scratch_bank() if on_cs else None)
+                    base_ptr = int(work_t.data_ptr())
+                dummy_keep = (
+                    (pool.get_comm_scratch_u8(16, 0) if on_cs else pool.get_local_scratch_u8(16))
+                    if rk != root
+                    else None
+                )
+                dummy_ptr = int(dummy_keep.data_ptr()) if dummy_keep is not None else 0
                 off = 0
                 while off < total_bytes:
                     sz = min(max_chunk_bytes, total_bytes - off)
-                    self.broadcast(
-                        flat_u8[off : off + sz], src=src, group=pg, async_op=False,
-                        group_src=group_src, _record_stats=False, _on_comm_stream=on_cs,
+                    c_blocks, c_threads = (1, 256) if on_cs else _choose_grid(sz, ws)
+                    art_c, loaded_c, nch_c, rep_c = self._get_hot_kernel(
+                        (dev, "broadcast_bytes", ws, sz, root, c_blocks, c_threads),
+                        lambda _sz=sz, _cb=c_blocks, _ct=c_threads: [
+                            "compile", "broadcast_bytes", str(ws), str(_sz), str(root), str(_cb), str(_ct)
+                        ],
+                        group=pg, pool=pool, default_max_ep=2,
+                    )
+                    pair_c, bidx_c = pool.get_stg_bank_pair(max(sz, 16))
+                    stg_c = pair_c.stg_allocs[bidx_c]
+                    sig_c, ep_mgr_c, ep_base_c = pool.acquire_signal_epoch(
+                        num_channels=nch_c, required_max_ep=rep_c,
+                    )
+                    self._fast_launch_5(
+                        pool, art_c, loaded_c,
+                        (base_ptr + off) if rk == root else dummy_ptr,
+                        stg_c.peer_table_ptr, sig_c.peer_table_ptr,
+                        pool.rank, ep_base_c, ep_mgr_c,
+                        copy_dst=(base_ptr + off) if rk != root else 0,
+                        copy_src=stg_c.local_ptr if rk != root else 0,
+                        copy_bytes=sz if rk != root else 0,
+                        bank_idx=bidx_c,
                     )
                     off += sz
-                if rk != root and not tensor.is_contiguous():
-                    tensor.copy_(flat_u8.view(tensor.dtype).view(tensor.shape), non_blocking=True)
+                if rk != root and work_t is not tensor:
+                    tensor.copy_(work_t.view(tensor.dtype).view(tensor.shape), non_blocking=True)
                 return
 
             blocks, threads = (1, 256) if on_cs else _choose_grid(total_bytes, ws)
@@ -2812,6 +3461,7 @@ class CollectivesMixin:
         _record_stats: bool = True,
         _on_comm_stream: bool = False,
     ) -> Any:
+        _forbid_cuda_graph_capture("reduce")
         pg, rk, ws, _key = self._resolve_group(group)
         n_elems = int(tensor.numel())
         if ws == 1 or n_elems == 0:
@@ -2820,45 +3470,64 @@ class CollectivesMixin:
             return self._wrap_async(async_op, tensor.device.index if tensor.is_cuda else 0)
         extra = {"group_dst": group_dst} if group_dst is not None else {}
         if self._is_ibgda_group(_key):
-            return self._fallback("reduce", "ibgda_unsupported_op:reduce", tensor, dst=dst, op=op, group=group, async_op=async_op, **extra)
+            return self._checked_fallback("reduce", "ibgda_unsupported_op:reduce", tensor, dst=dst, op=op, group=group, async_op=async_op, **extra)
         if ws > 8:
-            return self._fallback("reduce", "world_size_gt_8", tensor, dst=dst, op=op, group=group, async_op=async_op, **extra)
+            return self._checked_fallback("reduce", "world_size_gt_8", tensor, dst=dst, op=op, group=group, async_op=async_op, **extra)
         if not tensor.is_cuda:
-            return self._fallback("reduce", "cpu_tensor", tensor, dst=dst, op=op, group=group, async_op=async_op)
+            return self._checked_fallback("reduce", "cpu_tensor", tensor, dst=dst, op=op, group=group, async_op=async_op)
 
         op_str = _reduce_op_name(op)
-        dt_str = _typed_dtype_name(tensor.dtype)
+        dt_str = self._typed_dtype_name_for_backend(tensor.dtype)
         if op_str is None:
-            return self._fallback("reduce", f"unsupported_reduce_op:{op}", tensor, dst=dst, op=op, group=group, async_op=async_op)
+            return self._checked_fallback("reduce", f"unsupported_reduce_op:{op}", tensor, dst=dst, op=op, group=group, async_op=async_op)
         if dt_str is None:
-            return self._fallback("reduce", f"unsupported_dtype:{tensor.dtype}", tensor, dst=dst, op=op, group=group, async_op=async_op)
+            return self._checked_fallback("reduce", f"unsupported_dtype:{tensor.dtype}", tensor, dst=dst, op=op, group=group, async_op=async_op)
 
         root = int(group_dst) if group_dst is not None else self._to_group_rank(pg, dst)
         dev = int(tensor.device.index)
         pool = self._get_pool_resolved(pg, rk, ws, _key, dev)
         if isinstance(pool, _IbgdaPool):
-            return self._fallback("reduce", "ibgda_unsupported_op:reduce", tensor, dst=dst, op=op, group=group, async_op=async_op, **extra)
+            return self._checked_fallback("reduce", "ibgda_unsupported_op:reduce", tensor, dst=dst, op=op, group=group, async_op=async_op, **extra)
         if "reduce_typed" not in self._capabilities:
-            return self._fallback(
+            return self._checked_fallback(
                 "reduce", f"subcommand_unavailable:reduce_typed({dt_str},{op_str})",
                 tensor, dst=dst, op=op, group=group, async_op=async_op,
             )
 
         def _exec_red(on_cs: bool) -> None:
-            max_chunk_elems = 4 * 1024 * 1024
+            elem_size = int(tensor.element_size())
+            max_chunk_elems = max(1, (8 * 1024 * 1024) // (ws * elem_size))
             if n_elems > max_chunk_elems:
-                flat = tensor.contiguous().view(-1)
-                if on_cs and pool._comm_stream is not None:
+                t_contig = tensor.is_contiguous()
+                flat = tensor.view(-1) if t_contig else tensor.contiguous().view(-1)
+                if on_cs and pool._comm_stream is not None and not t_contig:
                     flat.record_stream(pool._comm_stream)
+                base_ptr = int(flat.data_ptr())
                 off = 0
                 while off < n_elems:
                     sz = min(max_chunk_elems, n_elems - off)
-                    self.reduce(
-                        flat[off : off + sz], dst=dst, op=op, group=pg, async_op=False,
-                        group_dst=group_dst, _record_stats=False, _on_comm_stream=on_cs,
+                    sz_bytes = sz * elem_size
+                    c_blocks, c_threads = (1, 256) if on_cs else _choose_grid(sz_bytes, ws)
+                    art_c, loaded_c, nch_c, rep_c = self._get_hot_kernel(
+                        (dev, "reduce_typed", ws, sz, root, c_blocks, c_threads, dt_str, op_str, self.fp16_max_abs_sum),
+                        lambda _sz=sz, _cb=c_blocks, _ct=c_threads: [
+                            "compile", "reduce_typed", str(ws), str(_sz), str(root),
+                            str(_cb), str(_ct), dt_str, op_str, str(self.fp16_max_abs_sum),
+                        ],
+                        group=pg, pool=pool, default_max_ep=2,
+                    )
+                    pair_c, bidx_c = pool.get_stg_bank_pair(max(ws * sz_bytes, 16))
+                    stg_c = pair_c.stg_allocs[bidx_c]
+                    sig_c, ep_mgr_c, ep_base_c = pool.acquire_signal_epoch(
+                        num_channels=nch_c, required_max_ep=rep_c,
+                    )
+                    c_ptr = base_ptr + off * elem_size
+                    self._fast_launch_6(
+                        pool, art_c, loaded_c, c_ptr, c_ptr, stg_c.peer_table_ptr,
+                        sig_c.peer_table_ptr, pool.rank, ep_base_c, ep_mgr_c, bank_idx=bidx_c,
                     )
                     off += sz
-                if rk == root and not tensor.is_contiguous():
+                if rk == root and not t_contig:
                     tensor.copy_(flat.view(tensor.shape), non_blocking=True)
                 return
 
@@ -2917,6 +3586,7 @@ class CollectivesMixin:
         _record_stats: bool = True,
         _on_comm_stream: bool = False,
     ) -> Any:
+        _forbid_cuda_graph_capture("scatter")
         pg, rk, ws, _key = self._resolve_group(group)
         shard_bytes = int(tensor.numel()) * int(tensor.element_size())
         if ws == 1:
@@ -2931,41 +3601,82 @@ class CollectivesMixin:
             return self._wrap_async(async_op, tensor.device.index if tensor.is_cuda else 0)
         extra = {"group_src": group_src} if group_src is not None else {}
         if self._is_ibgda_group(_key):
-            return self._fallback("scatter", "ibgda_unsupported_op:scatter", tensor, scatter_list=scatter_list, src=src, group=group, async_op=async_op, **extra)
+            return self._checked_fallback("scatter", "ibgda_unsupported_op:scatter", tensor, scatter_list=scatter_list, src=src, group=group, async_op=async_op, **extra)
         if ws > 8:
-            return self._fallback("scatter", "world_size_gt_8", tensor, scatter_list=scatter_list, src=src, group=group, async_op=async_op, **extra)
+            return self._checked_fallback("scatter", "world_size_gt_8", tensor, scatter_list=scatter_list, src=src, group=group, async_op=async_op, **extra)
         if not tensor.is_cuda:
-            return self._fallback("scatter", "cpu_tensor", tensor, scatter_list=scatter_list, src=src, group=group, async_op=async_op)
+            return self._checked_fallback("scatter", "cpu_tensor", tensor, scatter_list=scatter_list, src=src, group=group, async_op=async_op)
 
         root = int(group_src) if group_src is not None else self._to_group_rank(pg, src)
         dev = int(tensor.device.index)
         pool = self._get_pool_resolved(pg, rk, ws, _key, dev)
         if isinstance(pool, _IbgdaPool):
-            return self._fallback("scatter", "ibgda_unsupported_op:scatter", tensor, scatter_list=scatter_list, src=src, group=group, async_op=async_op, **extra)
+            return self._checked_fallback("scatter", "ibgda_unsupported_op:scatter", tensor, scatter_list=scatter_list, src=src, group=group, async_op=async_op, **extra)
         if "scatter_bytes" not in self._capabilities:
-            return self._fallback("scatter", "subcommand_unavailable:scatter_bytes", tensor, scatter_list=scatter_list, src=src, group=group, async_op=async_op, **extra)
+            return self._checked_fallback("scatter", "subcommand_unavailable:scatter_bytes", tensor, scatter_list=scatter_list, src=src, group=group, async_op=async_op, **extra)
 
         def _exec_scat(on_cs: bool) -> None:
             max_chunk_shard = max(16, ((8 * 1024 * 1024) // ws) & ~15)
             if shard_bytes > max_chunk_shard:
+                # Zero-alloc streaming using pooled scratch buffer on root + direct pointer offsets
                 out_contig = tensor.is_contiguous()
                 out_u8 = (
                     tensor.reshape(-1).view(torch.uint8)
                     if out_contig
                     else torch.empty((shard_bytes,), dtype=torch.uint8, device=f"cuda:{dev}")
                 )
-                src_u8_list = (
-                    [t.contiguous().reshape(-1).view(torch.uint8) for t in scatter_list]
-                    if rk == root and scatter_list is not None
-                    else None
-                )
+                out_base = int(out_u8.data_ptr())
+                cur_s_ptr = int(torch.cuda.current_stream(dev).cuda_stream)
+                cbank = pool.next_comm_scratch_bank() if on_cs else None
+                if rk == root and scatter_list is not None:
+                    src_keep = [t if t.is_contiguous() else t.contiguous() for t in scatter_list]
+                    if on_cs and pool._comm_stream is not None:
+                        for sc, orig_t in zip(src_keep, scatter_list):
+                            if sc is not orig_t:
+                                sc.record_stream(pool._comm_stream)
+                    src_ptrs = [int(t.data_ptr()) for t in src_keep]
+                    packed_scratch = (
+                        pool.get_comm_scratch_u8(ws * max_chunk_shard, cbank)
+                        if on_cs
+                        else pool.get_local_scratch_u8(ws * max_chunk_shard)
+                    )
+                else:
+                    src_ptrs = None
+                    packed_scratch = (
+                        pool.get_comm_scratch_u8(16, cbank)
+                        if on_cs
+                        else pool.get_local_scratch_u8(16)
+                    )
+                packed_base = int(packed_scratch.data_ptr())
                 off = 0
                 while off < shard_bytes:
                     sz = min(max_chunk_shard, shard_bytes - off)
-                    sub_list = [s[off : off + sz] for s in src_u8_list] if src_u8_list is not None else None
-                    self.scatter(
-                        out_u8[off : off + sz], scatter_list=sub_list, src=src, group=pg,
-                        async_op=False, group_src=group_src, _record_stats=False, _on_comm_stream=on_cs,
+                    if src_ptrs is not None:
+                        for p, sp in enumerate(src_ptrs):
+                            _CudaMemcpyHelper.d2d_async(
+                                pool.ctx.cuda, packed_base + p * sz, sp + off, sz, cur_s_ptr
+                            )
+                    c_blocks, c_threads = (1, 256) if on_cs else _choose_grid(ws * sz, ws)
+                    art_c, loaded_c, nch_c, rep_c = self._get_hot_kernel(
+                        (dev, "scatter_bytes", ws, sz, root, c_blocks, c_threads),
+                        lambda _sz=sz, _cb=c_blocks, _ct=c_threads: [
+                            "compile", "scatter_bytes", str(ws), str(_sz), str(root), str(_cb), str(_ct)
+                        ],
+                        group=pg, pool=pool, default_max_ep=2,
+                    )
+                    pair_c, bidx_c = pool.get_stg_bank_pair(max(sz, 16))
+                    stg_c = pair_c.stg_allocs[bidx_c]
+                    sig_c, ep_mgr_c, ep_base_c = pool.acquire_signal_epoch(
+                        num_channels=nch_c, required_max_ep=rep_c,
+                    )
+                    self._fast_launch_5(
+                        pool, art_c, loaded_c, packed_base,
+                        stg_c.peer_table_ptr, sig_c.peer_table_ptr,
+                        pool.rank, ep_base_c, ep_mgr_c,
+                        copy_dst=out_base + off,
+                        copy_src=stg_c.local_ptr,
+                        copy_bytes=sz,
+                        bank_idx=bidx_c,
                     )
                     off += sz
                 if not out_contig:
@@ -3034,6 +3745,7 @@ class CollectivesMixin:
         _record_stats: bool = True,
         _on_comm_stream: bool = False,
     ) -> Any:
+        _forbid_cuda_graph_capture("gather")
         pg, rk, ws, _key = self._resolve_group(group)
         shard_bytes = int(tensor.numel()) * int(tensor.element_size())
         if ws == 1:
@@ -3048,48 +3760,70 @@ class CollectivesMixin:
             return self._wrap_async(async_op, tensor.device.index if tensor.is_cuda else 0)
         extra = {"group_dst": group_dst} if group_dst is not None else {}
         if self._is_ibgda_group(_key):
-            return self._fallback("gather", "ibgda_unsupported_op:gather", tensor, gather_list=gather_list, dst=dst, group=group, async_op=async_op, **extra)
+            return self._checked_fallback("gather", "ibgda_unsupported_op:gather", tensor, gather_list=gather_list, dst=dst, group=group, async_op=async_op, **extra)
         if ws > 8:
-            return self._fallback("gather", "world_size_gt_8", tensor, gather_list=gather_list, dst=dst, group=group, async_op=async_op, **extra)
+            return self._checked_fallback("gather", "world_size_gt_8", tensor, gather_list=gather_list, dst=dst, group=group, async_op=async_op, **extra)
         if not tensor.is_cuda:
-            return self._fallback("gather", "cpu_tensor", tensor, gather_list=gather_list, dst=dst, group=group, async_op=async_op)
+            return self._checked_fallback("gather", "cpu_tensor", tensor, gather_list=gather_list, dst=dst, group=group, async_op=async_op)
 
         root = int(group_dst) if group_dst is not None else self._to_group_rank(pg, dst)
         dev = int(tensor.device.index)
         pool = self._get_pool_resolved(pg, rk, ws, _key, dev)
         if isinstance(pool, _IbgdaPool):
-            return self._fallback("gather", "ibgda_unsupported_op:gather", tensor, gather_list=gather_list, dst=dst, group=group, async_op=async_op, **extra)
+            return self._checked_fallback("gather", "ibgda_unsupported_op:gather", tensor, gather_list=gather_list, dst=dst, group=group, async_op=async_op, **extra)
         if "gather_bytes" not in self._capabilities:
-            return self._fallback("gather", "subcommand_unavailable:gather_bytes", tensor, gather_list=gather_list, dst=dst, group=group, async_op=async_op, **extra)
+            return self._checked_fallback("gather", "subcommand_unavailable:gather_bytes", tensor, gather_list=gather_list, dst=dst, group=group, async_op=async_op, **extra)
 
         def _exec_gath(on_cs: bool) -> None:
             max_chunk_shard = max(16, ((8 * 1024 * 1024) // ws) & ~15)
             if shard_bytes > max_chunk_shard:
-                src_u8_full = tensor.contiguous().reshape(-1).view(torch.uint8)
-                dst_entries: list[tuple[Any, bool, Any]] | None = None
+                # Zero-alloc streaming: align src once and copy stg directly into each gather_list tensor!
+                cbank = pool.next_comm_scratch_bank() if on_cs else None
+                src_base_ptr, _src_keep = self._aligned16_src_ptr(pool, tensor, comm_bank=cbank)
+                cur_s_ptr = int(torch.cuda.current_stream(dev).cuda_stream)
+                dst_entries: list[tuple[Any, bool, Any, int]] | None = None
                 if rk == root and gather_list is not None:
                     dst_entries = []
                     for out_t in gather_list:
                         is_c = out_t.is_contiguous()
-                        dst_u8 = (
-                            out_t.reshape(-1).view(torch.uint8)
-                            if is_c
-                            else torch.empty((shard_bytes,), dtype=torch.uint8, device=f"cuda:{dev}")
-                        )
-                        dst_entries.append((out_t, is_c, dst_u8))
+                        if is_c:
+                            dst_entries.append((out_t, True, None, int(out_t.data_ptr())))
+                        else:
+                            tmp_u8 = torch.empty((shard_bytes,), dtype=torch.uint8, device=f"cuda:{dev}")
+                            if on_cs and pool._comm_stream is not None:
+                                tmp_u8.record_stream(pool._comm_stream)
+                            dst_entries.append((out_t, False, tmp_u8, int(tmp_u8.data_ptr())))
                 off = 0
                 while off < shard_bytes:
                     sz = min(max_chunk_shard, shard_bytes - off)
-                    sub_list = [dst_u8[off : off + sz] for _, _, dst_u8 in dst_entries] if dst_entries is not None else None
-                    self.gather(
-                        src_u8_full[off : off + sz], gather_list=sub_list, dst=dst, group=pg,
-                        async_op=False, group_dst=group_dst, _record_stats=False, _on_comm_stream=on_cs,
+                    c_blocks, c_threads = (1, 256) if on_cs else _choose_grid(ws * sz, ws)
+                    art_c, loaded_c, nch_c, rep_c = self._get_hot_kernel(
+                        (dev, "gather_bytes", ws, sz, root, c_blocks, c_threads),
+                        lambda _sz=sz, _cb=c_blocks, _ct=c_threads: [
+                            "compile", "gather_bytes", str(ws), str(_sz), str(root), str(_cb), str(_ct)
+                        ],
+                        group=pg, pool=pool, default_max_ep=2,
                     )
+                    pair_c, bidx_c = pool.get_stg_bank_pair(max(ws * sz, 16))
+                    stg_c = pair_c.stg_allocs[bidx_c]
+                    sig_c, ep_mgr_c, ep_base_c = pool.acquire_signal_epoch(
+                        num_channels=nch_c, required_max_ep=rep_c,
+                    )
+                    self._fast_launch_5(
+                        pool, art_c, loaded_c, src_base_ptr + off,
+                        stg_c.peer_table_ptr, sig_c.peer_table_ptr,
+                        pool.rank, ep_base_c, ep_mgr_c, bank_idx=bidx_c,
+                    )
+                    if dst_entries is not None:
+                        for p, (_, _, _, dst_base) in enumerate(dst_entries):
+                            _CudaMemcpyHelper.d2d_async(
+                                pool.ctx.cuda, dst_base + off, stg_c.local_ptr + p * sz, sz, cur_s_ptr
+                            )
                     off += sz
                 if dst_entries is not None:
-                    for out_t, is_c, dst_u8 in dst_entries:
-                        if not is_c:
-                            out_t.copy_(dst_u8.view(out_t.dtype).view(out_t.shape), non_blocking=True)
+                    for out_t, is_c, tmp_u8, _ in dst_entries:
+                        if not is_c and tmp_u8 is not None:
+                            out_t.copy_(tmp_u8.view(out_t.dtype).view(out_t.shape), non_blocking=True)
                 return
 
             blocks, threads = (1, 256) if on_cs else _choose_grid(ws * shard_bytes, ws)
@@ -3135,30 +3869,36 @@ class CollectivesMixin:
         if not p2p_op_list:
             self._stats.record_noop("batch_isend_irecv")
             return []
-        if self.transport == "ibgda":
-            return self._fallback("batch_isend_irecv", "ibgda_unsupported_op:batch_isend_irecv", p2p_op_list)
-        if "p2p_exchange_bytes" not in self._capabilities and "async_p2p_exchange_bytes" not in self._capabilities:
-            return self._fallback("batch_isend_irecv", "subcommand_unavailable:p2p_exchange_bytes", p2p_op_list)
+        ibgda_p2p_ok = "emit-ibgda-p2p-exchange-bytes" in self._capabilities
+        if self.transport == "ibgda" and not ibgda_p2p_ok:
+            return self._checked_fallback("batch_isend_irecv", "ibgda_unsupported_op:batch_isend_irecv", p2p_op_list)
+        if (
+            not ibgda_p2p_ok
+            and "p2p_exchange_bytes" not in self._capabilities
+            and "async_p2p_exchange_bytes" not in self._capabilities
+            and "graph_p2p_exchange_bytes" not in self._capabilities
+        ):
+            return self._checked_fallback("batch_isend_irecv", "subcommand_unavailable:p2p_exchange_bytes", p2p_op_list)
 
         groups = {getattr(op, "group", None) for op in p2p_op_list}
         if len(groups) != 1:
-            return self._fallback("batch_isend_irecv", "multi_group_p2p", p2p_op_list)
+            return self._checked_fallback("batch_isend_irecv", "multi_group_p2p", p2p_op_list)
         pg_raw = next(iter(groups))
         pg, rk, ws, _key = self._resolve_group(pg_raw)
         if ws == 1:
             self._stats.record_noop("batch_isend_irecv")
             return [_KCertWork()]
-        if isinstance(self._pools.get(_key), _IbgdaPool):
-            return self._fallback("batch_isend_irecv", "ibgda_unsupported_op:batch_isend_irecv", p2p_op_list)
-        if ws > 8:
-            return self._fallback("batch_isend_irecv", "world_size_gt_8", p2p_op_list)
+        if self._is_ibgda_group(_key) and not ibgda_p2p_ok:
+            return self._checked_fallback("batch_isend_irecv", "ibgda_unsupported_op:batch_isend_irecv", p2p_op_list)
+        if not self._ws_supported(ws, _key):
+            return self._checked_fallback("batch_isend_irecv", "world_size_gt_8", p2p_op_list)
         if any(not op.tensor.is_cuda for op in p2p_op_list):
-            return self._fallback("batch_isend_irecv", "cpu_tensor", p2p_op_list)
+            return self._checked_fallback("batch_isend_irecv", "cpu_tensor", p2p_op_list)
 
         dev = int(p2p_op_list[0].tensor.device.index)
         pool = self._get_pool_resolved(pg, rk, ws, _key, dev)
-        if isinstance(pool, _IbgdaPool):
-            return self._fallback("batch_isend_irecv", "ibgda_unsupported_op:batch_isend_irecv", p2p_op_list)
+        if isinstance(pool, _IbgdaPool) and not ibgda_p2p_ok:
+            return self._checked_fallback("batch_isend_irecv", "ibgda_unsupported_op:batch_isend_irecv", p2p_op_list)
 
         isend_fns = {dist.isend, _ORIG_DIST_FUNCS.get("isend")}
         irecv_fns = {dist.irecv, _ORIG_DIST_FUNCS.get("irecv")}
@@ -3185,10 +3925,10 @@ class CollectivesMixin:
                 else:
                     recv_entries.setdefault(peer, []).append((op.tensor, nbytes))
             else:
-                return self._fallback("batch_isend_irecv", f"unknown_p2p_op:{op.op}", p2p_op_list)
+                return self._checked_fallback("batch_isend_irecv", f"unknown_p2p_op:{op.op}", p2p_op_list)
 
         if len(self_sends) != len(self_recvs):
-            return self._fallback("batch_isend_irecv", "mismatched_self_p2p", p2p_op_list)
+            return self._checked_fallback("batch_isend_irecv", "mismatched_self_p2p", p2p_op_list)
         self_pairs = list(zip(self_sends, self_recvs))
 
         # Case 1 (P0-3): Only take early local return without group consensus when ws == 2!
@@ -3217,6 +3957,83 @@ class CollectivesMixin:
         total_send = sum(nb for ops in send_entries.values() for _, nb in ops)
         total_recv = sum(nb for ops in recv_entries.values() for _, nb in ops)
         local_max_bytes = _next_bucket_bytes(max(total_send, total_recv, 16), min_bucket=4096)
+
+        # Multi-node IBGDA P2P ring exchange (Ring Attention #54-#57 & Hyena #71 over IB)
+        if isinstance(pool, _IbgdaPool):
+            _forbid_cuda_graph_capture("batch_isend_irecv[ibgda]")
+            if len(send_entries) > 1 or len(recv_entries) > 1 or self_pairs:
+                return self._checked_fallback("batch_isend_irecv", "ibgda_multi_peer_p2p", p2p_op_list)
+            s_peer = next(iter(send_entries.keys())) if send_entries else rk
+            r_peer = next(iter(recv_entries.keys())) if recv_entries else rk
+            s_ops = send_entries.get(s_peer, ())
+            r_ops = recv_entries.get(r_peer, ())
+
+            def _run_ibgda_p2p(_cs: Any) -> None:
+                if len(s_ops) == 1 and s_ops[0][0].is_contiguous():
+                    s_ptr = int(s_ops[0][0].data_ptr())
+                    _s_keep = s_ops[0][0]
+                elif total_send > 0:
+                    _s_keep = torch.cat([t.contiguous().reshape(-1).view(torch.uint8) for t, _ in s_ops], dim=0)
+                    s_ptr = int(_s_keep.data_ptr())
+                else:
+                    _s_keep = pool.get_local_scratch_u8(16)
+                    s_ptr = int(_s_keep.data_ptr())
+                single_r = len(r_ops) == 1 and r_ops[0][0].is_contiguous()
+                if single_r:
+                    r_buf = None
+                    r_ptr = int(r_ops[0][0].data_ptr())
+                elif total_recv > 0:
+                    r_buf = torch.empty((total_recv,), dtype=torch.uint8, device=f"cuda:{dev}")
+                    r_ptr = int(r_buf.data_ptr())
+                else:
+                    r_buf = pool.get_local_scratch_u8(16)
+                    r_ptr = int(r_buf.data_ptr())
+                self._exec_ibgda_p2p_exchange(
+                    pool, s_ptr, r_ptr, s_peer, r_peer, total_send, total_recv
+                )
+                if not single_r and total_recv > 0 and r_buf is not None:
+                    off = 0
+                    for rt, nb in r_ops:
+                        if nb > 0:
+                            rt.copy_(r_buf[off : off + nb].view(rt.dtype).view(rt.shape), non_blocking=True)
+                        off += nb
+
+            work = self._launch_async_on_comm_stream(pool, dev, all_user_tensors, _run_ibgda_p2p)
+            self._stats.record_certified("batch_isend_irecv")
+            return [work]
+
+        # CUDA Graph capture mode: single-peer ring exchange via graph_p2p_exchange_bytes
+        graph_state = get_active_cuda_graph_state()
+        if graph_state is not None:
+            if len(send_entries) > 1 or len(recv_entries) > 1 or self_pairs:
+                raise RuntimeError("kcert.dist.cuda_graph: batch_isend_irecv graph capture supports 1 send peer & 1 recv peer")
+            s_peer = next(iter(send_entries.keys())) if send_entries else rk
+            r_peer = next(iter(recv_entries.keys())) if recv_entries else rk
+            s_ops = send_entries.get(s_peer, ())
+            r_ops = recv_entries.get(r_peer, ())
+            if len(s_ops) == 1 and s_ops[0][0].is_contiguous():
+                _s_keep: Any = s_ops[0][0]
+                s_ptr = int(_s_keep.data_ptr())
+            elif total_send > 0:
+                _s_keep = torch.cat([t.contiguous().reshape(-1).view(torch.uint8) for t, _ in s_ops], dim=0)
+                s_ptr = int(_s_keep.data_ptr())
+            else:
+                _s_keep = torch.empty((16,), dtype=torch.uint8, device=f"cuda:{dev}")
+                s_ptr = int(_s_keep.data_ptr())
+            single_r = len(r_ops) == 1 and r_ops[0][0].is_contiguous()
+            r_buf = None if single_r else torch.empty((max(total_recv, 16),), dtype=torch.uint8, device=f"cuda:{dev}")
+            r_ptr = int(r_ops[0][0].data_ptr()) if single_r else int(r_buf.data_ptr())
+            self._exec_graph_p2p(
+                pool, pg, s_ptr, r_ptr, s_peer, r_peer, total_send, total_recv, graph_state
+            )
+            if not single_r and total_recv > 0 and r_buf is not None:
+                off = 0
+                for rt, nb in r_ops:
+                    if nb > 0:
+                        rt.copy_(r_buf[off : off + nb].view(rt.dtype).view(rt.shape), non_blocking=True)
+                    off += nb
+            self._stats.record_certified("batch_isend_irecv")
+            return [_KCertWork(device_id=dev)]
 
         # Case 2: ws == 2 zero-stall, zero-coord_t fast path on high-priority comm_stream!
         # After stripping self-sends, peer = 1 - rk is the ONLY remote peer; P2P matching
@@ -3553,22 +4370,28 @@ class CollectivesMixin:
 
     # Point-to-point & host-object wrappers (honest fallback accounting)
     def isend(self, *args: Any, **kwargs: Any) -> Any:
-        return self._fallback("isend", "p2p_single_op", *args, **kwargs)
+        _forbid_cuda_graph_capture("isend")
+        return self._checked_fallback("isend", "p2p_single_op", *args, **kwargs)
 
     def irecv(self, *args: Any, **kwargs: Any) -> Any:
-        return self._fallback("irecv", "p2p_single_op", *args, **kwargs)
+        _forbid_cuda_graph_capture("irecv")
+        return self._checked_fallback("irecv", "p2p_single_op", *args, **kwargs)
 
     def send(self, *args: Any, **kwargs: Any) -> Any:
-        return self._fallback("send", "p2p_single_op", *args, **kwargs)
+        _forbid_cuda_graph_capture("send")
+        return self._checked_fallback("send", "p2p_single_op", *args, **kwargs)
 
     def recv(self, *args: Any, **kwargs: Any) -> Any:
-        return self._fallback("recv", "p2p_single_op", *args, **kwargs)
+        _forbid_cuda_graph_capture("recv")
+        return self._checked_fallback("recv", "p2p_single_op", *args, **kwargs)
 
     def all_gather_object(self, *args: Any, **kwargs: Any) -> Any:
-        return self._fallback("all_gather_object", "host_python_object", *args, **kwargs)
+        _forbid_cuda_graph_capture("all_gather_object")
+        return self._checked_fallback("all_gather_object", "host_python_object", *args, **kwargs)
 
     def broadcast_object_list(self, *args: Any, **kwargs: Any) -> Any:
-        return self._fallback("broadcast_object_list", "host_python_object", *args, **kwargs)
+        _forbid_cuda_graph_capture("broadcast_object_list")
+        return self._checked_fallback("broadcast_object_list", "host_python_object", *args, **kwargs)
 
     # ------------------------------------------------------------------
     # Fused Path A Certified Execution Helpers (e.g., #16 GEMM+RS)
@@ -3585,6 +4408,7 @@ class CollectivesMixin:
         blocks: int = 16,
     ) -> Any:
         """Execute certified fused ``tp_gemm_rs_tf32_bk32`` (PKB #16) over the IPC pool."""
+        _forbid_cuda_graph_capture("gemm_reduce_scatter_tf32")
         pg, rk, ws, _key = self._resolve_group(group)
         if a_local.dtype != torch.float32 or b_local.dtype != torch.float32:
             raise ValueError("gemm_reduce_scatter_tf32 requires float32 inputs")
@@ -3645,6 +4469,251 @@ class CollectivesMixin:
         self._stats.record_certified("tp_gemm_rs_tf32_bk32", fused=True)
         return out_shard
 
+    def multimem_allreduce(
+        self,
+        tensor: Any,
+        op: Any = None,
+        group: Any = None,
+        async_op: bool = False,
+    ) -> Any:
+        """Execute Hopper NVSwitch hardware multicast ``multimem_allreduce`` when supported, else unicast ``all_reduce``."""
+        _forbid_cuda_graph_capture("multimem_allreduce")
+        pg, rk, ws, _key = self._resolve_group(group)
+        if ws == 1 or int(tensor.numel()) == 0:
+            self._stats.record_noop("multimem_allreduce")
+            return self._wrap_async(async_op, tensor.device.index if tensor.is_cuda else 0)
+        if not tensor.is_cuda or ws > 8:
+            return self.all_reduce(tensor, op=op, group=group, async_op=async_op)
+        dev = int(tensor.device.index)
+        if not (self.supports_multicast(dev) and "multimem_allreduce" in self._capabilities):
+            return self.all_reduce(tensor, op=op, group=group, async_op=async_op)
+        op_str = _reduce_op_name(op)
+        dt_str = self._typed_dtype_name_for_backend(tensor.dtype)
+        n_elems = int(tensor.numel())
+        if op_str != "sum" or dt_str not in ("f32", "bf16", "f16"):
+            return self.all_reduce(tensor, op=op, group=group, async_op=async_op)
+        if dt_str in ("bf16", "f16") and (n_elems % 2 != 0):
+            return self.all_reduce(tensor, op=op, group=group, async_op=async_op)
+        pool = self._get_pool_resolved(pg, rk, ws, _key, dev)
+        if not isinstance(pool, _SymmetricStagingPool):
+            return self.all_reduce(tensor, op=op, group=group, async_op=async_op)
+        mc_getter = getattr(pool, "get_multicast_bank_pair", None) or getattr(
+            pool.ctx, "get_multicast_allocation", None
+        )
+        if mc_getter is None:
+            return self.all_reduce(tensor, op=op, group=group, async_op=async_op)
+        total_bytes = n_elems * int(tensor.element_size())
+        mc_res = mc_getter(max(total_bytes, 16))
+        if mc_res is None:
+            return self.all_reduce(tensor, op=op, group=group, async_op=async_op)
+        if isinstance(mc_res, tuple) and len(mc_res) == 2 and hasattr(mc_res[0], "local_uc_ptr"):
+            mc_alloc, bidx = mc_res
+        elif isinstance(mc_res, tuple) and len(mc_res) == 2:
+            mc_alloc, bidx = mc_res[0], int(mc_res[1])
+        else:
+            mc_alloc, bidx = mc_res, 0
+        local_uc_ptr = getattr(mc_alloc, "local_uc_ptr", None)
+        mc_va_ptr = getattr(mc_alloc, "mc_va_ptr", None)
+        if not local_uc_ptr or not mc_va_ptr:
+            return self.all_reduce(tensor, op=op, group=group, async_op=async_op)
+        blocks, threads = _choose_grid(total_bytes, ws)
+        if dt_str == "f16":
+            max_abs = self.fp16_max_abs_sum
+            if not (0 < max_abs and (2048 * max_abs < (2048 - (ws - 1)) * 65504 - 1)):
+                raise ValueError(
+                    f"kcert.distributed: multimem_allreduce FP16 sum overflow guard rejected "
+                    f"fp16_max_abs_sum={max_abs} for world_size={ws} "
+                    f"(must satisfy 0 < max_abs and 2048 * max_abs < (2048 - (W - 1)) * 65504 - 1)"
+                )
+            fp16_arg = max_abs // max(1, ws)
+            if fp16_arg <= 0:
+                raise ValueError(
+                    f"kcert.distributed: multimem_allreduce per-rank fp16_arg={fp16_arg} must be > 0 "
+                    f"(fp16_max_abs_sum={max_abs}, world_size={ws})"
+                )
+        else:
+            fp16_arg = 0
+        art, loaded, num_ch, req_ep = self._get_hot_kernel(
+            (dev, "multimem_allreduce", ws, n_elems, blocks, threads, dt_str, op_str, fp16_arg),
+            lambda: [
+                "compile", "multimem_allreduce", str(ws), str(n_elems),
+                str(blocks), str(threads), dt_str, op_str, str(fp16_arg),
+            ],
+            group=pg,
+            pool=pool,
+            default_max_ep=2,
+        )
+        sig_alloc, ep_mgr, ep_base = pool.acquire_signal_epoch(
+            num_channels=num_ch, required_max_ep=req_ep,
+        )
+        t_c = tensor if tensor.is_contiguous() else tensor.contiguous()
+        if dt_str in ("bf16", "f16") and (int(t_c.data_ptr()) % 4 != 0):
+            t_c = t_c.clone()
+        t_ptr = int(t_c.data_ptr())
+        self._fast_launch_7_h2d_i32(
+            pool, art, loaded,
+            t_ptr,
+            t_ptr,
+            int(local_uc_ptr),
+            int(mc_va_ptr),
+            sig_alloc.peer_table_ptr,
+            pool.rank, ep_base, ep_mgr,
+            bank_idx=bidx,
+        )
+        if t_c is not tensor:
+            tensor.copy_(t_c, non_blocking=True)
+        self._stats.record_certified("multimem_allreduce")
+        return self._wrap_async(async_op, dev)
+
+    def gemm_reduce_scatter_bf16(
+        self,
+        a_local: Any,
+        b_local: Any,
+        *,
+        group: Any = None,
+        bm: int = 64,
+        bn: int = 64,
+        blocks: int = 16,
+    ) -> Any:
+        """Execute certified Mode 1 BF16/FP16 Tensor-Core GEMM+ReduceScatter (sm_80 TC / Hopper wgmma)."""
+        _forbid_cuda_graph_capture("gemm_reduce_scatter_bf16")
+        pg, rk, ws, _key = self._resolve_group(group)
+        if a_local.dtype not in (torch.bfloat16, torch.float16) or a_local.dtype != b_local.dtype:
+            raise ValueError(f"gemm_reduce_scatter_bf16 requires matching bfloat16/float16 inputs, got {a_local.dtype}, {b_local.dtype}")
+        if a_local.dim() != 2 or b_local.dim() != 2:
+            raise ValueError("gemm_reduce_scatter_bf16 requires 2D tensors")
+        m, k = int(a_local.shape[0]), int(a_local.shape[1])
+        k_b, n = int(b_local.shape[0]), int(b_local.shape[1])
+        if k != k_b:
+            raise ValueError(f"Inner dimension mismatch: A has K={k}, B has K={k_b}")
+        if ws == 1:
+            self._stats.record_noop("gemm_reduce_scatter_bf16")
+            return torch.matmul(a_local, b_local)
+        if ws > 8:
+            raise ValueError(f"gemm_reduce_scatter_bf16 supports world_size <= 8, got {ws}")
+
+        dev = int(a_local.device.index)
+        pool = self._get_pool_resolved(pg, rk, ws, _key, dev)
+        if not isinstance(pool, _SymmetricStagingPool):
+            raise RuntimeError("gemm_reduce_scatter_bf16 requires NVLink IPC transport")
+
+        cc_major = int(torch.cuda.get_device_capability(dev)[0]) if torch.cuda.is_available() else 8
+        if (
+            cc_major >= 9
+            and a_local.dtype == torch.bfloat16
+            and "hopper_wgmma_gemm_reducescatter_bf16" in self._capabilities
+        ):
+            subcmd = "hopper_wgmma_gemm_reducescatter_bf16"
+            hot_key = (dev, subcmd, ws, m, n, k, blocks)
+            cli_fn = lambda: ["compile", subcmd, str(ws), str(m), str(n), str(k), str(blocks)]
+        elif a_local.dtype == torch.bfloat16 and "tp_gemm_rs_bf16_tc" in self._capabilities:
+            subcmd = "tp_gemm_rs_bf16_tc"
+            hot_key = (dev, subcmd, ws, m, n, k, bm, bn, blocks)
+            cli_fn = lambda: ["compile", subcmd, str(ws), str(m), str(n), str(k), str(bm), str(bn), str(blocks)]
+        elif a_local.dtype == torch.float16 and "tp_gemm_rs_f16_tc" in self._capabilities:
+            subcmd = "tp_gemm_rs_f16_tc"
+            hot_key = (dev, subcmd, ws, m, n, k, bm, bn, blocks)
+            cli_fn = lambda: ["compile", subcmd, str(ws), str(m), str(n), str(k), str(bm), str(bn), str(blocks)]
+        else:
+            raise RuntimeError(
+                f"kcert.distributed: multigpu_core does not expose BF16/FP16 TC GEMM+RS kernel for {a_local.dtype}"
+            )
+
+        tiles_total = max(1, (m // bm) * (n // bn))
+        art, loaded, num_ch, req_ep = self._get_hot_kernel(
+            hot_key, cli_fn, group=pg, pool=pool, default_max_ep=2,
+        )
+        shard_m = m // ws
+        elem_size = int(a_local.element_size())
+        buf_bytes = max(16, max(1, ws - 1) * shard_m * n * elem_size)
+        pair, bidx = pool.get_stg_bank_pair(buf_bytes)
+        stg = pair.stg_allocs[bidx]
+        sig_alloc, ep_mgr, ep_base = pool.acquire_signal_epoch(
+            num_channels=max(num_ch, 2, ws * tiles_total),
+            required_max_ep=max(req_ep, 2),
+        )
+        a_c = a_local if a_local.is_contiguous() else a_local.contiguous()
+        b_c = b_local if b_local.is_contiguous() else b_local.contiguous()
+        out_shard = torch.empty((shard_m, n), dtype=a_local.dtype, device=f"cuda:{dev}")
+        self._fast_launch_7_h2d_i32(
+            pool, art, loaded,
+            int(a_c.data_ptr()),
+            int(b_c.data_ptr()),
+            int(out_shard.data_ptr()),
+            stg.peer_table_ptr,
+            sig_alloc.peer_table_ptr,
+            rk, ep_base, ep_mgr,
+            bank_idx=bidx,
+        )
+        self._stats.record_certified(subcmd, fused=True)
+        return out_shard
+
+    def allgather_gemm_bf16(
+        self,
+        a_local: Any,
+        b: Any,
+        *,
+        group: Any = None,
+        bm: int = 64,
+        bn: int = 64,
+        bk: int = 32,
+        blocks: int = 16,
+    ) -> Any:
+        """Execute certified Mode 1 ``tp_allgather_gemm_bf16_tc`` over the IPC pool."""
+        _forbid_cuda_graph_capture("allgather_gemm_bf16")
+        pg, rk, ws, _key = self._resolve_group(group)
+        if a_local.dtype != torch.bfloat16 or b.dtype != torch.bfloat16:
+            raise ValueError(f"allgather_gemm_bf16 requires bfloat16 inputs, got {a_local.dtype}, {b.dtype}")
+        if a_local.dim() != 2 or b.dim() != 2:
+            raise ValueError("allgather_gemm_bf16 requires 2D tensors")
+        m_local, k = int(a_local.shape[0]), int(a_local.shape[1])
+        k_b, n = int(b.shape[0]), int(b.shape[1])
+        if k != k_b:
+            raise ValueError(f"Inner dimension mismatch: A has K={k}, B has K={k_b}")
+        if ws == 1:
+            self._stats.record_noop("allgather_gemm_bf16")
+            return torch.matmul(a_local, b)
+        if ws > 8:
+            raise ValueError(f"allgather_gemm_bf16 supports world_size <= 8, got {ws}")
+        if "tp_allgather_gemm_bf16_tc" not in self._capabilities:
+            raise RuntimeError("kcert.distributed: multigpu_core does not expose 'tp_allgather_gemm_bf16_tc'")
+
+        dev = int(a_local.device.index)
+        pool = self._get_pool_resolved(pg, rk, ws, _key, dev)
+        if not isinstance(pool, _SymmetricStagingPool):
+            raise RuntimeError("allgather_gemm_bf16 requires NVLink IPC transport")
+        m_global = ws * m_local
+        art, loaded, num_ch, req_ep = self._get_hot_kernel(
+            (dev, "tp_allgather_gemm_bf16_tc", ws, m_global, n, k, bm, bn, bk, blocks),
+            lambda: [
+                "compile", "tp_allgather_gemm_bf16_tc", str(ws),
+                str(m_global), str(n), str(k), str(bm), str(bn), str(bk), str(blocks),
+            ],
+            group=pg, pool=pool, default_max_ep=2,
+        )
+        buf_bytes = max(16, m_global * k * 2)
+        pair, bidx = pool.get_stg_bank_pair(buf_bytes)
+        stg = pair.stg_allocs[bidx]
+        sig_alloc, ep_mgr, ep_base = pool.acquire_signal_epoch(
+            num_channels=max(num_ch, 2),
+            required_max_ep=max(req_ep, 2),
+        )
+        a_c = a_local if a_local.is_contiguous() else a_local.contiguous()
+        b_c = b if b.is_contiguous() else b.contiguous()
+        out_global = torch.empty((m_global, n), dtype=torch.bfloat16, device=f"cuda:{dev}")
+        self._fast_launch_7_h2d_i32(
+            pool, art, loaded,
+            int(a_c.data_ptr()),
+            int(b_c.data_ptr()),
+            int(out_global.data_ptr()),
+            stg.peer_table_ptr,
+            sig_alloc.peer_table_ptr,
+            rk, ep_base, ep_mgr,
+            bank_idx=bidx,
+        )
+        self._stats.record_certified("tp_allgather_gemm_bf16_tc", fused=True)
+        return out_global
+
     # ------------------------------------------------------------------
     # Phase 8 Certified Mode 1 Region-Fused Collectives
     # ------------------------------------------------------------------
@@ -3669,6 +4738,7 @@ class CollectivesMixin:
         group: Any = None,
     ) -> tuple[Any, Any]:
         """Execute certified Mode 1 ``fused_region_allgather:rope`` on ``(q_local, k_local)``."""
+        _forbid_cuda_graph_capture("fused_rope_allgather")
         pg, rk, ws, _key = self._resolve_group(group)
         if q_local.dim() != 4 or k_local.dim() != 4:
             raise ValueError("fused_rope_allgather requires 4D (B, S_local, H, D) q_local and k_local")
@@ -3790,6 +4860,92 @@ class CollectivesMixin:
         self._stats.record_fused("fused_region_allgather:rope")
         return q_global, k_global
 
+    def fused_rope_allgather_single(
+        self,
+        x_local: Any,
+        cos_local: Any,
+        sin_local: Any,
+        *,
+        group: Any = None,
+    ) -> Any:
+        """Execute certified Mode 1 ``fused_region_allgather:rope`` on a single 4D tensor ``x_local``."""
+        _forbid_cuda_graph_capture("fused_rope_allgather_single")
+        pg, rk, ws, _key = self._resolve_group(group)
+        if x_local.dim() != 4:
+            raise ValueError("fused_rope_allgather_single requires 4D (B, S_local, H, D) x_local")
+        b, s_local, h, d = (int(v) for v in x_local.shape)
+        if d < 2 or d % 2 != 0:
+            raise ValueError(f"fused_rope_allgather_single requires even head_dim >= 2, got {d}")
+
+        def _norm_cs(t: Any) -> Any:
+            if t.dim() == 4:
+                t3 = t.squeeze(2)
+            elif t.dim() == 2:
+                t3 = t.unsqueeze(0)
+            else:
+                t3 = t
+            if int(t3.shape[0]) == 1 and b >= 1:
+                t3 = t3.expand(b, s_local, d)
+            return t3
+
+        if ws == 1:
+            c3 = _norm_cs(cos_local)
+            s3 = _norm_cs(sin_local)
+            hd = d // 2
+            rot = torch.cat((-x_local[..., hd:], x_local[..., :hd]), dim=-1)
+            self._stats.record_noop("fused_region_allgather:rope")
+            return (x_local * c3.unsqueeze(2)) + (rot * s3.unsqueeze(2))
+        if ws > 8:
+            raise ValueError(f"fused_rope_allgather_single supports world_size <= 8, got {ws}")
+        if "fused_region_allgather" not in self._capabilities:
+            raise RuntimeError("multigpu_core does not expose 'fused_region_allgather'")
+        dev = int(x_local.device.index)
+        pool = self._get_pool_resolved(pg, rk, ws, _key, dev)
+        if not isinstance(pool, _SymmetricStagingPool):
+            raise RuntimeError("fused_rope_allgather_single requires NVLink IPC transport")
+        dt_tag = self._float_dtype_tag(x_local.dtype)
+        c_c = _norm_cs(cos_local).to(dtype=x_local.dtype).contiguous()
+        s_c = _norm_cs(sin_local).to(dtype=x_local.dtype).contiguous()
+        elem_size = int(x_local.element_size())
+        total_elems = b * s_local * h * d
+        inner_shard_elems = s_local * h * d
+        total_bytes = ws * total_elems * elem_size
+        blocks, threads = _choose_grid(total_bytes, ws)
+        art, loaded, num_ch, req_ep = self._get_hot_kernel(
+            (dev, "fused_region_allgather:rope", ws, dt_tag, blocks, threads),
+            lambda: ["compile", "fused_region_allgather", str(ws), "16", str(blocks), str(threads), dt_tag, "rope"],
+            group=pg, pool=pool, default_max_ep=2,
+        )
+        x_c = x_local if x_local.is_contiguous() else x_local.contiguous()
+        out = torch.empty((b, ws * s_local, h, d), dtype=x_local.dtype, device=x_local.device)
+        pair, bidx = pool.get_stg_bank_pair(max(total_bytes, 16))
+        stg = pair.stg_allocs[bidx]
+        sig_alloc, ep_mgr, ep_base = pool.acquire_signal_epoch(
+            num_channels=num_ch, required_max_ep=req_ep,
+        )
+        self._fast_launch_generic(
+            pool, art, loaded,
+            [
+                ("pointer", int(x_c.data_ptr())),
+                ("pointer", int(c_c.data_ptr())),
+                ("pointer", int(s_c.data_ptr())),
+                ("pointer", stg.peer_table_ptr),
+                ("pointer", sig_alloc.peer_table_ptr),
+                ("pointer", int(out.data_ptr())),
+                ("i32", rk),
+                ("i32", ep_base),
+                ("i64", int(total_elems)),
+                ("i32", int(h)),
+                ("i32", int(d)),
+                ("i32", int(b)),
+                ("i64", int(inner_shard_elems)),
+            ],
+            ep_mgr,
+            bank_idx=bidx,
+        )
+        self._stats.record_fused("fused_region_allgather:rope")
+        return out
+
     def fused_adam_allgather(
         self,
         grad_shard: Any,
@@ -3806,6 +4962,7 @@ class CollectivesMixin:
         group: Any = None,
     ) -> Any:
         """Execute certified Mode 1 ``fused_region_allgather:adam``."""
+        _forbid_cuda_graph_capture("fused_adam_allgather")
         if isinstance(step, bool) or int(step) < 1:
             raise ValueError(f"fused_adam_allgather requires step >= 1, got {step!r}")
         if not (
@@ -3925,6 +5082,7 @@ class CollectivesMixin:
         group: Any = None,
     ) -> Any:
         """Execute certified Mode 1 ``fused_region_alltoall:fp8_dequant`` (4x less NVLink traffic)."""
+        _forbid_cuda_graph_capture("fused_alltoall_fp8_dequant")
         if out_dtype is None:
             out_dtype = torch.float32
         pg, rk, ws, _key = self._resolve_group(group)
@@ -4035,6 +5193,7 @@ class CollectivesMixin:
         group: Any = None,
     ) -> Any:
         """Execute certified Mode 1 ``fused_region_allgather:fp8_dequant`` (compressed FP8 gather + dequant)."""
+        _forbid_cuda_graph_capture("fused_allgather_fp8_dequant")
         if out_dtype is None:
             out_dtype = torch.bfloat16
         pg, rk, ws, _key = self._resolve_group(group)
@@ -4129,8 +5288,10 @@ class CollectivesMixin:
         bias: float = 0.0,
         fp16_max_abs: int | None = None,
         group: Any = None,
+        out: Any = None,
     ) -> Any:
         """Execute certified Mode 1 ``fused_region_allreduce`` with prologue/epilogue region ops."""
+        _forbid_cuda_graph_capture("fused_allreduce_region")
         pg, rk, ws, _key = self._resolve_group(group)
         nelems = int(x.numel())
         fp16_max = int(self.fp16_max_abs_sum if fp16_max_abs is None else fp16_max_abs)
@@ -4157,7 +5318,7 @@ class CollectivesMixin:
         if "fused_region_allreduce" not in self._capabilities:
             raise RuntimeError("multigpu_core does not expose 'fused_region_allreduce'")
 
-        dt_tag = _typed_dtype_name(x.dtype)
+        dt_tag = self._typed_dtype_name_for_backend(x.dtype)
         if dt_tag is None:
             raise ValueError(f"fused_allreduce_region unsupported dtype: {x.dtype}")
         if dt_tag == "f16" and reduce_op.lower() == "sum" and pro_reg.lower() == "square":
@@ -4168,7 +5329,7 @@ class CollectivesMixin:
                     f"(must satisfy ws * (fp16_max * fp16_max) <= 65504)"
                 )
 
-        max_chunk_elems = 4 * 1024 * 1024
+        max_chunk_elems = max(1, (8 * 1024 * 1024) // int(x.element_size()))
         if nelems > max_chunk_elems:
             flat_in = x.contiguous().view(-1)
             flat_out = torch.empty_like(flat_in)
@@ -4218,7 +5379,10 @@ class CollectivesMixin:
             required_max_ep=req_ep,
         )
         in_c = x if x.is_contiguous() else x.contiguous()
-        out_t = torch.empty(x.shape, dtype=x.dtype, device=x.device)
+        if out is not None and out.is_contiguous() and out.dtype == x.dtype and out.device == x.device and int(out.numel()) == nelems:
+            out_t = out
+        else:
+            out_t = torch.empty(x.shape, dtype=x.dtype, device=x.device)
         self._fast_launch_generic(
             pool, art, loaded,
             [

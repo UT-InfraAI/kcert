@@ -102,13 +102,14 @@ let z_of_int (n : int) : K.z =
 let parse_ckir_dtype (s : string) : K.ckir_dtype =
   match String.lowercase_ascii s with
   | "f32" | "float32" -> K.CkF32
+  | "f64" | "float64" -> K.CkF64
   | "bf16" | "bfloat16" -> K.CkBF16
   | "f16" | "float16" -> K.CkF16
   | "i32" | "int32" -> K.CkI32
   | "i64" | "int64" -> K.CkI64
   | "bytes" | "raw_bytes" | "u8" -> K.CkRawBytes
   | _ ->
-    Printf.eprintf "Error: unsupported dtype: %s (expected f32|bf16|f16|i32|i64)\n" s;
+    Printf.eprintf "Error: unsupported dtype: %s (expected f32|f64|bf16|f16|i32|i64)\n" s;
     exit 2
 
 let parse_ckir_reduce_op (s : string) : K.ckir_reduce_op =
@@ -124,6 +125,7 @@ let ckir_dtype_tag_str (dt : K.ckir_dtype) : string =
   match dt with
   | K.CkRawBytes -> "bytes"
   | K.CkF32 -> "f32"
+  | K.CkF64 -> "f64"
   | K.CkBF16 -> "bf16"
   | K.CkF16 -> "f16"
   | K.CkI32 -> "i32"
@@ -199,7 +201,10 @@ let usage_text =
   ^ "  multigpu_core compile tp_gemm_reducescatter <W> <M> <N> <K> <BM> <BN> <BK> <blocks>\n"
   ^ "  multigpu_core compile tp_gemm_reducescatter_tf32 <W> <M> <N> <K> <BM> <BN> <BK> <blocks>\n"
   ^ "  multigpu_core compile tp_gemm_rs_tf32_bk32 <W> <M> <N> <K> <BM> <BN> <blocks>\n"
+  ^ "  multigpu_core compile tp_gemm_rs_bf16_tc <W> <M> <N> <K> [<BM> <BN>] <blocks>\n"
+  ^ "  multigpu_core compile tp_gemm_rs_f16_tc <W> <M> <N> <K> [<BM> <BN>] <blocks>\n"
   ^ "  multigpu_core compile tp_allgather_gemm_tf32 <W> <M> <N> <K> <BM> <BN> <BK> <blocks>\n"
+  ^ "  multigpu_core compile tp_allgather_gemm_bf16_tc <W> <M> <N> <K> [<BM> <BN> <BK>] <blocks>\n"
   ^ "  multigpu_core compile tp_gemm_allreduce_rmsnorm_tf32 <W> <M> <N> <K> <blocks>\n"
   ^ "  multigpu_core compile ring_allgather <W> <N> <blocks> <threads>\n"
   ^ "  multigpu_core compile hopper_tma_twoshot_allreduce_f32 <W> <N> <blocks> <threads>\n"
@@ -224,14 +229,21 @@ let usage_text =
   ^ "  multigpu_core compile async_p2p_exchange_bytes <W> <max_bytes> <blocks> <threads>\n"
   ^ "  multigpu_core compile async_allgather_bytes <W> <nbytes> <blocks> <threads>\n"
   ^ "  multigpu_core compile async_alltoall_bytes <W> <nbytes> <blocks> <threads>\n"
+  ^ "  multigpu_core compile multimem_allreduce <W> <N> <blocks> <threads> <dtype> [<reduce_op> [<fp16_max_abs>]]\n"
+  ^ "  multigpu_core compile graph_allgather_bytes <W> <total_bytes> <blocks> <threads>\n"
+  ^ "  multigpu_core compile graph_p2p_exchange_bytes <W> <max_bytes> <blocks> <threads>\n"
+  ^ "  multigpu_core compile graph_allreduce_typed <W> <N> <blocks> <threads> <dtype> <reduce_op> <fp16_max_abs>\n"
   ^ "  multigpu_core emit-ibgda-allgather-bytes --world-size <W> --bytes <N> [--blocks <B> --threads <T>]\n"
   ^ "  multigpu_core emit-ibgda-allreduce --world-size <W> --elems <N> --dtype <DT> --op <OP> [--fp16-max <M> --blocks <B> --threads <T>]\n"
+  ^ "  multigpu_core emit-ibgda-reducescatter --world-size <W> --elems <N> --dtype <DT> --op <OP> [--fp16-max <M> --blocks <B> --threads <T>]\n"
   ^ "  multigpu_core emit-ibgda-alltoall-bytes --world-size <W> --bytes <N> [--blocks <B> --threads <T>]\n"
+  ^ "  multigpu_core emit-ibgda-p2p-exchange-bytes --world-size <W> --bytes <N> [--blocks <B> --threads <T>]\n"
   ^ "  multigpu_core compile-ir  (reads JSON CKIR spec from stdin)\n"
   ^ "  multigpu_core compile-pipeline  (reads JSON ShardedPipelineProgram from stdin)\n"
   ^ "  multigpu_core fuse-generic-ir  (reads JSON generic fusion IR from stdin)\n"
   ^ "  multigpu_core check-negatives\n"
   ^ "  multigpu_core verify-pipelines\n"
+  ^ "  Supported typed dtypes: f32|f64|bf16|f16|i32|i64 (features: rope_exact_bf16)\n"
 
 let abi_p3_i2 = [ "pointer"; "pointer"; "pointer"; "i32"; "i32" ]
 let abi_p4_i2 = [ "pointer"; "pointer"; "pointer"; "pointer"; "i32"; "i32" ]
@@ -240,6 +252,10 @@ let abi_p6_i2 = [ "pointer"; "pointer"; "pointer"; "pointer"; "pointer"; "pointe
 let abi_p3_i5 = [ "pointer"; "pointer"; "pointer"; "i32"; "i32"; "i32"; "i32"; "i32" ]
 let abi_rmsnorm = [ "pointer"; "pointer"; "pointer"; "pointer"; "pointer"; "pointer"; "f32"; "i32"; "i32" ]
 let abi_ibgda = [ "pointer"; "pointer"; "pointer"; "pointer"; "i64"; "i32"; "i32"; "i64" ]
+let abi_ibgda_p2p = [ "pointer"; "pointer"; "pointer"; "pointer"; "i64"; "i64"; "i32"; "i32"; "i32"; "i32"; "i64" ]
+let abi_graph_ag = [ "pointer"; "pointer"; "pointer"; "pointer"; "pointer"; "pointer"; "i32"; "i64" ]
+let abi_graph_p2p = [ "pointer"; "pointer"; "pointer"; "pointer"; "pointer"; "pointer"; "i32"; "i32"; "i32"; "i64"; "i64" ]
+let abi_graph_ar = [ "pointer"; "pointer"; "pointer"; "pointer"; "pointer"; "pointer"; "i32"; "i64" ]
 let abi_rag_elem = [ "pointer"; "pointer"; "pointer"; "pointer"; "i32"; "i32"; "i64"; "f32"; "f32" ]
 let abi_rag_rope = [ "pointer"; "pointer"; "pointer"; "pointer"; "pointer"; "pointer"; "i32"; "i32"; "i64"; "i32"; "i32"; "i32"; "i64" ]
 let abi_rag_adam = [ "pointer"; "pointer"; "pointer"; "pointer"; "pointer"; "pointer"; "pointer"; "i32"; "i32"; "i64"; "f32"; "f32"; "f32"; "f32"; "f32"; "f32" ]
@@ -387,6 +403,92 @@ let compile_async_alltoall_bytes w nbytes blocks threads =
     ~max_ep_per_launch:2 ~num_channels:(2 * blocks)
     (fun () -> of_ckir (K.ckir_async_alltoall_bytes_labelled w nbytes blocks threads))
 
+let mk_mm_spec w n blocks threads dt fp16_max mc pre post : K.mm_collective_spec =
+  { K.mm_world_size = w;
+    K.mm_nelems = n;
+    K.mm_blocks = blocks;
+    K.mm_threads = threads;
+    K.mm_dtype = dt;
+    K.mm_fp16_max_abs = z_of_int fp16_max;
+    K.mm_multicast_supported = mc;
+    K.mm_has_pre_sys_barrier = pre;
+    K.mm_has_post_sys_barrier = post }
+
+let gemm_rs_ch m n bm bn = if bm > 0 && bn > 0 then 2 * (m / bm) * (n / bn) else 1
+
+let ag_gemm_ch w m n bm bn =
+  let tiles_per_rank = if bm > 0 && w > 0 then (m / w) / bm else 0 in
+  let tiles_n = if bn > 0 then n / bn else 0 in
+  let chunk_tiles = tiles_per_rank * tiles_n in
+  max 2 (tiles_per_rank + max 0 (w - 1) * chunk_tiles)
+
+let compile_tp_gemm_rs_tc16 ~entry_point labelled_fn manifest_fn w m n k bm bn blocks =
+  run_timed_emit ~entry_point ~argument_abi:abi_p5_i2
+    ~blocks ~threads:128 ~cooperative:false ~requires_coresidency:false
+    ~dynamic_smem_bytes:K.tc16_smem_bytes ~max_ep_per_launch:2
+    ~num_channels:(gemm_rs_ch m n 64 64)
+    (fun () ->
+       if bm <> 64 || bn <> 64 then (K.MgpuRejected, coq_string "", "[]")
+       else of_pair (labelled_fn w m n k blocks) (manifest_fn w))
+
+let compile_tp_allgather_gemm_bf16_tc w m n k bm bn bk blocks =
+  run_timed_emit
+    ~entry_point:"kcert_tp_allgather_gemm_bf16_tc" ~argument_abi:abi_p5_i2
+    ~blocks ~threads:128 ~cooperative:false ~requires_coresidency:false
+    ~dynamic_smem_bytes:K.tc16_smem_bytes ~max_ep_per_launch:2
+    ~num_channels:(ag_gemm_ch w m n 64 64)
+    (fun () ->
+       if bm <> 64 || bn <> 64 || bk <> 32 then (K.MgpuRejected, coq_string "", "[]")
+       else of_pair (K.tp_allgather_gemm_bf16_tc_labelled_text w m n k blocks)
+                    (K.tp_allgather_gemm_bf16_tc_sync_manifest_json w))
+
+let compile_multimem_allreduce w n blocks threads dt rop fp16_max =
+  let entry_point = "kcert_multimem_allreduce_" ^ ckir_dtype_tag_str dt in
+  run_timed_emit
+    ~target_arch:"sm_90a" ~target_profile:"h100@v0"
+    ~entry_point ~argument_abi:abi_p5_i2
+    ~blocks ~threads ~max_ep_per_launch:2
+    (fun () ->
+       let spec = mk_mm_spec w n blocks threads dt fp16_max true true true in
+       if rop = K.CkSum && K.ckir_multimem_p_m3_ok spec then
+         of_ckir (K.ckir_multimem_allreduce_labelled w n blocks threads dt (z_of_int fp16_max))
+       else
+         (K.MgpuRejected, coq_string "", "[]"))
+
+let compile_graph_allgather_bytes w sz blocks threads =
+  run_timed_emit
+    ~entry_point:"kcert_graph_allgather_bytes" ~argument_abi:abi_graph_ag
+    ~blocks ~threads ~cooperative:false ~requires_coresidency:false
+    ~max_ep_per_launch:2 ~num_channels:(2 * blocks)
+    (fun () ->
+       if K.graph_epoch_plan_ok w blocks 2 1000 4000000000 true then
+         of_ckir (K.ckir_graph_allgather_bytes_labelled w sz blocks threads)
+       else
+         (K.MgpuRejected, coq_string "", "[]"))
+
+let compile_graph_p2p_exchange_bytes w sz blocks threads =
+  run_timed_emit
+    ~entry_point:"kcert_graph_p2p_exchange_bytes" ~argument_abi:abi_graph_p2p
+    ~blocks ~threads ~cooperative:false ~requires_coresidency:false
+    ~max_ep_per_launch:2 ~num_channels:(2 * blocks)
+    (fun () ->
+       if K.graph_epoch_plan_ok w blocks 2 1000 4000000000 true then
+         of_ckir (K.ckir_graph_p2p_exchange_bytes_labelled w sz blocks threads)
+       else
+         (K.MgpuRejected, coq_string "", "[]"))
+
+let compile_graph_allreduce_typed w n blocks threads dt rop fp16_max =
+  let entry_point = "kcert_graph_allreduce_" ^ ckir_dtype_tag_str dt ^ "_" ^ ckir_rop_tag_str rop in
+  run_timed_emit
+    ~entry_point ~argument_abi:abi_graph_ar
+    ~blocks ~threads ~cooperative:false ~requires_coresidency:false
+    ~max_ep_per_launch:2 ~num_channels:(2 * blocks)
+    (fun () ->
+       if K.graph_epoch_plan_ok w blocks 2 1000 4000000000 true then
+         of_ckir (K.ckir_graph_allreduce_typed_labelled w n blocks threads dt rop (z_of_int fp16_max))
+       else
+         (K.MgpuRejected, coq_string "", "[]"))
+
 let compile_usage_exit () =
   Printf.eprintf "%s" usage_text;
   exit 2
@@ -413,8 +515,6 @@ let parse_gemm8 = function
     (parse_nonneg "W" w_s, parse_nonneg "M" m_s, parse_nonneg "N" n_s, parse_nonneg "K" k_s,
      parse_nonneg "BM" bm_s, parse_nonneg "BN" bn_s, parse_nonneg "BK" bk_s, parse_nonneg "blocks" b_s)
   | _ -> compile_usage_exit ()
-
-let gemm_rs_ch m n bm bn = if bm > 0 && bn > 0 then 2 * (m / bm) * (n / bn) else 1
 
 (* Declarative descriptor table for all [multigpu_core compile <subcmd> ...] subcommands *)
 let compile_dispatch : (string * (string list -> unit)) list =
@@ -448,14 +548,51 @@ let compile_dispatch : (string * (string list -> unit)) list =
           (fun () -> of_pair (K.tp_gemm_rs_tf32_bk32_labelled_text w m n k bm bn b)
                              (K.tp_gemm_rs_tf32_bk32_sync_manifest_json w))
       | _ -> compile_usage_exit () );
+    ( "tp_gemm_rs_bf16_tc", fun xs ->
+      match xs with
+      | [ w_s; m_s; n_s; k_s; b_s ] ->
+        compile_tp_gemm_rs_tc16 ~entry_point:"kcert_tp_gemm_reducescatter_bf16_tc"
+          K.tp_gemm_rs_bf16_tc_labelled_text K.tp_gemm_rs_bf16_tc_sync_manifest_json
+          (parse_nonneg "W" w_s) (parse_nonneg "M" m_s) (parse_nonneg "N" n_s) (parse_nonneg "K" k_s)
+          64 64 (parse_nonneg "blocks" b_s)
+      | [ w_s; m_s; n_s; k_s; bm_s; bn_s; b_s ] ->
+        compile_tp_gemm_rs_tc16 ~entry_point:"kcert_tp_gemm_reducescatter_bf16_tc"
+          K.tp_gemm_rs_bf16_tc_labelled_text K.tp_gemm_rs_bf16_tc_sync_manifest_json
+          (parse_nonneg "W" w_s) (parse_nonneg "M" m_s) (parse_nonneg "N" n_s) (parse_nonneg "K" k_s)
+          (parse_nonneg "BM" bm_s) (parse_nonneg "BN" bn_s) (parse_nonneg "blocks" b_s)
+      | _ -> compile_usage_exit () );
+    ( "tp_gemm_rs_f16_tc", fun xs ->
+      match xs with
+      | [ w_s; m_s; n_s; k_s; b_s ] ->
+        compile_tp_gemm_rs_tc16 ~entry_point:"kcert_tp_gemm_reducescatter_f16_tc"
+          K.tp_gemm_rs_f16_tc_labelled_text K.tp_gemm_rs_f16_tc_sync_manifest_json
+          (parse_nonneg "W" w_s) (parse_nonneg "M" m_s) (parse_nonneg "N" n_s) (parse_nonneg "K" k_s)
+          64 64 (parse_nonneg "blocks" b_s)
+      | [ w_s; m_s; n_s; k_s; bm_s; bn_s; b_s ] ->
+        compile_tp_gemm_rs_tc16 ~entry_point:"kcert_tp_gemm_reducescatter_f16_tc"
+          K.tp_gemm_rs_f16_tc_labelled_text K.tp_gemm_rs_f16_tc_sync_manifest_json
+          (parse_nonneg "W" w_s) (parse_nonneg "M" m_s) (parse_nonneg "N" n_s) (parse_nonneg "K" k_s)
+          (parse_nonneg "BM" bm_s) (parse_nonneg "BN" bn_s) (parse_nonneg "blocks" b_s)
+      | _ -> compile_usage_exit () );
     ( "tp_allgather_gemm_tf32", fun xs ->
       let w, m, n, k, bm, bn, bk, b = parse_gemm8 xs in
       run_timed_emit ~entry_point:"kcert_tp_allgather_gemm_tf32" ~argument_abi:abi_p5_i2
         ~blocks:b ~threads:(K.bk32_threads bm bn) ~cooperative:false
         ~dynamic_smem_bytes:(K.bk32_smem_bytes bm bn) ~max_ep_per_launch:2
-        ~num_channels:(if bm > 0 then 2 * (m / bm) else 1)
+        ~num_channels:(ag_gemm_ch w m n bm bn)
         (fun () -> of_pair (K.tp_allgather_gemm_tf32_labelled_text w m n k bm bn bk b)
                            (K.tp_allgather_gemm_tf32_sync_manifest_json w)) );
+    ( "tp_allgather_gemm_bf16_tc", fun xs ->
+      match xs with
+      | [ w_s; m_s; n_s; k_s; b_s ] ->
+        compile_tp_allgather_gemm_bf16_tc
+          (parse_nonneg "W" w_s) (parse_nonneg "M" m_s) (parse_nonneg "N" n_s) (parse_nonneg "K" k_s)
+          64 64 32 (parse_nonneg "blocks" b_s)
+      | [ w_s; m_s; n_s; k_s; bm_s; bn_s; bk_s; b_s ] ->
+        compile_tp_allgather_gemm_bf16_tc
+          (parse_nonneg "W" w_s) (parse_nonneg "M" m_s) (parse_nonneg "N" n_s) (parse_nonneg "K" k_s)
+          (parse_nonneg "BM" bm_s) (parse_nonneg "BN" bn_s) (parse_nonneg "BK" bk_s) (parse_nonneg "blocks" b_s)
+      | _ -> compile_usage_exit () );
     ( "tp_gemm_allreduce_rmsnorm_tf32", fun xs ->
       let w, m, n, k, b = parse_5 "W" "M" "N" "K" "blocks" xs in
       let bm, bn = K.rmsnorm_bm w m n, K.rmsnorm_bn w m n in
@@ -580,7 +717,39 @@ let compile_dispatch : (string * (string list -> unit)) list =
       compile_async_allgather_bytes w sz b t );
     ( "async_alltoall_bytes", fun xs ->
       let w, sz, b, t = parse_4 "W" "nbytes" "blocks" "threads" xs in
-      compile_async_alltoall_bytes w sz b t ) ]
+      compile_async_alltoall_bytes w sz b t );
+    (* Phase 9 Hopper NVSwitch Multimem & CUDA-Graph Device-Epoch subcommands *)
+    ( "multimem_allreduce", fun xs ->
+      match xs with
+      | [ w_s; n_s; b_s; t_s; dt_s ] ->
+        let dt = parse_ckir_dtype dt_s in
+        let fp16 = if dt = K.CkF16 then 8000 else 0 in
+        compile_multimem_allreduce
+          (parse_nonneg "W" w_s) (parse_nonneg "N" n_s)
+          (parse_nonneg "blocks" b_s) (parse_nonneg "threads" t_s)
+          dt K.CkSum fp16
+      | [ w_s; n_s; b_s; t_s; dt_s; op_s ] ->
+        let dt = parse_ckir_dtype dt_s in
+        let fp16 = if dt = K.CkF16 then 8000 else 0 in
+        compile_multimem_allreduce
+          (parse_nonneg "W" w_s) (parse_nonneg "N" n_s)
+          (parse_nonneg "blocks" b_s) (parse_nonneg "threads" t_s)
+          dt (parse_ckir_reduce_op op_s) fp16
+      | [ w_s; n_s; b_s; t_s; dt_s; op_s; f_s ] ->
+        compile_multimem_allreduce
+          (parse_nonneg "W" w_s) (parse_nonneg "N" n_s)
+          (parse_nonneg "blocks" b_s) (parse_nonneg "threads" t_s)
+          (parse_ckir_dtype dt_s) (parse_ckir_reduce_op op_s) (parse_int "fp16_max_abs" f_s)
+      | _ -> compile_usage_exit () );
+    ( "graph_allgather_bytes", fun xs ->
+      let w, sz, b, t = parse_4 "W" "total_bytes" "blocks" "threads" xs in
+      compile_graph_allgather_bytes w sz b t );
+    ( "graph_p2p_exchange_bytes", fun xs ->
+      let w, sz, b, t = parse_4 "W" "max_bytes" "blocks" "threads" xs in
+      compile_graph_p2p_exchange_bytes w sz b t );
+    ( "graph_allreduce_typed", fun xs ->
+      let w, n, b, t, dt, rop, fp16 = parse_typed7 xs in
+      compile_graph_allreduce_typed w n b t dt rop fp16 ) ]
 
 let run_compile (args : string list) =
   match args with
@@ -817,6 +986,33 @@ let run_compile_ir () =
     compile_async_allgather_bytes w (jnn_any [ "nbytes"; "total_bytes" ]) blocks threads
   | "async_alltoall_bytes" ->
     compile_async_alltoall_bytes w (jnn_any [ "nbytes"; "max_bytes" ]) blocks threads
+  | "tp_gemm_rs_bf16_tc" ->
+    compile_tp_gemm_rs_tc16 ~entry_point:"kcert_tp_gemm_reducescatter_bf16_tc"
+      K.tp_gemm_rs_bf16_tc_labelled_text K.tp_gemm_rs_bf16_tc_sync_manifest_json
+      w (jnn "M") (jnn "N") (jnn "K") (check_nonneg "BM" (jint_def "BM" 64 j))
+      (check_nonneg "BN" (jint_def "BN" 64 j)) blocks
+  | "tp_gemm_rs_f16_tc" ->
+    compile_tp_gemm_rs_tc16 ~entry_point:"kcert_tp_gemm_reducescatter_f16_tc"
+      K.tp_gemm_rs_f16_tc_labelled_text K.tp_gemm_rs_f16_tc_sync_manifest_json
+      w (jnn "M") (jnn "N") (jnn "K") (check_nonneg "BM" (jint_def "BM" 64 j))
+      (check_nonneg "BN" (jint_def "BN" 64 j)) blocks
+  | "tp_allgather_gemm_bf16_tc" ->
+    compile_tp_allgather_gemm_bf16_tc
+      w (jnn "M") (jnn "N") (jnn "K") (check_nonneg "BM" (jint_def "BM" 64 j))
+      (check_nonneg "BN" (jint_def "BN" 64 j)) (check_nonneg "BK" (jint_def "BK" 32 j)) blocks
+  | "multimem_allreduce" ->
+    let mm_fp16 =
+      match jget "fp16_max_abs" j with
+      | Some (JInt v) -> v
+      | _ -> if dt = K.CkF16 then 8000 else 0
+    in
+    compile_multimem_allreduce w (jnn "N") blocks threads dt rop mm_fp16
+  | "graph_allgather_bytes" ->
+    compile_graph_allgather_bytes w (jnn_any [ "total_bytes"; "nbytes" ]) blocks threads
+  | "graph_p2p_exchange_bytes" ->
+    compile_graph_p2p_exchange_bytes w (jnn_any [ "max_bytes"; "nbytes" ]) blocks threads
+  | "graph_allreduce_typed" ->
+    compile_graph_allreduce_typed w (jnn "N") blocks threads dt rop fp16_max
   | other ->
     Printf.eprintf "Error: unknown compile-ir kind: %s\n" other;
     exit 2
@@ -2347,7 +2543,7 @@ let opt_flag (kvs : (string * string) list) (name : string) (def : string) : str
 
 let ibgda_common_flags = [ "--world-size"; "--blocks"; "--threads"; "--arch" ]
 
-let run_emit_ibgda (extra_flags : string list) (args : string list)
+let run_emit_ibgda ?(argument_abi = abi_ibgda) (extra_flags : string list) (args : string list)
     (build : (string * string) list -> int -> int -> int -> string * (unit -> K.mgpu_compile_label * K.string * string)) =
   let kvs = parse_flag_kv args in
   validate_flags (ibgda_common_flags @ extra_flags) kvs;
@@ -2359,13 +2555,13 @@ let run_emit_ibgda (extra_flags : string list) (args : string list)
   let entry_point, compile_fn = build kvs w blocks threads in
   run_timed_emit
     ~target_arch:arch ~target_profile:profile
-    ~entry_point ~argument_abi:abi_ibgda
+    ~entry_point ~argument_abi
     ~blocks ~threads ~cooperative:false ~requires_coresidency:false
     ~max_ep_per_launch:1 ~num_channels:w
     compile_fn
 
-let run_emit_ibgda_bytes entry_point fn args =
-  run_emit_ibgda [ "--bytes" ] args (fun kvs w blocks threads ->
+let run_emit_ibgda_bytes ?(argument_abi = abi_ibgda) entry_point fn args =
+  run_emit_ibgda ~argument_abi [ "--bytes" ] args (fun kvs w blocks threads ->
     let nbytes = parse_nonneg "bytes" (require_flag kvs "--bytes") in
     (entry_point, fun () -> of_ckir (fn w nbytes blocks threads)))
 
@@ -2377,6 +2573,19 @@ let run_emit_ibgda_allreduce args =
     let fp16_max = parse_int "fp16-max" (opt_flag kvs "--fp16-max" "32768") in
     let entry = "kcert_ibgda_allreduce_" ^ ckir_dtype_tag_str dt ^ "_" ^ ckir_rop_tag_str rop in
     (entry, fun () -> of_ckir (K.ckir_ibgda_allreduce_typed_labelled w nelems dt rop (z_of_int fp16_max) blocks threads)))
+
+let run_emit_ibgda_reducescatter args =
+  run_emit_ibgda [ "--elems"; "--dtype"; "--op"; "--fp16-max" ] args (fun kvs w blocks threads ->
+    let nelems = parse_nonneg "elems" (require_flag kvs "--elems") in
+    let dt = parse_ckir_dtype (require_flag kvs "--dtype") in
+    let rop = parse_ckir_reduce_op (require_flag kvs "--op") in
+    let fp16_max = parse_int "fp16-max" (opt_flag kvs "--fp16-max" "32768") in
+    let entry = "kcert_ibgda_reducescatter_" ^ ckir_dtype_tag_str dt ^ "_" ^ ckir_rop_tag_str rop in
+    (entry, fun () -> of_ckir (K.ckir_ibgda_reducescatter_typed_labelled w nelems dt rop (z_of_int fp16_max) blocks threads)))
+
+let run_emit_ibgda_p2p_exchange_bytes args =
+  run_emit_ibgda_bytes ~argument_abi:abi_ibgda_p2p
+    "kcert_ibgda_p2p_exchange_bytes" K.ckir_ibgda_p2p_exchange_bytes_labelled args
 
 let run_check_negatives () =
   let default_rank _ _ ep = if ep > 0 then ep - 1 else 0 in
@@ -2456,7 +2665,21 @@ let run_check_negatives () =
       ( "dso_neg_missing_done_wait", fun () ->
         K.dual_stream_plan_ok 2 2
           [ mk_dso_desc 0 0 0 1 10 20 true true false false false;
-            mk_dso_desc 1 1 1 1 10 20 true true true false false ] ) ]
+            mk_dso_desc 1 1 1 1 10 20 true true true false false ] );
+      ( "gep_neg_u32_wrap_rejected", fun () ->
+        K.graph_epoch_plan_ok 8 4 2 51 100 true );
+      ( "gep_neg_non_exclusive_slot_rejected", fun () ->
+        K.graph_epoch_plan_ok 8 4 2 10 100 false );
+      ( "gep_neg_zero_stride_rejected", fun () ->
+        K.graph_epoch_plan_ok 8 4 0 10 100 true );
+      ( "mm_neg_multicast_unsupported_rejected", fun () ->
+        K.ckir_multimem_p_m3_ok (mk_mm_spec 8 4096 16 256 K.CkBF16 0 false true true) );
+      ( "mm_neg_missing_pre_barrier_rejected", fun () ->
+        K.ckir_multimem_p_m3_ok (mk_mm_spec 8 4096 16 256 K.CkBF16 0 true false true) );
+      ( "mm_neg_missing_post_barrier_rejected", fun () ->
+        K.ckir_multimem_p_m3_ok (mk_mm_spec 8 4096 16 256 K.CkBF16 0 true true false) );
+      ( "mm_neg_fp16_overflow_rejected", fun () ->
+        K.ckir_multimem_p_m3_ok (mk_mm_spec 8 4096 16 256 K.CkF16 8188 true true true) ) ]
   in
   let items =
     List.map
@@ -2519,8 +2742,10 @@ let () =
   | _ :: "emit-ibgda-allgather-bytes" :: rest ->
     run_emit_ibgda_bytes "kcert_ibgda_allgather_bytes" K.ckir_ibgda_allgather_bytes_labelled rest
   | _ :: "emit-ibgda-allreduce" :: rest -> run_emit_ibgda_allreduce rest
+  | _ :: "emit-ibgda-reducescatter" :: rest -> run_emit_ibgda_reducescatter rest
   | _ :: "emit-ibgda-alltoall-bytes" :: rest ->
     run_emit_ibgda_bytes "kcert_ibgda_alltoall_bytes" K.ckir_ibgda_alltoall_bytes_labelled rest
+  | _ :: "emit-ibgda-p2p-exchange-bytes" :: rest -> run_emit_ibgda_p2p_exchange_bytes rest
   | [ _; "compile-ir" ] -> run_compile_ir ()
   | [ _; "compile-pipeline" ] -> run_compile_pipeline ()
   | [ _; "fuse-generic-ir" ] -> run_fuse_generic_ir ()

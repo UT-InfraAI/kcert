@@ -130,6 +130,20 @@ IBGDA_COLLECTIVE_ABI: tuple[str, ...] = (
     "i64",
 )
 
+IBGDA_P2P_ABI: tuple[str, ...] = (
+    "pointer",
+    "pointer",
+    "pointer",
+    "pointer",
+    "i64",
+    "i64",
+    "i32",
+    "i32",
+    "i32",
+    "i32",
+    "i64",
+)
+
 _SM_ARCH_RE = re.compile(r"^sm_[0-9]+[a-z]?$")
 
 _NVSHMEM_INIT_LOCK = threading.Lock()
@@ -1767,6 +1781,76 @@ class MultiGpuIbgdaProcessContext:
         if bank_guard is not None and bank_idx is not None:
             bank_guard.after_launch(stream, bank_idx)
 
+    def launch_ibgda_p2p(
+        self,
+        loaded: IbgdaLoadedKernel,
+        *,
+        sym_stg: int,
+        sym_sig: int,
+        local_src: int,
+        local_dst: int,
+        send_peer: int,
+        recv_peer: int,
+        send_bytes: int,
+        recv_bytes: int,
+        rank: int | None = None,
+        world_size: int | None = None,
+        epoch: int,
+        grid_dim: Sequence[int] | None = None,
+        block_dim: Sequence[int] | None = None,
+        dynamic_smem_bytes: int = 0,
+        stream: Any = None,
+        bank_guard: HostStreamBankReuseGuard | None = None,
+        bank_idx: int | None = None,
+        use_fastlaunch: bool = True,
+        synchronize: bool = False,
+        watchdog_seconds: float = DEFAULT_WATCHDOG_SECONDS,
+        watchdog_label: str = "multigpu-ibgda-p2p-launch",
+    ) -> None:
+        """Enqueue ``@kcert_ibgda_p2p_exchange_bytes`` with its exact 11-argument ABI."""
+        rk_val = self.rank if rank is None else int(rank)
+        ws_val = self.world_size if world_size is None else int(world_size)
+        g_tuple = tuple(int(v) for v in (grid_dim if grid_dim is not None else (4, 1, 1)))
+        b_tuple = tuple(int(v) for v in (block_dim if block_dim is not None else (128, 1, 1)))
+        p2p_binding = {
+            "grid_dim": list(g_tuple),
+            "block_dim": list(b_tuple),
+            "dynamic_smem_bytes": int(dynamic_smem_bytes),
+            "cooperative": False,
+            "argument_abi": list(IBGDA_P2P_ABI),
+        }
+        p2p_args: list[tuple[str, Any]] = [
+            ("pointer", int(sym_stg)),
+            ("pointer", int(sym_sig)),
+            ("pointer", int(local_src)),
+            ("pointer", int(local_dst)),
+            ("i64", int(send_bytes)),
+            ("i64", int(recv_bytes)),
+            ("i32", int(send_peer)),
+            ("i32", int(recv_peer)),
+            ("i32", rk_val),
+            ("i32", ws_val),
+            ("i64", int(epoch)),
+        ]
+        self.launch_ibgda(
+            loaded,
+            binding=p2p_binding,
+            kernel_args=p2p_args,
+            local_src=int(local_src),
+            local_dst=int(local_dst),
+            count=max(int(send_bytes), int(recv_bytes)),
+            grid_dim=g_tuple,
+            block_dim=b_tuple,
+            dynamic_smem_bytes=dynamic_smem_bytes,
+            stream=stream,
+            bank_guard=bank_guard,
+            bank_idx=bank_idx,
+            use_fastlaunch=use_fastlaunch,
+            synchronize=synchronize,
+            watchdog_seconds=watchdog_seconds,
+            watchdog_label=watchdog_label,
+        )
+
     def close(self, *, barrier: bool = True, finalize_nvshmem: bool = False) -> None:
         """Free tracked symmetric allocations, finalize/unload CUmodules, optionally finalize NVSHMEM."""
         global _NVSHMEM_INITIALIZED
@@ -1813,6 +1897,7 @@ class MultiGpuIbgdaProcessContext:
 __all__ = [
     "HostStreamBankReuseGuard",
     "IBGDA_COLLECTIVE_ABI",
+    "IBGDA_P2P_ABI",
     "IbgdaBankPair",
     "IbgdaLoadedKernel",
     "IbgdaSymmetricAllocation",

@@ -162,10 +162,12 @@ def _reduce_op_name(op: Any) -> str | None:
     return None
 
 
-def _typed_dtype_name(dtype: Any) -> str | None:
+def _typed_dtype_name(dtype: Any, *, allow_f64: bool = False) -> str | None:
     """Map PyTorch dtype to ``multigpu_core`` typed collective dtype token."""
     if torch is None:
         return None
+    if allow_f64 and dtype == torch.float64:
+        return "f64"
     return {
         torch.float32: "f32",
         torch.bfloat16: "bf16",
@@ -269,6 +271,52 @@ class _SymmetricBankPair(BankPair):
     combined_tables: tuple[Any, Any] = (None, None)
 
 
+@dataclass
+class _GraphCollectiveSlot:
+    """Graph-exclusive 2-bank symmetric staging, signal, and device-epoch slot for CUDA Graphs.
+
+    Strictly isolated from eager ``SignalEpochManager`` and eager staging banks so
+    captured multi-GPU CUDA Graphs can advance per-CTA device epochs with zero
+    host scalar updates and zero ABA interference with eager collectives.
+    """
+
+    slot_id: int
+    bucket_bytes: int
+    blocks: int
+    stg_b0: IpcSymmetricAllocation
+    stg_b1: IpcSymmetricAllocation
+    sig_alloc: IpcSymmetricAllocation
+    dev_epochs: Any
+    out_b0: IpcSymmetricAllocation | None = None
+    out_b1: IpcSymmetricAllocation | None = None
+    combined_tbl_b0: Any = None
+    combined_tbl_b1: Any = None
+
+    def all_allocs(self) -> tuple[IpcSymmetricAllocation, ...]:
+        allocs: list[IpcSymmetricAllocation] = [self.stg_b0, self.stg_b1, self.sig_alloc]
+        if self.out_b0 is not None:
+            allocs.append(self.out_b0)
+        if self.out_b1 is not None:
+            allocs.append(self.out_b1)
+        return tuple(allocs)
+
+    def rebind_group(self, group: Any) -> None:
+        for alloc in self.all_allocs():
+            if hasattr(alloc, "rebind_group"):
+                alloc.rebind_group(group)
+            elif hasattr(alloc, "_group"):
+                alloc._group = group
+
+    def reset_local(self) -> None:
+        if self.dev_epochs is not None:
+            self.dev_epochs.zero_()
+        self.sig_alloc.zero_local(synchronize=True)
+
+    def close(self, *, barrier: bool = True) -> None:
+        for alloc in self.all_allocs():
+            alloc.close(barrier=barrier)
+
+
 # ---------------------------------------------------------------------------
 # Unified base staging pool + NVLink IPC & NVSHMEM IBGDA pools
 # ---------------------------------------------------------------------------
@@ -285,11 +333,13 @@ class _BaseStagingPool:
         world_size: int,
         device_id: int,
         event_factory: Any = None,
+        ranks_key: tuple[int, ...] = (),
     ) -> None:
         self.group = group
         self.rank = int(rank)
         self.world_size = int(world_size)
         self.device_id = int(device_id)
+        self.ranks_key: tuple[int, ...] = tuple(int(r) for r in ranks_key)
         self._stream_guard = HostStreamBankReuseGuard(
             num_banks=2,
             event_factory=event_factory,
@@ -299,6 +349,56 @@ class _BaseStagingPool:
         self._comm_stream: Any = None
         self._comm_scratch_seq: int = 0
         self._closed = False
+
+    def rebind_group(self, group: Any) -> None:
+        """Rebind ``self.group`` and ``self.ctx.group`` when a cached pool is reused."""
+        self.group = group
+        ctx = getattr(self, "ctx", None)
+        if ctx is not None:
+            if hasattr(ctx, "rebind_group"):
+                ctx.rebind_group(group)
+            else:
+                ctx.group = group
+
+    def _is_group_alive(self, pg: Any) -> bool:
+        """Return False if a user subgroup has already been destroyed in ``torch.distributed``."""
+        if dist is None or not dist.is_initialized():
+            return False
+        if pg is None or pg is dist.group.WORLD:
+            return True
+        c10d = getattr(dist, "distributed_c10d", None)
+        pg_map = getattr(c10d, "_pg_map", None) if c10d is not None else None
+        if isinstance(pg_map, dict) and pg not in pg_map:
+            return False
+        return True
+
+    def _resolve_safe_close_group(self) -> tuple[Any, bool]:
+        """Return ``(group_for_barrier, should_barrier)`` safe for ``close(barrier=True)``."""
+        if self.world_size <= 1 or dist is None or not dist.is_initialized():
+            return None, False
+        try:
+            global_ws = int(dist.get_world_size())
+        except Exception:
+            return None, False
+        if (
+            self.group is None
+            or self.group is dist.group.WORLD
+            or (self.ranks_key and self.ranks_key == tuple(range(global_ws)))
+        ):
+            return dist.group.WORLD, True
+        if not self._is_group_alive(self.group):
+            return None, False
+        return self.group, True
+
+    def _safe_close_barrier(self) -> None:
+        """Execute a guarded teardown barrier that never hangs on destroyed user subgroups."""
+        close_pg, do_barrier = self._resolve_safe_close_group()
+        if not do_barrier:
+            return
+        try:
+            dist.barrier(group=close_pg)
+        except Exception:
+            pass
 
     @property
     def stream_bridge_count(self) -> int:
@@ -409,10 +509,107 @@ class _SymmetricStagingPool(_BaseStagingPool):
         self._comm_grid_counter: Any = None
         self._varlen_bank_seq: int = 0
         self._eq_a2a_meta_cache: dict[int, tuple[Any, Any, Any]] = {}
+        self._graph_slots: list[_GraphCollectiveSlot] = []
         # Streams that have enqueued work since their last recorded guard event.
         # Kept off the steady-state same-stream path (single int compare on
         # ``_stream_guard._uniform_stream_id``) and flushed lazily only on switch.
         self._dirty_streams: dict[int, Any] = {}
+
+    def rebind_group(self, group: Any) -> None:
+        """Rebind ``self.group``, ``self.ctx.group``, and all cached IPC allocations."""
+        super().rebind_group(group)
+
+        def _rebind_alloc(alloc: Any) -> None:
+            if alloc is None:
+                return
+            if hasattr(alloc, "rebind_group"):
+                alloc.rebind_group(group)
+            elif hasattr(alloc, "_group"):
+                alloc._group = group
+
+        for pair in self._banks.values():
+            for a in (*pair.stg_allocs, *pair.out_allocs):
+                _rebind_alloc(a)
+        for spair in self._stg_banks.values():
+            for a in spair.stg_allocs:
+                _rebind_alloc(a)
+        for sig_alloc, _ in self._signal_allocs.values():
+            _rebind_alloc(sig_alloc)
+        if self._varlen_stg_banks is not None:
+            for a in self._varlen_stg_banks.stg_allocs:
+                _rebind_alloc(a)
+        if self._varlen_meta_banks is not None:
+            for a in self._varlen_meta_banks.stg_allocs:
+                _rebind_alloc(a)
+        for slot in self._graph_slots:
+            slot.rebind_group(group)
+
+    def allocate_graph_slot(
+        self,
+        required_bytes: int,
+        blocks: int,
+        *,
+        need_out_banks: bool = False,
+    ) -> _GraphCollectiveSlot:
+        """Allocate a graph-exclusive 2-bank symmetric staging, signal, and device-epoch slot."""
+        bucket = _next_bucket_bytes(max(int(required_bytes), 16))
+        blk = max(1, int(blocks))
+        sig_channels = 2 * blk
+        sig_bytes = sig_channels * SIGNAL_ALIGNMENT
+        with _internal_dist_guard():
+            stg0 = self.ctx.allocate_symmetric(bucket, zero=False, barrier=False)
+            stg1 = self.ctx.allocate_symmetric(bucket, zero=False, barrier=False)
+            out0 = None
+            out1 = None
+            tbl0 = None
+            tbl1 = None
+            if need_out_banks:
+                out0 = self.ctx.allocate_symmetric(bucket, zero=False, barrier=False)
+                out1 = self.ctx.allocate_symmetric(bucket, zero=False, barrier=False)
+                tbl0 = build_combined_peer_table([stg0, out0], device_id=self.device_id)
+                tbl1 = build_combined_peer_table([stg1, out1], device_id=self.device_id)
+            sig_alloc = self.ctx.allocate_symmetric(
+                sig_bytes,
+                zero=True,
+                min_alignment=SIGNAL_ALIGNMENT,
+                barrier=True,
+            )
+            check_list: list[tuple[IpcSymmetricAllocation, int]] = [(stg0, bucket), (stg1, bucket)]
+            if out0 is not None and out1 is not None:
+                check_list.extend([(out0, bucket), (out1, bucket)])
+            for alloc, bbytes in check_list:
+                contract = MultiGpuLaunchContract(
+                    world_size=self.world_size,
+                    buf_slots=max(1, bbytes // 4),
+                    num_channels=sig_channels,
+                    signal_bases=sig_alloc.peer_ptrs,
+                    payload_bases=alloc.peer_ptrs,
+                    payload_bytes=bbytes,
+                    device_ids=self.ctx.peer_device_ids,
+                    payload_extents=tuple(bbytes for _ in range(self.world_size)),
+                    signal_stride_bytes=SIGNAL_ALIGNMENT,
+                    signal_bytes=sig_alloc.nbytes,
+                    launch_gen=0,
+                    max_ep_per_launch=2,
+                    require_native_atomics=True,
+                )
+                contract.validate(cuda=None)
+        dev_epochs = torch.zeros((blk,), dtype=torch.int32, device=f"cuda:{self.device_id}")
+        slot = _GraphCollectiveSlot(
+            slot_id=len(self._graph_slots),
+            bucket_bytes=bucket,
+            blocks=blk,
+            stg_b0=stg0,
+            stg_b1=stg1,
+            sig_alloc=sig_alloc,
+            dev_epochs=dev_epochs,
+            out_b0=out0,
+            out_b1=out1,
+            combined_tbl_b0=tbl0,
+            combined_tbl_b1=tbl1,
+        )
+        self._graph_slots.append(slot)
+        return slot
 
     def _flush_dirty_streams(self, exclude_sid: int) -> None:
         """Record tail events on previously active streams before switching away."""
@@ -656,24 +853,68 @@ class _SymmetricStagingPool(_BaseStagingPool):
         self._stream_guard.reset()
         self._dirty_streams.clear()
         with _internal_dist_guard():
+            # Collect every real IPC allocation so we can sync once, close all remote
+            # handles, run at most ONE guarded barrier (using WORLD when full-world
+            # and skipping already-destroyed user subgroups), and free all local buffers.
+            all_ipc_allocs: list[IpcSymmetricAllocation] = []
             if self._varlen_stg_banks is not None:
-                self._varlen_stg_banks.close(barrier=barrier)
+                all_ipc_allocs.extend(
+                    a for a in self._varlen_stg_banks.stg_allocs if isinstance(a, IpcSymmetricAllocation)
+                )
+            if self._varlen_meta_banks is not None:
+                all_ipc_allocs.extend(
+                    a for a in self._varlen_meta_banks.stg_allocs if isinstance(a, IpcSymmetricAllocation)
+                )
+            for pair in self._banks.values():
+                all_ipc_allocs.extend(
+                    a for a in (*pair.stg_allocs, *pair.out_allocs) if isinstance(a, IpcSymmetricAllocation)
+                )
+            for spair in self._stg_banks.values():
+                all_ipc_allocs.extend(
+                    a for a in spair.stg_allocs if isinstance(a, IpcSymmetricAllocation)
+                )
+            for sig_alloc, _ in self._signal_allocs.values():
+                if isinstance(sig_alloc, IpcSymmetricAllocation):
+                    all_ipc_allocs.append(sig_alloc)
+            for gslot in self._graph_slots:
+                all_ipc_allocs.extend(
+                    a for a in gslot.all_allocs() if isinstance(a, IpcSymmetricAllocation)
+                )
+
+            if all_ipc_allocs and torch is not None and torch.cuda.is_available():
+                try:
+                    torch.cuda.synchronize(self.device_id)
+                except Exception:
+                    pass
+            for alloc in all_ipc_allocs:
+                try:
+                    alloc.close_remote_handles()
+                except Exception:
+                    pass
+            if barrier:
+                self._safe_close_barrier()
+
+            if self._varlen_stg_banks is not None:
+                self._varlen_stg_banks.close(barrier=False)
                 self._varlen_stg_banks = None
             if self._varlen_meta_banks is not None:
-                self._varlen_meta_banks.close(barrier=barrier)
+                self._varlen_meta_banks.close(barrier=False)
                 self._varlen_meta_banks = None
             self._varlen_send_counts_dev = None
             self._varlen_fit_t = None
             self._comm_grid_counter = None
             for pair in self._banks.values():
-                pair.close(barrier=barrier)
+                pair.close(barrier=False)
             self._banks.clear()
             for spair in self._stg_banks.values():
-                spair.close(barrier=barrier)
+                spair.close(barrier=False)
             self._stg_banks.clear()
             for sig_alloc, _ in self._signal_allocs.values():
-                sig_alloc.close(barrier=barrier)
+                sig_alloc.close(barrier=False)
             self._signal_allocs.clear()
+            for gslot in self._graph_slots:
+                gslot.close(barrier=False)
+            self._graph_slots.clear()
             self._local_scratch.clear()
             self._comm_local_scratch[0].clear()
             self._comm_local_scratch[1].clear()
@@ -792,6 +1033,10 @@ class _IbgdaPool(_BaseStagingPool):
             return
         self._closed = True
         with _internal_dist_guard():
+            close_pg, can_barrier = self._resolve_safe_close_group()
+            eff_barrier = bool(barrier and can_barrier)
+            if close_pg is not None and hasattr(self.ctx, "group"):
+                self.ctx.group = close_pg
             self._stg_banks.clear()
             self._src_banks.clear()
             self._local_scratch.clear()
@@ -799,13 +1044,14 @@ class _IbgdaPool(_BaseStagingPool):
             self._comm_local_scratch[1].clear()
             self._comm_stream = None
             self._stream_guard.reset()
-            self.ctx.close(barrier=barrier)
+            self.ctx.close(barrier=eff_barrier)
 
 
 __all__ = [
     "BankPair",
     "HostStreamBankReuseGuard",
     "_BaseStagingPool",
+    "_GraphCollectiveSlot",
     "_IbgdaPool",
     "_KCertWork",
     "_ORIG_DIST_FUNCS",

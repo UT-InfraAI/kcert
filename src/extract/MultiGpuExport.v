@@ -22,6 +22,8 @@ From Kcert.Analyses.collective Require Import
   CollectiveKernelIR
   ShardedFusionPass
   HostStreamBankReuse
+  DeviceEpochGraphReuse
+  MultimemCollectiveBridge
   GenericTileFusion
   DualStreamOverlap.
 From Kcert.Emit Require Import
@@ -43,6 +45,8 @@ Extraction "outputs/multigpu/kcert_multigpu_core.ml"
   fuse_sharded_pipeline
   fuse_generic_stages
   fuse_generic_pipeline
+  splice_fused_region
+  splice_fused_regions
   generic_fusion_plan_ok
   generic_fusion_ok
   can_fuse_producer_pipe
@@ -74,6 +78,12 @@ Extraction "outputs/multigpu/kcert_multigpu_core.ml"
   ckir_ibgda_allgather_bytes_labelled
   ckir_ibgda_allreduce_typed_labelled
   ckir_ibgda_alltoall_bytes_labelled
+  ckir_ibgda_reducescatter_typed_labelled
+  ckir_ibgda_p2p_exchange_bytes_labelled
+  ckir_multimem_allreduce_labelled
+  ckir_graph_allgather_bytes_labelled
+  ckir_graph_p2p_exchange_bytes_labelled
+  ckir_graph_allreduce_typed_labelled
   ckir_region_op_tag
   ckir_region_allgather_labelled
   ckir_region_alltoall_labelled
@@ -85,6 +95,9 @@ Extraction "outputs/multigpu/kcert_multigpu_core.ml"
   ckir_neg_ibgda_generic_fence_not_quiet
   host_stream_plan_ok
   mk_host_launch_desc
+  graph_epoch_plan_ok
+  ckir_multimem_p_m3_ok
+  mk_mm_collective_spec
   twoshot_allreduce_labelled_text
   twoshot_allreduce_sync_manifest_json
   tp_gemm_reducescatter_labelled_text
@@ -93,8 +106,14 @@ Extraction "outputs/multigpu/kcert_multigpu_core.ml"
   tp_gemm_reducescatter_tf32_sync_manifest_json
   tp_gemm_rs_tf32_bk32_labelled_text
   tp_gemm_rs_tf32_bk32_sync_manifest_json
+  tp_gemm_rs_bf16_tc_labelled_text
+  tp_gemm_rs_bf16_tc_sync_manifest_json
+  tp_gemm_rs_f16_tc_labelled_text
+  tp_gemm_rs_f16_tc_sync_manifest_json
   tp_allgather_gemm_tf32_labelled_text
   tp_allgather_gemm_tf32_sync_manifest_json
+  tp_allgather_gemm_bf16_tc_labelled_text
+  tp_allgather_gemm_bf16_tc_sync_manifest_json
   tp_gemm_allreduce_rmsnorm_tf32_labelled_text
   tp_gemm_allreduce_rmsnorm_tf32_sync_manifest_json
   hopper_tma_twoshot_allreduce_f32_labelled_text
@@ -111,6 +130,7 @@ Extraction "outputs/multigpu/kcert_multigpu_core.ml"
   moe_alltoall_f32_sync_manifest_json
   bk32_smem_bytes
   bk32_threads
+  tc16_smem_bytes
   rmsnorm_bm
   rmsnorm_bn
   rmsnorm_smem_bytes

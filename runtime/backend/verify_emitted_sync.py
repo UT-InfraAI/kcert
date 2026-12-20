@@ -48,7 +48,14 @@ Fail-closed invariants verified:
    - Receiver L1-coherency check for ``ibgda_sys_acquire`` requiring PTX
      ``ld.acquire.sys`` (rejecting plain ``ld.volatile`` loads) and SASS
      ``LDG.E.STRONG.SYS`` / ``SYS_SCOPE_TOTAL``.
-5. Backend SASS & resource invariants (when ``sass_text`` / ``resources`` given):
+5. Backend SASS CFG & resource invariants (when ``sass_text`` / ``resources`` given):
+   - Dual-format SASS parser & entry isolator (``cuobjdump --dump-sass`` and
+     ``nvdisasm --print-code``) building a basic-block CFG with dead-code
+     pruning past unpredicated ``EXIT``/``RET``.
+   - Monotone SASS CFG dataflow enforcing ``BAR.SYNC`` intra-CTA settle and
+     unpredicated / same-predicate ``MEMBAR.*.SYS`` before ``STG.*.STRONG.SYS``.
+   - ``.SYS`` acquire spin-wait cycle + ``CCTL.IVALL``/``MEMBAR.*.SYS`` and
+     post-acquire leader reconvergence ``BAR.SYNC`` verification.
    - ``MEMBAR.ALL.GPU == 0`` when the manifest contains no ``gpu_settle_grid``
    - ``FENCE.VIEW.ASYNC.G >= 1`` when the manifest contains ``async_fence``
    - ``FENCE.VIEW.ASYNC.S >= 1`` when the manifest contains ``async_fence_shared``
@@ -129,6 +136,8 @@ class SyncValidationReport:
     manifest_counts: dict[str, int]
     ptx_sync_sequence: list[str]
     manifest_sync_sequence: list[str]
+    sync_validation_scope: str = "PTX-only"
+    sass_cfg_blocks: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -139,6 +148,8 @@ class SyncValidationReport:
             "manifest_counts": dict(self.manifest_counts),
             "ptx_sync_sequence": list(self.ptx_sync_sequence),
             "manifest_sync_sequence": list(self.manifest_sync_sequence),
+            "sync_validation_scope": self.sync_validation_scope,
+            "sass_cfg_blocks": self.sass_cfg_blocks,
         }
 
 
@@ -576,6 +587,8 @@ def _empty_ptx_counts() -> dict[str, int]:
         "ibgda_quiet": 0,
         "ibgda_signal": 0,
         "ibgda_sys_acquire": 0,
+        "multimem_ld_reduce": 0,
+        "multimem_st": 0,
     }
 
 
@@ -638,6 +651,15 @@ def _parse_entry_body_sync_ops(
                     counts["cp_async_bulk_wait"] += 1
             elif bulk_kind == "transfer":
                 counts["cp_async_bulk_ops"] += 1
+            pending_sys_fence = False
+            continue
+
+        # 0c. Hopper multimem payload ops (relaxed.sys payload traffic != sync acquire/release)
+        if base == "multimem":
+            if "ld_reduce" in mods:
+                counts["multimem_ld_reduce"] += 1
+            elif "st" in mods or "red" in mods:
+                counts["multimem_st"] += 1
             pending_sys_fence = False
             continue
 
@@ -1129,6 +1151,12 @@ def _build_ptx_sync_cfg_from_stmts(
                 pending_sys_fence = False
                 continue
 
+            if base == "multimem":
+                if "st" in mods or "red" in mods:
+                    evts.append("MULTIMEM_WRITE")
+                pending_sys_fence = False
+                continue
+
             if _is_async_fence_global(opcode):
                 if not st.is_predicated:
                     toks.append("ASYNC_FENCE")
@@ -1143,14 +1171,21 @@ def _build_ptx_sync_cfg_from_stmts(
                 (base == "fence" and "sys" in mods and ("acq_rel" in mods or "sc" in mods))
                 or opcode == "membar.sys"
             ):
-                pending_sys_fence = not st.is_predicated
+                if not st.is_predicated:
+                    evts.append("SYS_FENCE")
+                    pending_sys_fence = True
+                else:
+                    pending_sys_fence = False
             elif base == "st" and "sys" in mods and "release" in mods:
                 toks.append("SYS_RELEASE")
                 evts.append("SYS_RELEASE")
                 pending_sys_fence = False
-            elif base == "st" and "sys" in mods and "relaxed" in mods and pending_sys_fence:
-                toks.append("SYS_RELEASE")
-                evts.append("SYS_RELEASE")
+            elif base == "st" and "sys" in mods and "relaxed" in mods:
+                if pending_sys_fence:
+                    toks.append("SYS_RELEASE")
+                    evts.append("SYS_RELEASE")
+                else:
+                    evts.append("ST_RELAXED_SYS")
                 pending_sys_fence = False
             elif base == "red" and "sys" in mods and "release" in mods:
                 toks.append("SYS_RELEASE")
@@ -1979,6 +2014,961 @@ def _check_ptx_cfg_safety(
                 "without intervening IBGDA_QUIET"
             )
 
+    # 5. Hopper multimem.st / multimem.red global payload write ordering check:
+    # multimem.st.relaxed.sys is payload traffic (NOT a release signal) and sets
+    # dirty_global_write=True so signaling still requires fence.acq_rel.sys /
+    # st.release.sys (and CTA/grid settle when required by the manifest).
+    if ptx_counts.get("multimem_st", 0) > 0:
+        if _taint_violates(
+            entry_tainted=False,
+            set_on=frozenset({"MULTIMEM_WRITE"}),
+            clear_on=frozenset({"SYS_FENCE", "SYS_RELEASE"}),
+            violate_on=frozenset({"ST_RELAXED_SYS"}),
+        ):
+            violations.append(
+                "PTX CFG safety violation: reachable unfenced st.relaxed.sys after "
+                "multimem.st/red without intervening fence.acq_rel.sys / st.release.sys"
+            )
+        if obligations.require_settle_before_sys_release and _taint_violates(
+            entry_tainted=False,
+            set_on=frozenset({"MULTIMEM_WRITE"}),
+            clear_on=frozenset({"SETTLE_CTA", "SETTLE_GRID"}),
+            violate_on=frozenset({"SYS_RELEASE"}),
+        ):
+            violations.append(
+                "PTX CFG safety violation: reachable SYS_RELEASE after multimem.st/red "
+                "without intervening SETTLE_CTA/SETTLE_GRID"
+            )
+
+    return violations
+
+
+# ---------------------------------------------------------------------------
+# Dual-format SASS Parser, Entry Isolator, CFG Builder, & Monotone Verifier
+# ---------------------------------------------------------------------------
+
+_SASS_CUOBJDUMP_FN_RE = re.compile(r"^\s*Function\s*:\s*([A-Za-z0-9_.$]+)\s*$")
+_SASS_NVDISASM_FN_RE = re.compile(r"^\s*\.text\.([A-Za-z0-9_.$]+)\s*:\s*$")
+_SASS_SECTION_BOUNDARY_RE = re.compile(
+    r"^\s*(?:\.section\b|code\s+for\s+sm_|//[-=]{4,})"
+)
+_SASS_LABEL_LINE_RE = re.compile(r"^\s*([A-Za-z_.$][A-Za-z0-9_.$]*)\s*:\s*$")
+_SASS_HEX_CONT_RE = re.compile(r"^\s*/\*\s*0x[0-9a-fA-F]+\s*\*/\s*$")
+_SASS_PC_INSN_RE = re.compile(
+    r"^\s*/\*\s*([0-9a-fA-F]+)\s*\*/\s*\{?\s*(?:(@!?U?P(?:T|\d+))\s+)?([A-Z][A-Z0-9_.]*)(?:\s+([^;]*?))?\s*;.*"
+)
+_SASS_NOPC_INSN_RE = re.compile(
+    r"^\s*\{?\s*(?:(@!?U?P(?:T|\d+))\s+)?([A-Z][A-Z0-9_.]*)(?:\s+([^;]*?))?\s*;.*"
+)
+_SASS_BRA_LABEL_RE = re.compile(r"`\(\s*([A-Za-z_.$][A-Za-z0-9_.$]*)\s*\)")
+_SASS_BRA_HEX_RE = re.compile(r"\b0x([0-9a-fA-F]+)\b")
+_SASS_MEMBAR_SYS_RE = re.compile(r"^MEMBAR(?:\.[A-Z0-9_]+)*\.SYS$")
+_SASS_BAR_SYNC_RE = re.compile(r"^BAR\.SYNC(?:\.[A-Z0-9_]+)*$")
+_SASS_FULL_CTA_BAR_OPERAND_RE = re.compile(r"^(?:0x0+|0)$", re.IGNORECASE)
+_SASS_INDIRECT_BRANCH_PREFIXES = ("BRX", "BRXU", "JMP", "JMX", "JMXU")
+_SASS_PRED_REG_RE = re.compile(r"\b(U?P\d+)\b")
+_SASS_PRED_WRITER_PREFIXES = (
+    "ISETP",
+    "FSETP",
+    "DSETP",
+    "HSETP",
+    "PSETP",
+    "PLOP3",
+    "UISETP",
+    "UPLOP3",
+    "CSET",
+    "R2P",
+    "UR2UP",
+    "ATOM",
+    "VSETP",
+)
+
+
+@dataclass(frozen=True)
+class _SassInsn:
+    """Single parsed SASS instruction."""
+
+    pc: int
+    predicate: str | None
+    opcode: str
+    operands: str
+    labels: tuple[str, ...] = ()
+    aliased_pcs: tuple[int, ...] = ()
+
+
+@dataclass(frozen=True)
+class _SassCfg:
+    """Basic-block control-flow graph parsed from an isolated SASS kernel."""
+
+    blocks: list[list[_SassInsn]]
+    edges: list[list[int]]
+    has_exit: list[bool]
+    reachable: list[bool]
+    indirect_branch_insns: tuple[tuple[int, _SassInsn], ...] = ()
+    unresolved_branch_insns: tuple[tuple[int, _SassInsn], ...] = ()
+
+
+def extract_sass_functions(sass_text: str) -> list[tuple[str, str]]:
+    """Extract ``(function_name, function_body)`` pairs from either
+    ``cuobjdump --dump-sass`` (``Function : <name>``) or
+    ``nvdisasm --print-code`` (``.text.<name>:``) output."""
+    functions: list[tuple[str, str]] = []
+    cur_name: str | None = None
+    cur_lines: list[str] = []
+
+    def _flush() -> None:
+        nonlocal cur_name, cur_lines
+        if cur_name is not None:
+            functions.append((cur_name, "\n".join(cur_lines)))
+            cur_name = None
+            cur_lines = []
+
+    for line in sass_text.splitlines():
+        m_cu = _SASS_CUOBJDUMP_FN_RE.match(line)
+        if m_cu:
+            _flush()
+            cur_name = m_cu.group(1)
+            continue
+        m_nv = _SASS_NVDISASM_FN_RE.match(line)
+        if m_nv:
+            _flush()
+            cur_name = m_nv.group(1)
+            continue
+        if _SASS_SECTION_BOUNDARY_RE.match(line):
+            _flush()
+            continue
+        if cur_name is not None:
+            cur_lines.append(line)
+
+    _flush()
+    return functions
+
+
+def _select_sass_function_body(
+    sass_text: str,
+    *,
+    entry_point: str | None = None,
+    ptx_entry_name: str | None = None,
+) -> tuple[str | None, str]:
+    """Isolate the target kernel body from ``sass_text``.
+
+    Fail-closed when ``sass_text`` contains function headers and ``entry_point``
+    is missing or ambiguous. Headerless synthetic SASS snippets are returned verbatim.
+    """
+    functions = extract_sass_functions(sass_text)
+    if not functions:
+        return None, sass_text
+
+    if entry_point is not None:
+        matched = [(name, body) for name, body in functions if name == entry_point]
+        if not matched:
+            found = [name for name, _ in functions]
+            raise ValueError(
+                f"SASS does not contain requested function {entry_point!r} (found: {found})"
+            )
+        if len(matched) > 1:
+            raise ValueError(f"SASS contains duplicate function definitions for {entry_point!r}")
+        return matched[0]
+
+    if ptx_entry_name is not None:
+        matched = [(name, body) for name, body in functions if name == ptx_entry_name]
+        if len(matched) == 1:
+            return matched[0]
+
+    if len(functions) == 1:
+        return functions[0]
+
+    found = [name for name, _ in functions]
+    raise ValueError(
+        f"SASS contains multiple functions ({found}); "
+        f"specify entry_point to prevent cross-kernel sync merging"
+    )
+
+
+def _parse_sass_instructions(func_body: str) -> list[_SassInsn]:
+    """Parse an isolated SASS function body into normalized ``_SassInsn`` items.
+
+    Strips ``/* 0x... */`` hex encoding comments, ignores pure hex continuation
+    lines, ``NOP``s, and dead ``@!PT`` / ``@!UPT`` instructions (while preserving
+    their PC/label targets on the next live instruction), and normalizes
+    ``@PT`` / ``@UPT`` to unpredicated ``None``.
+    """
+    insns: list[_SassInsn] = []
+    pending_labels: list[str] = []
+    pending_pcs: list[int] = []
+    next_synth_pc = 0
+
+    for raw_line in func_body.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if _SASS_HEX_CONT_RE.match(line):
+            continue
+        if line.startswith("//") or line.startswith("...."):
+            continue
+        if _SASS_CUOBJDUMP_FN_RE.match(line) or _SASS_NVDISASM_FN_RE.match(line):
+            continue
+
+        # Directives such as .headerflags, .section, .align, .global, .type, .size, .other
+        if line.startswith(".") and not _SASS_LABEL_LINE_RE.match(line):
+            continue
+
+        m_lbl = _SASS_LABEL_LINE_RE.match(line)
+        if m_lbl:
+            lbl = m_lbl.group(1)
+            if not lbl.startswith(".text."):
+                pending_labels.append(lbl)
+            continue
+
+        # Strip inline // comments if present outside directives
+        code_line = raw_line.split("//", 1)[0]
+        m_pc = _SASS_PC_INSN_RE.match(code_line)
+        if m_pc:
+            pc = int(m_pc.group(1), 16)
+            pred = m_pc.group(2)
+            opcode = m_pc.group(3)
+            operands = (m_pc.group(4) or "").strip()
+            next_synth_pc = max(next_synth_pc, pc + 0x10)
+        else:
+            # Skip non-instruction header lines
+            if code_line.lstrip().startswith(("code ", "Function", ".")):
+                continue
+            m_nopc = _SASS_NOPC_INSN_RE.match(code_line)
+            if not m_nopc:
+                continue
+            pc = next_synth_pc
+            next_synth_pc += 0x10
+            pred = m_nopc.group(1)
+            opcode = m_nopc.group(2)
+            operands = (m_nopc.group(3) or "").strip()
+
+        # Strip any residual /* 0x... */ comment inside operands
+        operands = re.sub(r"/\*.*?\*/", "", operands).strip().rstrip("}").strip()
+
+        # Normalize predicate: @PT / @UPT is unconditionally true; @!PT / @!UPT is dead.
+        if pred in ("@PT", "@UPT"):
+            pred = None
+        elif pred in ("@!PT", "@!UPT"):
+            pending_pcs.append(pc)
+            continue
+
+        # Ignore NOP instructions while keeping their PC/labels anchored to next live insn.
+        if opcode == "NOP" or opcode.startswith("NOP."):
+            pending_pcs.append(pc)
+            continue
+
+        insns.append(
+            _SassInsn(
+                pc=pc,
+                predicate=pred,
+                opcode=opcode,
+                operands=operands,
+                labels=tuple(pending_labels),
+                aliased_pcs=tuple(pending_pcs),
+            )
+        )
+        pending_labels.clear()
+        pending_pcs.clear()
+
+    return insns
+
+
+def _is_sass_branch(opcode: str) -> bool:
+    return opcode == "BRA" or opcode.startswith("BRA.")
+
+
+def _is_sass_indirect_branch(opcode: str) -> bool:
+    for pfx in _SASS_INDIRECT_BRANCH_PREFIXES:
+        if opcode == pfx or opcode.startswith(pfx + "."):
+            return True
+    return False
+
+
+def _is_sass_exit_or_ret(opcode: str) -> bool:
+    return (
+        opcode == "EXIT"
+        or opcode.startswith("EXIT.")
+        or opcode == "RET"
+        or opcode.startswith("RET.")
+    )
+
+
+def _resolve_sass_branch_target(
+    operands: str,
+    pc_to_idx: dict[int, int],
+    label_to_idx: dict[str, int],
+) -> int | None:
+    """Resolve a SASS ``BRA`` target from either ``nvdisasm`` labels or ``cuobjdump`` hex PCs."""
+    m_lbl = _SASS_BRA_LABEL_RE.search(operands)
+    if m_lbl:
+        return label_to_idx.get(m_lbl.group(1))
+    # Direct label token (e.g. `.L_x_7` or `L_LOOP`)
+    for tok in re.split(r"[\s,()`]+", operands):
+        if tok and tok in label_to_idx:
+            return label_to_idx[tok]
+    m_hex = _SASS_BRA_HEX_RE.search(operands)
+    if m_hex:
+        return pc_to_idx.get(int(m_hex.group(1), 16))
+    return None
+
+
+def _build_sass_cfg_from_insns(insns: list[_SassInsn]) -> _SassCfg:
+    """Partition parsed SASS instructions into basic blocks, directed edges, and reachability."""
+    n = len(insns)
+    if n == 0:
+        return _SassCfg(blocks=[], edges=[], has_exit=[], reachable=[])
+
+    pc_to_idx: dict[int, int] = {}
+    label_to_idx: dict[str, int] = {}
+    for idx, insn in enumerate(insns):
+        pc_to_idx.setdefault(insn.pc, idx)
+        for apc in insn.aliased_pcs:
+            pc_to_idx.setdefault(apc, idx)
+        for lbl in insn.labels:
+            label_to_idx[lbl] = idx
+
+    # Pass 1: Identify basic block leader instruction indices.
+    leaders: set[int] = {0}
+    for idx, insn in enumerate(insns):
+        if _is_sass_branch(insn.opcode):
+            tgt = _resolve_sass_branch_target(insn.operands, pc_to_idx, label_to_idx)
+            if tgt is not None:
+                leaders.add(tgt)
+            if idx + 1 < n:
+                leaders.add(idx + 1)
+        elif _is_sass_indirect_branch(insn.opcode):
+            if idx + 1 < n:
+                leaders.add(idx + 1)
+        elif _is_sass_exit_or_ret(insn.opcode):
+            if idx + 1 < n:
+                leaders.add(idx + 1)
+
+    sorted_leaders = sorted(leaders)
+    insn_to_block: dict[int, int] = {}
+    blocks: list[list[_SassInsn]] = []
+    for bidx, start in enumerate(sorted_leaders):
+        end = sorted_leaders[bidx + 1] if bidx + 1 < len(sorted_leaders) else n
+        blocks.append(insns[start:end])
+        insn_to_block[start] = bidx
+
+    num_blocks = len(blocks)
+    edges: list[list[int]] = [[] for _ in range(num_blocks)]
+    has_exit = [False] * num_blocks
+    indirect_branch_insns: list[tuple[int, _SassInsn]] = []
+    unresolved_branch_insns: list[tuple[int, _SassInsn]] = []
+
+    # Pass 2: Build directed CFG edges.
+    for bidx, blk in enumerate(blocks):
+        last = blk[-1]
+        succs: list[int] = []
+        if _is_sass_branch(last.opcode):
+            tgt_idx = _resolve_sass_branch_target(last.operands, pc_to_idx, label_to_idx)
+            if tgt_idx is not None and tgt_idx in insn_to_block:
+                tgt_b = insn_to_block[tgt_idx]
+                if tgt_b not in succs:
+                    succs.append(tgt_b)
+            else:
+                unresolved_branch_insns.append((bidx, last))
+            # Predicated BRA retains fallthrough; unpredicated BRA does NOT.
+            if last.predicate is not None and bidx + 1 < num_blocks:
+                if (bidx + 1) not in succs:
+                    succs.append(bidx + 1)
+        elif _is_sass_indirect_branch(last.opcode):
+            indirect_branch_insns.append((bidx, last))
+            if last.predicate is not None and bidx + 1 < num_blocks:
+                if (bidx + 1) not in succs:
+                    succs.append(bidx + 1)
+        elif _is_sass_exit_or_ret(last.opcode):
+            has_exit[bidx] = True
+            # Predicated EXIT/RET retains fallthrough; unpredicated EXIT/RET stops fallthrough.
+            if last.predicate is not None and bidx + 1 < num_blocks:
+                if (bidx + 1) not in succs:
+                    succs.append(bidx + 1)
+        else:
+            if bidx + 1 < num_blocks:
+                succs.append(bidx + 1)
+            else:
+                has_exit[bidx] = True
+        edges[bidx] = succs
+
+    reachable = _compute_reachable_blocks(edges)
+    return _SassCfg(
+        blocks=blocks,
+        edges=edges,
+        has_exit=has_exit,
+        reachable=reachable,
+        indirect_branch_insns=tuple(indirect_branch_insns),
+        unresolved_branch_insns=tuple(unresolved_branch_insns),
+    )
+
+
+def build_sass_cfg(
+    sass_text: str,
+    *,
+    entry_point: str | None = None,
+) -> _SassCfg:
+    """Parse and build a basic-block CFG from ``cuobjdump`` or ``nvdisasm`` SASS text."""
+    _fn_name, body = _select_sass_function_body(sass_text, entry_point=entry_point)
+    insns = _parse_sass_instructions(body)
+    return _build_sass_cfg_from_insns(insns)
+
+
+def _is_sass_any_bar_sync_opcode(opcode: str) -> bool:
+    return bool(_SASS_BAR_SYNC_RE.match(opcode))
+
+
+def _is_sass_bar_sync(insn: _SassInsn) -> bool:
+    """Return True iff ``insn`` is a full-CTA ``BAR.SYNC`` (single barrier-id
+    operand ``0`` / ``0x0`` with NO comma-separated partial thread-count operand)."""
+    if not _SASS_BAR_SYNC_RE.match(insn.opcode):
+        return False
+    ops = insn.operands.strip()
+    if not ops or "," in ops:
+        return False
+    return bool(_SASS_FULL_CTA_BAR_OPERAND_RE.match(ops))
+
+
+def _is_sass_pure_sys_acquire_load(opcode: str) -> bool:
+    return (
+        opcode == "LDG"
+        or opcode.startswith("LDG.")
+        or opcode == "LD"
+        or opcode.startswith("LD.")
+    ) and ".STRONG.SYS" in opcode
+
+
+def _is_sass_membar_sys(opcode: str) -> bool:
+    return bool(_SASS_MEMBAR_SYS_RE.match(opcode))
+
+
+def _is_sass_cctl_ivall(opcode: str) -> bool:
+    return opcode == "CCTL.IVALL" or opcode.startswith("CCTL.IVALL.")
+
+
+def _is_sass_sys_release_store(opcode: str) -> bool:
+    if (
+        opcode == "STG"
+        or opcode.startswith("STG.")
+        or opcode == "ST"
+        or opcode.startswith("ST.")
+    ) and ".STRONG.SYS" in opcode:
+        return True
+    if (
+        opcode == "REDG"
+        or opcode.startswith("REDG.")
+        or opcode == "ATOMG"
+        or opcode.startswith("ATOMG.")
+    ) and ".SYS" in opcode:
+        return True
+    return False
+
+
+def _is_sass_sys_acquire_load(opcode: str) -> bool:
+    if (
+        opcode == "LDG"
+        or opcode.startswith("LDG.")
+        or opcode == "LD"
+        or opcode.startswith("LD.")
+    ) and ".STRONG.SYS" in opcode:
+        return True
+    if (opcode == "ATOMG" or opcode.startswith("ATOMG.")) and ".SYS" in opcode:
+        return True
+    return False
+
+
+def _is_sass_weak_global_store(opcode: str) -> bool:
+    if (
+        opcode == "STG"
+        or opcode.startswith("STG.")
+        or opcode == "ST"
+        or opcode.startswith("ST.")
+    ) and ".STRONG.SYS" not in opcode:
+        return True
+    if (
+        opcode == "REDG"
+        or opcode.startswith("REDG.")
+        or opcode == "RED"
+        or opcode.startswith("RED.")
+    ) and ".SYS" not in opcode:
+        return True
+    if (
+        opcode == "ATOMG"
+        or opcode.startswith("ATOMG.")
+        or opcode == "ATOM"
+        or opcode.startswith("ATOM.")
+    ) and ".SYS" not in opcode:
+        return True
+    if (
+        opcode == "UTMASTG"
+        or opcode.startswith("UTMASTG.")
+        or opcode == "UTMACMDFLUSH"
+        or opcode.startswith("UTMACMDFLUSH.")
+    ):
+        return True
+    if opcode.startswith("MULTIMEM.ST") or opcode.startswith("MULTIMEM.RED"):
+        return True
+    return False
+
+
+def _is_sass_cta_local_write(opcode: str) -> bool:
+    return (
+        opcode == "STS"
+        or opcode.startswith("STS.")
+        or opcode == "LDGSTS"
+        or opcode.startswith("LDGSTS.")
+        or opcode == "UTMALDG"
+        or opcode.startswith("UTMALDG.")
+    )
+
+
+def _is_sass_weak_global_mem_op(opcode: str) -> bool:
+    if _is_sass_weak_global_store(opcode):
+        return True
+    if (
+        opcode == "LDG"
+        or opcode.startswith("LDG.")
+        or opcode == "LD"
+        or opcode.startswith("LD.")
+    ) and ".STRONG.SYS" not in opcode:
+        return True
+    if (
+        opcode == "LDGSTS"
+        or opcode.startswith("LDGSTS.")
+        or opcode == "UTMALDG"
+        or opcode.startswith("UTMALDG.")
+        or opcode == "LDGMC"
+        or opcode.startswith("LDGMC.")
+        or opcode.startswith("MULTIMEM.")
+    ):
+        return True
+    return False
+
+
+def _sass_written_predicate_regs(opcode: str, operands: str) -> list[str]:
+    """Return predicate registers (e.g. ``P1``, ``UP0``) potentially written by ``opcode``."""
+    if not opcode.startswith(_SASS_PRED_WRITER_PREFIXES):
+        return []
+    # Destination predicate operands appear in the first two comma-separated operand slots.
+    written: list[str] = []
+    parts = operands.split(",")
+    for slot in parts[:2]:
+        m = _SASS_PRED_REG_RE.search(slot)
+        if m:
+            written.append(m.group(1))
+    return written
+
+
+def _reachable_from_node(
+    start: int,
+    edges: list[list[int]],
+    reachable: list[bool],
+    *,
+    excluded: set[int] | None = None,
+) -> set[int]:
+    """Return all reachable nodes strictly reachable (>= 1 edge) from ``start``."""
+    vis: set[int] = set()
+    q: deque[int] = deque()
+    for nxt in edges[start]:
+        if reachable[nxt] and (excluded is None or nxt not in excluded):
+            if nxt not in vis:
+                vis.add(nxt)
+                q.append(nxt)
+    while q:
+        u = q.popleft()
+        for nxt in edges[u]:
+            if reachable[nxt] and (excluded is None or nxt not in excluded) and nxt not in vis:
+                vis.add(nxt)
+                q.append(nxt)
+    return vis
+
+
+def _check_sass_cfg_safety(
+    cfg: _SassCfg,
+    sync_manifest: list[dict[str, Any]],
+    manifest_counts: dict[str, int],
+    ptx_counts: dict[str, int],
+) -> list[str]:
+    """Run monotone SASS CFG binary translation safety checks on reachable basic blocks."""
+    violations: list[str] = []
+    num_blocks = len(cfg.blocks)
+    if num_blocks == 0:
+        return violations
+
+    reachable = cfg.reachable
+
+    # ------------------------------------------------------------------
+    # 0. Fail closed on reachable indirect branches or unresolved BRA targets
+    # ------------------------------------------------------------------
+    for bidx, insn in cfg.indirect_branch_insns:
+        if reachable[bidx]:
+            violations.append(
+                f"SASS CFG contains unverified indirect branch {insn.opcode} "
+                f"{insn.operands} at PC 0x{insn.pc:x}".strip()
+            )
+    for bidx, insn in cfg.unresolved_branch_insns:
+        if reachable[bidx]:
+            violations.append(
+                f"SASS CFG contains unresolved branch target {insn.opcode} "
+                f"{insn.operands} at PC 0x{insn.pc:x}".strip()
+            )
+
+    obligations = _analyze_manifest_safety_obligations(sync_manifest)
+    require_cta_settle = obligations.require_settle_before_sys_release
+    check_sys_releases = (
+        manifest_counts["total_sys_releases"] > 0 or ptx_counts["sys_release"] > 0
+    )
+    has_multimem_write = ptx_counts.get("multimem_st", 0) > 0
+
+    # ------------------------------------------------------------------
+    # 1. Monotone (cta_payload_dirty, sys_fence_dirty) dataflow before
+    #    any reachable STG.*.STRONG.SYS (with exact intra-block predicate
+    #    matching for predicated @P_k MEMBAR.*.SYS -> @P_k STG.*.STRONG.SYS).
+    # ------------------------------------------------------------------
+    def _transfer_block_release(
+        bidx: int,
+        entry_state: tuple[bool, bool],
+        *,
+        record_violations: bool = False,
+    ) -> tuple[tuple[bool, bool], int]:
+        cta_dirty, sys_dirty = entry_state
+        pred_fenced: set[str] = set()
+        verified_mm_rel = 0
+
+        for insn in cfg.blocks[bidx]:
+            op = insn.opcode
+            pred = insn.predicate
+            if _is_sass_bar_sync(insn):
+                # Only UNPREDICATED full-CTA BAR.SYNC clears cta_payload_dirty!
+                if pred is None:
+                    cta_dirty = False
+            elif _is_sass_membar_sys(op):
+                if pred is None:
+                    sys_dirty = False
+                    pred_fenced.clear()
+                else:
+                    # Predicated MEMBAR.*.SYS only fences the EXACT same predicate
+                    # within this basic block (NEVER unpredicated or other predicates).
+                    pred_fenced.add(pred)
+            elif _is_sass_sys_release_store(op):
+                fenced = (not sys_dirty) or (pred is not None and pred in pred_fenced)
+                settled = (not require_cta_settle) or (not cta_dirty)
+                if has_multimem_write:
+                    if fenced and settled:
+                        verified_mm_rel += 1
+                    else:
+                        # Unfenced STG.*.STRONG.SYS in a multimem kernel lowers
+                        # multimem.st.relaxed.sys payload traffic -> sets dirty bits!
+                        sys_dirty = True
+                        pred_fenced.clear()
+                        if require_cta_settle:
+                            cta_dirty = True
+                elif record_violations and check_sys_releases:
+                    if not fenced:
+                        violations.append(
+                            f"SASS CFG safety violation: reachable {op} at PC 0x{insn.pc:x} "
+                            f"(pred={pred or 'unpredicated'}) executes without dominating "
+                            f"MEMBAR.*.SYS (sys_fence_dirty=True)"
+                        )
+                    if not settled:
+                        violations.append(
+                            f"SASS CFG safety violation: reachable {op} at PC 0x{insn.pc:x} "
+                            f"executes without intervening unpredicated BAR.SYNC after "
+                            f"payload store (cta_payload_dirty=True)"
+                        )
+            elif _is_sass_weak_global_store(op):
+                sys_dirty = True
+                pred_fenced.clear()
+                if require_cta_settle:
+                    cta_dirty = True
+            elif _is_sass_cta_local_write(op):
+                if require_cta_settle:
+                    cta_dirty = True
+            elif pred_fenced:
+                for reg in _sass_written_predicate_regs(op, insn.operands):
+                    pred_fenced.discard(f"@{reg}")
+                    pred_fenced.discard(f"@!{reg}")
+
+        return (cta_dirty, sys_dirty), verified_mm_rel
+
+    state_in: list[Any] = [_UNVISITED] * num_blocks
+    state_in[0] = (False, False)
+    wl: deque[int] = deque([0])
+    in_q: set[int] = {0}
+
+    while wl:
+        b = wl.popleft()
+        in_q.discard(b)
+        out_state, _ = _transfer_block_release(b, state_in[b], record_violations=False)
+        for nxt in cfg.edges[b]:
+            if not reachable[nxt]:
+                continue
+            prev = state_in[nxt]
+            if prev is _UNVISITED:
+                state_in[nxt] = out_state
+                if nxt not in in_q:
+                    wl.append(nxt)
+                    in_q.add(nxt)
+            else:
+                joined = (prev[0] or out_state[0], prev[1] or out_state[1])
+                if joined != prev:
+                    state_in[nxt] = joined
+                    if nxt not in in_q:
+                        wl.append(nxt)
+                        in_q.add(nxt)
+
+    total_verified_mm_releases = 0
+    for b in range(num_blocks):
+        if not reachable[b] or state_in[b] is _UNVISITED:
+            continue
+        _out, mm_rel = _transfer_block_release(b, state_in[b], record_violations=True)
+        total_verified_mm_releases += mm_rel
+
+    if (
+        has_multimem_write
+        and manifest_counts["total_sys_releases"] > 0
+        and total_verified_mm_releases < manifest_counts["total_sys_releases"]
+    ):
+        violations.append(
+            f"SASS CFG safety violation: verified fenced/settled .SYS release stores "
+            f"({total_verified_mm_releases}) < manifest total_sys_releases "
+            f"({manifest_counts['total_sys_releases']}) in multimem kernel"
+        )
+
+    # ------------------------------------------------------------------
+    # 2. .SYS Acquire Spin-Wait Cycle & L1 Invalidation (CCTL.IVALL / MEMBAR.*.SYS)
+    # ------------------------------------------------------------------
+    require_sys_acquire = (
+        manifest_counts["total_sys_acquires"] > 0 or manifest_counts["ibgda_sys_acquire"] > 0
+    )
+    verified_acq_sccs: list[frozenset[int]] = []
+
+    if require_sys_acquire:
+        acq_blocks = [
+            b
+            for b in range(num_blocks)
+            if reachable[b] and any(_is_sass_sys_acquire_load(ins.opcode) for ins in cfg.blocks[b])
+        ]
+        seen_sccs: set[frozenset[int]] = set()
+        fwd_cache: dict[int, set[int]] = {}
+
+        def _fwd(node: int) -> set[int]:
+            if node not in fwd_cache:
+                fwd_cache[node] = _reachable_from_node(node, cfg.edges, reachable)
+            return fwd_cache[node]
+
+        def _exit_paths_have_l1_inval(scc: frozenset[int]) -> bool:
+            exit_targets = [
+                v
+                for u in scc
+                for v in cfg.edges[u]
+                if reachable[v] and v not in scc
+            ]
+            if not exit_targets:
+                return False
+            # Monotone dataflow from each exit target: True = still needs L1 inval.
+            l1_in: list[Any] = [_UNVISITED] * num_blocks
+            q: deque[int] = deque()
+            in_q2: set[int] = set()
+            for v in exit_targets:
+                l1_in[v] = True
+                if v not in in_q2:
+                    q.append(v)
+                    in_q2.add(v)
+            while q:
+                b = q.popleft()
+                in_q2.discard(b)
+                needs = bool(l1_in[b])
+                for ins in cfg.blocks[b]:
+                    if _is_sass_cctl_ivall(ins.opcode) or _is_sass_membar_sys(ins.opcode):
+                        if ins.predicate is None:
+                            needs = False
+                    elif needs and (
+                        _is_sass_weak_global_mem_op(ins.opcode)
+                        or _is_sass_any_bar_sync_opcode(ins.opcode)
+                        or _is_sass_exit_or_ret(ins.opcode)
+                    ):
+                        return False
+                if needs and cfg.has_exit[b]:
+                    return False
+                if needs:
+                    for nxt in cfg.edges[b]:
+                        if not reachable[nxt] or nxt in scc:
+                            continue
+                        prev = l1_in[nxt]
+                        if prev is _UNVISITED or (not prev and needs):
+                            l1_in[nxt] = True
+                            if nxt not in in_q2:
+                                q.append(nxt)
+                                in_q2.add(nxt)
+            return True
+
+        for b in acq_blocks:
+            b_fwd = _fwd(b)
+            if b not in b_fwd:
+                continue
+            scc_nodes = frozenset(u for u in b_fwd if b in _fwd(u))
+            if scc_nodes in seen_sccs:
+                continue
+            seen_sccs.add(scc_nodes)
+
+            # Check for CCTL.IVALL or MEMBAR.*.SYS inside the acquire spin-wait loop
+            # (or dominating every loop-exit path before any payload/BAR.SYNC/EXIT).
+            has_l1_in_loop = any(
+                (
+                    (_is_sass_cctl_ivall(ins.opcode) or _is_sass_membar_sys(ins.opcode))
+                    and ins.predicate is None
+                )
+                for u in scc_nodes
+                for ins in cfg.blocks[u]
+            )
+            if not has_l1_in_loop and not _exit_paths_have_l1_inval(scc_nodes):
+                first_pc = cfg.blocks[b][0].pc
+                violations.append(
+                    f"SASS CFG safety violation: .SYS acquire spin-wait loop at PC 0x{first_pc:x} "
+                    f"is missing L1 invalidation/fence (CCTL.IVALL or MEMBAR.*.SYS)"
+                )
+            else:
+                verified_acq_sccs.append(scc_nodes)
+
+        if not verified_acq_sccs:
+            violations.append(
+                "SASS CFG safety violation: manifest requires .SYS acquire spin-wait "
+                "but no reachable LDG.*.STRONG.SYS / ATOMG.*.SYS exists in a backward-branch "
+                "loop accompanied by CCTL.IVALL or MEMBAR.*.SYS"
+            )
+        else:
+            # Verify EVERY reachable pure LDG.*.STRONG.SYS (not only the first SCC):
+            # each must either live in an SCC (verified or already reported above)
+            # or be a cleanly peeled initial poll that can reach a verified acquire
+            # SCC without crossing BAR.SYNC or weak global memory operations.
+            verified_scc_nodes: set[int] = {u for scc in verified_acq_sccs for u in scc}
+            all_acq_scc_nodes: set[int] = {u for scc in seen_sccs for u in scc}
+
+            def _reaches_verified_scc_cleanly(start_b: int, start_idx: int) -> bool:
+                for tail_ins in cfg.blocks[start_b][start_idx + 1 :]:
+                    if (
+                        _is_sass_any_bar_sync_opcode(tail_ins.opcode)
+                        or _is_sass_weak_global_mem_op(tail_ins.opcode)
+                        or (_is_sass_exit_or_ret(tail_ins.opcode) and tail_ins.predicate is None)
+                    ):
+                        return False
+                vis: set[int] = set()
+                q_peel: deque[int] = deque()
+                for nxt in cfg.edges[start_b]:
+                    if not reachable[nxt] or nxt in vis:
+                        continue
+                    if nxt in verified_scc_nodes:
+                        return True
+                    vis.add(nxt)
+                    q_peel.append(nxt)
+                while q_peel:
+                    u = q_peel.popleft()
+                    blocked = any(
+                        _is_sass_any_bar_sync_opcode(ins.opcode)
+                        or _is_sass_weak_global_mem_op(ins.opcode)
+                        for ins in cfg.blocks[u]
+                    )
+                    if blocked:
+                        continue
+                    for nxt in cfg.edges[u]:
+                        if not reachable[nxt] or nxt in vis:
+                            continue
+                        if nxt in verified_scc_nodes:
+                            return True
+                        vis.add(nxt)
+                        q_peel.append(nxt)
+                return False
+
+            for b in acq_blocks:
+                if b in all_acq_scc_nodes:
+                    continue
+                for idx_ins, ins in enumerate(cfg.blocks[b]):
+                    if _is_sass_pure_sys_acquire_load(ins.opcode):
+                        if not _reaches_verified_scc_cleanly(b, idx_ins):
+                            violations.append(
+                                f"SASS CFG safety violation: reachable pure .SYS acquire "
+                                f"{ins.opcode} at PC 0x{ins.pc:x} is not inside a verified "
+                                f"backward-branch acquire spin-wait loop"
+                            )
+
+    # ------------------------------------------------------------------
+    # 3. Post-Acquire Leader Reconvergence Check (BAR.SYNC before weak global ops)
+    # ------------------------------------------------------------------
+    if (
+        manifest_counts["gpu_settle_cta"] > 0
+        and require_sys_acquire
+        and verified_acq_sccs
+    ):
+        # Identify leader-guarded acquire SCCs: an SCC is leader-guarded iff at least
+        # one of its loop-exit targets is reachable from entry block 0 WITHOUT passing
+        # through the SCC (i.e., non-leader threads bypass the spin-wait loop).
+        leader_exit_targets: set[int] = set()
+        for scc in verified_acq_sccs:
+            if 0 in scc:
+                continue
+            exits = {
+                v
+                for u in scc
+                for v in cfg.edges[u]
+                if reachable[v] and v not in scc
+            }
+            if not exits:
+                continue
+            bypass_reach = _reachable_from_node(0, cfg.edges, reachable, excluded=set(scc))
+            bypass_reach.add(0)
+            for v in exits:
+                if v in bypass_reach:
+                    leader_exit_targets.add(v)
+
+        if leader_exit_targets:
+            post_in: list[Any] = [_UNVISITED] * num_blocks
+            pq: deque[int] = deque()
+            pin_q: set[int] = set()
+            for v in leader_exit_targets:
+                post_in[v] = True
+                if v not in pin_q:
+                    pq.append(v)
+                    pin_q.add(v)
+
+            while pq:
+                b = pq.popleft()
+                pin_q.discard(b)
+                needs_bar = bool(post_in[b])
+                for ins in cfg.blocks[b]:
+                    if _is_sass_bar_sync(ins) and ins.predicate is None:
+                        needs_bar = False
+                for nxt in cfg.edges[b]:
+                    if not reachable[nxt]:
+                        continue
+                    prev = post_in[nxt]
+                    if prev is _UNVISITED:
+                        post_in[nxt] = needs_bar
+                        if nxt not in pin_q:
+                            pq.append(nxt)
+                            pin_q.add(nxt)
+                    else:
+                        joined = bool(prev) or needs_bar
+                        if joined != prev:
+                            post_in[nxt] = joined
+                            if nxt not in pin_q:
+                                pq.append(nxt)
+                                pin_q.add(nxt)
+
+            for b in range(num_blocks):
+                if not reachable[b] or post_in[b] is _UNVISITED:
+                    continue
+                needs_bar = bool(post_in[b])
+                for ins in cfg.blocks[b]:
+                    if _is_sass_bar_sync(ins) and ins.predicate is None:
+                        needs_bar = False
+                    elif needs_bar and _is_sass_weak_global_mem_op(ins.opcode):
+                        violations.append(
+                            f"SASS CFG safety violation: weak global memory op {ins.opcode} "
+                            f"at PC 0x{ins.pc:x} executes after leader-only .SYS acquire "
+                            f"spin-loop without intervening unpredicated BAR.SYNC"
+                        )
+                        break
+
     return violations
 
 
@@ -2000,6 +2990,8 @@ def verify_emitted_sync(
 
     manifest_seq, manifest_counts = flatten_sync_manifest(sync_manifest)
 
+    sync_validation_scope = "PTX+SASS" if sass_text is not None else "PTX-only"
+
     # 0. Isolate the target .entry kernel body (fail closed if missing/ambiguous).
     try:
         _selected_entry, entry_body = _select_ptx_entry_body(ptx_text, entry_point=entry_point)
@@ -2012,6 +3004,8 @@ def verify_emitted_sync(
             manifest_counts=manifest_counts,
             ptx_sync_sequence=[],
             manifest_sync_sequence=manifest_seq,
+            sync_validation_scope=sync_validation_scope,
+            sass_cfg_blocks=0,
         )
 
     prefer_ibgda_sys_acquire = (
@@ -2201,55 +3195,81 @@ def verify_emitted_sync(
         )
     )
 
-    # 5. Independent SASS invariant checks (when provided)
+    # 5. Independent SASS CFG & hygiene invariant checks (when provided)
     sass_counts: dict[str, int] | None = None
+    sass_cfg_blocks = 0
     if sass_text is not None:
-        audit = audit_hopper_sass_hygiene(
-            sass_text,
-            resources=resources,
-            ptx_text=ptx_text,
-            max_stack_bytes=max_stack_bytes,
-        )
-        sass_counts = {
-            "MEMBAR.ALL.SYS": int(audit["MEMBAR.ALL.SYS"]),
-            "MEMBAR.ALL.GPU": int(audit["MEMBAR.ALL.GPU"]),
-            "STG.E.STRONG.SYS": int(audit["STG.E.STRONG.SYS"]),
-            "LDG.E.STRONG.SYS": int(audit["LDG.E.STRONG.SYS"]),
-            "ATOMG_SYS": int(audit["ATOMG_SYS"]),
-            "ATOMG_GPU": int(audit["ATOMG_GPU"]),
-            "REDG_SYS": int(audit["REDG_SYS"]),
-            "BAR.SYNC": int(audit["BAR.SYNC"]),
-            "SYS_SCOPE_TOTAL": int(audit["SYS_SCOPE_TOTAL"]),
-            "FENCE.VIEW.ASYNC.G": int(audit["FENCE.VIEW.ASYNC.G"]),
-            "FENCE.VIEW.ASYNC.S": int(audit["FENCE.VIEW.ASYNC.S"]),
-            "FENCE.VIEW.ASYNC.T": int(audit["FENCE.VIEW.ASYNC.T"]),
-            "FENCE.VIEW.ASYNC": int(audit["FENCE.VIEW.ASYNC"]),
-        }
-        if manifest_counts["gpu_settle_grid"] == 0 and sass_counts["MEMBAR.ALL.GPU"] != 0:
-            violations.append(
-                f"SASS MEMBAR.ALL.GPU ({sass_counts['MEMBAR.ALL.GPU']}) != 0 "
-                f"while manifest has no gpu_settle_grid"
+        try:
+            _sass_fn_name, isolated_sass_body = _select_sass_function_body(
+                sass_text,
+                entry_point=entry_point,
+                ptx_entry_name=_selected_entry,
             )
-        if manifest_counts["async_fence"] > 0 and sass_counts["FENCE.VIEW.ASYNC.G"] < 1:
-            violations.append(
-                f"SASS FENCE.VIEW.ASYNC.G ({sass_counts['FENCE.VIEW.ASYNC.G']}) < 1 "
-                f"while manifest requires async_fence ({manifest_counts['async_fence']})"
+        except ValueError as exc:
+            violations.append(str(exc))
+            isolated_sass_body = None
+
+        if isolated_sass_body is not None:
+            audit = audit_hopper_sass_hygiene(
+                isolated_sass_body,
+                resources=resources,
+                ptx_text=ptx_text,
+                max_stack_bytes=max_stack_bytes,
             )
-        if manifest_counts["async_fence_shared"] > 0 and sass_counts["FENCE.VIEW.ASYNC.S"] < 1:
-            violations.append(
-                f"SASS FENCE.VIEW.ASYNC.S ({sass_counts['FENCE.VIEW.ASYNC.S']}) < 1 "
-                f"while manifest requires async_fence_shared ({manifest_counts['async_fence_shared']})"
-            )
-        if manifest_counts["ibgda_sys_acquire"] > 0 and sass_counts["LDG.E.STRONG.SYS"] < 1:
-            violations.append(
-                f"SASS LDG.E.STRONG.SYS ({sass_counts['LDG.E.STRONG.SYS']}) < 1 "
-                f"while manifest requires ibgda_sys_acquire ({manifest_counts['ibgda_sys_acquire']})"
-            )
-        required_sass_sys_ops = manifest_counts["total_sys_ops"] + manifest_counts["ibgda_sys_acquire"]
-        if sass_counts["SYS_SCOPE_TOTAL"] < required_sass_sys_ops:
-            violations.append(
-                f"SASS SYS_SCOPE_TOTAL ({sass_counts['SYS_SCOPE_TOTAL']}) < manifest "
-                f"total .sys ops ({required_sass_sys_ops})"
+            sass_counts = {
+                "MEMBAR.ALL.SYS": int(audit["MEMBAR.ALL.SYS"]),
+                "MEMBAR.ALL.GPU": int(audit["MEMBAR.ALL.GPU"]),
+                "STG.E.STRONG.SYS": int(audit["STG.E.STRONG.SYS"]),
+                "LDG.E.STRONG.SYS": int(audit["LDG.E.STRONG.SYS"]),
+                "ATOMG_SYS": int(audit["ATOMG_SYS"]),
+                "ATOMG_GPU": int(audit["ATOMG_GPU"]),
+                "REDG_SYS": int(audit["REDG_SYS"]),
+                "BAR.SYNC": int(audit["BAR.SYNC"]),
+                "SYS_SCOPE_TOTAL": int(audit["SYS_SCOPE_TOTAL"]),
+                "FENCE.VIEW.ASYNC.G": int(audit["FENCE.VIEW.ASYNC.G"]),
+                "FENCE.VIEW.ASYNC.S": int(audit["FENCE.VIEW.ASYNC.S"]),
+                "FENCE.VIEW.ASYNC.T": int(audit["FENCE.VIEW.ASYNC.T"]),
+                "FENCE.VIEW.ASYNC": int(audit["FENCE.VIEW.ASYNC"]),
+                "LDGMC": int(audit.get("LDGMC", 0)),
+                "MULTIMEM_TOTAL": int(audit.get("MULTIMEM_TOTAL", 0)),
+            }
+            if manifest_counts["gpu_settle_grid"] == 0 and sass_counts["MEMBAR.ALL.GPU"] != 0:
+                violations.append(
+                    f"SASS MEMBAR.ALL.GPU ({sass_counts['MEMBAR.ALL.GPU']}) != 0 "
+                    f"while manifest has no gpu_settle_grid"
+                )
+            if manifest_counts["async_fence"] > 0 and sass_counts["FENCE.VIEW.ASYNC.G"] < 1:
+                violations.append(
+                    f"SASS FENCE.VIEW.ASYNC.G ({sass_counts['FENCE.VIEW.ASYNC.G']}) < 1 "
+                    f"while manifest requires async_fence ({manifest_counts['async_fence']})"
+                )
+            if manifest_counts["async_fence_shared"] > 0 and sass_counts["FENCE.VIEW.ASYNC.S"] < 1:
+                violations.append(
+                    f"SASS FENCE.VIEW.ASYNC.S ({sass_counts['FENCE.VIEW.ASYNC.S']}) < 1 "
+                    f"while manifest requires async_fence_shared ({manifest_counts['async_fence_shared']})"
+                )
+            if manifest_counts["ibgda_sys_acquire"] > 0 and sass_counts["LDG.E.STRONG.SYS"] < 1:
+                violations.append(
+                    f"SASS LDG.E.STRONG.SYS ({sass_counts['LDG.E.STRONG.SYS']}) < 1 "
+                    f"while manifest requires ibgda_sys_acquire ({manifest_counts['ibgda_sys_acquire']})"
+                )
+            required_sass_sys_ops = manifest_counts["total_sys_ops"] + manifest_counts["ibgda_sys_acquire"]
+            if sass_counts["SYS_SCOPE_TOTAL"] < required_sass_sys_ops:
+                violations.append(
+                    f"SASS SYS_SCOPE_TOTAL ({sass_counts['SYS_SCOPE_TOTAL']}) < manifest "
+                    f"total .sys ops ({required_sass_sys_ops})"
+                )
+
+            sass_insns = _parse_sass_instructions(isolated_sass_body)
+            sass_cfg = _build_sass_cfg_from_insns(sass_insns)
+            sass_cfg_blocks = sum(1 for r in sass_cfg.reachable if r)
+            violations.extend(
+                _check_sass_cfg_safety(
+                    sass_cfg,
+                    sync_manifest,
+                    manifest_counts,
+                    ptx_counts,
+                )
             )
 
     # 6. Stack budget check (when resources provided)
@@ -2268,6 +3288,8 @@ def verify_emitted_sync(
         manifest_counts=manifest_counts,
         ptx_sync_sequence=ptx_seq,
         manifest_sync_sequence=manifest_seq,
+        sync_validation_scope=sync_validation_scope,
+        sass_cfg_blocks=sass_cfg_blocks,
     )
 
 
@@ -2301,7 +3323,9 @@ __all__ = [
     "SyncTranslationValidationError",
     "SyncValidationReport",
     "assert_emitted_sync_valid",
+    "build_sass_cfg",
     "extract_ptx_entries",
+    "extract_sass_functions",
     "flatten_sync_manifest",
     "parse_ptx_sync_ops",
     "verify_emitted_sync",

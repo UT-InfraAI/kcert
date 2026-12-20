@@ -1174,7 +1174,11 @@ def test_link_ptx_optional_cuobjdump_sass_verification_and_graceful_skip(
         "\t\tFunction : kcert_ibgda_ring_kernel\n"
         "\t/*0000*/ BAR.SYNC 0x0 ;\n"
         "\t/*0010*/ LDG.E.STRONG.SYS R2, [R4.64] ;\n"
-        "\t/*0020*/ EXIT ;\n"
+        "\t/*0020*/ ISETP.GE.U32.AND P0, PT, R2, R3, PT ;\n"
+        "\t/*0030*/ CCTL.IVALL ;\n"
+        "\t/*0040*/ @!P0 BRA 0x10 ;\n"
+        "\t/*0050*/ BAR.SYNC 0x0 ;\n"
+        "\t/*0060*/ EXIT ;\n"
     )
     monkeypatch.setattr(ibgda, "_disassemble_cubin_sass", lambda *_a, **_kw: valid_sass)
     _cubin, rep_ok = link_ptx_with_ibgda_nvshmem(

@@ -1,0 +1,5716 @@
+{
+  "schema": "kcert.parallelkernelbench-sweep/v1",
+  "hardware": {
+    "arch": "8.0",
+    "torch_version": "2.11.0+cu128",
+    "cuda_version": "12.8",
+    "gpu_count": 2,
+    "gpu_names": [
+      "NVIDIA A100 80GB PCIe",
+      "NVIDIA A100 80GB PCIe"
+    ]
+  },
+  "config": {
+    "nproc": 2,
+    "dtype": "bfloat16",
+    "m": 1024,
+    "n": 1024,
+    "trials": 1,
+    "atol": 0.01,
+    "rtol": 0.01,
+    "measure_perf": true,
+    "disassemble": true,
+    "sync_validation_scope": "PTX+SASS",
+    "elapsed_total_sec": 1906.94
+  },
+  "summary": {
+    "total_problems": 87,
+    "reference_runnable": 86,
+    "total_passed": 86,
+    "pass_rate_of_runnable_pct": 100.0,
+    "counts_by_bucket": {
+      "passed_kcert_certified": 79,
+      "passed_kcert_fused": 4,
+      "reference_failed_on_gpu": 1,
+      "passed_kcert_noop_only": 1,
+      "passed_kcert_mixed_fallback": 2
+    },
+    "total_kcert_certified_calls": 212,
+    "total_kcert_fused_calls": 4,
+    "total_nccl_fallback_calls": 5,
+    "fallback_reasons": {
+      "all_gather_object:host_python_object": 5
+    },
+    "total_compiled_kernel_instances": 145,
+    "total_compiled_kernels": 145,
+    "total_sync_verified_kernels": 145,
+    "distinct_cubin_sha256_count": 65,
+    "distinct_sync_verified_cubin_sha256_count": 65,
+    "sync_validation_scope": "PTX+SASS",
+    "perf_summary": {
+      "measured_count": 85,
+      "geomean_speedup": 1.069,
+      "median_speedup": 1.069,
+      "max_speedup": 2.823,
+      "max_speedup_problem": "17_rope_allgather"
+    }
+  },
+  "problems": [
+    {
+      "id": 1,
+      "stem": "1_allreduce",
+      "intake_path": "path_a_collective",
+      "intake_ops": [
+        "all_reduce"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 14.08,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 1,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_reduce": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "twoshot_allreduce_bf16",
+              "2",
+              "1048576",
+              "64",
+              "256"
+            ],
+            "entry_point": "kcert_twoshot_allreduce_bf16",
+            "cubin_sha256": "b25436cc89d42b3b90346e5a0d43d07b07a1a21dc1914e972cedd37a06193c56",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.0952524757385254,
+      "sol_ms": 0.09255935668945313,
+      "speedup": 1.029,
+      "note": ""
+    },
+    {
+      "id": 2,
+      "stem": "2_allgather",
+      "intake_path": "path_a_collective",
+      "intake_ops": [
+        "all_gather_into_tensor"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 14.12,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 1,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_gather_into_tensor": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "allgather_bytes",
+              "2",
+              "4194304",
+              "64",
+              "256"
+            ],
+            "entry_point": "kcert_allgather_bytes",
+            "cubin_sha256": "7bebaa0798e759e53e128926d90dcd467593dd2df0eafe322e4f0eccc13a66f2",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.08038399696350097,
+      "sol_ms": 0.08828927993774414,
+      "speedup": 0.91,
+      "note": ""
+    },
+    {
+      "id": 3,
+      "stem": "3_broadcast",
+      "intake_path": "path_a_collective",
+      "intake_ops": [
+        "broadcast"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 13.98,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 1,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "broadcast": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "broadcast_bytes",
+              "2",
+              "2097152",
+              "0",
+              "64",
+              "256"
+            ],
+            "entry_point": "kcert_broadcast_bytes",
+            "cubin_sha256": "72e95844d5681894b9a10499c5f3bda1089b8876e72529465b105ada194a52ed",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.0871731185913086,
+      "sol_ms": 0.0902348804473877,
+      "speedup": 0.966,
+      "note": ""
+    },
+    {
+      "id": 4,
+      "stem": "4_reduce",
+      "intake_path": "path_a_collective",
+      "intake_ops": [
+        "reduce"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 16.33,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 1,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "reduce": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "reduce_typed",
+              "2",
+              "1048576",
+              "0",
+              "64",
+              "256",
+              "bf16",
+              "sum",
+              "32768"
+            ],
+            "entry_point": "kcert_reduce_typed",
+            "cubin_sha256": "3283b1231b021405427a9be197b97912e3d4572239d234d72db16256b4edfa59",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.09403391838073731,
+      "sol_ms": 0.08793087959289551,
+      "speedup": 1.069,
+      "note": ""
+    },
+    {
+      "id": 5,
+      "stem": "5_scatter",
+      "intake_path": "path_a_collective",
+      "intake_ops": [
+        "scatter"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 17.03,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 1,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "scatter": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "scatter_bytes",
+              "2",
+              "2097152",
+              "0",
+              "64",
+              "256"
+            ],
+            "entry_point": "kcert_scatter_bytes",
+            "cubin_sha256": "db6653812b004f1d866c982a978045886bc799350995d8fc7f164bc645b921e3",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.13827072143554686,
+      "sol_ms": 0.12212224006652832,
+      "speedup": 1.132,
+      "note": ""
+    },
+    {
+      "id": 6,
+      "stem": "6_gather",
+      "intake_path": "path_a_collective",
+      "intake_ops": [
+        "gather"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 12.81,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 1,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "gather": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "gather_bytes",
+              "2",
+              "2097152",
+              "0",
+              "64",
+              "256"
+            ],
+            "entry_point": "kcert_gather_bytes",
+            "cubin_sha256": "ec5d617b5fdab7367c7b3ece66a84b7ec3eadaabd7135d545889adcf4e970f08",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.13499391555786133,
+      "sol_ms": 0.15880191802978516,
+      "speedup": 0.85,
+      "note": ""
+    },
+    {
+      "id": 7,
+      "stem": "7_reducescatter",
+      "intake_path": "path_a_collective",
+      "intake_ops": [
+        "reduce_scatter_tensor"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 14.15,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 1,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "reduce_scatter_tensor": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "reducescatter_typed",
+              "2",
+              "2097152",
+              "64",
+              "256",
+              "bf16",
+              "sum",
+              "32768"
+            ],
+            "entry_point": "kcert_reducescatter_typed",
+            "cubin_sha256": "87d1f3aa90c8c09c0c7f463f4198f0d1be3ae1ce59fcf097a5bc7afe4e5e5acd",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.08451071739196778,
+      "sol_ms": 0.07590911865234375,
+      "speedup": 1.113,
+      "note": ""
+    },
+    {
+      "id": 8,
+      "stem": "8_alltoall",
+      "intake_path": "path_a_collective",
+      "intake_ops": [
+        "all_to_all_single"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 17.54,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 1,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_to_all_single": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "alltoall_bytes",
+              "2",
+              "16",
+              "64",
+              "256"
+            ],
+            "entry_point": "kcert_alltoall_bytes",
+            "cubin_sha256": "71ec920964491e93d3f6613f9fe1042ebcbaa1af1d22cdd1f4be4e95047fe1a8",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.07762944221496582,
+      "sol_ms": 0.08679424285888672,
+      "speedup": 0.894,
+      "note": ""
+    },
+    {
+      "id": 9,
+      "stem": "9_layernorm_backward",
+      "intake_path": "path_a_collective",
+      "intake_ops": [
+        "all_reduce"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 14.04,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 2,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_reduce": 2
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "allreduce_typed",
+              "2",
+              "1024",
+              "4",
+              "128",
+              "bf16",
+              "sum",
+              "32768"
+            ],
+            "entry_point": "kcert_allreduce_typed",
+            "cubin_sha256": "c4624cc410be89ec1ffffe40daa6b53f9753484ef97b6c407c3e4a207c5ae56b",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.18160640716552734,
+      "sol_ms": 0.15978495597839357,
+      "speedup": 1.137,
+      "note": ""
+    },
+    {
+      "id": 10,
+      "stem": "10_embedding_lookup",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "all_to_all_single"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 18.55,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 3,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_to_all_single": 3
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "alltoall_bytes",
+              "2",
+              "16",
+              "4",
+              "128"
+            ],
+            "entry_point": "kcert_alltoall_bytes",
+            "cubin_sha256": "71ec920964491e93d3f6613f9fe1042ebcbaa1af1d22cdd1f4be4e95047fe1a8",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "p2p_exchange_bytes",
+              "2",
+              "16",
+              "4",
+              "128"
+            ],
+            "entry_point": "kcert_p2p_exchange_bytes",
+            "cubin_sha256": "857b2d76a81b1458f0aea22aa119b788ad59b4ed2b0edf2b858505182bcc5534",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "p2p_exchange_bytes",
+              "2",
+              "16",
+              "64",
+              "256"
+            ],
+            "entry_point": "kcert_p2p_exchange_bytes",
+            "cubin_sha256": "857b2d76a81b1458f0aea22aa119b788ad59b4ed2b0edf2b858505182bcc5534",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.7693106842041015,
+      "sol_ms": 0.6933094024658203,
+      "speedup": 1.11,
+      "note": ""
+    },
+    {
+      "id": 11,
+      "stem": "11_allgather_gemm_AT",
+      "intake_path": "path_a_collective",
+      "intake_ops": [
+        "all_gather_into_tensor"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 14.15,
+      "generic_fusion_plans": [
+        {
+          "admitted": true,
+          "pipe_kind": "FgsConsumerPipe",
+          "mode": "ModeDualStreamOverlap",
+          "verified_by": "multigpu_core:fuse-generic-ir",
+          "pattern": "allgather_k_gemm"
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 1,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_gather_into_tensor": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "allgather_bytes",
+              "2",
+              "1048576",
+              "32",
+              "256"
+            ],
+            "entry_point": "kcert_allgather_bytes",
+            "cubin_sha256": "624b4fbd848c95c3b474ac81eb4521e978ab3384d52f1e082cbc06106fcbc5f0",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.1571020793914795,
+      "sol_ms": 0.1487667179107666,
+      "speedup": 1.056,
+      "note": ""
+    },
+    {
+      "id": 12,
+      "stem": "12_allgather_gemm",
+      "intake_path": "path_a_collective",
+      "intake_ops": [
+        "all_gather"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 13.14,
+      "generic_fusion_plans": [
+        {
+          "admitted": true,
+          "pipe_kind": "FgsConsumerPipe",
+          "mode": "ModeDualStreamOverlap",
+          "verified_by": "multigpu_core:fuse-generic-ir",
+          "pattern": "allgather_k_gemm"
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 1,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_gather_into_tensor": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "allgather_bytes",
+              "2",
+              "1048576",
+              "32",
+              "256"
+            ],
+            "entry_point": "kcert_allgather_bytes",
+            "cubin_sha256": "624b4fbd848c95c3b474ac81eb4521e978ab3384d52f1e082cbc06106fcbc5f0",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.1982259178161621,
+      "sol_ms": 0.14566399574279784,
+      "speedup": 1.361,
+      "note": ""
+    },
+    {
+      "id": 13,
+      "stem": "13_gemm_allreduce",
+      "intake_path": "path_a_collective",
+      "intake_ops": [
+        "all_reduce"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 13.33,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 1,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_reduce": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "twoshot_allreduce_bf16",
+              "2",
+              "1048576",
+              "64",
+              "256"
+            ],
+            "entry_point": "kcert_twoshot_allreduce_bf16",
+            "cubin_sha256": "b25436cc89d42b3b90346e5a0d43d07b07a1a21dc1914e972cedd37a06193c56",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.13917183876037598,
+      "sol_ms": 0.12676095962524414,
+      "speedup": 1.098,
+      "note": ""
+    },
+    {
+      "id": 14,
+      "stem": "14_gemm_allgather",
+      "intake_path": "path_a_collective",
+      "intake_ops": [
+        "all_gather"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 14.39,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 1,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_gather": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "allgather_bytes",
+              "2",
+              "2097152",
+              "64",
+              "256"
+            ],
+            "entry_point": "kcert_allgather_bytes",
+            "cubin_sha256": "07c97774d9cc93d3d18bbb60a7ab5cbfb4ef19193b77502cb99c64ce096f9ad3",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.27875328063964844,
+      "sol_ms": 0.1800089645385742,
+      "speedup": 1.549,
+      "note": ""
+    },
+    {
+      "id": 15,
+      "stem": "15_combined_sharded_gemms",
+      "intake_path": "path_a_collective",
+      "intake_ops": [
+        "all_gather",
+        "reduce_scatter_tensor"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 15.88,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 2,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_gather": 1,
+          "reduce_scatter_tensor": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "allgather_bytes",
+              "2",
+              "524288",
+              "32",
+              "256"
+            ],
+            "entry_point": "kcert_allgather_bytes",
+            "cubin_sha256": "564e0d20c5071669aec5c0d3a86db6501f39d5001e7d5fff99a6560bed731dcb",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "reducescatter_typed",
+              "2",
+              "262144",
+              "32",
+              "256",
+              "bf16",
+              "sum",
+              "32768"
+            ],
+            "entry_point": "kcert_reducescatter_typed",
+            "cubin_sha256": "47e47e3afa7d81d16afd4bc88dde421c8d950fbf800a48e9ddd54815ff539d79",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.3602431869506836,
+      "sol_ms": 0.3048140716552734,
+      "speedup": 1.182,
+      "note": ""
+    },
+    {
+      "id": 16,
+      "stem": "16_gemm_reducescatter",
+      "intake_path": "path_a_fused",
+      "intake_ops": [
+        "reduce_scatter_tensor"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 16.33,
+      "generic_fusion_plans": [
+        {
+          "admitted": true,
+          "pipe_kind": "FgsProducerPipe",
+          "mode": "ModeDualStreamOverlap",
+          "verified_by": "multigpu_core:fuse-generic-ir",
+          "pattern": "gemm_reducescatter"
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 1,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "reduce_scatter_tensor": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "reducescatter_typed",
+              "2",
+              "1048576",
+              "64",
+              "256",
+              "bf16",
+              "sum",
+              "32768"
+            ],
+            "entry_point": "kcert_reducescatter_typed",
+            "cubin_sha256": "a4f64ab960262f88915d3a04676afa960034a12957eb5f06bb401d62157c3cb5",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.12474368095397949,
+      "sol_ms": 0.10827775955200196,
+      "speedup": 1.152,
+      "note": ""
+    },
+    {
+      "id": 17,
+      "stem": "17_rope_allgather",
+      "intake_path": "path_a_collective",
+      "intake_ops": [
+        "all_gather"
+      ],
+      "bucket": "passed_kcert_fused",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 16.49,
+      "generic_fusion_plans": [
+        {
+          "admitted": true,
+          "pipe_kind": "FgsProducerPipe",
+          "mode": "ModeInKernelRegion",
+          "verified_by": "multigpu_core:fuse-generic-ir",
+          "pattern": "rope_allgather"
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 0,
+        "kcert_fused_calls": 1,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "fused_region_allgather:rope": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "fused_region_allgather",
+              "2",
+              "16",
+              "16",
+              "256",
+              "bf16",
+              "rope"
+            ],
+            "entry_point": "kcert_fused_rope_allgather_bf16",
+            "cubin_sha256": "922e15530b163cd088f96dc18d25724730c3096501746cfeaecf5e19d455ac74",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.4859596633911133,
+      "sol_ms": 0.17211391448974608,
+      "speedup": 2.823,
+      "note": ""
+    },
+    {
+      "id": 18,
+      "stem": "18_tp_rms_norm",
+      "intake_path": "path_a_collective",
+      "intake_ops": [
+        "all_reduce"
+      ],
+      "bucket": "passed_kcert_fused",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 14.17,
+      "generic_fusion_plans": [
+        {
+          "admitted": true,
+          "pipe_kind": "FgsProducerPipe",
+          "mode": "ModeInKernelRegion",
+          "verified_by": "multigpu_core:fuse-generic-ir",
+          "pattern": "spliced_fx_subgraph"
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 0,
+        "kcert_fused_calls": 1,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "fused_region_allreduce:id+affine": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "fused_region_allreduce",
+              "2",
+              "1024",
+              "4",
+              "128",
+              "f32",
+              "sum",
+              "32768",
+              "id",
+              "affine"
+            ],
+            "entry_point": "kcert_fused_allreduce_id_affine_f32_sum",
+            "cubin_sha256": "ae561018fbd7b92d90a27b8d02a34668bbe560275d422eebd7ac3aa22e7750e6",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.2658406448364258,
+      "sol_ms": 0.22822912216186522,
+      "speedup": 1.165,
+      "note": ""
+    },
+    {
+      "id": 19,
+      "stem": "19_blocked_fp8_quantize",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "all_gather"
+      ],
+      "bucket": "reference_failed_on_gpu",
+      "all_ok": false,
+      "trial_result": "no_artifacts",
+      "reference_returncode": 1,
+      "solution_returncode": 1,
+      "returncode": 1,
+      "elapsed_sec": 11.82,
+      "generic_fusion_plans": [],
+      "provenance_stats": null,
+      "ref_ms": null,
+      "sol_ms": null,
+      "speedup": null,
+      "note": "[Rank 0/2] Backend=cuda GPU 0"
+    },
+    {
+      "id": 20,
+      "stem": "20_blocked_fp8_dequantize",
+      "intake_path": "path_a_collective",
+      "intake_ops": [
+        "all_to_all_single"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 14.38,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 1,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_to_all_single": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "alltoall_bytes",
+              "2",
+              "16",
+              "64",
+              "256"
+            ],
+            "entry_point": "kcert_alltoall_bytes",
+            "cubin_sha256": "71ec920964491e93d3f6613f9fe1042ebcbaa1af1d22cdd1f4be4e95047fe1a8",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.21125120162963867,
+      "sol_ms": 0.1510604763031006,
+      "speedup": 1.398,
+      "note": ""
+    },
+    {
+      "id": 21,
+      "stem": "21_clip_grad_norm_no_ep",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "all_reduce"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 14.51,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 1,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_reduce": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "allreduce_typed",
+              "2",
+              "1",
+              "4",
+              "128",
+              "f32",
+              "sum",
+              "32768"
+            ],
+            "entry_point": "kcert_allreduce_typed",
+            "cubin_sha256": "e2d472741d07af925d6b5cccd0a50d554eccfe093fff1f68d350f06b5a6dabf0",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.37470718383789064,
+      "sol_ms": 0.35980224609375,
+      "speedup": 1.041,
+      "note": ""
+    },
+    {
+      "id": 22,
+      "stem": "22_clip_grad_norm_ep",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "all_reduce"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 13.37,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 2,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_reduce": 2
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "allreduce_typed",
+              "2",
+              "1",
+              "4",
+              "128",
+              "f32",
+              "sum",
+              "32768"
+            ],
+            "entry_point": "kcert_allreduce_typed",
+            "cubin_sha256": "e2d472741d07af925d6b5cccd0a50d554eccfe093fff1f68d350f06b5a6dabf0",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.5476044845581055,
+      "sol_ms": 0.4569907379150391,
+      "speedup": 1.198,
+      "note": ""
+    },
+    {
+      "id": 23,
+      "stem": "23_grad_acc_loss",
+      "intake_path": "path_a_collective",
+      "intake_ops": [
+        "all_reduce"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 15.01,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 1,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_reduce": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "allreduce_typed",
+              "2",
+              "1",
+              "4",
+              "128",
+              "bf16",
+              "sum",
+              "32768"
+            ],
+            "entry_point": "kcert_allreduce_typed",
+            "cubin_sha256": "7b9101fac78e8e68a66d9f320d8da8cb5c192a738803e3653eff2c7227fa783e",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.15202303886413573,
+      "sol_ms": 0.1537331199645996,
+      "speedup": 0.989,
+      "note": ""
+    },
+    {
+      "id": 24,
+      "stem": "24_load_balancing_loss_fn",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "all_reduce"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 13.12,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 1,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_reduce": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "allreduce_typed",
+              "2",
+              "1",
+              "4",
+              "128",
+              "f32",
+              "sum",
+              "32768"
+            ],
+            "entry_point": "kcert_allreduce_typed",
+            "cubin_sha256": "e2d472741d07af925d6b5cccd0a50d554eccfe093fff1f68d350f06b5a6dabf0",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.2717900848388672,
+      "sol_ms": 0.2667417526245117,
+      "speedup": 1.019,
+      "note": ""
+    },
+    {
+      "id": 25,
+      "stem": "25_importance_sampling_loss",
+      "intake_path": "path_a_collective",
+      "intake_ops": [
+        "all_reduce"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 16.27,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 7,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_reduce": 7
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "allreduce_typed",
+              "2",
+              "1",
+              "4",
+              "128",
+              "f32",
+              "sum",
+              "32768"
+            ],
+            "entry_point": "kcert_allreduce_typed",
+            "cubin_sha256": "e2d472741d07af925d6b5cccd0a50d554eccfe093fff1f68d350f06b5a6dabf0",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "allreduce_typed",
+              "2",
+              "1",
+              "4",
+              "128",
+              "bf16",
+              "sum",
+              "32768"
+            ],
+            "entry_point": "kcert_allreduce_typed",
+            "cubin_sha256": "7b9101fac78e8e68a66d9f320d8da8cb5c192a738803e3653eff2c7227fa783e",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "allreduce_typed",
+              "2",
+              "1",
+              "4",
+              "128",
+              "bf16",
+              "min",
+              "32768"
+            ],
+            "entry_point": "kcert_allreduce_typed",
+            "cubin_sha256": "b0f00b5bab483b31f6019bb12894aae2a47ca14a32d59de6395b81009e6e9b94",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "allreduce_typed",
+              "2",
+              "1",
+              "4",
+              "128",
+              "bf16",
+              "max",
+              "32768"
+            ],
+            "entry_point": "kcert_allreduce_typed",
+            "cubin_sha256": "2aacfaed8c1689175156d1d706e81d28b8959cf6866bddeeca1416971fb229a3",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 1.5005900573730468,
+      "sol_ms": 1.33396484375,
+      "speedup": 1.125,
+      "note": ""
+    },
+    {
+      "id": 26,
+      "stem": "26_moe_token_preprocess",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "all_gather_into_tensor"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 14.44,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 1,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_gather_into_tensor": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "allgather_bytes",
+              "2",
+              "64",
+              "4",
+              "128"
+            ],
+            "entry_point": "kcert_allgather_bytes",
+            "cubin_sha256": "4db5702ee84c9b8591328eb8c347d4519aa2791b1711691a64180474899d3e6b",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.29748191833496096,
+      "sol_ms": 0.2853852844238281,
+      "speedup": 1.042,
+      "note": ""
+    },
+    {
+      "id": 27,
+      "stem": "27_moe_all2all_primitive",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "all_to_all_single"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 14.11,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 1,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_to_all_single": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "p2p_exchange_bytes",
+              "2",
+              "16",
+              "32",
+              "256"
+            ],
+            "entry_point": "kcert_p2p_exchange_bytes",
+            "cubin_sha256": "857b2d76a81b1458f0aea22aa119b788ad59b4ed2b0edf2b858505182bcc5534",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.08319999694824219,
+      "sol_ms": 0.09477120399475097,
+      "speedup": 0.878,
+      "note": ""
+    },
+    {
+      "id": 28,
+      "stem": "28_moe_pre_all2all",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "all_to_all_single"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 13.89,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 1,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_to_all_single": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "p2p_exchange_bytes",
+              "2",
+              "16",
+              "64",
+              "256"
+            ],
+            "entry_point": "kcert_p2p_exchange_bytes",
+            "cubin_sha256": "857b2d76a81b1458f0aea22aa119b788ad59b4ed2b0edf2b858505182bcc5534",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.3819007873535156,
+      "sol_ms": 0.42358783721923826,
+      "speedup": 0.902,
+      "note": ""
+    },
+    {
+      "id": 29,
+      "stem": "29_moe_post_all2all",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "all_to_all_single"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 14.39,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 1,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_to_all_single": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "p2p_exchange_bytes",
+              "2",
+              "16",
+              "64",
+              "256"
+            ],
+            "entry_point": "kcert_p2p_exchange_bytes",
+            "cubin_sha256": "857b2d76a81b1458f0aea22aa119b788ad59b4ed2b0edf2b858505182bcc5534",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.43365375518798827,
+      "sol_ms": 0.4762623977661133,
+      "speedup": 0.911,
+      "note": ""
+    },
+    {
+      "id": 30,
+      "stem": "30_moe_epgroupgemm_lora_backward",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "all_reduce"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 14.0,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 3,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_reduce": 3
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "twoshot_allreduce_bf16",
+              "2",
+              "8192",
+              "4",
+              "128"
+            ],
+            "entry_point": "kcert_twoshot_allreduce_bf16",
+            "cubin_sha256": "aad8e3a22fd4400abf6b90c7106f9bd0eb07593b8a19662985a0b5bd76c3acfa",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.1377996826171875,
+      "sol_ms": 0.12331007957458497,
+      "speedup": 1.118,
+      "note": ""
+    },
+    {
+      "id": 31,
+      "stem": "31_fused_moe_fwd",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "all_gather_into_tensor",
+        "all_to_all_single"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 18.59,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 3,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_gather_into_tensor": 1,
+          "all_to_all_single": 2
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "allgather_bytes",
+              "2",
+              "128",
+              "4",
+              "128"
+            ],
+            "entry_point": "kcert_allgather_bytes",
+            "cubin_sha256": "01928edb4ae50e86ec66c218ae973867f2f08b0c73a0cfdf873c067f40629333",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "p2p_exchange_bytes",
+              "2",
+              "16",
+              "64",
+              "256"
+            ],
+            "entry_point": "kcert_p2p_exchange_bytes",
+            "cubin_sha256": "857b2d76a81b1458f0aea22aa119b788ad59b4ed2b0edf2b858505182bcc5534",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 1.6198757934570311,
+      "sol_ms": 1.4051327514648437,
+      "speedup": 1.153,
+      "note": ""
+    },
+    {
+      "id": 32,
+      "stem": "32_fused_moe_fwd_lora",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "all_gather_into_tensor",
+        "all_to_all_single"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 21.05,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 3,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_gather_into_tensor": 1,
+          "all_to_all_single": 2
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "allgather_bytes",
+              "2",
+              "128",
+              "4",
+              "128"
+            ],
+            "entry_point": "kcert_allgather_bytes",
+            "cubin_sha256": "01928edb4ae50e86ec66c218ae973867f2f08b0c73a0cfdf873c067f40629333",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "p2p_exchange_bytes",
+              "2",
+              "16",
+              "64",
+              "256"
+            ],
+            "entry_point": "kcert_p2p_exchange_bytes",
+            "cubin_sha256": "857b2d76a81b1458f0aea22aa119b788ad59b4ed2b0edf2b858505182bcc5534",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 1.6317132568359376,
+      "sol_ms": 1.6016383361816406,
+      "speedup": 1.019,
+      "note": ""
+    },
+    {
+      "id": 33,
+      "stem": "33_ulysses_all_to_all_tensor_primitive",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "all_to_all"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 14.14,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 1,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_to_all": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "async_p2p_exchange_bytes",
+              "2",
+              "16",
+              "16",
+              "256"
+            ],
+            "entry_point": "kcert_async_p2p_exchange_bytes",
+            "cubin_sha256": "3e9b2c2002fc103ab8a518df4e6b3659a2d18b99821491cb25059e9a186ce6f3",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.1207808017730713,
+      "sol_ms": 0.13453311920166017,
+      "speedup": 0.898,
+      "note": ""
+    },
+    {
+      "id": 34,
+      "stem": "34_ulysses_all_gather_into_tensor_primitive",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "all_gather_into_tensor"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 13.03,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 1,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_gather_into_tensor": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "allgather_bytes",
+              "2",
+              "4194304",
+              "64",
+              "256"
+            ],
+            "entry_point": "kcert_allgather_bytes",
+            "cubin_sha256": "7bebaa0798e759e53e128926d90dcd467593dd2df0eafe322e4f0eccc13a66f2",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.07329792022705078,
+      "sol_ms": 0.06839295864105224,
+      "speedup": 1.072,
+      "note": ""
+    },
+    {
+      "id": 35,
+      "stem": "35_ulysses_all_gather_variable_primitive",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "all_gather"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 14.47,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 2,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_gather": 2
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "allgather_bytes",
+              "2",
+              "32",
+              "4",
+              "128"
+            ],
+            "entry_point": "kcert_allgather_bytes",
+            "cubin_sha256": "bd2db3738d30b2ba98c2fbe53c93e8152fd2644290d859ae1ac50d6166e166f7",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "allgather_bytes",
+              "2",
+              "4194304",
+              "64",
+              "256"
+            ],
+            "entry_point": "kcert_allgather_bytes",
+            "cubin_sha256": "7bebaa0798e759e53e128926d90dcd467593dd2df0eafe322e4f0eccc13a66f2",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.37389312744140624,
+      "sol_ms": 0.3134873580932617,
+      "speedup": 1.193,
+      "note": ""
+    },
+    {
+      "id": 36,
+      "stem": "36_ulysses_gather_seq_scatter_heads",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "all_to_all",
+        "all_to_all_single"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 14.1,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 1,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_to_all": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "async_p2p_exchange_bytes",
+              "2",
+              "16",
+              "2",
+              "256"
+            ],
+            "entry_point": "kcert_async_p2p_exchange_bytes",
+            "cubin_sha256": "8fdc02b7f52fd4671b6a4af11203be5c0d99da79da7f4c3034841f62763a7320",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.1619865608215332,
+      "sol_ms": 0.1582387161254883,
+      "speedup": 1.024,
+      "note": ""
+    },
+    {
+      "id": 37,
+      "stem": "37_ulysses_gather_heads_scatter_seq",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "all_to_all",
+        "all_to_all_single"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 13.19,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 1,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_to_all": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "async_p2p_exchange_bytes",
+              "2",
+              "16",
+              "2",
+              "256"
+            ],
+            "entry_point": "kcert_async_p2p_exchange_bytes",
+            "cubin_sha256": "8fdc02b7f52fd4671b6a4af11203be5c0d99da79da7f4c3034841f62763a7320",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.15947775840759276,
+      "sol_ms": 0.16785408020019532,
+      "speedup": 0.95,
+      "note": ""
+    },
+    {
+      "id": 38,
+      "stem": "38_ulysses_gather_seq_scatter_heads_qkv",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "all_to_all",
+        "all_to_all_single"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 18.97,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 1,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_to_all": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "async_p2p_exchange_bytes",
+              "2",
+              "16",
+              "8",
+              "256"
+            ],
+            "entry_point": "kcert_async_p2p_exchange_bytes",
+            "cubin_sha256": "083df39061c9ed7768d31c99d4ace7da2c45a9a00b73193f57ec78b17a70f280",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.2085478401184082,
+      "sol_ms": 0.21117952346801758,
+      "speedup": 0.988,
+      "note": ""
+    },
+    {
+      "id": 39,
+      "stem": "39_ulysses_attention_e2e",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "all_to_all",
+        "all_to_all_single"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 15.24,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 3,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_to_all": 3
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "async_p2p_exchange_bytes",
+              "2",
+              "16",
+              "1",
+              "256"
+            ],
+            "entry_point": "kcert_async_p2p_exchange_bytes",
+            "cubin_sha256": "e45f56e0ad235f24b4a7099ef9b5acb21e54320440ff22eb290feccd3cfd4d93",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "async_p2p_exchange_bytes",
+              "2",
+              "16",
+              "2",
+              "256"
+            ],
+            "entry_point": "kcert_async_p2p_exchange_bytes",
+            "cubin_sha256": "8fdc02b7f52fd4671b6a4af11203be5c0d99da79da7f4c3034841f62763a7320",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.8136806488037109,
+      "sol_ms": 0.7988326263427734,
+      "speedup": 1.019,
+      "note": ""
+    },
+    {
+      "id": 40,
+      "stem": "40_ddp",
+      "intake_path": "path_a_collective",
+      "intake_ops": [
+        "all_reduce",
+        "broadcast"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 19.16,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 4,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "broadcast": 3,
+          "all_reduce": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "broadcast_bytes",
+              "2",
+              "525824",
+              "0",
+              "32",
+              "256"
+            ],
+            "entry_point": "kcert_broadcast_bytes",
+            "cubin_sha256": "791cfe825a0b22a62188823194ef06a3e15f732662a15217998383512483ae2c",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "twoshot_allreduce_bf16",
+              "2",
+              "262912",
+              "32",
+              "256"
+            ],
+            "entry_point": "kcert_twoshot_allreduce_bf16",
+            "cubin_sha256": "88ed551ae9194314b73aecd106ad8ea103702d8f0a570cf5b5c3ace4fbe58709",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 1.9040972900390625,
+      "sol_ms": 1.7528627014160156,
+      "speedup": 1.086,
+      "note": ""
+    },
+    {
+      "id": 41,
+      "stem": "41_zero1_optimizer_shard",
+      "intake_path": "path_a_collective",
+      "intake_ops": [
+        "all_gather_into_tensor",
+        "all_reduce",
+        "broadcast"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 16.09,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 3,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "broadcast": 1,
+          "all_reduce": 1,
+          "all_gather_into_tensor": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "broadcast_bytes",
+              "2",
+              "525824",
+              "0",
+              "32",
+              "256"
+            ],
+            "entry_point": "kcert_broadcast_bytes",
+            "cubin_sha256": "791cfe825a0b22a62188823194ef06a3e15f732662a15217998383512483ae2c",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "twoshot_allreduce_bf16",
+              "2",
+              "262912",
+              "32",
+              "256"
+            ],
+            "entry_point": "kcert_twoshot_allreduce_bf16",
+            "cubin_sha256": "88ed551ae9194314b73aecd106ad8ea103702d8f0a570cf5b5c3ace4fbe58709",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "allgather_bytes",
+              "2",
+              "525824",
+              "32",
+              "256"
+            ],
+            "entry_point": "kcert_allgather_bytes",
+            "cubin_sha256": "e9b16266d6cb2f40c6c89e1e7b930f2792049a7cb7bd5e298a0d7c99e3e8a794",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 1.8529075622558593,
+      "sol_ms": 1.623173065185547,
+      "speedup": 1.142,
+      "note": ""
+    },
+    {
+      "id": 42,
+      "stem": "42_zero2_optimizer_shard_grad",
+      "intake_path": "path_a_collective",
+      "intake_ops": [
+        "all_gather_into_tensor",
+        "broadcast",
+        "reduce_scatter_tensor"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 19.04,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 3,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "broadcast": 1,
+          "reduce_scatter_tensor": 1,
+          "all_gather_into_tensor": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "broadcast_bytes",
+              "2",
+              "525824",
+              "0",
+              "32",
+              "256"
+            ],
+            "entry_point": "kcert_broadcast_bytes",
+            "cubin_sha256": "791cfe825a0b22a62188823194ef06a3e15f732662a15217998383512483ae2c",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "reducescatter_typed",
+              "2",
+              "262912",
+              "32",
+              "256",
+              "bf16",
+              "sum",
+              "32768"
+            ],
+            "entry_point": "kcert_reducescatter_typed",
+            "cubin_sha256": "8b41d729ebc8bd336e6f400ca2f021ef59b741faa7a238e284fd91df9b6eb164",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "allgather_bytes",
+              "2",
+              "525824",
+              "32",
+              "256"
+            ],
+            "entry_point": "kcert_allgather_bytes",
+            "cubin_sha256": "e9b16266d6cb2f40c6c89e1e7b930f2792049a7cb7bd5e298a0d7c99e3e8a794",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 1.836431427001953,
+      "sol_ms": 1.8075750732421876,
+      "speedup": 1.016,
+      "note": ""
+    },
+    {
+      "id": 43,
+      "stem": "43_fused_adam_grad_unshard_allgather",
+      "intake_path": "path_a_collective",
+      "intake_ops": [
+        "all_gather_into_tensor"
+      ],
+      "bucket": "passed_kcert_fused",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 14.18,
+      "generic_fusion_plans": [
+        {
+          "admitted": true,
+          "pipe_kind": "FgsProducerPipe",
+          "mode": "ModeInKernelRegion",
+          "verified_by": "multigpu_core:fuse-generic-ir",
+          "pattern": "adam_allgather"
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 0,
+        "kcert_fused_calls": 1,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "fused_region_allgather:adam": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "fused_region_allgather",
+              "2",
+              "16",
+              "4",
+              "128",
+              "bf16",
+              "adam"
+            ],
+            "entry_point": "kcert_fused_adam_allgather_bf16",
+            "cubin_sha256": "e5f0d0a2dd1afed7398e5b89436a8d61476e04fb85ebe1d95ffc65c7ed75ca41",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.31111167907714843,
+      "sol_ms": 0.15495167732238768,
+      "speedup": 2.008,
+      "note": ""
+    },
+    {
+      "id": 44,
+      "stem": "44_quantized_grad_allreduce",
+      "intake_path": "path_a_collective",
+      "intake_ops": [
+        "all_reduce"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 14.2,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 1,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_reduce": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "twoshot_allreduce",
+              "2",
+              "1048576",
+              "64",
+              "256"
+            ],
+            "entry_point": "kcert_twoshot_allreduce_f32",
+            "cubin_sha256": "6382efe598275056700e22e0e57e5eb0efaa4ccbf1b0490cb3d9cd14b18b571d",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.33569793701171874,
+      "sol_ms": 0.3107635116577148,
+      "speedup": 1.08,
+      "note": ""
+    },
+    {
+      "id": 45,
+      "stem": "45_reducescatter_fused_rmsnorm",
+      "intake_path": "path_a_fused",
+      "intake_ops": [
+        "reduce_scatter_tensor"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 13.95,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 1,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "reduce_scatter_tensor": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "reducescatter_typed",
+              "2",
+              "65536",
+              "16",
+              "256",
+              "bf16",
+              "sum",
+              "32768"
+            ],
+            "entry_point": "kcert_reducescatter_typed",
+            "cubin_sha256": "334ecfba81ce7feed81b4228166b42394b7d64cd824780c020f520ad793db62a",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.24335359573364257,
+      "sol_ms": 0.22560768127441405,
+      "speedup": 1.079,
+      "note": ""
+    },
+    {
+      "id": 46,
+      "stem": "46_gemv_decode",
+      "intake_path": "path_a_collective",
+      "intake_ops": [
+        "all_gather"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 14.2,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 1,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_gather": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "allgather_bytes",
+              "2",
+              "4096",
+              "4",
+              "128"
+            ],
+            "entry_point": "kcert_allgather_bytes",
+            "cubin_sha256": "36a2cb8aa79f703839df5b58fe6157d9c4b2f322dd1d534a62b6d472a2ed93d8",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.2806476783752441,
+      "sol_ms": 0.18971647262573244,
+      "speedup": 1.479,
+      "note": ""
+    },
+    {
+      "id": 47,
+      "stem": "47_fsdp_step_e2e",
+      "intake_path": "path_a_collective",
+      "intake_ops": [
+        "all_gather_into_tensor",
+        "reduce_scatter_tensor"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 15.32,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 2,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_gather_into_tensor": 1,
+          "reduce_scatter_tensor": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "allgather_bytes",
+              "2",
+              "525824",
+              "32",
+              "256"
+            ],
+            "entry_point": "kcert_allgather_bytes",
+            "cubin_sha256": "e9b16266d6cb2f40c6c89e1e7b930f2792049a7cb7bd5e298a0d7c99e3e8a794",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "reducescatter_typed",
+              "2",
+              "262912",
+              "32",
+              "256",
+              "bf16",
+              "sum",
+              "32768"
+            ],
+            "entry_point": "kcert_reducescatter_typed",
+            "cubin_sha256": "8b41d729ebc8bd336e6f400ca2f021ef59b741faa7a238e284fd91df9b6eb164",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 1.8027520751953126,
+      "sol_ms": 1.7465548706054688,
+      "speedup": 1.032,
+      "note": ""
+    },
+    {
+      "id": 48,
+      "stem": "48_fsdp_and_tp",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "all_gather",
+        "all_reduce"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 220.89,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 3,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 1,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_gather": 3,
+          "noop:all_reduce": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "allgather_bytes",
+              "2",
+              "524288",
+              "32",
+              "256"
+            ],
+            "entry_point": "kcert_allgather_bytes",
+            "cubin_sha256": "564e0d20c5071669aec5c0d3a86db6501f39d5001e7d5fff99a6560bed731dcb",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": null,
+      "sol_ms": null,
+      "speedup": null,
+      "note": "eval PASS; --measure-perf omitted: unmodified NCCL reference hangs leaking 3x new_group/iter across 600 perf iters"
+    },
+    {
+      "id": 49,
+      "stem": "49_moe_ep_balanced",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "all_gather_into_tensor",
+        "all_to_all_single"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 15.22,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 3,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_gather_into_tensor": 1,
+          "all_to_all_single": 2
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "allgather_bytes",
+              "2",
+              "32",
+              "4",
+              "128"
+            ],
+            "entry_point": "kcert_allgather_bytes",
+            "cubin_sha256": "bd2db3738d30b2ba98c2fbe53c93e8152fd2644290d859ae1ac50d6166e166f7",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "p2p_exchange_bytes",
+              "2",
+              "16",
+              "64",
+              "256"
+            ],
+            "entry_point": "kcert_p2p_exchange_bytes",
+            "cubin_sha256": "857b2d76a81b1458f0aea22aa119b788ad59b4ed2b0edf2b858505182bcc5534",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 1.6084684753417968,
+      "sol_ms": 1.3942681884765624,
+      "speedup": 1.154,
+      "note": ""
+    },
+    {
+      "id": 50,
+      "stem": "50_moe_ep_wide",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "all_gather_into_tensor",
+        "all_to_all_single"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 20.15,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 3,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_gather_into_tensor": 1,
+          "all_to_all_single": 2
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "allgather_bytes",
+              "2",
+              "64",
+              "4",
+              "128"
+            ],
+            "entry_point": "kcert_allgather_bytes",
+            "cubin_sha256": "4db5702ee84c9b8591328eb8c347d4519aa2791b1711691a64180474899d3e6b",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "p2p_exchange_bytes",
+              "2",
+              "16",
+              "64",
+              "256"
+            ],
+            "entry_point": "kcert_p2p_exchange_bytes",
+            "cubin_sha256": "857b2d76a81b1458f0aea22aa119b788ad59b4ed2b0edf2b858505182bcc5534",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 1.5939686584472657,
+      "sol_ms": 1.3896601867675782,
+      "speedup": 1.147,
+      "note": ""
+    },
+    {
+      "id": 51,
+      "stem": "51_moe_ep_narrow",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "all_gather_into_tensor",
+        "all_to_all_single"
+      ],
+      "bucket": "passed_kcert_noop_only",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 18.02,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 0,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 1,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "noop:all_gather_into_tensor": 1
+        },
+        "compiled_kernels": []
+      },
+      "ref_ms": 1.0940211486816407,
+      "sol_ms": 1.076684799194336,
+      "speedup": 1.016,
+      "note": ""
+    },
+    {
+      "id": 52,
+      "stem": "52_fp8_reduce_scatter_grads",
+      "intake_path": "path_a_collective",
+      "intake_ops": [
+        "reduce_scatter_tensor"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 14.03,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 1,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "reduce_scatter_tensor": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "reducescatter_typed",
+              "2",
+              "8192",
+              "4",
+              "128",
+              "bf16",
+              "sum",
+              "32768"
+            ],
+            "entry_point": "kcert_reducescatter_typed",
+            "cubin_sha256": "045439454a16ec2b40d1fe8d7ee9ddfa4e8c26a0bc9d1a874dd7dbb3ae4dc2a9",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.3504742431640625,
+      "sol_ms": 0.31159296035766604,
+      "speedup": 1.125,
+      "note": ""
+    },
+    {
+      "id": 53,
+      "stem": "53_fp8_allgather_params",
+      "intake_path": "path_a_collective",
+      "intake_ops": [
+        "all_gather_into_tensor"
+      ],
+      "bucket": "passed_kcert_fused",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 14.03,
+      "generic_fusion_plans": [
+        {
+          "admitted": true,
+          "pipe_kind": "FgsProducerPipe",
+          "mode": "ModeInKernelRegion",
+          "verified_by": "multigpu_core:fuse-generic-ir",
+          "pattern": "fp8_allgather_params"
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 0,
+        "kcert_fused_calls": 1,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "fused_region_allgather:fp8_dequant": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "fused_region_allgather",
+              "2",
+              "16",
+              "4",
+              "128",
+              "bf16",
+              "fp8_dequant"
+            ],
+            "entry_point": "kcert_fused_allgather_fp8_dequant_bf16",
+            "cubin_sha256": "1110f15feca6caf28e6d0d515fcd38fa2eabf61ccd9f94ca8a87314f8de5c9d1",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.33184768676757814,
+      "sol_ms": 0.2897407913208008,
+      "speedup": 1.145,
+      "note": ""
+    },
+    {
+      "id": 54,
+      "stem": "54_ring_attention",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "batch_isend_irecv"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 15.7,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 1,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "batch_isend_irecv": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "async_p2p_exchange_bytes",
+              "2",
+              "16",
+              "4",
+              "256"
+            ],
+            "entry_point": "kcert_async_p2p_exchange_bytes",
+            "cubin_sha256": "75a49bc209e92b29ec016e659e5a4fb2befea5bf03790f989481d1b72fb6d507",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.9511219024658203,
+      "sol_ms": 0.9957273864746093,
+      "speedup": 0.955,
+      "note": ""
+    },
+    {
+      "id": 55,
+      "stem": "55_ring_attention_tp",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "all_reduce",
+        "batch_isend_irecv"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 16.39,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 1,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_reduce": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "twoshot_allreduce_bf16",
+              "2",
+              "131072",
+              "16",
+              "256"
+            ],
+            "entry_point": "kcert_twoshot_allreduce_bf16",
+            "cubin_sha256": "fde342875c7465fd478d9db2340b62cff0119d94079763273a297a93dd9f0b01",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.6226022338867188,
+      "sol_ms": 0.6059212875366211,
+      "speedup": 1.028,
+      "note": ""
+    },
+    {
+      "id": 56,
+      "stem": "56_ring_attention_pp",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "batch_isend_irecv"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 16.45,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 1,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "batch_isend_irecv": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "async_p2p_exchange_bytes",
+              "2",
+              "16",
+              "4",
+              "256"
+            ],
+            "entry_point": "kcert_async_p2p_exchange_bytes",
+            "cubin_sha256": "75a49bc209e92b29ec016e659e5a4fb2befea5bf03790f989481d1b72fb6d507",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.7323545837402343,
+      "sol_ms": 0.6953984069824218,
+      "speedup": 1.053,
+      "note": ""
+    },
+    {
+      "id": 57,
+      "stem": "57_ring_attention_backward_dp",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "all_reduce",
+        "batch_isend_irecv"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 18.68,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 3,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_reduce": 3
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "twoshot_allreduce_bf16",
+              "2",
+              "131072",
+              "16",
+              "256"
+            ],
+            "entry_point": "kcert_twoshot_allreduce_bf16",
+            "cubin_sha256": "fde342875c7465fd478d9db2340b62cff0119d94079763273a297a93dd9f0b01",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.7356723022460937,
+      "sol_ms": 0.735815658569336,
+      "speedup": 1.0,
+      "note": ""
+    },
+    {
+      "id": 58,
+      "stem": "58_openclip_contrastive_loss",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "batch_isend_irecv"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 13.72,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 1,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "batch_isend_irecv": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "async_p2p_exchange_bytes",
+              "2",
+              "16",
+              "8",
+              "256"
+            ],
+            "entry_point": "kcert_async_p2p_exchange_bytes",
+            "cubin_sha256": "083df39061c9ed7768d31c99d4ace7da2c45a9a00b73193f57ec78b17a70f280",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.5020467376708985,
+      "sol_ms": 0.5359308624267578,
+      "speedup": 0.937,
+      "note": ""
+    },
+    {
+      "id": 59,
+      "stem": "59_physicsnemo_distributed_rfft",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "all_to_all"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 15.36,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 1,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_to_all": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "async_p2p_exchange_bytes",
+              "2",
+              "16",
+              "16",
+              "256"
+            ],
+            "entry_point": "kcert_async_p2p_exchange_bytes",
+            "cubin_sha256": "3e9b2c2002fc103ab8a518df4e6b3659a2d18b99821491cb25059e9a186ce6f3",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 1.0514329528808595,
+      "sol_ms": 1.5626547241210937,
+      "speedup": 0.673,
+      "note": ""
+    },
+    {
+      "id": 60,
+      "stem": "60_physicsnemo_distributed_irfft",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "all_gather",
+        "all_to_all"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 19.28,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 2,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_gather": 1,
+          "all_to_all": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "allgather_bytes",
+              "2",
+              "8388608",
+              "64",
+              "256"
+            ],
+            "entry_point": "kcert_allgather_bytes",
+            "cubin_sha256": "3d59c77b4e090601cbc3fef542f12af5c2f234b04f8a4c90ea01485269c2ca06",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "allgather_bytes",
+              "2",
+              "6504448",
+              "64",
+              "256"
+            ],
+            "entry_point": "kcert_allgather_bytes",
+            "cubin_sha256": "9e7424a90321adebecaa9a09fd560d796929b63255e3c0e83ec6bbe1f9a547f8",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "async_p2p_exchange_bytes",
+              "2",
+              "16",
+              "16",
+              "256"
+            ],
+            "entry_point": "kcert_async_p2p_exchange_bytes",
+            "cubin_sha256": "3e9b2c2002fc103ab8a518df4e6b3659a2d18b99821491cb25059e9a186ce6f3",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 3.1377407836914064,
+      "sol_ms": 4.064583740234375,
+      "speedup": 0.772,
+      "note": ""
+    },
+    {
+      "id": 61,
+      "stem": "61_gsplat_3d_gaussian_splatting",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "all_gather",
+        "all_gather_into_tensor",
+        "all_to_all"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 20.24,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 6,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_gather_into_tensor": 1,
+          "all_gather": 1,
+          "all_to_all": 4
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "allgather_bytes",
+              "2",
+              "8",
+              "4",
+              "128"
+            ],
+            "entry_point": "kcert_allgather_bytes",
+            "cubin_sha256": "fdb7ec824c49cea7ac1d74bc711ff02f45f4f5e9658b5cb9c85f1df03b1551aa",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "allgather_bytes",
+              "2",
+              "100",
+              "4",
+              "128"
+            ],
+            "entry_point": "kcert_allgather_bytes",
+            "cubin_sha256": "ef10b3296c18a411c92a977c7546f689e8f9c10155f00241fe8fa9e1966c8cb9",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "async_p2p_exchange_bytes",
+              "2",
+              "16",
+              "1",
+              "256"
+            ],
+            "entry_point": "kcert_async_p2p_exchange_bytes",
+            "cubin_sha256": "e45f56e0ad235f24b4a7099ef9b5acb21e54320440ff22eb290feccd3cfd4d93",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 4.543498229980469,
+      "sol_ms": 4.112332763671875,
+      "speedup": 1.105,
+      "note": ""
+    },
+    {
+      "id": 62,
+      "stem": "62_torchharmonics_spherical_convolution",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "all_reduce",
+        "all_to_all"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 84.37,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 2,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_to_all": 2
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "async_p2p_exchange_bytes",
+              "2",
+              "16",
+              "16",
+              "256"
+            ],
+            "entry_point": "kcert_async_p2p_exchange_bytes",
+            "cubin_sha256": "3e9b2c2002fc103ab8a518df4e6b3659a2d18b99821491cb25059e9a186ce6f3",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 55.470625,
+      "sol_ms": 55.948759765625,
+      "speedup": 0.991,
+      "note": ""
+    },
+    {
+      "id": 63,
+      "stem": "63_deepmd_kalman_filter_optimizer",
+      "intake_path": "host_object_or_unsupported",
+      "intake_ops": [
+        "all_gather",
+        "all_gather_object",
+        "all_reduce"
+      ],
+      "bucket": "passed_kcert_mixed_fallback",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 19.92,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 2,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 2,
+        "fallback_reasons": {
+          "all_gather_object:host_python_object": 2
+        },
+        "ops_by_kind": {
+          "all_reduce": 1,
+          "all_gather": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "allreduce_typed",
+              "2",
+              "1",
+              "4",
+              "128",
+              "f64",
+              "sum",
+              "32768"
+            ],
+            "entry_point": "kcert_allreduce_typed",
+            "cubin_sha256": "ce341eeff8a1a29f80be08f1c1a86d9969268f9f573dca388d452e40a6c766a8",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "allgather_bytes",
+              "2",
+              "131072",
+              "16",
+              "256"
+            ],
+            "entry_point": "kcert_allgather_bytes",
+            "cubin_sha256": "93f9ceaa25274598db8c34c43555a47b1e7372d982b3e66806812c8b83be10bc",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 2.526781463623047,
+      "sol_ms": 2.404311065673828,
+      "speedup": 1.051,
+      "note": "fallbacks: all_gather_object:host_python_object=2"
+    },
+    {
+      "id": 64,
+      "stem": "64_gnn_neighbor_sampling",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "all_to_all_single"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 102.04,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 14,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_to_all_single": 14
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "alltoall_bytes",
+              "2",
+              "16",
+              "4",
+              "128"
+            ],
+            "entry_point": "kcert_alltoall_bytes",
+            "cubin_sha256": "71ec920964491e93d3f6613f9fe1042ebcbaa1af1d22cdd1f4be4e95047fe1a8",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "allreduce_typed",
+              "2",
+              "1",
+              "1",
+              "128",
+              "i32",
+              "min",
+              "32768"
+            ],
+            "entry_point": "kcert_allreduce_typed",
+            "cubin_sha256": "80db4e7d8671534ed2acafd9c922a8e8443aa51f93c51247d0391990654f51e5",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "alltoall_varlen_bytes",
+              "2",
+              "16",
+              "64",
+              "256"
+            ],
+            "entry_point": "kcert_alltoall_varlen_bytes",
+            "cubin_sha256": "46284551f72bafb0d0c96acca9bb4a730f02ac13784bcff748a13a056ee0f2e7",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "p2p_exchange_bytes",
+              "2",
+              "16",
+              "16",
+              "256"
+            ],
+            "entry_point": "kcert_p2p_exchange_bytes",
+            "cubin_sha256": "857b2d76a81b1458f0aea22aa119b788ad59b4ed2b0edf2b858505182bcc5534",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 73.6138525390625,
+      "sol_ms": 67.9450634765625,
+      "speedup": 1.083,
+      "note": ""
+    },
+    {
+      "id": 65,
+      "stem": "65_gnn_feature_exchange_all2all",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "all_to_all",
+        "all_to_all_single"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 15.71,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 1,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_to_all": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "async_p2p_exchange_bytes",
+              "2",
+              "16",
+              "2",
+              "256"
+            ],
+            "entry_point": "kcert_async_p2p_exchange_bytes",
+            "cubin_sha256": "8fdc02b7f52fd4671b6a4af11203be5c0d99da79da7f4c3034841f62763a7320",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.15535103797912597,
+      "sol_ms": 0.2357145690917969,
+      "speedup": 0.659,
+      "note": ""
+    },
+    {
+      "id": 66,
+      "stem": "66_gnn_feature_exchange_all2all_backward",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "all_to_all",
+        "all_to_all_single"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 13.33,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 1,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_to_all": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "async_p2p_exchange_bytes",
+              "2",
+              "16",
+              "4",
+              "256"
+            ],
+            "entry_point": "kcert_async_p2p_exchange_bytes",
+            "cubin_sha256": "75a49bc209e92b29ec016e659e5a4fb2befea5bf03790f989481d1b72fb6d507",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.5204787063598633,
+      "sol_ms": 0.5170380783081054,
+      "speedup": 1.007,
+      "note": ""
+    },
+    {
+      "id": 67,
+      "stem": "67_gnn_sparse_embedding_all2all",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "all_to_all_single"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 13.69,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 3,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_to_all_single": 3
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "alltoall_bytes",
+              "2",
+              "16",
+              "4",
+              "128"
+            ],
+            "entry_point": "kcert_alltoall_bytes",
+            "cubin_sha256": "71ec920964491e93d3f6613f9fe1042ebcbaa1af1d22cdd1f4be4e95047fe1a8",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "allreduce_typed",
+              "2",
+              "1",
+              "1",
+              "128",
+              "i32",
+              "min",
+              "32768"
+            ],
+            "entry_point": "kcert_allreduce_typed",
+            "cubin_sha256": "80db4e7d8671534ed2acafd9c922a8e8443aa51f93c51247d0391990654f51e5",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "alltoall_varlen_bytes",
+              "2",
+              "16",
+              "64",
+              "256"
+            ],
+            "entry_point": "kcert_alltoall_varlen_bytes",
+            "cubin_sha256": "46284551f72bafb0d0c96acca9bb4a730f02ac13784bcff748a13a056ee0f2e7",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "p2p_exchange_bytes",
+              "2",
+              "16",
+              "16",
+              "256"
+            ],
+            "entry_point": "kcert_p2p_exchange_bytes",
+            "cubin_sha256": "857b2d76a81b1458f0aea22aa119b788ad59b4ed2b0edf2b858505182bcc5534",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.5287833786010743,
+      "sol_ms": 0.563056640625,
+      "speedup": 0.939,
+      "note": ""
+    },
+    {
+      "id": 68,
+      "stem": "68_gnn_sparse_feature_fetch_projection",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "all_to_all_single"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 19.28,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 3,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_to_all_single": 3
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "alltoall_bytes",
+              "2",
+              "16",
+              "4",
+              "128"
+            ],
+            "entry_point": "kcert_alltoall_bytes",
+            "cubin_sha256": "71ec920964491e93d3f6613f9fe1042ebcbaa1af1d22cdd1f4be4e95047fe1a8",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "p2p_exchange_bytes",
+              "2",
+              "16",
+              "16",
+              "256"
+            ],
+            "entry_point": "kcert_p2p_exchange_bytes",
+            "cubin_sha256": "857b2d76a81b1458f0aea22aa119b788ad59b4ed2b0edf2b858505182bcc5534",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "p2p_exchange_bytes",
+              "2",
+              "16",
+              "64",
+              "256"
+            ],
+            "entry_point": "kcert_p2p_exchange_bytes",
+            "cubin_sha256": "857b2d76a81b1458f0aea22aa119b788ad59b4ed2b0edf2b858505182bcc5534",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.824791030883789,
+      "sol_ms": 0.723609619140625,
+      "speedup": 1.14,
+      "note": ""
+    },
+    {
+      "id": 69,
+      "stem": "69_gnn_negative_scoring",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "all_reduce",
+        "all_to_all_single"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 15.55,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 4,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_reduce": 2,
+          "all_to_all_single": 2
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "allreduce_typed",
+              "2",
+              "2",
+              "4",
+              "128",
+              "i64",
+              "sum",
+              "32768"
+            ],
+            "entry_point": "kcert_allreduce_typed",
+            "cubin_sha256": "93fa3289d0140ba037193840c803572a8334134ffeffc8ac47896068c4303fef",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "allreduce_typed",
+              "2",
+              "1",
+              "1",
+              "128",
+              "i32",
+              "min",
+              "32768"
+            ],
+            "entry_point": "kcert_allreduce_typed",
+            "cubin_sha256": "80db4e7d8671534ed2acafd9c922a8e8443aa51f93c51247d0391990654f51e5",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "alltoall_varlen_bytes",
+              "2",
+              "16",
+              "64",
+              "256"
+            ],
+            "entry_point": "kcert_alltoall_varlen_bytes",
+            "cubin_sha256": "46284551f72bafb0d0c96acca9bb4a730f02ac13784bcff748a13a056ee0f2e7",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "p2p_exchange_bytes",
+              "2",
+              "16",
+              "32",
+              "256"
+            ],
+            "entry_point": "kcert_p2p_exchange_bytes",
+            "cubin_sha256": "857b2d76a81b1458f0aea22aa119b788ad59b4ed2b0edf2b858505182bcc5534",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.9064447784423828,
+      "sol_ms": 0.8899378967285156,
+      "speedup": 1.019,
+      "note": ""
+    },
+    {
+      "id": 70,
+      "stem": "70_torchrec_kjt_all2all",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "all_to_all_single"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 14.58,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 3,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_to_all_single": 3
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "alltoall_bytes",
+              "2",
+              "16",
+              "4",
+              "128"
+            ],
+            "entry_point": "kcert_alltoall_bytes",
+            "cubin_sha256": "71ec920964491e93d3f6613f9fe1042ebcbaa1af1d22cdd1f4be4e95047fe1a8",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "async_p2p_exchange_bytes",
+              "2",
+              "16",
+              "1",
+              "256"
+            ],
+            "entry_point": "kcert_async_p2p_exchange_bytes",
+            "cubin_sha256": "e45f56e0ad235f24b4a7099ef9b5acb21e54320440ff22eb290feccd3cfd4d93",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "async_p2p_exchange_bytes",
+              "2",
+              "16",
+              "2",
+              "256"
+            ],
+            "entry_point": "kcert_async_p2p_exchange_bytes",
+            "cubin_sha256": "8fdc02b7f52fd4671b6a4af11203be5c0d99da79da7f4c3034841f62763a7320",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.9455308532714843,
+      "sol_ms": 1.122508773803711,
+      "speedup": 0.842,
+      "note": ""
+    },
+    {
+      "id": 71,
+      "stem": "71_hyena_conv1d_boundary_exchange",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "batch_isend_irecv"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 11.94,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 1,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "batch_isend_irecv": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "async_p2p_exchange_bytes",
+              "2",
+              "16",
+              "1",
+              "256"
+            ],
+            "entry_point": "kcert_async_p2p_exchange_bytes",
+            "cubin_sha256": "e45f56e0ad235f24b4a7099ef9b5acb21e54320440ff22eb290feccd3cfd4d93",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.37886974334716794,
+      "sol_ms": 0.35917823791503906,
+      "speedup": 1.055,
+      "note": ""
+    },
+    {
+      "id": 72,
+      "stem": "72_hyena_forward_cp",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "all_to_all_single"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 15.16,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 4,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_to_all_single": 4
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "alltoall_bytes",
+              "2",
+              "16",
+              "64",
+              "256"
+            ],
+            "entry_point": "kcert_alltoall_bytes",
+            "cubin_sha256": "71ec920964491e93d3f6613f9fe1042ebcbaa1af1d22cdd1f4be4e95047fe1a8",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 1.3002239990234374,
+      "sol_ms": 1.1482418823242186,
+      "speedup": 1.132,
+      "note": ""
+    },
+    {
+      "id": 73,
+      "stem": "73_vocab_parallel_cross_entropy_loss",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "all_reduce"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 14.13,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 3,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_reduce": 3
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "allreduce_typed",
+              "2",
+              "8192",
+              "4",
+              "128",
+              "bf16",
+              "max",
+              "32768"
+            ],
+            "entry_point": "kcert_allreduce_typed",
+            "cubin_sha256": "53cc84154e088461d9fba2b62d6946de2894aa0fc867c7922b119553bb1fbddb",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "twoshot_allreduce_bf16",
+              "2",
+              "8192",
+              "4",
+              "128"
+            ],
+            "entry_point": "kcert_twoshot_allreduce_bf16",
+            "cubin_sha256": "aad8e3a22fd4400abf6b90c7106f9bd0eb07593b8a19662985a0b5bd76c3acfa",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.5425766372680664,
+      "sol_ms": 0.43202560424804687,
+      "speedup": 1.256,
+      "note": ""
+    },
+    {
+      "id": 74,
+      "stem": "74_fla_kimi_delta_attention_cp_tp",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "all_gather_into_tensor",
+        "all_reduce"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 39.18,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 5,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_gather_into_tensor": 5
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "allgather_bytes",
+              "2",
+              "524288",
+              "32",
+              "256"
+            ],
+            "entry_point": "kcert_allgather_bytes",
+            "cubin_sha256": "564e0d20c5071669aec5c0d3a86db6501f39d5001e7d5fff99a6560bed731dcb",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "allgather_bytes",
+              "2",
+              "4096",
+              "4",
+              "128"
+            ],
+            "entry_point": "kcert_allgather_bytes",
+            "cubin_sha256": "36a2cb8aa79f703839df5b58fe6157d9c4b2f322dd1d534a62b6d472a2ed93d8",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 16.719390869140625,
+      "sol_ms": 15.449190673828125,
+      "speedup": 1.082,
+      "note": ""
+    },
+    {
+      "id": 75,
+      "stem": "75_fla_gated_deltanet_cp",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "all_to_all_single"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 42.57,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 6,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_to_all_single": 6
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "alltoall_bytes",
+              "2",
+              "16",
+              "16",
+              "256"
+            ],
+            "entry_point": "kcert_alltoall_bytes",
+            "cubin_sha256": "71ec920964491e93d3f6613f9fe1042ebcbaa1af1d22cdd1f4be4e95047fe1a8",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "alltoall_bytes",
+              "2",
+              "16",
+              "32",
+              "256"
+            ],
+            "entry_point": "kcert_alltoall_bytes",
+            "cubin_sha256": "71ec920964491e93d3f6613f9fe1042ebcbaa1af1d22cdd1f4be4e95047fe1a8",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "alltoall_bytes",
+              "2",
+              "16",
+              "4",
+              "128"
+            ],
+            "entry_point": "kcert_alltoall_bytes",
+            "cubin_sha256": "71ec920964491e93d3f6613f9fe1042ebcbaa1af1d22cdd1f4be4e95047fe1a8",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 17.462742919921876,
+      "sol_ms": 15.698995361328125,
+      "speedup": 1.112,
+      "note": ""
+    },
+    {
+      "id": 76,
+      "stem": "76_opensora_conv3d_allreduce",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "all_reduce"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 25.01,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 1,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_reduce": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "twoshot_allreduce_bf16",
+              "2",
+              "4194304",
+              "64",
+              "256"
+            ],
+            "entry_point": "kcert_twoshot_allreduce_bf16",
+            "cubin_sha256": "08af52cd7f68cc455070a48112fae8bd33583efe17d4623f28b3600b8f66ff39",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "twoshot_allreduce_bf16",
+              "2",
+              "2097152",
+              "64",
+              "256"
+            ],
+            "entry_point": "kcert_twoshot_allreduce_bf16",
+            "cubin_sha256": "ddabdcaae5eecd37321c86c3ef113b52a593dd836bde1a748ebfbecf486ba5f1",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 3.166300048828125,
+      "sol_ms": 3.441756286621094,
+      "speedup": 0.92,
+      "note": ""
+    },
+    {
+      "id": 77,
+      "stem": "77_magi1_cso_async_attention",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "all_to_all_single"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 50.73,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 7,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_to_all_single": 7
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "p2p_exchange_bytes",
+              "2",
+              "16",
+              "64",
+              "256"
+            ],
+            "entry_point": "kcert_p2p_exchange_bytes",
+            "cubin_sha256": "857b2d76a81b1458f0aea22aa119b788ad59b4ed2b0edf2b858505182bcc5534",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "async_p2p_exchange_bytes",
+              "2",
+              "16",
+              "8",
+              "256"
+            ],
+            "entry_point": "kcert_async_p2p_exchange_bytes",
+            "cubin_sha256": "083df39061c9ed7768d31c99d4ace7da2c45a9a00b73193f57ec78b17a70f280",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 28.07888916015625,
+      "sol_ms": 29.39697265625,
+      "speedup": 0.955,
+      "note": ""
+    },
+    {
+      "id": 78,
+      "stem": "78_magi1_tile_parallel_vae_decode",
+      "intake_path": "host_object_or_unsupported",
+      "intake_ops": [
+        "all_gather_object",
+        "all_to_all_single"
+      ],
+      "bucket": "passed_kcert_mixed_fallback",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 114.35,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 2,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 3,
+        "fallback_reasons": {
+          "all_gather_object:host_python_object": 3
+        },
+        "ops_by_kind": {
+          "all_to_all_single": 2
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "p2p_exchange_bytes",
+              "2",
+              "16",
+              "64",
+              "256"
+            ],
+            "entry_point": "kcert_p2p_exchange_bytes",
+            "cubin_sha256": "857b2d76a81b1458f0aea22aa119b788ad59b4ed2b0edf2b858505182bcc5534",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 86.1566015625,
+      "sol_ms": 78.9092578125,
+      "speedup": 1.092,
+      "note": "fallbacks: all_gather_object:host_python_object=3"
+    },
+    {
+      "id": 79,
+      "stem": "79_dinov2_distributed_knn",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "broadcast",
+        "gather"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 19.21,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 8,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "broadcast": 4,
+          "gather": 4
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "broadcast_bytes",
+              "2",
+              "16",
+              "0",
+              "4",
+              "128"
+            ],
+            "entry_point": "kcert_broadcast_bytes",
+            "cubin_sha256": "f8daf752b9ea16d094651379081e826d6b2bfc68211a340823f45ff1af49ab7e",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "broadcast_bytes",
+              "2",
+              "24576",
+              "0",
+              "16",
+              "256"
+            ],
+            "entry_point": "kcert_broadcast_bytes",
+            "cubin_sha256": "85ea79b24c1ffc5a294380170b9dd68269bac9b035ee2e59f2aaf482b0fc1f2d",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "gather_bytes",
+              "2",
+              "12800",
+              "0",
+              "16",
+              "256"
+            ],
+            "entry_point": "kcert_gather_bytes",
+            "cubin_sha256": "fdd313bff9de835dba86b16eae1854eb47e5d09ac70765b7e212df96f311e9b1",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "gather_bytes",
+              "2",
+              "51200",
+              "0",
+              "16",
+              "256"
+            ],
+            "entry_point": "kcert_gather_bytes",
+            "cubin_sha256": "5cb5bc29cbf40367eeeafa17ec350f8330f61b960ab8e3d20416c4b28a19e761",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "broadcast_bytes",
+              "2",
+              "16",
+              "1",
+              "4",
+              "128"
+            ],
+            "entry_point": "kcert_broadcast_bytes",
+            "cubin_sha256": "86261f2b1c57a2a0b600b49c8d568344adb04c043812ec964b50d09ced7f364d",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "broadcast_bytes",
+              "2",
+              "24576",
+              "1",
+              "16",
+              "256"
+            ],
+            "entry_point": "kcert_broadcast_bytes",
+            "cubin_sha256": "87b876dae0ca35d4f2c10a91ab32fcecdd3ede249cbbc16444960f15c340ad15",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "gather_bytes",
+              "2",
+              "12800",
+              "1",
+              "16",
+              "256"
+            ],
+            "entry_point": "kcert_gather_bytes",
+            "cubin_sha256": "11664a2dc4efc3f3c6a4017cee6148b9d8654af70eebb18afdbbd0f29db0eb49",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "gather_bytes",
+              "2",
+              "51200",
+              "1",
+              "16",
+              "256"
+            ],
+            "entry_point": "kcert_gather_bytes",
+            "cubin_sha256": "94e3f13c0e526699b8064e1977a02c1953bd3499b3b6c5f2a54629c70833732b",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 1.0360832214355469,
+      "sol_ms": 0.7953305816650391,
+      "speedup": 1.303,
+      "note": ""
+    },
+    {
+      "id": 80,
+      "stem": "80_dinov2_distributed_sinkhorn_knopp",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "all_reduce"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 17.56,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 5,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_reduce": 5
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "allreduce_typed",
+              "2",
+              "1",
+              "4",
+              "128",
+              "f32",
+              "sum",
+              "32768"
+            ],
+            "entry_point": "kcert_allreduce_typed",
+            "cubin_sha256": "e2d472741d07af925d6b5cccd0a50d554eccfe093fff1f68d350f06b5a6dabf0",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "twoshot_allreduce",
+              "2",
+              "16384",
+              "16",
+              "256"
+            ],
+            "entry_point": "kcert_twoshot_allreduce_f32",
+            "cubin_sha256": "2ce821ceb5878b81f23c04b666e90f6af63ba432b8b8a4f1557e0a42c2293b6b",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 2.1691290283203126,
+      "sol_ms": 2.1631488037109374,
+      "speedup": 1.003,
+      "note": ""
+    },
+    {
+      "id": 81,
+      "stem": "81_sam3_allgather_iou_suppression",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "all_gather"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 14.1,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 2,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_gather": 2
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "p2p_exchange_bytes",
+              "2",
+              "16",
+              "32",
+              "256"
+            ],
+            "entry_point": "kcert_p2p_exchange_bytes",
+            "cubin_sha256": "857b2d76a81b1458f0aea22aa119b788ad59b4ed2b0edf2b858505182bcc5534",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "allreduce_typed",
+              "2",
+              "1",
+              "1",
+              "128",
+              "i32",
+              "min",
+              "32768"
+            ],
+            "entry_point": "kcert_allreduce_typed",
+            "cubin_sha256": "80db4e7d8671534ed2acafd9c922a8e8443aa51f93c51247d0391990654f51e5",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "alltoall_varlen_bytes",
+              "2",
+              "16",
+              "64",
+              "256"
+            ],
+            "entry_point": "kcert_alltoall_varlen_bytes",
+            "cubin_sha256": "46284551f72bafb0d0c96acca9bb4a730f02ac13784bcff748a13a056ee0f2e7",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.6645760345458984,
+      "sol_ms": 0.9496268463134766,
+      "speedup": 0.7,
+      "note": ""
+    },
+    {
+      "id": 82,
+      "stem": "82_vocab_parallel_log_prob_topk",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "all_gather",
+        "all_to_all_single"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 13.73,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 2,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_to_all_single": 1,
+          "all_gather": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "alltoall_bytes",
+              "2",
+              "16",
+              "4",
+              "128"
+            ],
+            "entry_point": "kcert_alltoall_bytes",
+            "cubin_sha256": "71ec920964491e93d3f6613f9fe1042ebcbaa1af1d22cdd1f4be4e95047fe1a8",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "allgather_bytes",
+              "2",
+              "64",
+              "4",
+              "128"
+            ],
+            "entry_point": "kcert_allgather_bytes",
+            "cubin_sha256": "4db5702ee84c9b8591328eb8c347d4519aa2791b1711691a64180474899d3e6b",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.65185791015625,
+      "sol_ms": 0.5711360168457031,
+      "speedup": 1.141,
+      "note": ""
+    },
+    {
+      "id": 83,
+      "stem": "83_vocab_parallel_log_prob_topk_chunked",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "all_gather",
+        "all_to_all_single"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 16.86,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 8,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_to_all_single": 4,
+          "all_gather": 4
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "alltoall_bytes",
+              "2",
+              "16",
+              "4",
+              "128"
+            ],
+            "entry_point": "kcert_alltoall_bytes",
+            "cubin_sha256": "71ec920964491e93d3f6613f9fe1042ebcbaa1af1d22cdd1f4be4e95047fe1a8",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "allgather_bytes",
+              "2",
+              "16",
+              "4",
+              "128"
+            ],
+            "entry_point": "kcert_allgather_bytes",
+            "cubin_sha256": "b0f2faa3715cb6a7af31d2e7a3ea5df0d4418460aaeea47967293c33571329ea",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 2.3661669921875,
+      "sol_ms": 1.9595571899414062,
+      "speedup": 1.208,
+      "note": ""
+    },
+    {
+      "id": 84,
+      "stem": "84_vocab_parallel_log_prob_topk_chunked_backward",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "all_to_all_single"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 16.79,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 8,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_to_all_single": 8
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "alltoall_bytes",
+              "2",
+              "16",
+              "4",
+              "128"
+            ],
+            "entry_point": "kcert_alltoall_bytes",
+            "cubin_sha256": "71ec920964491e93d3f6613f9fe1042ebcbaa1af1d22cdd1f4be4e95047fe1a8",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 2.6988339233398437,
+      "sol_ms": 2.3254631042480467,
+      "speedup": 1.161,
+      "note": ""
+    },
+    {
+      "id": 85,
+      "stem": "85_distributed_sample_sort",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "all_gather",
+        "all_to_all_single"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 15.67,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 9,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_gather": 5,
+          "all_to_all_single": 4
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "allgather_bytes",
+              "2",
+              "16",
+              "4",
+              "128"
+            ],
+            "entry_point": "kcert_allgather_bytes",
+            "cubin_sha256": "b0f2faa3715cb6a7af31d2e7a3ea5df0d4418460aaeea47967293c33571329ea",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "allgather_bytes",
+              "2",
+              "8",
+              "4",
+              "128"
+            ],
+            "entry_point": "kcert_allgather_bytes",
+            "cubin_sha256": "fdb7ec824c49cea7ac1d74bc711ff02f45f4f5e9658b5cb9c85f1df03b1551aa",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "allgather_bytes",
+              "2",
+              "32",
+              "4",
+              "128"
+            ],
+            "entry_point": "kcert_allgather_bytes",
+            "cubin_sha256": "bd2db3738d30b2ba98c2fbe53c93e8152fd2644290d859ae1ac50d6166e166f7",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "alltoall_bytes",
+              "2",
+              "16",
+              "4",
+              "128"
+            ],
+            "entry_point": "kcert_alltoall_bytes",
+            "cubin_sha256": "71ec920964491e93d3f6613f9fe1042ebcbaa1af1d22cdd1f4be4e95047fe1a8",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "allreduce_typed",
+              "2",
+              "1",
+              "1",
+              "128",
+              "i32",
+              "min",
+              "32768"
+            ],
+            "entry_point": "kcert_allreduce_typed",
+            "cubin_sha256": "80db4e7d8671534ed2acafd9c922a8e8443aa51f93c51247d0391990654f51e5",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "alltoall_varlen_bytes",
+              "2",
+              "16",
+              "64",
+              "256"
+            ],
+            "entry_point": "kcert_alltoall_varlen_bytes",
+            "cubin_sha256": "46284551f72bafb0d0c96acca9bb4a730f02ac13784bcff748a13a056ee0f2e7",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 2.0676608276367188,
+      "sol_ms": 1.8652467346191406,
+      "speedup": 1.109,
+      "note": ""
+    },
+    {
+      "id": 86,
+      "stem": "86_tp_muon_orthogonalization",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "all_reduce"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 15.68,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 6,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_reduce": 6
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "allreduce_typed",
+              "2",
+              "1",
+              "4",
+              "128",
+              "f32",
+              "sum",
+              "32768"
+            ],
+            "entry_point": "kcert_allreduce_typed",
+            "cubin_sha256": "e2d472741d07af925d6b5cccd0a50d554eccfe093fff1f68d350f06b5a6dabf0",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          },
+          {
+            "kernel_args": [
+              "compile",
+              "twoshot_allreduce",
+              "2",
+              "262144",
+              "32",
+              "256"
+            ],
+            "entry_point": "kcert_twoshot_allreduce_f32",
+            "cubin_sha256": "0d7e93fe10ba28ff2b5a0bbb78ba475dea32664a716a5d5d0f86acc56bac719e",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 0.9936589050292969,
+      "sol_ms": 0.7946546936035156,
+      "speedup": 1.25,
+      "note": ""
+    },
+    {
+      "id": 87,
+      "stem": "87_conv2d_boundary_exchange",
+      "intake_path": "path_b_dynamic_collective",
+      "intake_ops": [
+        "all_gather"
+      ],
+      "bucket": "passed_kcert_certified",
+      "all_ok": true,
+      "trial_result": "match",
+      "reference_returncode": 0,
+      "solution_returncode": 0,
+      "returncode": 0,
+      "elapsed_sec": 16.7,
+      "generic_fusion_plans": [
+        {
+          "admitted": false,
+          "pipe_kind": "PathBFallback",
+          "mode": "ModeUnfused",
+          "verified_by": "path_b_fallback",
+          "pattern": ""
+        }
+      ],
+      "provenance_stats": {
+        "kcert_certified_calls": 1,
+        "kcert_fused_calls": 0,
+        "local_noop_calls": 0,
+        "nccl_fallback_calls": 0,
+        "fallback_reasons": {},
+        "ops_by_kind": {
+          "all_gather": 1
+        },
+        "compiled_kernels": [
+          {
+            "kernel_args": [
+              "compile",
+              "allgather_bytes",
+              "2",
+              "1310720",
+              "64",
+              "256"
+            ],
+            "entry_point": "kcert_allgather_bytes",
+            "cubin_sha256": "f748be1bb290dba3cbb790ec05563b4416f5e0f5c39745cc6db4e238666f1900",
+            "sync_verified": true,
+            "sass_has_sys_ops": true
+          }
+        ]
+      },
+      "ref_ms": 2.7425689697265625,
+      "sol_ms": 2.705745849609375,
+      "speedup": 1.014,
+      "note": ""
+    }
+  ]
+}

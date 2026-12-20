@@ -4,8 +4,10 @@ from __future__ import annotations
 from contextlib import contextmanager
 import os
 from pathlib import Path
+import re
+import subprocess
 import threading
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
 from kcert.dist.collectives import (
     CollectivesMixin,
@@ -18,6 +20,10 @@ from kcert.dist.compiler import (
     _default_cache_dir,
     default_multigpu_core_path,
     probe_multigpu_core_subcommands,
+)
+from kcert.dist.cuda_graph import (
+    CUDAGraphCollectiveRunner,
+    cuda_graph_capture_mode as _cuda_graph_capture_mode,
 )
 from kcert.dist.launch import LaunchMixin, _FastLaunchSpec, _fastlaunch
 from kcert.dist.pools import (
@@ -41,6 +47,105 @@ from runtime.launch.multigpu_ibgda import IbgdaLoadedKernel, is_ibgda_available
 from runtime.launch.multigpu_ipc import IpcLoadedKernel, IpcSymmetricAllocation
 
 
+_CORE_META_CACHE: dict[tuple[Path, int], tuple[frozenset[str], frozenset[str]]] = {}
+
+
+def _probe_core_help_metadata(core_path: Path | None) -> tuple[frozenset[str], frozenset[str]]:
+    """Probe ``multigpu_core --help`` for supported dtypes (incl. ``f64``) and extra features."""
+    base_dtypes = {"f32", "bf16", "f16", "i32", "i64"}
+    if core_path is None:
+        return frozenset(base_dtypes), frozenset()
+    exe = core_path.expanduser().resolve()
+    if not exe.is_file():
+        return frozenset(base_dtypes), frozenset()
+    try:
+        ckey = (exe, int(exe.stat().st_mtime_ns))
+    except OSError:
+        return frozenset(base_dtypes), frozenset()
+    cached = _CORE_META_CACHE.get(ckey)
+    if cached is not None:
+        return cached
+    try:
+        proc = subprocess.run([str(exe), "--help"], capture_output=True, text=True)
+        text = (proc.stdout or "") + "\n" + (proc.stderr or "")
+    except OSError:
+        text = ""
+    dtypes = set(base_dtypes)
+    if re.search(r"\bf64\b", text):
+        dtypes.add("f64")
+    features: set[str] = set()
+    if re.search(r"\brope_exact_bf16\b", text):
+        features.add("rope_exact_bf16")
+    result = (frozenset(dtypes), frozenset(features))
+    _CORE_META_CACHE[ckey] = result
+    return result
+
+
+def _probe_precompiled_ibgda_metadata() -> tuple[frozenset[str], frozenset[str]]:
+    """Infer cross-arch precompiled IBGDA capabilities/dtypes from ``KCERT_IBGDA_PRECOMPILED_PTX_DIR``."""
+    pre_dir_env = os.environ.get("KCERT_IBGDA_PRECOMPILED_PTX_DIR")
+    if not pre_dir_env:
+        return frozenset(), frozenset()
+    pre_dir = Path(pre_dir_env).expanduser()
+    if not pre_dir.is_dir():
+        return frozenset(), frozenset()
+    dtypes: set[str] = set()
+    caps: set[str] = set()
+    try:
+        ptx_names = [p.name for p in pre_dir.glob("*.ptx") if p.is_file()]
+    except OSError:
+        return frozenset(), frozenset()
+    if "kcert_ibgda_allgather_bytes.ptx" in ptx_names:
+        caps.add("emit-ibgda-allgather-bytes")
+    if "kcert_ibgda_alltoall_bytes.ptx" in ptx_names:
+        caps.add("emit-ibgda-alltoall-bytes")
+    if "kcert_ibgda_p2p_exchange_bytes.ptx" in ptx_names:
+        caps.add("emit-ibgda-p2p-exchange-bytes")
+    if any(n.startswith("kcert_ibgda_allreduce_") for n in ptx_names):
+        caps.add("emit-ibgda-allreduce")
+    if any(n.startswith("kcert_ibgda_reducescatter_") for n in ptx_names):
+        caps.add("emit-ibgda-reducescatter")
+    if any("_f64_" in n for n in ptx_names):
+        dtypes.add("f64")
+    return frozenset(dtypes), frozenset(caps)
+
+
+class _PoolRegistry(dict):
+    """Pool registry keyed by ``(device_id, ordered_rkey)`` with single-device ``rkey`` lookup compat."""
+
+    @staticmethod
+    def _is_bare_rkey(key: Any) -> bool:
+        return isinstance(key, tuple) and len(key) > 0 and all(isinstance(x, int) for x in key)
+
+    def _find_by_rkey(self, rkey: tuple[int, ...]) -> Any:
+        matches = [
+            val
+            for k, val in super().items()
+            if isinstance(k, tuple) and len(k) == 2 and k[1] == rkey
+        ]
+        if len(matches) == 1:
+            return matches[0]
+        return None
+
+    def __getitem__(self, key: Any) -> Any:
+        if super().__contains__(key):
+            return super().__getitem__(key)
+        if self._is_bare_rkey(key):
+            found = self._find_by_rkey(key)
+            if found is not None:
+                return found
+        raise KeyError(key)
+
+    def get(self, key: Any, default: Any = None) -> Any:
+        if super().__contains__(key):
+            return super().__getitem__(key)
+        if self._is_bare_rkey(key):
+            found = self._find_by_rkey(key)
+            if found is not None:
+                return found
+        return default
+
+
 class KCertDistributedBackend(CollectivesMixin, LaunchMixin, CompilerMixin):
     """Drop-in certified collective backend over ``MultiGpuIpcProcessContext`` / NVSHMEM IBGDA."""
 
@@ -50,7 +155,7 @@ class KCertDistributedBackend(CollectivesMixin, LaunchMixin, CompilerMixin):
         core_path: Path | str | None = None,
         profile: str = DEFAULT_PROFILE,
         cache_dir: Path | str | None = None,
-        disassemble: bool = False,
+        disassemble: bool | None = None,
         fp16_max_abs_sum: int = 32768,
         transport: str | None = None,
     ) -> None:
@@ -76,10 +181,32 @@ class KCertDistributedBackend(CollectivesMixin, LaunchMixin, CompilerMixin):
             if cache_dir is not None
             else _default_cache_dir()
         )
-        self.disassemble = bool(disassemble)
+        self.disassemble = (
+            bool(os.environ.get("KCERT_VERIFY_SASS", "1") != "0")
+            if disassemble is None
+            else bool(disassemble)
+        )
         self.fp16_max_abs_sum = int(fp16_max_abs_sum)
-        self._capabilities: frozenset[str] = probe_multigpu_core_subcommands(self.core_path)
-        self._pools: dict[tuple[int, ...], _SymmetricStagingPool | _IbgdaPool] = {}
+        probed_caps = probe_multigpu_core_subcommands(self.core_path)
+        probed_dtypes, probed_features = _probe_core_help_metadata(self.core_path)
+        pre_dtypes, pre_caps = _probe_precompiled_ibgda_metadata()
+        self._supported_dtypes: frozenset[str] = probed_dtypes | pre_dtypes
+        self._capabilities: frozenset[str] = probed_caps | probed_features | pre_caps
+        self._has_ibgda_pools: bool = False
+        if torch is not None:
+            _dmap: dict[Any, str] = {
+                torch.float32: "f32",
+                torch.bfloat16: "bf16",
+                torch.float16: "f16",
+                torch.int32: "i32",
+                torch.int64: "i64",
+            }
+            if "f64" in self._supported_dtypes:
+                _dmap[torch.float64] = "f64"
+            self._dtype_tag_map: dict[Any, str] | None = _dmap
+        else:
+            self._dtype_tag_map = None
+        self._pools: dict[tuple[int, tuple[int, ...]], _SymmetricStagingPool | _IbgdaPool] = _PoolRegistry()
         self._compiled: dict[tuple[str, ...], _CompiledCollectiveArtifact] = {}
         self._loaded: dict[tuple[int, str], IpcLoadedKernel] = {}
         self._ibgda_loaded: dict[tuple[int, str], tuple[IbgdaLoadedKernel, dict[str, Any]]] = {}
@@ -98,6 +225,38 @@ class KCertDistributedBackend(CollectivesMixin, LaunchMixin, CompilerMixin):
     @property
     def capabilities(self) -> frozenset[str]:
         return self._capabilities
+
+    @property
+    def supported_dtypes(self) -> frozenset[str]:
+        return self._supported_dtypes
+
+    def cuda_graph_capture_mode(
+        self,
+        runner: CUDAGraphCollectiveRunner | None = None,
+        *,
+        capturing: bool = False,
+    ) -> Any:
+        """Context manager routing collectives to graph-exclusive per-CTA device-epoch slots."""
+        return _cuda_graph_capture_mode(runner, capturing=capturing)
+
+    def capture_cuda_graph(
+        self,
+        fn: Callable[..., Any],
+        *sample_args: Any,
+        warmup: int = 3,
+        max_replays_before_reset: int = 1_000_000_000,
+        **sample_kwargs: Any,
+    ) -> CUDAGraphCollectiveRunner:
+        """Warm up, reset epochs, and capture ``fn`` into a certified ``CUDAGraphCollectiveRunner``."""
+        runner = CUDAGraphCollectiveRunner(
+            self,
+            fn,
+            *sample_args,
+            warmup=warmup,
+            max_replays_before_reset=max_replays_before_reset,
+            **sample_kwargs,
+        )
+        return runner.capture()
 
     def stats(self) -> dict[str, Any]:
         """Return a snapshot dict of exact certified/fused/noop/fallback counts."""
@@ -118,6 +277,7 @@ class KCertDistributedBackend(CollectivesMixin, LaunchMixin, CompilerMixin):
         for pool in list(self._pools.values()):
             pool.close(barrier=barrier)
         self._pools.clear()
+        self._has_ibgda_pools = False
 
     def _alloc_u8_view(self, alloc: IpcSymmetricAllocation) -> Any:
         key = id(alloc)
@@ -131,8 +291,14 @@ class KCertDistributedBackend(CollectivesMixin, LaunchMixin, CompilerMixin):
     # Group & pool resolution
     # ------------------------------------------------------------------
 
+    def _pool_cache_key(
+        self, rkey: tuple[int, ...], device_id: int
+    ) -> tuple[int, tuple[int, ...]]:
+        """Canonical ``(device_id, ordered_rkey)`` key for ``self._pools``."""
+        return (int(device_id), rkey)
+
     def _resolve_group(self, group: Any) -> tuple[Any, int, int, tuple[int, ...]]:
-        """Return ``(pg, group_rank, world_size, canonical_ranks_key)``."""
+        """Return ``(pg, group_rank, world_size, ordered_global_ranks_key)``."""
         if group is None or (dist is not None and group is dist.group.WORLD):
             cached = self._group_cache.get(0)
             if cached is not None and dist is not None and cached[0] is dist.group.WORLD:
@@ -147,7 +313,11 @@ class KCertDistributedBackend(CollectivesMixin, LaunchMixin, CompilerMixin):
             res = (pg, rk, ws, rkey)
             self._group_cache[0] = res
             return res
-        rkey = tuple(int(r) for r in dist.get_process_group_ranks(pg))
+        rkey = (
+            tuple(int(dist.get_global_rank(pg, g)) for g in range(ws))
+            if hasattr(dist, "get_global_rank")
+            else tuple(int(r) for r in dist.get_process_group_ranks(pg))
+        )
         return (pg, rk, ws, rkey)
 
     def _to_group_rank(self, group: Any, global_rank: int) -> int:
@@ -169,13 +339,19 @@ class KCertDistributedBackend(CollectivesMixin, LaunchMixin, CompilerMixin):
             return int(dist.get_global_rank(group, 0))
         return int(dist.get_process_group_ranks(group)[0])
 
-    def _ws_supported(self, ws: int, key: tuple[int, ...]) -> bool:
+    def _ws_supported(
+        self, ws: int, key: tuple[int, ...], device_id: int | None = None
+    ) -> bool:
         if ws <= 8:
             return True
         if self.transport == "ibgda":
             return True
         if self.transport == "auto":
-            existing = self._pools.get(key)
+            existing = (
+                self._pools.get(self._pool_cache_key(key, device_id))
+                if device_id is not None
+                else self._pools.get(key)
+            )
             if isinstance(existing, _IbgdaPool):
                 return True
             check_ibgda = _resolve_facade_attr("is_ibgda_available", is_ibgda_available)
@@ -195,19 +371,31 @@ class KCertDistributedBackend(CollectivesMixin, LaunchMixin, CompilerMixin):
     def _create_ibgda_pool(
         self, pg: Any, rk: int, ws: int, device_id: int
     ) -> _IbgdaPool:
-        return _IbgdaPool(
+        pool = _IbgdaPool(
             group=pg,
             rank=rk,
             world_size=ws,
             device_id=device_id,
             cache_dir=self.cache_dir / "ibgda",
         )
+        self._has_ibgda_pools = True
+        return pool
 
     def _get_pool_resolved(
         self, pg: Any, rk: int, ws: int, key: tuple[int, ...], device_id: int
     ) -> _SymmetricStagingPool | _IbgdaPool:
-        pool = self._pools.get(key)
+        pkey = (int(device_id), key)
+        pool = dict.get(self._pools, pkey)
+        if pool is None and not isinstance(self._pools, _PoolRegistry):
+            pool = self._pools.get(pkey)
         if pool is not None:
+            if pool.group is not pg:
+                if hasattr(pool, "rebind_group"):
+                    pool.rebind_group(pg)
+                else:
+                    pool.group = pg
+                    if hasattr(pool, "ctx"):
+                        pool.ctx.group = pg
             return pool
 
         nvlink_pool_cls = _resolve_facade_attr("_SymmetricStagingPool", _SymmetricStagingPool)
@@ -220,18 +408,26 @@ class KCertDistributedBackend(CollectivesMixin, LaunchMixin, CompilerMixin):
                 world_size=ws,
                 device_id=device_id,
             )
-            self._pools[key] = pool
+            if hasattr(pool, "ranks_key"):
+                pool.ranks_key = key
+            self._pools[pkey] = pool
             return pool
 
         if self.transport == "ibgda":
             pool = self._create_ibgda_pool(pg, rk, ws, device_id)
-            self._pools[key] = pool
+            self._has_ibgda_pools = True
+            if hasattr(pool, "ranks_key"):
+                pool.ranks_key = key
+            self._pools[pkey] = pool
             return pool
 
         if ws > 8 or not self._all_ranks_same_node(pg, ws):
             if check_ibgda():
                 pool = self._create_ibgda_pool(pg, rk, ws, device_id)
-                self._pools[key] = pool
+                self._has_ibgda_pools = True
+                if hasattr(pool, "ranks_key"):
+                    pool.ranks_key = key
+                self._pools[pkey] = pool
                 return pool
             raise MultiGpuPlanRejected(
                 "kcert.distributed: multi-node / world_size>8 group requires NVSHMEM IBGDA "
@@ -248,9 +444,12 @@ class KCertDistributedBackend(CollectivesMixin, LaunchMixin, CompilerMixin):
         except (MultiGpuPlanRejected, RuntimeError):
             if check_ibgda():
                 pool = self._create_ibgda_pool(pg, rk, ws, device_id)
+                self._has_ibgda_pools = True
             else:
                 raise
-        self._pools[key] = pool
+        if hasattr(pool, "ranks_key"):
+            pool.ranks_key = key
+        self._pools[pkey] = pool
         return pool
 
     def _get_pool(self, group: Any, device_id: int) -> _SymmetricStagingPool | _IbgdaPool:
@@ -544,6 +743,7 @@ def patch_torch_distributed(
 
 
 __all__ = [
+    "CUDAGraphCollectiveRunner",
     "DEFAULT_PROFILE",
     "KCertDistributedBackend",
     "ProvenanceStats",
