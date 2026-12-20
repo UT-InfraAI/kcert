@@ -47,7 +47,7 @@ From Kcert.Spec.target Require Import PtxMultiGpuPremises.
 From Kcert.Analyses.collective Require Import
   MultiGpuProtocolChecker TwoShotAllReduceProtocol TilePipelinedProtocol RingCollectiveProtocol.
 From Kcert.Emit Require Import
-  NormalizedPrinter GridBarrierPrinter MultiGpuCollectivePrinter MultiGpuKernelEmitter.
+  NormalizedPrinter GridBarrierPrinter MultiGpuCollectivePrinter CollectiveSyncAtoms MultiGpuKernelEmitter.
 Import ListNotations.
 Open Scope string_scope.
 
@@ -1065,10 +1065,10 @@ Definition tp_gemm_rs_tf32_bk32_print_module (W M N K BM BN blocks : nat) : stri
     kmgpu_l12 "%exit_sig_off = arith.muli %exit_slot, %c32_i64 : i64" ++
     (if is_w2 then
        kmgpu_l12 "%peer_exit_sig = llvm.getelementptr inbounds %other_sig_ptr[%exit_sig_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i32" ++
-       kmgpu_emit_sys_release "            " "%peer_exit_sig" "%ep2"
+       kmgpu_emit_exit_release "            " "%peer_exit_sig" "%ep2"
      else
        kmgpu_l12 "%self_exit_sig = llvm.getelementptr inbounds %self_sig_ptr[%exit_sig_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i32" ++
-       kmgpu_emit_sys_release "            " "%self_exit_sig" "%ep2") ++
+       kmgpu_emit_exit_release "            " "%self_exit_sig" "%ep2") ++
     kmgpu_l10 "}" ++
     kmgpu_l8 "} else {" ++
     kmgpu_l10 ("%owner_buf_raw = memref.load %peer_bufs[%owner_idx] : memref<" ++ w_s ++ "xi64>") ++
@@ -1109,12 +1109,12 @@ Definition tp_gemm_rs_tf32_bk32_print_module (W M N K BM BN blocks : nat) : stri
     kmgpu_l10 "%e_sig_off = arith.muli %e_slot, %c32_i64 : i64" ++
     (if is_w2 then
        kmgpu_l10 "%e_sig = llvm.getelementptr inbounds %self_sig_ptr[%e_sig_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i32" ++
-       kmgpu_emit_sys_acquire "          " "%e_sig" "%ep2"
+       kmgpu_emit_exit_acquire "          " "%e_sig" "%ep2"
      else
        kmgpu_l10 ("%eowner_sig_raw = memref.load %sig_bufs[%eowner_idx] : memref<" ++ w_s ++ "xi64>") ++
        kmgpu_l10 "%eowner_sig_ptr = llvm.inttoptr %eowner_sig_raw : i64 to !llvm.ptr<1>" ++
        kmgpu_l10 "%e_sig = llvm.getelementptr inbounds %eowner_sig_ptr[%e_sig_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i32" ++
-       kmgpu_emit_sys_acquire "          " "%e_sig" "%ep2") ++
+       kmgpu_emit_exit_acquire "          " "%e_sig" "%ep2") ++
     kmgpu_l8 "}" ++
     kmgpu_emit_cta_settle "        " ++
     kmgpu_l6 "}" in
@@ -1427,10 +1427,10 @@ Definition tp_allgather_gemm_tf32_print_module (W M N K BM BN blocks : nat) : st
     kmgpu_l12 "%ex_off = arith.muli %ex_ch, %c32_i64 : i64" ++
     (if is_w2 then
        kmgpu_l12 "%ex_sig_p = llvm.getelementptr inbounds %other_sig_ptr[%ex_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i32" ++
-       kmgpu_emit_sys_release "            " "%ex_sig_p" "%ep2"
+       kmgpu_emit_exit_release "            " "%ex_sig_p" "%ep2"
      else
        kmgpu_l12 "%ex_sig_p = llvm.getelementptr inbounds %self_sig_ptr[%ex_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i32" ++
-       kmgpu_emit_sys_release "            " "%ex_sig_p" "%ep2") ++
+       kmgpu_emit_exit_release "            " "%ex_sig_p" "%ep2") ++
     kmgpu_l10 "}" ++
     kmgpu_l8 "}" ++
     kmgpu_l6 "}" in
@@ -1443,7 +1443,7 @@ Definition tp_allgather_gemm_tf32_print_module (W M N K BM BN blocks : nat) : st
        kmgpu_l10 "%we_ch = arith.addi %cTilesPerRank_i64, %te_i64 : i64" ++
        kmgpu_l10 "%we_off = arith.muli %we_ch, %c32_i64 : i64" ++
        kmgpu_l10 "%we_sig_p = llvm.getelementptr inbounds %self_sig_ptr[%we_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i32" ++
-       kmgpu_emit_sys_acquire "          " "%we_sig_p" "%ep2"
+       kmgpu_emit_exit_acquire "          " "%we_sig_p" "%ep2"
      else
        kmgpu_concat
          (map (fun ps =>
@@ -1458,7 +1458,7 @@ Definition tp_allgather_gemm_tf32_print_module (W M N K BM BN blocks : nat) : st
             kmgpu_l10 ("%we_ch_" ++ pss ++ " = arith.addi %we_chb_" ++ pss ++ ", %te_i64 : i64") ++
             kmgpu_l10 ("%we_off_" ++ pss ++ " = arith.muli %we_ch_" ++ pss ++ ", %c32_i64 : i64") ++
             kmgpu_l10 ("%we_sig_" ++ pss ++ " = llvm.getelementptr inbounds %we_sptr_" ++ pss ++ "[%we_off_" ++ pss ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i32") ++
-            kmgpu_emit_sys_acquire "          " ("%we_sig_" ++ pss) "%ep2")
+            kmgpu_emit_exit_acquire "          " ("%we_sig_" ++ pss) "%ep2")
           (seq 1 (W - 1)))) ++
     kmgpu_l8 "}" ++
     kmgpu_emit_cta_settle "        " ++
@@ -1879,7 +1879,7 @@ Definition tp_gemm_allreduce_rmsnorm_tf32_print_module (W M N K blocks : nat) : 
     kmgpu_l6 "}" in
   let sync2 :=
     kmgpu_l6 "// Sync 2: Completion + Exit bracket combined (epoch_base + 2)" ++
-    (if is_w2 then twoshot_emit_sync_w2 blocks "%ep2" else twoshot_emit_sync_gen W blocks "s2" "%ep2") in
+    (if is_w2 then twoshot_emit_exit_sync_w2 blocks "%ep2" else twoshot_emit_exit_sync_gen W blocks "s2" "%ep2") in
   kmgpu_wrap_module header (prologue ++ phase0 ++ sync1 ++ phase1 ++ sync2).
 
 Definition tp_gemm_allreduce_rmsnorm_tf32_labelled_text (W M N K blocks : nat)
@@ -1888,6 +1888,37 @@ Definition tp_gemm_allreduce_rmsnorm_tf32_labelled_text (W M N K blocks : nat)
     (MgpuProtocolCertified, tp_gemm_allreduce_rmsnorm_tf32_print_module W M N K blocks)
   else
     (MgpuRejected, "").
+
+(** ** 4b. Sync-Manifest JSON Helpers for Translation Validation of Fused Kernels *)
+
+Definition tp_gemm_rs_tf32_bk32_sync_manifest_json (W : nat) : string :=
+  sync_manifest_to_json (extract_sync_manifest (tp_gemm_rs_sync_stmts W)).
+
+Definition tp_allgather_gemm_tf32_sync_manifest_json (W : nat) : string :=
+  let exit_acqs :=
+    if Nat.eqb W 2 then
+      [MsSyncAtom (SaExitAcquire "%we_sig_p" "%ep2")]
+    else
+      map (fun ps => MsSyncAtom (SaExitAcquire ("%we_sig_" ++ kmgpu_nat ps) "%ep2"))
+          (seq 1 (W - 1)) in
+  let stmts :=
+    [MsFor "scf.for %rt"
+       [MsSyncAtom (SaGpuSettle SettleCta);
+        MsIf "scf.if %is_tid0" [MsSyncAtom (SaSysRelease "%rt_sig" "%ep1")] []];
+     MsFor "scf.for %tu"
+       [MsIf "scf.if %is_peer"
+          [MsIf "scf.if %is_tid0" [MsSyncAtom (SaSysAcquire "%b_sig_p" "%ep1")] [];
+           MsSyncAtom (SaGpuSettle SettleCta)] [];
+        MsIf "scf.if %is_peer"
+          [MsSyncAtom (SaGpuSettle SettleCta);
+           MsIf "scf.if %is_tid0" [MsSyncAtom (SaExitRelease "%ex_sig_p" "%ep2")] []] []];
+     MsFor "scf.for %te"
+       [MsIf "scf.if %is_tid0" exit_acqs [];
+        MsSyncAtom (SaGpuSettle SettleCta)]] in
+  sync_manifest_to_json (extract_sync_manifest stmts).
+
+Definition tp_gemm_allreduce_rmsnorm_tf32_sync_manifest_json (W blocks : nat) : string :=
+  twoshot_allreduce_sync_manifest_json W blocks.
 
 (** ** 5. Zero-Axiom Certification & Negative-Control Theorems *)
 

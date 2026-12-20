@@ -17,11 +17,9 @@ from __future__ import annotations
 import ctypes
 from dataclasses import dataclass
 import hashlib
-import math
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 import warnings
-import weakref
 
 try:
     import torch
@@ -30,6 +28,25 @@ except ImportError:  # pragma: no cover - torch is installed in runtime venv
     torch = None  # type: ignore[assignment]
     dist = None  # type: ignore[assignment]
 
+from runtime.launch._cuda_driver import (
+    CUDA_SUCCESS,
+    CU_DEVICE_ATTRIBUTE_MAX_SHARED_MEMORY_PER_BLOCK_OPTIN,
+    CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES,
+    CU_FUNC_ATTRIBUTE_SHARED_SIZE_BYTES,
+    CU_IPC_HANDLE_SIZE,
+    CU_IPC_MEM_LAZY_ENABLE_PEER_ACCESS,
+    CUipcMemHandle,
+    bind_cuda_driver as _bind_ipc_driver,
+    check_cuda as _driver_check_cuda,
+    load_cuda_driver as load_ipc_cuda_driver,
+    open_ipc_mem_handle as _open_ipc_mem_handle,
+    pack_kernel_arg as _pack_kernel_arg,
+    resolve_stream_ptr as _driver_resolve_stream_ptr,
+    restore_current_context as _restore_current_context,
+    save_current_context as _save_current_context,
+    sync_local_gpu as _driver_sync_local_gpu,
+    zero_device_memory as _driver_zero_device_memory,
+)
 from runtime.launch.cooperative import (
     COUNTER_ALIGNMENT,
     COUNTER_BYTES,
@@ -49,79 +66,21 @@ from runtime.launch.multigpu import (
     load_cuda_driver,
     query_device_attribute,
 )
-
-# CUDA Driver API constants
-CUDA_SUCCESS = 0
-CU_IPC_HANDLE_SIZE = 64
-CU_IPC_MEM_LAZY_ENABLE_PEER_ACCESS = 0x1
-CU_DEVICE_ATTRIBUTE_MAX_SHARED_MEMORY_PER_BLOCK_OPTIN = 97
-CU_FUNC_ATTRIBUTE_SHARED_SIZE_BYTES = 1
-CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES = 8
-
-
-class CUipcMemHandle(ctypes.Structure):
-    """Opaque 64-byte CUDA Driver IPC memory handle (``CUipcMemHandle_st``)."""
-
-    _fields_ = [("reserved", ctypes.c_ubyte * CU_IPC_HANDLE_SIZE)]
-
-    def to_bytes(self) -> bytes:
-        """Return the raw 64-byte representation of this IPC handle."""
-        return bytes(self.reserved)
-
-    @classmethod
-    def from_bytes(cls, raw: bytes | bytearray | memoryview) -> CUipcMemHandle:
-        """Construct a ``CUipcMemHandle`` from exactly 64 raw bytes."""
-        if not isinstance(raw, (bytes, bytearray, memoryview)):
-            raise TypeError(
-                f"CUipcMemHandle.from_bytes requires bytes-like input, got {type(raw).__name__}"
-            )
-        buf = bytes(raw)
-        if len(buf) != CU_IPC_HANDLE_SIZE:
-            raise ValueError(
-                f"CUipcMemHandle requires exactly {CU_IPC_HANDLE_SIZE} bytes, got {len(buf)}"
-            )
-        return cls.from_buffer_copy(buf)
-
-
-if ctypes.sizeof(CUipcMemHandle) != CU_IPC_HANDLE_SIZE:  # pragma: no cover - invariant
-    raise RuntimeError(
-        f"CUipcMemHandle size mismatch: expected {CU_IPC_HANDLE_SIZE}, got {ctypes.sizeof(CUipcMemHandle)}"
-    )
+from runtime.launch.symmetric_transport import (
+    BaseLoadedKernel,
+    BaseSymmetricAllocation,
+    _CudaArrayInterfaceView,
+    _dtype_to_cai_typestr,
+)
 
 
 def _check_cuda(result: int, what: str) -> None:
-    if result != CUDA_SUCCESS:
-        raise RuntimeError(f"multigpu_ipc: {what}: CUDA error code {result}")
-
-
-def _save_current_context(cuda: Any) -> tuple[bool, ctypes.c_void_p | None]:
-    """Capture the caller's active CUcontext if ``cuCtxGetCurrent`` is available."""
-    if not hasattr(cuda, "cuCtxGetCurrent"):
-        return False, None
-    prev = ctypes.c_void_p()
-    res = cuda.cuCtxGetCurrent(ctypes.byref(prev))
-    if res != CUDA_SUCCESS:
-        return False, None
-    return True, prev
-
-
-def _restore_current_context(
-    cuda: Any, has_saved: bool, saved_ctx: ctypes.c_void_p | None
-) -> None:
-    """Restore a previously saved CUcontext (no-op if unavailable)."""
-    if has_saved and saved_ctx is not None:
-        cuda.cuCtxSetCurrent(saved_ctx)
+    _driver_check_cuda(result, what, prefix="multigpu_ipc")
 
 
 def _sync_local_gpu(cuda: Any, device_id: int) -> None:
     """Synchronize all in-flight local GPU work before unmapping or freeing IPC memory."""
-    if torch is not None and torch.cuda.is_available() and torch.cuda.is_initialized():
-        torch.cuda.synchronize(device_id)
-    elif hasattr(cuda, "cuStreamSynchronize"):
-        _check_cuda(
-            cuda.cuStreamSynchronize(ctypes.c_void_p(0)),
-            f"cuStreamSynchronize(0, dev={device_id})",
-        )
+    _driver_sync_local_gpu(cuda, device_id, torch_mod=torch, prefix="multigpu_ipc")
 
 
 def _require_torch() -> Any:
@@ -142,214 +101,12 @@ def _require_dist() -> Any:
     return dist
 
 
-def _bind_ipc_driver(cuda: Any) -> None:
-    """Bind CUDA Driver IPC, memory, module, and launch entry points (idempotent)."""
-    _bind_multigpu_driver(cuda)
-    if getattr(cuda, "_kdsl_multigpu_ipc_bound", False):
-        return
-
-    cuda.cuCtxGetCurrent.argtypes = [ctypes.POINTER(ctypes.c_void_p)]
-    cuda.cuCtxGetCurrent.restype = ctypes.c_int
-
-    cuda.cuMemAlloc_v2.argtypes = [ctypes.POINTER(ctypes.c_uint64), ctypes.c_size_t]
-    cuda.cuMemAlloc_v2.restype = ctypes.c_int
-
-    cuda.cuMemFree_v2.argtypes = [ctypes.c_uint64]
-    cuda.cuMemFree_v2.restype = ctypes.c_int
-
-    cuda.cuMemsetD8Async.argtypes = [
-        ctypes.c_uint64,
-        ctypes.c_uint8,
-        ctypes.c_size_t,
-        ctypes.c_void_p,
-    ]
-    cuda.cuMemsetD8Async.restype = ctypes.c_int
-
-    cuda.cuMemsetD32Async.argtypes = [
-        ctypes.c_uint64,
-        ctypes.c_uint,
-        ctypes.c_size_t,
-        ctypes.c_void_p,
-    ]
-    cuda.cuMemsetD32Async.restype = ctypes.c_int
-
-    cuda.cuIpcGetMemHandle.argtypes = [ctypes.POINTER(CUipcMemHandle), ctypes.c_uint64]
-    cuda.cuIpcGetMemHandle.restype = ctypes.c_int
-
-    if hasattr(cuda, "cuIpcOpenMemHandle_v2"):
-        cuda.cuIpcOpenMemHandle_v2.argtypes = [
-            ctypes.POINTER(ctypes.c_uint64),
-            CUipcMemHandle,
-            ctypes.c_uint,
-        ]
-        cuda.cuIpcOpenMemHandle_v2.restype = ctypes.c_int
-
-    if hasattr(cuda, "cuIpcOpenMemHandle"):
-        cuda.cuIpcOpenMemHandle.argtypes = [
-            ctypes.POINTER(ctypes.c_uint64),
-            CUipcMemHandle,
-            ctypes.c_uint,
-        ]
-        cuda.cuIpcOpenMemHandle.restype = ctypes.c_int
-
-    cuda.cuIpcCloseMemHandle.argtypes = [ctypes.c_uint64]
-    cuda.cuIpcCloseMemHandle.restype = ctypes.c_int
-
-    cuda.cuModuleLoadData.argtypes = [ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p]
-    cuda.cuModuleLoadData.restype = ctypes.c_int
-
-    cuda.cuModuleUnload.argtypes = [ctypes.c_void_p]
-    cuda.cuModuleUnload.restype = ctypes.c_int
-
-    cuda.cuModuleGetFunction.argtypes = [
-        ctypes.POINTER(ctypes.c_void_p),
-        ctypes.c_void_p,
-        ctypes.c_char_p,
-    ]
-    cuda.cuModuleGetFunction.restype = ctypes.c_int
-
-    cuda.cuLaunchKernel.argtypes = [
-        ctypes.c_void_p,
-        ctypes.c_uint,
-        ctypes.c_uint,
-        ctypes.c_uint,
-        ctypes.c_uint,
-        ctypes.c_uint,
-        ctypes.c_uint,
-        ctypes.c_uint,
-        ctypes.c_void_p,
-        ctypes.POINTER(ctypes.c_void_p),
-        ctypes.POINTER(ctypes.c_void_p),
-    ]
-    cuda.cuLaunchKernel.restype = ctypes.c_int
-
-    cuda.cuFuncGetAttribute.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.c_int, ctypes.c_void_p]
-    cuda.cuFuncGetAttribute.restype = ctypes.c_int
-
-    cuda.cuFuncSetAttribute.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int]
-    cuda.cuFuncSetAttribute.restype = ctypes.c_int
-
-    cuda._kdsl_multigpu_ipc_bound = True
-
-
-def load_ipc_cuda_driver(library_name: str = "libcuda.so.1") -> ctypes.CDLL:
-    """Load the CUDA Driver shared library, initialize it, and bind IPC entry points."""
-    cuda = load_cuda_driver(library_name)
-    _bind_ipc_driver(cuda)
-    return cuda
-
-
-def _open_ipc_mem_handle(
-    cuda: Any,
-    handle: CUipcMemHandle,
-    flags: int = CU_IPC_MEM_LAZY_ENABLE_PEER_ACCESS,
-) -> int:
-    """Call ``cuIpcOpenMemHandle_v2`` (preferred) or ``cuIpcOpenMemHandle``."""
-    out_ptr = ctypes.c_uint64()
-    open_fn = getattr(cuda, "cuIpcOpenMemHandle_v2", None)
-    if open_fn is None:
-        open_fn = cuda.cuIpcOpenMemHandle
-    _check_cuda(
-        open_fn(ctypes.byref(out_ptr), handle, int(flags)),
-        "cuIpcOpenMemHandle",
-    )
-    if out_ptr.value == 0:
-        raise RuntimeError("multigpu_ipc: cuIpcOpenMemHandle returned null device pointer")
-    return int(out_ptr.value)
-
-
 def _ptr_to_signed_i64(ptr: int) -> int:
     return ctypes.c_int64(int(ptr)).value
 
 
 def _resolve_stream_ptr(stream: Any, device_id: int) -> ctypes.c_void_p:
-    if stream is None:
-        th = _require_torch()
-        return ctypes.c_void_p(int(th.cuda.current_stream(device_id).cuda_stream))
-    if isinstance(stream, ctypes.c_void_p):
-        return stream
-    if hasattr(stream, "cuda_stream"):
-        return ctypes.c_void_p(int(stream.cuda_stream))
-    return ctypes.c_void_p(int(stream))
-
-
-def _pack_kernel_arg(abi_type: str, value: Any) -> Any:
-    """Convert a ``(abi_type, value)`` pair into a properly sized ctypes scalar."""
-    if abi_type == "pointer":
-        return ctypes.c_uint64(int(value))
-    if abi_type in ("i32", "u32"):
-        iv = int(value)
-        if iv >= (1 << 31):
-            return ctypes.c_uint32(iv)
-        return ctypes.c_int32(iv)
-    if abi_type in ("i64", "index64", "u64"):
-        iv = int(value)
-        if iv >= (1 << 63):
-            return ctypes.c_uint64(iv)
-        return ctypes.c_int64(iv)
-    if abi_type == "f32":
-        return ctypes.c_float(float(value))
-    if abi_type == "f64":
-        return ctypes.c_double(float(value))
-    if abi_type in ("i16", "u16"):
-        return ctypes.c_uint16(int(value))
-    if abi_type in ("i8", "u8", "i1"):
-        return ctypes.c_uint8(int(value))
-    raise ValueError(f"Unsupported kernel argument ABI type: {abi_type!r}")
-
-
-def _dtype_to_cai_typestr(dtype: Any) -> tuple[str, bool]:
-    """Map a PyTorch dtype to a ``__cuda_array_interface__`` typestr.
-
-    Returns ``(typestr, reinterpret_bf16)`` where ``reinterpret_bf16`` is True
-    when ``torch.bfloat16`` is viewed over a zero-copy ``<u2`` tensor.
-    """
-    th = _require_torch()
-    if dtype == th.bfloat16:
-        return "<u2", True
-    mapping = {
-        th.float32: "<f4",
-        th.float64: "<f8",
-        th.float16: "<f2",
-        th.int32: "<i4",
-        th.int64: "<i8",
-        th.int16: "<i2",
-        th.int8: "|i1",
-        th.uint8: "|u1",
-        th.bool: "|b1",
-    }
-    for attr, ts in (
-        ("uint16", "<u2"),
-        ("uint32", "<u4"),
-        ("uint64", "<u8"),
-    ):
-        dt = getattr(th, attr, None)
-        if dt is not None:
-            mapping[dt] = ts
-    if dtype not in mapping:
-        raise ValueError(f"Unsupported dtype for zero-copy IPC tensor view: {dtype!r}")
-    return mapping[dtype], False
-
-
-class _CudaArrayInterfaceView:
-    """Minimal ``__cuda_array_interface__`` v3 wrapper over a raw CUDA device pointer."""
-
-    def __init__(
-        self,
-        ptr: int,
-        shape: tuple[int, ...],
-        typestr: str,
-        owner: Any,
-        *,
-        read_only: bool = False,
-    ) -> None:
-        self._owner = owner
-        self.__cuda_array_interface__ = {
-            "shape": shape,
-            "typestr": typestr,
-            "data": (int(ptr), bool(read_only)),
-            "version": 3,
-        }
+    return _driver_resolve_stream_ptr(stream, device_id, torch_mod=torch)
 
 
 def _zero_device_memory(
@@ -360,23 +117,12 @@ def _zero_device_memory(
     *,
     synchronize: bool = True,
 ) -> None:
-    if nbytes <= 0:
-        return
-    if nbytes % 4 == 0:
-        _check_cuda(
-            cuda.cuMemsetD32Async(int(ptr), 0, nbytes // 4, stream_ptr),
-            f"cuMemsetD32Async(ptr=0x{ptr:x}, words={nbytes // 4})",
-        )
-    else:
-        _check_cuda(
-            cuda.cuMemsetD8Async(int(ptr), 0, nbytes, stream_ptr),
-            f"cuMemsetD8Async(ptr=0x{ptr:x}, bytes={nbytes})",
-        )
-    if synchronize:
-        _check_cuda(cuda.cuStreamSynchronize(stream_ptr), "cuStreamSynchronize(post-zero)")
+    _driver_zero_device_memory(
+        cuda, ptr, nbytes, stream_ptr, synchronize=synchronize, prefix="multigpu_ipc"
+    )
 
 
-class IpcSymmetricAllocation:
+class IpcSymmetricAllocation(BaseSymmetricAllocation):
     """Dedicated ``cuMemAlloc_v2`` symmetric buffer exported & opened over CUDA IPC.
 
     Each rank allocates its own local ``cuMemAlloc_v2`` buffer (guaranteed
@@ -385,6 +131,8 @@ class IpcSymmetricAllocation:
     ``torch.distributed.all_gather_object``, and opens every remote rank's
     handle via ``cuIpcOpenMemHandle`` with ``CU_IPC_MEM_LAZY_ENABLE_PEER_ACCESS``.
     """
+
+    _LOG_PREFIX = "multigpu_ipc"
 
     def __init__(
         self,
@@ -402,36 +150,21 @@ class IpcSymmetricAllocation:
     ) -> None:
         th = _require_torch()
         _bind_ipc_driver(cuda)
+        super().__init__(
+            cuda,
+            nbytes=nbytes,
+            rank=rank,
+            world_size=world_size,
+            device_id=device_id,
+            group=group,
+            min_alignment=min_alignment,
+        )
 
-        if nbytes <= 0:
-            raise MultiGpuPlanRejected(f"multigpu_ipc: nbytes must be > 0, got {nbytes}")
-        if world_size < 1:
-            raise MultiGpuPlanRejected(f"multigpu_ipc: world_size must be >= 1, got {world_size}")
-        if not (0 <= rank < world_size):
-            raise MultiGpuPlanRejected(
-                f"multigpu_ipc: rank {rank} out of range for world_size={world_size}"
-            )
-        if min_alignment <= 0 or (min_alignment & (min_alignment - 1)) != 0:
-            raise MultiGpuPlanRejected(
-                f"multigpu_ipc: min_alignment must be a power of 2, got {min_alignment}"
-            )
-
-        self._cuda = cuda
-        self.nbytes = int(nbytes)
-        self.rank = int(rank)
-        self.world_size = int(world_size)
-        self.device_id = int(device_id)
-        self._group = group
-        self.min_alignment = int(min_alignment)
-
-        self._local_ptr: int = 0
         self._peer_ptrs: tuple[int, ...] = ()
         self._remote_ptrs: list[int] = []
         self._peer_ptrs_dev: Any = None
         self._exported_handle: bytes | None = None
         self._remote_closed: bool = False
-        self._closed: bool = False
-        self._live_views: list[weakref.ref[Any]] = []
 
         th.cuda.set_device(self.device_id)
         raw_ptr = ctypes.c_uint64()
@@ -439,15 +172,11 @@ class IpcSymmetricAllocation:
             self._cuda.cuMemAlloc_v2(ctypes.byref(raw_ptr), self.nbytes),
             f"cuMemAlloc_v2(nbytes={self.nbytes}, dev={self.device_id})",
         )
-        self._local_ptr = int(raw_ptr.value)
-        if self._local_ptr == 0:
-            raise RuntimeError("multigpu_ipc: cuMemAlloc_v2 returned null pointer")
-        if self._local_ptr % self.min_alignment != 0:
-            self.close(barrier=False)
-            raise MultiGpuPlanRejected(
-                f"multigpu_ipc: local allocation 0x{self._local_ptr:x} is not "
-                f"{self.min_alignment}-byte aligned"
-            )
+        self._register_local_ptr(
+            int(raw_ptr.value),
+            alloc_kind="local allocation",
+            null_source="cuMemAlloc_v2",
+        )
 
         try:
             if zero:
@@ -466,16 +195,6 @@ class IpcSymmetricAllocation:
         except Exception:
             self.close(barrier=False)
             raise
-
-    @property
-    def closed(self) -> bool:
-        return self._closed
-
-    @property
-    def local_ptr(self) -> int:
-        if self._closed:
-            raise RuntimeError("multigpu_ipc: allocation has been closed")
-        return self._local_ptr
 
     @property
     def peer_ptrs(self) -> tuple[int, ...]:
@@ -500,17 +219,6 @@ class IpcSymmetricAllocation:
     @property
     def peer_table_ptr(self) -> int:
         return int(self.peer_ptrs_dev.data_ptr())
-
-    def zero_local(self, stream: Any = None, *, synchronize: bool = True) -> None:
-        """Zero this rank's local device allocation."""
-        if self.closed:
-            raise RuntimeError("multigpu_ipc: cannot zero a closed allocation")
-        th = _require_torch()
-        th.cuda.set_device(self.device_id)
-        stream_ptr = _resolve_stream_ptr(stream, self.device_id)
-        _zero_device_memory(
-            self._cuda, self._local_ptr, self.nbytes, stream_ptr, synchronize=synchronize
-        )
 
     def export_handle(self) -> bytes:
         """Export this rank's local allocation as a 64-byte ``CUipcMemHandle``."""
@@ -593,54 +301,6 @@ class IpcSymmetricAllocation:
             ptrs_i64, dtype=th.int64, device=f"cuda:{self.device_id}"
         )
 
-    def local_tensor(self, dtype: Any, shape: int | Sequence[int]) -> Any:
-        """Return a non-owning zero-copy PyTorch CUDA tensor view over ``self.local_ptr``.
-
-        Warning:
-            The returned tensor is a **non-owning** view whose underlying device
-            memory is owned by this ``IpcSymmetricAllocation``. It is valid ONLY
-            while this allocation remains open; accessing it after ``close()`` or
-            ``free_local()`` is a device memory use-after-free.
-        """
-        if self._closed:
-            raise RuntimeError("multigpu_ipc: cannot create tensor view on a closed allocation")
-        th = _require_torch()
-        if isinstance(shape, int):
-            shape_tuple = (int(shape),)
-        else:
-            shape_tuple = tuple(int(dim) for dim in shape)
-        if any(dim < 0 for dim in shape_tuple):
-            raise ValueError(f"multigpu_ipc: tensor shape must be non-negative, got {shape_tuple}")
-
-        typestr, is_bf16 = _dtype_to_cai_typestr(dtype)
-        numel = math.prod(shape_tuple) if shape_tuple else 1
-        elem_size = th.empty((), dtype=dtype).element_size()
-        req_bytes = numel * elem_size
-        if req_bytes > self.nbytes:
-            raise ValueError(
-                f"multigpu_ipc: view {shape_tuple} of {dtype} requires {req_bytes} bytes, "
-                f"exceeding allocation size {self.nbytes}"
-            )
-
-        th.cuda.set_device(self.device_id)
-        wrapper = _CudaArrayInterfaceView(
-            self._local_ptr, shape_tuple, typestr, owner=self, read_only=False
-        )
-        tensor = th.as_tensor(wrapper, device=f"cuda:{self.device_id}")
-        if is_bf16:
-            tensor = tensor.view(th.bfloat16)
-        if int(tensor.data_ptr()) != self._local_ptr:
-            raise RuntimeError(
-                f"multigpu_ipc: zero-copy invariant violated: tensor.data_ptr()=0x{tensor.data_ptr():x} "
-                f"!= local_ptr=0x{self._local_ptr:x}"
-            )
-        try:
-            self._live_views = [r for r in self._live_views if r() is not None]
-            self._live_views.append(weakref.ref(tensor))
-        except TypeError:
-            pass
-        return tensor
-
     def close_remote_handles(self) -> None:
         """Close all opened remote IPC handles (idempotent)."""
         if self._remote_closed:
@@ -714,9 +374,6 @@ class IpcSymmetricAllocation:
         if free_err is not None:
             raise free_err
 
-    def __enter__(self) -> IpcSymmetricAllocation:
-        return self
-
     def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> bool:
         if exc_type is not None:
             warnings.warn(
@@ -764,8 +421,11 @@ def build_combined_peer_table(
     return th.tensor(combined, dtype=th.int64, device=f"cuda:{dev}")
 
 
-class IpcLoadedKernel:
+class IpcLoadedKernel(BaseLoadedKernel):
     """Single-process per-GPU ``(CUmodule, CUfunction)`` handle for a certified cubin."""
+
+    _LOG_PREFIX = "multigpu_ipc"
+    _KERNEL_LABEL = "Kernel"
 
     def __init__(
         self,
@@ -778,71 +438,16 @@ class IpcLoadedKernel:
         function: ctypes.c_void_p,
         configured_dynamic_smem: int = 0,
     ) -> None:
-        self._cuda = cuda
-        self.device_id = int(device_id)
-        self.cubin_path = cubin_path
-        self.entry_point = entry_point
-        self.cubin_sha256 = cubin_sha256
-        self.module = module
-        self.function = function
-        self._configured_dynamic_smem = int(configured_dynamic_smem)
-        self.unloaded = False
-
-    def get_function(self) -> ctypes.c_void_p:
-        if self.unloaded:
-            raise RuntimeError(f"Kernel {self.entry_point!r} has already been unloaded")
-        return self.function
-
-    def ensure_dynamic_smem(self, requested_bytes: int) -> None:
-        if requested_bytes <= self._configured_dynamic_smem:
-            return
-        th = _require_torch()
-        th.cuda.set_device(self.device_id)
-        fn = self.get_function()
-        maximum = ctypes.c_int()
-        static = ctypes.c_int()
-        _check_cuda(
-            self._cuda.cuDeviceGetAttribute(
-                ctypes.byref(maximum),
-                CU_DEVICE_ATTRIBUTE_MAX_SHARED_MEMORY_PER_BLOCK_OPTIN,
-                self.device_id,
-            ),
-            f"cuDeviceGetAttribute(MAX_SHARED_MEMORY_PER_BLOCK_OPTIN, dev={self.device_id})",
+        super().__init__(
+            cuda=cuda,
+            device_id=device_id,
+            entry_point=entry_point,
+            cubin_sha256=cubin_sha256,
+            module=module,
+            function=function,
+            cubin_path=cubin_path,
+            configured_dynamic_smem=configured_dynamic_smem,
         )
-        _check_cuda(
-            self._cuda.cuFuncGetAttribute(
-                ctypes.byref(static),
-                CU_FUNC_ATTRIBUTE_SHARED_SIZE_BYTES,
-                fn,
-            ),
-            f"cuFuncGetAttribute(SHARED_SIZE_BYTES, dev={self.device_id})",
-        )
-        if requested_bytes > maximum.value - static.value:
-            raise MultiGpuPlanRejected(
-                f"multigpu_ipc: device {self.device_id} dynamic_smem_bytes={requested_bytes} "
-                f"exceeds opt-in limit {maximum.value - static.value}"
-            )
-        _check_cuda(
-            self._cuda.cuFuncSetAttribute(
-                fn,
-                CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES,
-                int(requested_bytes),
-            ),
-            f"cuFuncSetAttribute(MAX_DYNAMIC_SHARED_SIZE_BYTES, dev={self.device_id})",
-        )
-        self._configured_dynamic_smem = int(requested_bytes)
-
-    def unload(self) -> None:
-        """Unload this rank's ``CUmodule`` cleanly (idempotent)."""
-        if self.unloaded:
-            return
-        th = _require_torch()
-        th.cuda.set_device(self.device_id)
-        mod = self.module
-        self.module = ctypes.c_void_p(0)
-        self.unloaded = True
-        if mod and mod.value:
-            _check_cuda(self._cuda.cuModuleUnload(mod), f"cuModuleUnload(dev={self.device_id})")
 
 
 @dataclass
