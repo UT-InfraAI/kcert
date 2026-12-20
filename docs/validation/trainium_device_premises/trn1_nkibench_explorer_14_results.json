@@ -1,0 +1,162 @@
+{
+  "profiler": "neuron-explorer 2.34.0 (total_active_time, NCv2 datasheet 91.75 TFLOPS / 410 GB/s)",
+  "mean_pct_all_14_tasks": 59.6,
+  "mean_pct_13_non_mamba": 64.0,
+  "mean_pct_8_compute_mm": 71.5,
+  "tasks": {
+    "matmul": {
+      "active_ms": 6.5133,
+      "total_ms": 8.9125,
+      "roofline_ms": 5.6174,
+      "pct_datasheet_roofline": 86.2,
+      "te_ms": 6.469,
+      "ve_ms": 0.4903,
+      "se_ms": 0.0003,
+      "dma_ms": 4.47,
+      "gpsimd_ms": 1.2878
+    },
+    "transpose_matmul": {
+      "active_ms": 2.3207,
+      "total_ms": 4.7261,
+      "roofline_ms": 2.0012,
+      "pct_datasheet_roofline": 86.2,
+      "te_ms": 2.3052,
+      "ve_ms": 0.4428,
+      "se_ms": 0.0003,
+      "dma_ms": 1.7887,
+      "gpsimd_ms": 0.2811
+    },
+    "bmm": {
+      "active_ms": 2.244,
+      "total_ms": 4.6638,
+      "roofline_ms": 1.3504,
+      "pct_datasheet_roofline": 60.2,
+      "te_ms": 1.291,
+      "ve_ms": 1.088,
+      "se_ms": 0.843,
+      "dma_ms": 2.147,
+      "gpsimd_ms": 0.0027
+    },
+    "bmm_softmax": {
+      "active_ms": 3.617,
+      "total_ms": 8.5702,
+      "roofline_ms": 1.3504,
+      "pct_datasheet_roofline": 37.3,
+      "te_ms": 1.183,
+      "ve_ms": 3.121,
+      "se_ms": 3.139,
+      "dma_ms": 2.192,
+      "gpsimd_ms": 0.005
+    },
+    "add_rmsnorm_matmul": {
+      "active_ms": 0.274,
+      "total_ms": 2.6776,
+      "roofline_ms": 0.1875,
+      "pct_datasheet_roofline": 68.4,
+      "te_ms": 0.244,
+      "ve_ms": 0.142,
+      "se_ms": 0.107,
+      "dma_ms": 0.165,
+      "gpsimd_ms": 0.003
+    },
+    "rmsnorm_matmul": {
+      "active_ms": 0.269,
+      "total_ms": 2.6702,
+      "roofline_ms": 0.1874,
+      "pct_datasheet_roofline": 69.8,
+      "te_ms": 0.241,
+      "ve_ms": 0.104,
+      "se_ms": 0.105,
+      "dma_ms": 0.134,
+      "gpsimd_ms": 0.0023
+    },
+    "matmul_add_rmsnorm": {
+      "active_ms": 0.481,
+      "total_ms": 2.8871,
+      "roofline_ms": 0.375,
+      "pct_datasheet_roofline": 78.0,
+      "te_ms": 0.432,
+      "ve_ms": 0.181,
+      "se_ms": 0.138,
+      "dma_ms": 0.34,
+      "gpsimd_ms": 0.1852
+    },
+    "swiglu": {
+      "active_ms": 1.1334,
+      "total_ms": 3.5335,
+      "roofline_ms": 0.8433,
+      "pct_datasheet_roofline": 74.4,
+      "te_ms": 1.0479,
+      "ve_ms": 0.3188,
+      "se_ms": 0.1015,
+      "dma_ms": 0.2491,
+      "gpsimd_ms": 0.0168
+    },
+    "lora": {
+      "active_ms": 6.9414,
+      "total_ms": 9.3408,
+      "roofline_ms": 5.8163,
+      "pct_datasheet_roofline": 83.8,
+      "te_ms": 6.7362,
+      "ve_ms": 0.5085,
+      "se_ms": 0.0003,
+      "dma_ms": 4.9063,
+      "gpsimd_ms": 1.1969
+    },
+    "gqa_full": {
+      "active_ms": 6.0152,
+      "total_ms": 8.417,
+      "roofline_ms": 1.498,
+      "pct_datasheet_roofline": 24.9,
+      "te_ms": 3.7434,
+      "ve_ms": 5.766,
+      "se_ms": 1.5799,
+      "dma_ms": 0.8349,
+      "gpsimd_ms": 0.0373
+    },
+    "rope_single_freq_apply": {
+      "active_ms": 1.1235,
+      "total_ms": 3.5262,
+      "roofline_ms": 0.491,
+      "pct_datasheet_roofline": 43.7,
+      "te_ms": 0.0005,
+      "ve_ms": 0.7422,
+      "se_ms": 0.0003,
+      "dma_ms": 0.9257,
+      "gpsimd_ms": 0.0301
+    },
+    "silu": {
+      "active_ms": 0.4319,
+      "total_ms": 2.8216,
+      "roofline_ms": 0.2864,
+      "pct_datasheet_roofline": 66.3,
+      "te_ms": 0.0005,
+      "ve_ms": 0.0035,
+      "se_ms": 0.1697,
+      "dma_ms": 0.4265,
+      "gpsimd_ms": 0.0035
+    },
+    "adamw": {
+      "active_ms": 2.8862,
+      "total_ms": 5.2799,
+      "roofline_ms": 1.5307,
+      "pct_datasheet_roofline": 53.0,
+      "te_ms": 0.0005,
+      "ve_ms": 2.4464,
+      "se_ms": 0.7433,
+      "dma_ms": 2.6443,
+      "gpsimd_ms": 0.0078
+    },
+    "mamba": {
+      "active_ms": 2.6876,
+      "total_ms": 5.0906,
+      "roofline_ms": 0.056,
+      "pct_datasheet_roofline": 2.1,
+      "te_ms": 0.0005,
+      "ve_ms": 2.6155,
+      "se_ms": 0.1747,
+      "dma_ms": 0.0993,
+      "gpsimd_ms": 0.0021
+    }
+  }
+}

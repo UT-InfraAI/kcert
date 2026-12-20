@@ -43,7 +43,7 @@ From Kcert.Spec.profiles.trn1_v0 Require Import Limits Baseline.
 From Kcert.Spec.profiles.trn2_v0 Require Import Limits Baseline.
 From Kcert.Analyses.trainium Require Import TrnLifecycleTheory TrnLayoutAndPaddingTheory
   TrnDomainDischargeTheory Trn2ExtensionsTheory TrnPerfLifecycleTheory TrnFusedNumericsTheory
-  TrnNkibenchComputeTheory TrnNkibenchSeqTheory.
+  TrnNkibenchComputeTheory TrnNkibenchSeqTheory TrnRooflineV2Theory.
 From Kcert.Emit Require Import TrainiumNkiPrinter.
 Import ListNotations.
 Open Scope Z_scope.
@@ -1746,4 +1746,273 @@ Proof.
   split; [exact Hrects|].
   split; [exact Htot|].
   exact Hempty.
+Qed.
+
+(** ** 23. Roofline V2 Pass Refinements (Passes V2-1 .. V2-5) *)
+
+(** *** 23.1 Pass V2-1: [trn.dual_engine_psum_drain] Refinement *)
+Theorem trn1_dual_engine_psum_drain_refined :
+  forall target cfg code,
+    print_trn_nki_kernel target cfg = Some code ->
+    (exists gen,
+       trn_target_gen target = Some gen /\
+       trn_port_legalb gen TrnVector TrnOpTensorCopy = true /\
+       trn_port_legalb gen TrnScalar (TrnOpActivation TrnPsum TrnSbuf) = true /\
+       exists st',
+         trn_lifecycle_run gen (trn_target_sbuf_bytes gen) trn_lifecycle_init
+           trn_dual_engine_psum_drain_ops = Some st' /\
+         trn_lifecycle_inv (trn_target_sbuf_bytes gen) st' /\
+         (forall b, trn_psum_bank_validb b = true -> tls_psum_banks st' b = PsumEmpty)) /\
+    (forall (A : Type) (split : Z) (banks : list Z) (psum : Z -> A),
+       trn_drain_dual_engine split banks psum = trn_drain_all_ve banks psum) /\
+    (forall (split : Z) (banks : list Z) (psum : Z -> Q),
+       Forall2 Qeq
+         (map (fun b => if b <? split then psum b else (1 * psum b + 0)%Q) banks)
+         (map psum banks)).
+Proof.
+  intros target cfg code Hemit.
+  pose proof (trn_nki_emit_lifecycle_sound target cfg code Hemit) as [gen [Hgen _]].
+  split.
+  - exists gen.
+    destruct (trn_dual_engine_drain_ports_legal gen) as [Hve [_ [Hse _]]].
+    split; [exact Hgen|].
+    split; [exact Hve|].
+    split; [exact Hse|].
+    apply trn_lifecycle_checkb_sound.
+    destruct gen; cbn [trn_target_sbuf_bytes].
+    + exact trn_dual_engine_psum_drain_lifecycle_ok.
+    + exact trn_dual_engine_psum_drain_lifecycle_valid_on_trn2.
+  - split.
+    + exact trn_dual_engine_psum_drain_value_eq.
+    + exact trn_dual_engine_psum_drain_q_eq.
+Qed.
+
+(** *** 23.2 Pass V2-2: [trn.vec_to_scalar_offload] ([adamw]) Refinement *)
+Theorem trn1_vec_to_scalar_offload_adamw_refined :
+  forall target cfg code,
+    tkc_kind cfg = TrnKindAdamW ->
+    print_trn_nki_kernel target cfg = Some code ->
+    (exists gen,
+       trn_target_gen target = Some gen /\
+       exists st',
+         trn_lifecycle_run gen (trn_target_sbuf_bytes gen) trn_lifecycle_init
+           trn_adamw_se_offload_ops = Some st' /\
+         trn_lifecycle_inv (trn_target_sbuf_bytes gen) st' /\
+         (forall b, trn_psum_bank_validb b = true -> tls_psum_banks st' b = PsumEmpty)) /\
+    (forall g : Q, (trn_se_square_q g == trn_ve_square_q g)%Q) /\
+    (forall c x : Q, (trn_se_copy_scale_q c x == trn_ve_scale_q c x)%Q) /\
+    (forall v bc2 inv_bc2 : Q,
+       (~ bc2 == 0)%Q ->
+       (inv_bc2 * bc2 == 1)%Q ->
+       (trn_se_v_hat_q inv_bc2 v == trn_ve_v_hat_q v bc2)%Q) /\
+    (forall v0_num v0_den g_num g_den beta2_num beta2_den bc2_num bc2_den eps_num eps_den ideal hw,
+       0 <= v0_num -> 0 < v0_den -> 0 < g_den ->
+       0 < beta2_num -> beta2_num < beta2_den ->
+       0 < bc2_num -> bc2_num <= bc2_den ->
+       0 < eps_num -> 0 < eps_den ->
+       eps_den <= eps_num * 1000000 ->
+       let d_num := trn_adamw_denom_num v0_num v0_den g_num g_den beta2_num beta2_den bc2_num bc2_den eps_num eps_den in
+       let d_den := trn_adamw_denom_den v0_den g_den beta2_den bc2_num eps_den in
+       d_num <= 1000000 * d_den ->
+       trn_activation_conformance trn1_lut_params TrnActRsqrt d_den ideal hw ->
+       trn_in_domain_q (trn1_lut_params TrnActRsqrt) d_num d_den /\
+       Z.abs (hw d_num - ideal d_num) * 1024 <= 1 * Z.abs (ideal d_num)) /\
+    (forall (p lr wd m_hw m_ref inv_hw inv_ref eps_m eps_inv : Q),
+       (0 <= lr)%Q -> (0 <= eps_m)%Q -> (0 <= eps_inv)%Q ->
+       (Qabs (m_hw - m_ref) <= eps_m)%Q ->
+       (Qabs (inv_hw - inv_ref) <= eps_inv)%Q ->
+       let p_hw  := ((1 - lr * wd) * p - lr * m_hw * inv_hw)%Q in
+       let p_ref := ((1 - lr * wd) * p - lr * m_ref * inv_ref)%Q in
+       (Qabs (p_hw - p_ref) <=
+         lr * (Qabs m_ref * eps_inv + (Qabs inv_ref + eps_inv) * eps_m))%Q).
+Proof.
+  intros target cfg code _ Hemit.
+  pose proof (trn_nki_emit_lifecycle_sound target cfg code Hemit) as [gen [Hgen _]].
+  destruct trn_adamw_se_offload_alg_equiv as [Hsq [Hsc Hvh]].
+  split.
+  - exists gen. split; [exact Hgen|].
+    apply trn_lifecycle_checkb_sound.
+    destruct gen; cbn [trn_target_sbuf_bytes].
+    + exact trn_adamw_se_offload_lifecycle_ok.
+    + exact trn_adamw_se_offload_lifecycle_valid_on_trn2.
+  - split; [exact Hsq|].
+    split; [exact Hsc|].
+    split; [exact Hvh|].
+    split.
+    + intros v0_num v0_den g_num g_den beta2_num beta2_den bc2_num bc2_den eps_num eps_den ideal hw
+             Hv0 Hv0d Hgd Hb2p Hb2l Hbc2p Hbc2l Hepsp Hepsd Hlo d_num d_den Hhi Hact.
+      assert (Hdom : trn_in_domain_q (trn1_lut_params TrnActRsqrt) d_num d_den).
+      { subst d_num d_den. apply trn_adamw_denom_in_trn1_rsqrt_domain; assumption. }
+      destruct (Hact d_num Hdom) as [_ Herr].
+      split; [exact Hdom | exact Herr].
+    + exact trn_adamw_update_error_bound.
+Qed.
+
+(** *** 23.3 Pass V2-3: [trn.partition_pack_128] ([rope_single_freq_apply]) Refinement *)
+Theorem trn1_partition_pack_128_rope_refined :
+  forall target cfg code,
+    tkc_kind cfg = TrnKindRope ->
+    print_trn_nki_kernel target cfg = Some code ->
+    (exists gen,
+       trn_target_gen target = Some gen /\
+       exists st',
+         trn_lifecycle_run gen (trn_target_sbuf_bytes gen) trn_lifecycle_init
+           trn_rope_pack128_ops = Some st' /\
+         trn_lifecycle_inv (trn_target_sbuf_bytes gen) st' /\
+         (forall b, trn_psum_bank_validb b = true -> tls_psum_banks st' b = PsumEmpty)) /\
+    (forall tile_l : nat,
+       (forall chunk p l, (p < 64)%nat -> (l < tile_l)%nat ->
+          let '(P, l') := trn_pack128_fwd chunk p l in
+          (P < 128)%nat /\ (l' < tile_l)%nat /\ trn_pack128_inv P l' = (chunk, p, l)) /\
+       (forall P l, (P < 128)%nat -> (l < tile_l)%nat ->
+          let '(chunk, p, l') := trn_pack128_inv P l in
+          (p < 64)%nat /\ (l' < tile_l)%nat /\ trn_pack128_fwd chunk p l' = (P, l))) /\
+    (forall (tile_l : nat) (x0_pack x1_pack cos_pack sin_pack : nat -> nat -> Q)
+            (chunk : bool) (p l : nat),
+       (p < 64)%nat ->
+       (l < tile_l)%nat ->
+       let '(P, l') := trn_pack128_fwd chunk p l in
+       let c := cos_pack P l' in
+       let s := sin_pack P l' in
+       (c * c + s * s == 1)%Q ->
+       let y0 := (x0_pack P l' * c - x1_pack P l' * s)%Q in
+       let y1 := (x0_pack P l' * s + x1_pack P l' * c)%Q in
+       (P < 128)%nat /\
+       trn_pack128_inv P l' = (chunk, p, l) /\
+       (y0 * y0 + y1 * y1 == x0_pack P l' * x0_pack P l' + x1_pack P l' * x1_pack P l')%Q).
+Proof.
+  intros target cfg code _ Hemit.
+  pose proof (trn_nki_emit_lifecycle_sound target cfg code Hemit) as [gen [Hgen _]].
+  split.
+  - exists gen. split; [exact Hgen|].
+    apply trn_lifecycle_checkb_sound.
+    destruct gen; cbn [trn_target_sbuf_bytes].
+    + exact trn_rope_pack128_lifecycle_ok.
+    + exact trn_rope_pack128_lifecycle_valid_on_trn2.
+  - split.
+    + exact trn_rope_pack128_bijection.
+    + exact trn_rope_pack128_norm_preserved.
+Qed.
+
+(** *** 23.4 Pass V2-4: [trn.swiglu_all_weights_sbuf] Refinement *)
+Theorem trn1_swiglu_all_weights_sbuf_refined :
+  forall target cfg code,
+    tkc_kind cfg = TrnKindSwiGlu ->
+    print_trn_nki_kernel target cfg = Some code ->
+    trn_swiglu_weights_bytes = 18 * 1024 * 1024 /\
+    (exists gen,
+       trn_target_gen target = Some gen /\
+       trn_swiglu_all_weights_total_bytes < trn_sbuf_bytes gen /\
+       exists st',
+         trn_lifecycle_run gen (trn_target_sbuf_bytes gen) trn_lifecycle_init
+           trn_swiglu_all_weights_sbuf_ops = Some st' /\
+         trn_lifecycle_inv (trn_target_sbuf_bytes gen) st' /\
+         (forall b, trn_psum_bank_validb b = true -> tls_psum_banks st' b = PsumEmpty)) /\
+    (forall params native_overwrite native_accum
+            gate_steps gate_final gate_products
+            up_steps up_final up_products
+            (g_num scale : Z)
+            (unit_scale s_ref s_hw eps_silu y_bf16 u_bf16 eta_bf16 : Q),
+       trn_nc_matmul_bf16_conformance params native_overwrite native_accum ->
+       trn_bf16_matmul_chain params native_overwrite native_accum gate_steps gate_final ->
+       mma_chain_products bf16_mma_normal_spec gate_steps = Some gate_products ->
+       trn_bf16_matmul_chain params native_overwrite native_accum up_steps up_final ->
+       mma_chain_products bf16_mma_normal_spec up_steps = Some up_products ->
+       0 < scale ->
+       Z.abs g_num <= 16 * scale ->
+       (0 < unit_scale)%Q ->
+       (0 <= eps_silu)%Q ->
+       (0 <= u_bf16)%Q ->
+       (Qabs (s_hw - s_ref) <= eps_silu)%Q ->
+       exists gate_units up_units,
+         floating_finite_units (mma_acc_format bf16_mma_normal_spec) gate_final = Some gate_units /\
+         floating_finite_units (mma_acc_format bf16_mma_normal_spec) up_final = Some up_units /\
+         trn_in_domain_q (trn1_lut_params TrnActSilu) g_num scale /\
+         let u_hw := (inject_Z (mma_scale (mma_seed_scale bf16_mma_normal_spec) up_units) / unit_scale)%Q in
+         let u_ref := (inject_Z (mma_sum up_products) / unit_scale)%Q in
+         let up_budget :=
+           accumulation_error_budget (length up_steps * mma_rounding_allowances params)
+             (mma_denominator params) (mma_flush_noise params) (mma_abs_sum up_products) in
+         let eps_up := (inject_Z up_budget / unit_scale)%Q in
+         let y_hw := (s_hw * u_hw)%Q in
+         let y_ref := (s_ref * u_ref)%Q in
+         let eps_swiglu := (eps_silu * Qabs u_hw + Qabs s_ref * eps_up)%Q in
+         (Qabs (y_hw - y_ref) <= eps_swiglu)%Q /\
+         ((Qabs (y_bf16 - y_hw) <= u_bf16 * Qabs y_hw + eta_bf16)%Q ->
+          (Qabs (y_bf16 - y_ref) <=
+            (1 + u_bf16) * eps_swiglu + u_bf16 * Qabs y_ref + eta_bf16)%Q)).
+Proof.
+  intros target cfg code _ Hemit.
+  pose proof (trn_nki_emit_lifecycle_sound target cfg code Hemit) as [gen [Hgen _]].
+  destruct trn_swiglu_all_weights_sbuf_capacity_ok as [Hw [Hcap2 Hcap3]].
+  split; [exact Hw|].
+  split.
+  - exists gen. split; [exact Hgen|].
+    split.
+    + destruct gen; [exact Hcap2 | exact Hcap3].
+    + apply trn_lifecycle_checkb_sound.
+      destruct gen; cbn [trn_target_sbuf_bytes].
+      * exact trn_swiglu_all_weights_sbuf_lifecycle_ok.
+      * exact trn_swiglu_all_weights_sbuf_lifecycle_valid_on_trn2.
+  - exact trn_swiglu_all_weights_sbuf_preserves_error_envelope.
+Qed.
+
+(** *** 23.5 Pass V2-5: [trn.mamba_fused_exp_scale_and_shuffle] Refinement *)
+Theorem trn1_mamba_fused_exp_scale_refined :
+  forall target cfg code,
+    tkc_kind cfg = TrnKindMambaScan ->
+    print_trn_nki_kernel target cfg = Some code ->
+    (exists gen,
+       trn_target_gen target = Some gen /\
+       exists st',
+         trn_lifecycle_run gen (trn_target_sbuf_bytes gen) trn_lifecycle_init
+           trn_mamba_fused_exp_ops = Some st' /\
+         trn_lifecycle_inv (trn_target_sbuf_bytes gen) st' /\
+         (forall b, trn_psum_bank_validb b = true -> tls_psum_banks st' b = PsumEmpty)) /\
+    (forall delta a : Q, (trn_mamba_fused_exp_arg delta a == trn_mamba_unfused_exp_arg delta a)%Q) /\
+    (forall delta_num d_den a_num a_den ideal hw,
+       0 < d_den ->
+       0 < a_den ->
+       0 <= delta_num ->
+       a_num <= 0 ->
+       (-88) * (a_den * d_den) <= a_num * delta_num ->
+       trn_activation_conformance trn1_lut_params TrnActExp (a_den * d_den) ideal hw ->
+       trn_in_domain_q (trn1_lut_params TrnActExp) (a_num * delta_num) (a_den * d_den) /\
+       Z.abs (hw (a_num * delta_num) - ideal (a_num * delta_num)) * 1024 <=
+         1 * Z.abs (ideal (a_num * delta_num))) /\
+    (forall (A : Type) (s : Z) (src : Z -> A),
+       0 <= s < 16 ->
+       trn_shuffle_mask_validb 16 (trn_mamba_shuffle_mask s) = true /\
+       length (trn_stream_shuffle_apply src (trn_mamba_shuffle_mask s)) = 32%nat /\
+       (forall (i : nat) (d : A),
+          (i < 32)%nat ->
+          nth i (trn_stream_shuffle_apply src (trn_mamba_shuffle_mask s)) d = src s)) /\
+    (forall h0 xs errs eps,
+       (0 <= eps)%Q ->
+       length xs = length errs ->
+       Forall (fun ab => (0 <= fst ab <= 1)%Q) xs ->
+       Forall (fun e => (Qabs e <= eps)%Q) errs ->
+       (Qabs (last (trn_affine_scan_perturbed h0 xs errs) h0 -
+              last (trn_affine_scan h0 xs) h0)
+         <= inject_Z (Z.of_nat (length xs)) * eps)%Q /\
+       Forall (fun p => (Qabs (fst p - snd p) <= inject_Z (Z.of_nat (length xs)) * eps)%Q)
+         (combine (trn_affine_scan_perturbed h0 xs errs) (trn_affine_scan h0 xs))).
+Proof.
+  intros target cfg code _ Hemit.
+  pose proof (trn_nki_emit_lifecycle_sound target cfg code Hemit) as [gen [Hgen _]].
+  split.
+  - exists gen. split; [exact Hgen|].
+    apply trn_lifecycle_checkb_sound.
+    destruct gen; cbn [trn_target_sbuf_bytes].
+    + exact trn_mamba_fused_exp_lifecycle_ok.
+    + exact trn_mamba_fused_exp_lifecycle_valid_on_trn2.
+  - split; [exact trn_mamba_fused_exp_arg_eq|].
+    split.
+    + intros delta_num d_den a_num a_den ideal hw Hdd Had Hdel Ha Hlo Hact.
+      assert (Hdom : trn_in_domain_q (trn1_lut_params TrnActExp) (a_num * delta_num) (a_den * d_den)).
+      { apply trn_mamba_fused_exp_in_trn1_domain; assumption. }
+      destruct (Hact (a_num * delta_num) Hdom) as [_ Herr].
+      split; [exact Hdom | exact Herr].
+    + split; [exact trn_mamba_shuffle_broadcast_sound|].
+      exact trn_mamba_scan_contraction_stability.
 Qed.

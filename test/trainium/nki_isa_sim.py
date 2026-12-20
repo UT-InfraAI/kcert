@@ -910,9 +910,13 @@ class NeuronCoreSim:
                 res = np.sqrt(x).astype(np.float32)
             elif op == "square":
                 res = (x * x).astype(np.float32)
+            elif op == "copy":
+                res = x
             else:
                 raise TrnHardwareViolation(f"unsupported activation op: {op!r}")
         dst.write_fp32(res)
+        if data.buffer == "psum" and dst.buffer == "sbuf" and data.bank_id is not None:
+            self.psum_state[data.bank_id] = "DRAINED"
 
     def activation_reduce(
         self,
@@ -1100,6 +1104,7 @@ nl = SimpleNamespace(
     reciprocal="reciprocal",
     sqrt="sqrt",
     square="square",
+    copy="copy",
     # Constructors / loops / SPMD
     ndarray=_ndarray,
     affine_range=_affine_range,
