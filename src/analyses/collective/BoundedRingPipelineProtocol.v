@@ -38,42 +38,13 @@ From Stdlib Require Import Lists.List Arith.PeanoNat Bool.Bool ZArith.ZArith Lia
 From Kcert.Spec.ir Require Import Scalar ExecutionOutcome.
 From Kcert.Spec.machine Require Import ByteEncoding ByteMemory ScopedAcquireRelease CollectiveSyncModel.
 From Kcert.Spec.target Require Import PtxMultiGpuPremises.
-From Kcert.Analyses.collective Require Import MultiGpuProtocolChecker.
+From Kcert.Analyses.collective Require Import CollectiveProtocolLib MultiGpuProtocolChecker.
 Import ListNotations.
 Open Scope nat_scope.
 
 (** ** Part 1: Bounded [S]-Slot Ring-Buffered Tile-Pipelined GEMM + ReduceScatter *)
 
-(** *** 1.1 Modular Ring Indexing Helpers *)
-
-Lemma lt_same_mod_add_le : forall S a b,
-  1 <= S -> a < b -> a mod S = b mod S -> a + S <= b.
-Proof.
-  intros S a b HS Hlt Hmod.
-  pose proof (Nat.div_mod a S ltac:(lia)) as Ha.
-  pose proof (Nat.div_mod b S ltac:(lia)) as Hb.
-  assert (Hq : a / S < b / S) by nia.
-  nia.
-Qed.
-
-Lemma ring_slot_lt_WS : forall W S p t,
-  1 <= S -> p < W -> p * S + (t mod S) < W * S.
-Proof.
-  intros W S p t HS Hp.
-  pose proof (Nat.mod_upper_bound t S ltac:(lia)).
-  nia.
-Qed.
-
-Lemma ring_slot_inj : forall S g1 s1 g2 s2,
-  s1 < S -> s2 < S ->
-  g1 * S + s1 = g2 * S + s2 ->
-  g1 = g2 /\ s1 = s2.
-Proof.
-  intros S g1 s1 g2 s2 Hs1 Hs2 Heq.
-  apply (sym_addr_injective S g1 s1 g2 s2 Hs1 Hs2 Heq).
-Qed.
-
-(** *** 1.2 Protocol Definition *)
+(** *** 1.1 Protocol Definition *)
 
 Definition brrs_buf_slots (W T S : nat) : nat := W * S + 1 + T.
 Definition brrs_ring_slot (S p t : nat) : nat := p * S + (t mod S).
@@ -120,9 +91,7 @@ Lemma brrs_mp_prog : forall W T S compute_tile g,
   brrs_prog W T S compute_tile g.
 Proof.
   intros W T S compute_tile g Hg. unfold mp_prog, bounded_ring_rs_protocol; cbn.
-  rewrite nth_indep with (d' := brrs_prog W T S compute_tile 0)
-    by (rewrite length_map, length_seq; exact Hg).
-  rewrite map_nth, seq_nth by exact Hg. reflexivity.
+  apply nth_map_seq. exact Hg.
 Qed.
 
 (** *** 1.3 Staging Bound Theorem (Independent of [T]) *)

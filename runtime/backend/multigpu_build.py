@@ -1,18 +1,21 @@
-"""KCert backend receipt builder for certified multi-GPU collective kernels.
+"""KCert unified backend receipt builder for certified multi-GPU collective kernels.
 
 Runs KCert's genuine MLIR -> NVVM -> PTX -> ``validate_ptx`` -> ``ptxas`` ->
-``cubin`` -> ``cuobjdump`` inspection + SASS collective-hygiene audit pipeline
-for emissions produced by ``outputs/public/multigpu_core``, producing a signed
-``build.json`` receipt with schema ``kcert.multigpu-collective-build/v1``.
+``cubin`` -> ``cuobjdump`` inspection + SASS collective-hygiene audit +
+fail-closed PTX/SASS sync-skeleton translation validation (``assert_emitted_sync_valid``)
+for emissions produced by ``outputs/public/multigpu_core`` across both
+``a100@v0`` (``sm_80``) and ``h100@v0`` (``sm_90a``), producing a signed
+``build.json`` receipt.
 """
 from __future__ import annotations
 
+import copy
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
-from typing import Any
+from typing import Any, Callable
 
 from runtime import profiles
 from runtime import toolchain
@@ -22,11 +25,44 @@ from runtime.file_digest import file_sha256
 
 SCHEMA = "kcert.multigpu-collective-build/v1"
 DEFAULT_PROFILE = mlir_nvvm.DEFAULT_PROFILE
+SUPPORTED_PROFILES = ("a100@v0", "h100@v0")
+_ARCH_TO_PROFILE = {
+    "sm_80": "a100@v0",
+    "sm_90a": "h100@v0",
+}
+
+# Allowed format-contract modifier exceptions (strictly opt-in via numerical_contract).
+ALLOWED_FORMAT_MODIFIERS: dict[str, frozenset[str]] = {
+    "fp16-native-ftz/v1": frozenset({"add.rn.ftz.f16", "add.rn.ftz.f16x2"}),
+    "bf16-native-ftz/v1": frozenset({"fma.rn.ftz.bf16", "fma.rn.ftz.bf16x2"}),
+}
 
 _SHA256_RE = re.compile(r"[0-9a-f]{64}")
 _SASS_INSTR_RE = re.compile(
     r"^\s*/\*[0-9a-fA-F]+\*/\s+(?:@!?U?P\d+\s+)?([A-Z][A-Z0-9_.]*)"
 )
+
+
+def resolve_target_profile(
+    profile: str | None = None,
+    arch: str | None = None,
+    *,
+    default_profile: str = DEFAULT_PROFILE,
+) -> str:
+    """Resolve a target profile id from explicit ``profile`` or ``arch`` (``sm_80`` / ``sm_90a``)."""
+    if arch is not None:
+        if arch not in _ARCH_TO_PROFILE:
+            raise ValueError(
+                f"Unsupported SM architecture {arch!r}; expected one of {sorted(_ARCH_TO_PROFILE)}"
+            )
+        mapped = _ARCH_TO_PROFILE[arch]
+        if profile is not None and profile != mapped:
+            raise ValueError(f"Conflicting profile {profile!r} and arch {arch!r}")
+        return mapped
+    chosen = profile if profile is not None else default_profile
+    if chosen not in SUPPORTED_PROFILES:
+        raise ValueError(f"Unsupported profile {chosen!r}; expected one of {SUPPORTED_PROFILES}")
+    return chosen
 
 
 def _is_executable(path: Path) -> bool:
@@ -56,14 +92,32 @@ def _resolve_pins_file(pins_path: Path | None) -> Path:
     return toolchain.PINS
 
 
+def _effective_pins_for_profile(pins: dict[str, Any], profile: str) -> dict[str, Any]:
+    """Adapt a single-profile strict pins file to also serve ``h100@v0`` on the same pinned toolkit."""
+    if "profiles" in pins or pins.get("profile") == profile:
+        return pins
+    if profile == "h100@v0" and pins.get("profile") == "a100@v0":
+        target_desc = profiles.profile(profile)
+        adapted = copy.deepcopy(pins)
+        adapted.pop("profile", None)
+        adapted.pop("sm_target", None)
+        adapted["profiles"] = {
+            "a100@v0": {"sm_target": "sm_80"},
+            "h100@v0": {"sm_target": target_desc["sm_target"]},
+        }
+        return adapted
+    return pins
+
+
 def _resolve_multigpu_toolchain(
     pins_path: Path | None,
     profile: str,
 ) -> tuple[Path, dict[str, Any], dict[str, Path], dict[str, str], dict[str, Any]]:
-    """Resolve pinned backend tools via env overrides, pins, toolchain root, and PATH."""
+    """Resolve pinned backend tools for ``a100@v0`` or ``h100@v0`` without hardcoded host paths."""
     pins_file = _resolve_pins_file(pins_path)
-    pins = json.loads(pins_file.read_text())
-    resolved = profiles.resolve_pins(pins, profile)
+    raw_pins = json.loads(pins_file.read_text())
+    effective_pins = _effective_pins_for_profile(raw_pins, profile)
+    resolved = profiles.resolve_pins(effective_pins, profile)
     paths_map = dict(resolved.get("paths") or {})
 
     tc_root = _toolchain_root()
@@ -88,7 +142,50 @@ def _resolve_multigpu_toolchain(
         lambda name: profiles.expected_tool_sha256(resolved, name),
         lambda tool: mlir_nvvm.command([tool, "--version"]),
     )
-    return pins_file, pins, tools, versions, toolchain_record
+    return pins_file, raw_pins, tools, versions, toolchain_record
+
+
+def _allowed_format_modifiers(binding: dict[str, Any]) -> frozenset[str]:
+    """Return PTX opcodes explicitly permitted to carry ``.ftz`` by the binding's format contract."""
+    contract = binding.get("numerical_contract")
+    if not isinstance(contract, dict):
+        return frozenset()
+    fmt_profile = contract.get("format_profile")
+    if isinstance(fmt_profile, str) and fmt_profile in ALLOWED_FORMAT_MODIFIERS:
+        return ALLOWED_FORMAT_MODIFIERS[fmt_profile]
+    return frozenset()
+
+
+def _validate_ptx_with_format_contract(
+    ptx: bytes,
+    entry_point: str,
+    native_abi: list[str],
+    binding: dict[str, Any],
+    profile: str,
+    emitted: bytes,
+) -> None:
+    """Run ``mlir_nvvm.validate_ptx``, permitting only contract-declared modifiers."""
+    approximations = mlir_nvvm.declared_approximations(binding)
+    format_allowed = _allowed_format_modifiers(binding)
+    if not format_allowed:
+        mlir_nvvm.validate_ptx(ptx, entry_point, native_abi, approximations, profile, emitted)
+        return
+
+    # Mask only the exact opcodes allowed by the explicit format contract before
+    # invoking the strict validator so all other .ftz/.approx modifiers are refused.
+    text = ptx.decode("ascii")
+    masked = text
+    for opcode in format_allowed:
+        sanitized = opcode.replace(".ftz", "")
+        masked = re.sub(r"(?<![\w.])" + re.escape(opcode) + r"(?=\s)", sanitized, masked)
+    mlir_nvvm.validate_ptx(
+        masked.encode("ascii"),
+        entry_point,
+        native_abi,
+        approximations,
+        profile,
+        emitted,
+    )
 
 
 def audit_sass_collective_hygiene(sass_text: str) -> dict[str, Any]:
@@ -110,12 +207,8 @@ def audit_sass_collective_hygiene(sass_text: str) -> dict[str, Any]:
     membar_all_sys = _count_matching(lambda op: op == "MEMBAR.ALL.SYS" or op.startswith("MEMBAR.ALL.SYS."))
     membar_all_gpu = _count_matching(lambda op: op == "MEMBAR.ALL.GPU" or op.startswith("MEMBAR.ALL.GPU."))
     membar_any_sys = _count_matching(lambda op: op.startswith("MEMBAR") and ".SYS" in op)
-    stg_strong_sys = _count_matching(
-        lambda op: op.startswith("STG") and ".STRONG.SYS" in op
-    )
-    ldg_strong_sys = _count_matching(
-        lambda op: op.startswith("LDG") and ".STRONG.SYS" in op
-    )
+    stg_strong_sys = _count_matching(lambda op: op.startswith("STG") and ".STRONG.SYS" in op)
+    ldg_strong_sys = _count_matching(lambda op: op.startswith("LDG") and ".STRONG.SYS" in op)
     bar_sync = _count_matching(lambda op: op == "BAR.SYNC" or op.startswith("BAR.SYNC."))
     ffma = _count_matching(lambda op: op == "FFMA" or op.startswith("FFMA."))
     atomg_sys = _count_matching(lambda op: op.startswith("ATOMG") and ".SYS" in op)
@@ -196,11 +289,21 @@ def build_multigpu_emission(
     binding: dict[str, Any],
     compiler_provenance: dict[str, Any],
     pins_path: Path | None = None,
-    profile: str = DEFAULT_PROFILE,
+    profile: str | None = None,
+    arch: str | None = None,
     optimization_recipe: str = "baseline",
     disassemble: bool = True,
+    sync_manifest: list[dict[str, Any]] | None = None,
+    max_stack_bytes: int | None = None,
+    sass_auditor: Callable[[str, dict[str, Any], str], dict[str, Any]] | None = None,
+    receipt_schema: str = SCHEMA,
 ) -> dict[str, Any]:
-    """Lower, validate, assemble, inspect, and sign a certified multi-GPU MLIR emission."""
+    """Lower, validate, assemble, inspect, sync-verify, and sign a certified multi-GPU emission.
+
+    Supports both ``a100@v0`` (``sm_80``) and ``h100@v0`` (``sm_90a``). Whenever
+    ``sync_manifest`` is supplied, fail-closed PTX/SASS translation validation
+    (``assert_emitted_sync_valid``) runs before signing ``build.json``.
+    """
     if type(emitted) is not bytes or not emitted:
         raise ValueError("The compiler emission must contain non-empty bytes")
     if not isinstance(binding, dict):
@@ -209,6 +312,10 @@ def build_multigpu_emission(
         raise ValueError("The compiler provenance must be a dict")
     if type(disassemble) is not bool:
         raise ValueError("disassemble must be boolean")
+
+    target_profile = resolve_target_profile(
+        profile=profile, arch=arch, default_profile=DEFAULT_PROFILE
+    )
 
     entry_point = binding.get("entry_point")
     if not isinstance(entry_point, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", entry_point):
@@ -243,18 +350,18 @@ def build_multigpu_emission(
         if not isinstance(exe_sha, str) or not _SHA256_RE.fullmatch(exe_sha):
             raise ValueError("The compiler executable sha256 is malformed")
 
-    pipeline = mlir_nvvm.lowering_pipeline(optimization_recipe, profile)
-    flags = mlir_nvvm.ptxas_flags(profile)
-    target_description = profiles.profile(profile)
-    mlir_nvvm.validate_launch(normalized_binding, profile)
+    pipeline = mlir_nvvm.lowering_pipeline(optimization_recipe, target_profile)
+    flags = mlir_nvvm.ptxas_flags(target_profile)
+    target_description = profiles.profile(target_profile)
+    mlir_nvvm.validate_launch(normalized_binding, target_profile)
 
-    pins_file, pins, tools, versions, toolchain_record = _resolve_multigpu_toolchain(
-        pins_path, profile
+    pins_file, raw_pins, tools, versions, toolchain_record = _resolve_multigpu_toolchain(
+        pins_path, target_profile
     )
     mlir_opt = tools["mlir_opt"]
     ptxas = tools["ptxas"]
     cuobjdump = tools["cuobjdump"]
-    libraries = mlir_nvvm.backend_libraries(ptxas, optimization_recipe, profile)
+    libraries = mlir_nvvm.backend_libraries(ptxas, optimization_recipe, target_profile)
 
     dest = Path(destination).resolve()
     dest.mkdir(parents=True, exist_ok=True)
@@ -301,12 +408,12 @@ def build_multigpu_emission(
     native_abi = list(normalized_binding["argument_abi"]) + (
         ["pointer"] if normalized_binding["cooperative"] else []
     )
-    mlir_nvvm.validate_ptx(
+    _validate_ptx_with_format_contract(
         ptx,
         entry_point,
         native_abi,
-        mlir_nvvm.declared_approximations(normalized_binding),
-        profile,
+        normalized_binding,
+        target_profile,
         emitted,
     )
     if normalized_binding["smem_optin"] and b"gpu.dynamic_shared_memory" in emitted:
@@ -328,24 +435,51 @@ def build_multigpu_emission(
     )
     if not re.search(r"\bsm=" + re.escape(target_description["cubin_sm"]) + r"(?:,|\s|$)", inspected):
         raise ValueError("The cubin architecture differs from " + target_description["sm_target"])
-    resources = parse_cuobjdump_output(inspected, entry_point=entry_point, profile=profile)
-    if not check_deployment_obligations(resources, normalized_binding, profile):
+    resources = parse_cuobjdump_output(inspected, entry_point=entry_point, profile=target_profile)
+    if not check_deployment_obligations(resources, normalized_binding, target_profile):
         raise ValueError("The compiler candidate exceeds the deployment bounds")
+    if max_stack_bytes is not None:
+        actual_stack_bytes = int(resources["stack_bytes"])
+        if actual_stack_bytes > max_stack_bytes:
+            raise ValueError(
+                f"Kernel stack_bytes {actual_stack_bytes} exceeds limit {max_stack_bytes}"
+            )
     files["inspection"].write_text(inspected)
 
+    ptx_text = ptx.decode("ascii")
+    sass_text: str | None = None
     sass_audit: dict[str, Any] | None = None
     if disassemble:
         sass_text = mlir_nvvm.command([cuobjdump, "--dump-sass", files["cubin"]])
         files["sass"].write_text(sass_text)
-        sass_audit = audit_sass_collective_hygiene(sass_text)
+        if sass_auditor is not None:
+            sass_audit = sass_auditor(sass_text, resources, ptx_text)
+        else:
+            sass_audit = audit_sass_collective_hygiene(sass_text)
+
+    # Mandatory fail-closed PTX/SASS sync translation validation whenever a sync_manifest is supplied.
+    sync_validation: dict[str, Any] | None = None
+    if sync_manifest is not None:
+        from runtime.backend.verify_emitted_sync import assert_emitted_sync_valid
+
+        tv_report = assert_emitted_sync_valid(
+            sync_manifest,
+            ptx_text,
+            entry_point=entry_point,
+            sass_text=sass_text,
+            resources=resources,
+            max_stack_bytes=0 if max_stack_bytes is None else max_stack_bytes,
+        )
+        sync_validation = tv_report.to_dict()
 
     receipt: dict[str, Any] = {
-        "schema": SCHEMA,
+        "schema": receipt_schema,
         "assurance": "compiler-emission-recorded; downstream-external",
-        "profile": profile,
+        "profile": target_profile,
+        "sm_target": target_description["sm_target"],
         "compiler_provenance": provenance,
         "binding": normalized_binding,
-        "pins": pins,
+        "pins": raw_pins,
         "pins_sha256": mlir_nvvm.sha256(pins_file.read_bytes()),
         "versions": versions,
         "optimization_recipe": optimization_recipe,
@@ -355,6 +489,7 @@ def build_multigpu_emission(
         "commands": [[str(arg) for arg in cmd] for cmd in commands],
         "resources": resources,
         "sass_audit": sass_audit,
+        "sync_validation": sync_validation,
         "backend_source_sha256": mlir_nvvm.sha256(Path(__file__).read_bytes()),
         "tools": {
             name: {"path": str(path), "sha256": file_sha256(path)}
@@ -378,11 +513,15 @@ def build_multigpu_emission(
     return {**receipt, "receipt_path": str(receipt_path)}
 
 
-def verify_multigpu_receipt(receipt_path: Path) -> dict[str, Any]:
+def verify_multigpu_receipt(
+    receipt_path: Path,
+    *,
+    expected_schema: str = SCHEMA,
+) -> dict[str, Any]:
     """Verify the ``receipt_sha256`` and every recorded file digest of a ``build.json`` receipt."""
     path = Path(receipt_path).resolve()
     data = json.loads(path.read_text())
-    if data.get("schema") != SCHEMA:
+    if data.get("schema") != expected_schema:
         raise ValueError(f"Unexpected receipt schema: {data.get('schema')!r}")
     recorded_sha = data.get("receipt_sha256")
     if not isinstance(recorded_sha, str) or not _SHA256_RE.fullmatch(recorded_sha):
@@ -415,12 +554,18 @@ def compile_certified_multigpu_kernel(
     kernel_args: list[str],
     destination: Path,
     *,
-    profile: str = DEFAULT_PROFILE,
+    profile: str | None = None,
+    arch: str | None = None,
     optimization_recipe: str = "baseline",
     pins_path: Path | None = None,
     disassemble: bool = True,
+    sync_manifest: list[dict[str, Any]] | None = None,
+    require_sync_manifest: bool = False,
+    max_stack_bytes: int | None = None,
+    sass_auditor: Callable[[str, dict[str, Any], str], dict[str, Any]] | None = None,
+    receipt_schema: str = SCHEMA,
 ) -> dict[str, Any]:
-    """Invoke ``multigpu_core``, verify certification, and build the signed cubin receipt."""
+    """Invoke ``multigpu_core``, verify certification & sync manifest, and build the signed cubin receipt."""
     core_output = invoke_multigpu_core(core_path, kernel_args)
 
     raw_mlir = (
@@ -439,6 +584,24 @@ def compile_certified_multigpu_kernel(
         )
     if not emitted:
         raise RuntimeError("multigpu_core returned an empty MLIR emission")
+
+    if sync_manifest is not None:
+        effective_sync_manifest: list[dict[str, Any]] | None = sync_manifest
+    elif "sync_manifest" in core_output:
+        raw_manifest = core_output["sync_manifest"]
+        if not isinstance(raw_manifest, list):
+            raise RuntimeError(
+                "multigpu_core returned malformed sync_manifest "
+                f"(expected list, got {type(raw_manifest).__name__})"
+            )
+        effective_sync_manifest = raw_manifest
+    elif require_sync_manifest:
+        raise RuntimeError(
+            "multigpu_core certified output is missing required 'sync_manifest' "
+            "for fail-closed PTX/SASS translation validation"
+        )
+    else:
+        effective_sync_manifest = None
 
     if isinstance(core_output.get("binding"), dict):
         binding = dict(core_output["binding"])
@@ -498,8 +661,13 @@ def compile_certified_multigpu_kernel(
         compiler_provenance=compiler_provenance,
         pins_path=pins_path,
         profile=profile,
+        arch=arch,
         optimization_recipe=optimization_recipe,
         disassemble=disassemble,
+        sync_manifest=effective_sync_manifest,
+        max_stack_bytes=max_stack_bytes,
+        sass_auditor=sass_auditor,
+        receipt_schema=receipt_schema,
     )
     return {
         **receipt,
@@ -509,11 +677,14 @@ def compile_certified_multigpu_kernel(
 
 
 __all__ = [
+    "ALLOWED_FORMAT_MODIFIERS",
     "DEFAULT_PROFILE",
     "SCHEMA",
+    "SUPPORTED_PROFILES",
     "audit_sass_collective_hygiene",
     "build_multigpu_emission",
     "compile_certified_multigpu_kernel",
     "invoke_multigpu_core",
+    "resolve_target_profile",
     "verify_multigpu_receipt",
 ]

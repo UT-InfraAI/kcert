@@ -1314,6 +1314,9 @@
     "Kcert.Spec.target.PtxMultimemPremise.ibgda_rdma_proxy_conformance": []
   },
   "hypothesis_statements": {
+    "Kcert.Analyses.collective.IbgdaCollectiveBridge.ckir_ok_discharges_ibgda_p_m4": [
+      "ibgda_rdma_proxy_conformance"
+    ],
     "Kcert.Analyses.numerics.HardwareNative.hardware_native_instruction_refinement": [
       "a100_fp32_approx_instructions_conformance"
     ],

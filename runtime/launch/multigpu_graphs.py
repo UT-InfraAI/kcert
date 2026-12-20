@@ -2297,7 +2297,8 @@ class KCertMultiGpuOpCache:
                 kernel_args,
                 build_dir,
                 profile=profile,
-                disassemble=False,
+                disassemble=True,
+                require_sync_manifest=True,
             )
             self._compile_count += 1
 
