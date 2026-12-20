@@ -1339,9 +1339,9 @@ Proof.
   rewrite Hops in Hlife.
   apply print_trn_nki_kernel_some_valid in Hemit.
   apply trn_kernel_config_validb_parts in Hemit as [_ [_ [_ [_ [Hdims _]]]]].
-  unfold trn_kernel_dims_validb in Hdims. rewrite Hkind in Hdims.
+  unfold trn_kernel_dims_validb in Hdims. rewrite Hkind, Hrv2 in Hdims.
   repeat rewrite Bool.andb_true_iff in Hdims.
-  destruct Hdims as [[Hm Hn] Hk].
+  destruct Hdims as [[[Hm Hn] Hk] _].
   apply Nat.ltb_lt in Hm, Hn, Hk.
   split; [exact Hops|].
   split; [exists gen; split; assumption|].
@@ -1949,7 +1949,7 @@ Theorem trn1_swiglu_all_weights_sbuf_refined :
     tkc_roofline_v2 cfg = true ->
     print_trn_nki_kernel target cfg = Some code ->
     trn_kernel_lifecycle_ops cfg = trn_swiglu_all_weights_sbuf_ops /\
-    (0 < tkc_m cfg /\ 0 < tkc_n cfg /\ 0 < tkc_k cfg)%nat /\
+    (0 < tkc_m cfg /\ 0 < tkc_n cfg /\ 0 < tkc_k cfg /\ tkc_k cfg <= 6144)%nat /\
     trn_swiglu_weights_bytes = 18 * 1024 * 1024 /\
     (exists gen,
        trn_target_gen target = Some gen /\
@@ -2002,10 +2002,11 @@ Proof.
   rewrite Hkind in Hsup.
   apply print_trn_nki_kernel_some_valid in Hemit.
   apply trn_kernel_config_validb_parts in Hemit as [_ [_ [_ [_ [Hdims _]]]]].
-  unfold trn_kernel_dims_validb in Hdims. rewrite Hkind in Hdims.
+  unfold trn_kernel_dims_validb in Hdims. rewrite Hkind, Hrv2 in Hdims.
   repeat rewrite Bool.andb_true_iff in Hdims.
-  destruct Hdims as [[Hm Hn] Hk].
+  destruct Hdims as [[[Hm Hn] Hk] Hk_max].
   apply Nat.ltb_lt in Hm, Hn, Hk.
+  apply Nat.leb_le in Hk_max.
   destruct trn_swiglu_all_weights_sbuf_capacity_ok as [Hw [Hcap2 Hcap3]].
   split; [exact Hops|].
   split; [repeat split; assumption|].

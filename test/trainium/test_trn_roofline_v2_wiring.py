@@ -28,6 +28,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "test" / "trainium"))
 
 from kcert import Session  # noqa: E402
+from kcert.diagnostics import Rejected  # noqa: E402
 from runtime.backend.neuron_nki import validate_nki_source  # noqa: E402
 import nki_isa_sim as sim  # noqa: E402
 
@@ -449,6 +450,114 @@ def test_v2_4_swiglu_wired_end_to_end(target: str, device: str, nc_arch: str) ->
     np.testing.assert_allclose(got_b, down_ref, rtol=4e-2, atol=2e-2)
     # 2 weight loads (W_gate, W_up) + 2 W_down chunks + 2*(1 X load + 1 out store) = 8 DMA copies total
     assert core_b.op_counts.get("dma_copy", 0) == 8
+
+
+def test_v2_4_swiglu_k_gt_512_tiled_down_proj_and_k_gt_6144_rejected() -> None:
+    # Test K = 640 > 512 (k_out_tiles = 2: 512 + 128) for 4-arg SwiGLU V2
+    M, N, K = 128, 256, 640
+    sym = "swiglu_v2_k640"
+    body = (
+        f"        %a = memref.load %x[%c0] : memref<{M * K}xf32>\n"
+        f"        %b = memref.load %wg[%c0] : memref<{K * N}xf32>\n"
+        "        %p = arith.mulf %a, %b : f32\n"
+        "        %res = arith.addf %p, %zero : f32"
+    )
+    mlir = _minimal_mlir(
+        sym,
+        [("x", M * K, "f32"), ("wg", K * N, "f32"), ("wu", K * N, "f32"), ("out", M * N, "f32")],
+        body,
+        "out",
+        M * N,
+    )
+    src, stage = _lower_and_build(
+        mlir,
+        ["input", "input", "input", "output"],
+        "trn.swiglu",
+        {"m": M, "n": N, "k": K, "symbol": sym, "roofline_v2": True},
+        target="trn2@v0",
+        device="trn2:0",
+    )
+    assert stage["roofline_v2"] is True
+    assert "for ko in nl.affine_range(k_out_tiles):" in src
+    val = validate_nki_source(src, nc_arch="nc_v3")
+    assert val["kernel_name"] == sym
+
+    rng = np.random.default_rng(2144)
+    x = rng.standard_normal((M, K)).astype(np.float32) * 0.12
+    wg = rng.standard_normal((K, N)).astype(np.float32) * 0.12
+    wu = rng.standard_normal((K, N)).astype(np.float32) * 0.12
+    wd = rng.standard_normal((N, K)).astype(np.float32) * 0.12
+
+    gate = x @ wg
+    up = x @ wu
+    down_ref = ((gate / (1.0 + np.exp(-gate))) * up) @ wd
+
+    fn = _exec_nki(src, sym)
+    core = sim.NeuronCoreSim(nc_arch="nc_v3")
+    with core.activate():
+        out = fn(
+            sim.as_hbm_tensor(x, sim.nl.bfloat16),
+            sim.as_hbm_tensor(wg, sim.nl.bfloat16),
+            sim.as_hbm_tensor(wu, sim.nl.bfloat16),
+            sim.as_hbm_tensor(wd, sim.nl.bfloat16),
+        )
+        got = sim.to_numpy_fp32(out)
+        assert all(st in ("EMPTY", "DRAINED") for st in core.psum_state)
+    np.testing.assert_allclose(got, down_ref, rtol=5e-2, atol=3e-2)
+
+    # Fail-closed check: K = 6272 > 6144 must be rejected when roofline_v2=True
+    M2, N2, K2 = 128, 128, 6272
+    body2 = (
+        f"        %a = memref.load %x[%c0] : memref<{M2 * K2}xf32>\n"
+        f"        %b = memref.load %wg[%c0] : memref<{K2 * N2}xf32>\n"
+        "        %p = arith.mulf %a, %b : f32\n"
+        "        %res = arith.addf %p, %zero : f32"
+    )
+    mlir2 = _minimal_mlir(
+        "swiglu_oob",
+        [("x", M2 * K2, "f32"), ("wg", K2 * N2, "f32"), ("wu", K2 * N2, "f32"), ("out", M2 * N2, "f32")],
+        body2,
+        "out",
+        M2 * N2,
+    )
+    with pytest.raises(Rejected):
+        _lower_and_build(
+            mlir2,
+            ["input", "input", "input", "output"],
+            "trn.swiglu",
+            {"m": M2, "n": N2, "k": K2, "symbol": "swiglu_oob", "roofline_v2": True},
+            target="trn2@v0",
+            device="trn2:0",
+        )
+
+
+def test_bench_nkibench_trn2_unit_parser_and_lnc_scaling() -> None:
+    sys.path.insert(0, str(ROOT / "bench" / "trainium"))
+    import bench_nkibench_trn2 as b2
+
+    summary_txt = """
+    total_active_time: 1.25 ms
+    total_time: 2500 us
+    tensor_engine_active_time: 0.001 s
+    vector_engine_active_time: 500000 ns
+    scalar_engine_active_time: 250 µs
+    dma_active_time: 0.75 ms
+    gpsimd_active_time: 10000 ns
+    """
+    parsed = b2.parse_neuron_explorer_summary(summary_txt)
+    assert parsed["active_ms"] == pytest.approx(1.25)
+    assert parsed["total_ms"] == pytest.approx(2.5)
+    assert parsed["te_ms"] == pytest.approx(1.0)
+    assert parsed["ve_ms"] == pytest.approx(0.5)
+    assert parsed["se_ms"] == pytest.approx(0.25)
+    assert parsed["dma_ms"] == pytest.approx(0.75)
+    assert parsed["gpsimd_ms"] == pytest.approx(0.01)
+
+    rep_lnc1 = b2.run_benchmark(lnc=1, dry_run=True, smoke=True)
+    rep_lnc2 = b2.run_benchmark(lnc=2, dry_run=True, smoke=True)
+    assert rep_lnc1["peak_fp8_tflops"] == pytest.approx(b2.NCV3_PEAK_FP8_TFLOPS_LNC1)
+    assert rep_lnc2["peak_fp8_tflops"] == pytest.approx(b2.NCV3_PEAK_FP8_TFLOPS_LNC2)
+    assert rep_lnc2["peak_fp8_tflops"] == pytest.approx(2.0 * rep_lnc1["peak_fp8_tflops"])
 
 
 # ---------------------------------------------------------------------------

@@ -441,7 +441,8 @@ Definition trn_kernel_dims_validb (cfg : trn_kernel_config) : bool :=
       Nat.ltb 0 (tkc_m cfg) && Nat.ltb 0 (tkc_n cfg) && Nat.ltb 0 (tkc_k cfg) &&
       (0 <? tkc_eps_num cfg) && (0 <? tkc_eps_den cfg)
   | TrnKindSwiGlu =>
-      Nat.ltb 0 (tkc_m cfg) && Nat.ltb 0 (tkc_n cfg) && Nat.ltb 0 (tkc_k cfg)
+      Nat.ltb 0 (tkc_m cfg) && Nat.ltb 0 (tkc_n cfg) && Nat.ltb 0 (tkc_k cfg) &&
+      (if tkc_roofline_v2 cfg then Nat.leb (tkc_k cfg) 6144 else true)
   | TrnKindLora =>
       Nat.ltb 0 (tkc_m cfg) && Nat.ltb 0 (tkc_n cfg) &&
       Nat.ltb 0 (tkc_k cfg) && Nat.ltb 0 (tkc_rank cfg)
@@ -2057,8 +2058,9 @@ Definition emit_swiglu_v2_source (cfg : trn_kernel_config) : string :=
   let k_tiles_nat := ((tkc_k cfg + 127) / 128)%nat in
   let k_hoist_nat := Nat.min (Nat.max k_tiles_nat 1%nat) 48%nat in
   let k_hoist_cols := trn_nat_s (k_hoist_nat * 512)%nat in
+  let k_out_tiles_nat := Nat.min (Nat.max ((tkc_k cfg + 511) / 512)%nat 1%nat) 12%nat in
   let wd_chunks_nat := Nat.min (Nat.max ((tkc_n cfg + 127) / 128)%nat 1%nat) 4%nat in
-  let wd_cols := trn_nat_s (wd_chunks_nat * 512)%nat in
+  let wd_cols := trn_nat_s (wd_chunks_nat * k_out_tiles_nat * 512)%nat in
   let out_dt := trn_out_dtype_str cfg in
   trn_lines (trn_header "trn.swiglu (Roofline V2 Pass V2-4: SBUF-resident W_gate/W_up/W_down + dual-engine PSUM drains)" ++ [
     "@nki.jit";
@@ -2072,6 +2074,7 @@ Definition emit_swiglu_v2_source (cfg : trn_kernel_config) : string :=
     "    m_tiles = (m_total + tile_m - 1) // tile_m";
     "    n_tiles = (n_total + tile_n - 1) // tile_n";
     "    k_tiles = (k_total + tile_k - 1) // tile_k";
+    "    k_out_tiles = (k_total + tile_n - 1) // tile_n";
     "    w_gate_sbuf = nl.ndarray((128, " ++ k_hoist_cols ++ "), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 0%Z ++ ")";
     "    w_up_sbuf = nl.ndarray((128, " ++ k_hoist_cols ++ "), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 49152%Z ++ ")";
     "    w_down_sbuf = nl.ndarray((128, " ++ wd_cols ++ "), dtype=nl.bfloat16, buffer=nl.sbuf" ++ sbuf_addr 98304%Z ++ ")";
@@ -2152,9 +2155,12 @@ Definition emit_swiglu_v2_source (cfg : trn_kernel_config) : string :=
     "            for ci in nl.affine_range(d_chunks):";
     "                r0 = n0 + ci * 128";
     "                r_cur = min(128, n_total - r0)";
-    "                c0 = ci * tile_n";
-    "                nisa.memset(w_down_sbuf[0:128, c0:c0 + tile_n], value=0.0)";
-    "                nisa.dma_copy(w_down_sbuf[0:r_cur, c0:c0 + k_total], w_down_hbm[r0:r0 + r_cur, 0:k_total])";
+    "                for ko in nl.affine_range(k_out_tiles):";
+    "                    ko0 = ko * tile_n";
+    "                    ko_cur = min(tile_n, k_total - ko0)";
+    "                    c0 = (ci * k_out_tiles + ko) * tile_n";
+    "                    nisa.memset(w_down_sbuf[0:128, c0:c0 + tile_n], value=0.0)";
+    "                    nisa.dma_copy(w_down_sbuf[0:r_cur, c0:c0 + ko_cur], w_down_hbm[r0:r0 + r_cur, ko0:ko0 + ko_cur])";
     "            for mi in nl.affine_range(m_tiles):";
     "                m0 = mi * tile_m";
     "                m_cur = min(tile_m, m_total - m0)";
@@ -2180,24 +2186,27 @@ Definition emit_swiglu_v2_source (cfg : trn_kernel_config) : string :=
     "                nisa.activation(silu_sbuf, op=nl.silu, data=gate_sbuf, engine=nisa.engine.scalar)";
     "                nisa.tensor_tensor(silu_sbuf, silu_sbuf, up_sbuf, op=nl.multiply)";
     "                nisa.tensor_copy(hid_sbuf, silu_sbuf, engine=nisa.engine.vector)";
-    "                for ci in nl.affine_range(d_chunks):";
-    "                    c0 = ci * tile_n";
-    "                    nisa.nc_transpose(dst=t_psum, data=hid_sbuf[0:128, ci * 128:(ci + 1) * 128], engine=nisa.engine.tensor)  # non-bit-exact";
-    "                    nisa.tensor_copy(dst=hid_t, src=t_psum, engine=nisa.engine.vector)";
-    "                    if ci == 0:";
-    "                        nisa.nc_matmul(down_psum, hid_t, w_down_sbuf[0:128, c0:c0 + tile_n], accumulate=False)";
+    "                for ko in nl.affine_range(k_out_tiles):";
+    "                    ko0 = ko * tile_n";
+    "                    ko_cur = min(tile_n, k_total - ko0)";
+    "                    for ci in nl.affine_range(d_chunks):";
+    "                        c0 = (ci * k_out_tiles + ko) * tile_n";
+    "                        nisa.nc_transpose(dst=t_psum, data=hid_sbuf[0:128, ci * 128:(ci + 1) * 128], engine=nisa.engine.tensor)  # non-bit-exact";
+    "                        nisa.tensor_copy(dst=hid_t, src=t_psum, engine=nisa.engine.vector)";
+    "                        if ci == 0:";
+    "                            nisa.nc_matmul(down_psum, hid_t, w_down_sbuf[0:128, c0:c0 + tile_n], accumulate=False)";
+    "                        else:";
+    "                            nisa.nc_matmul(down_psum, hid_t, w_down_sbuf[0:128, c0:c0 + tile_n], accumulate=True)";
+    "                    if (mi + ko) % 2 == 0:";
+    "                        nisa.tensor_copy(silu_sbuf, down_psum, engine=nisa.engine.vector)";
     "                    else:";
-    "                        nisa.nc_matmul(down_psum, hid_t, w_down_sbuf[0:128, c0:c0 + tile_n], accumulate=True)";
-    "                if mi % 2 == 0:";
-    "                    nisa.tensor_copy(silu_sbuf, down_psum, engine=nisa.engine.vector)";
-    "                else:";
-    "                    nisa.activation(silu_sbuf, op=nl.copy, data=down_psum, scale=1.0, engine=nisa.engine.scalar)";
-    "                if ni > 0:";
-    "                    nisa.memset(up_sbuf, value=0.0)";
-    "                    nisa.dma_copy(up_sbuf[0:m_cur, 0:k_total], down_hbm[m0:m0 + m_cur, 0:k_total])";
-    "                    nisa.tensor_tensor(silu_sbuf, silu_sbuf, up_sbuf, op=nl.add)";
-    "                nisa.tensor_copy(out_sbuf, silu_sbuf, engine=nisa.engine.vector)";
-    "                nisa.dma_copy(down_hbm[m0:m0 + m_cur, 0:k_total], out_sbuf[0:m_cur, 0:k_total])";
+    "                        nisa.activation(silu_sbuf, op=nl.copy, data=down_psum, scale=1.0, engine=nisa.engine.scalar)";
+    "                    if ni > 0:";
+    "                        nisa.memset(up_sbuf, value=0.0)";
+    "                        nisa.dma_copy(up_sbuf[0:m_cur, 0:ko_cur], down_hbm[m0:m0 + m_cur, ko0:ko0 + ko_cur])";
+    "                        nisa.tensor_tensor(silu_sbuf, silu_sbuf, up_sbuf, op=nl.add)";
+    "                    nisa.tensor_copy(out_sbuf, silu_sbuf, engine=nisa.engine.vector)";
+    "                    nisa.dma_copy(down_hbm[m0:m0 + m_cur, ko0:ko0 + ko_cur], out_sbuf[0:m_cur, 0:ko_cur])";
     "        return down_hbm"
   ]).
 
