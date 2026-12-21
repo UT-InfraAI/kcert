@@ -424,21 +424,14 @@ def test_trn1_adamw_se_offload(compiled_cases):
     g = rng.standard_normal((64, 128)).astype(np.float32) * 0.1
     m = rng.standard_normal((64, 128)).astype(np.float32) * 0.05
     v = np.abs(rng.standard_normal((64, 128))).astype(np.float32) * 0.05 + 0.01
-    p_out = np.zeros_like(p)
-    m_out = np.zeros_like(m)
-    v_out = np.zeros_like(v)
     lr, b1, b2 = 0.001, 0.9, 0.999
 
     sim = NeuronCoreSim(nc_arch="nc_v2")
     with sim.activate():
         fn = _exec_nki_fn(art["code"], "trn1_adamw")
-        h_p_out = as_hbm_tensor(p_out, FLOAT32)
-        h_m_out = as_hbm_tensor(m_out, FLOAT32)
-        h_v_out = as_hbm_tensor(v_out, FLOAT32)
-        fn(
+        h_p_out, h_m_out, h_v_out = fn(
             as_hbm_tensor(p, FLOAT32), as_hbm_tensor(g, FLOAT32),
             as_hbm_tensor(m, FLOAT32), as_hbm_tensor(v, FLOAT32),
-            h_p_out, h_m_out, h_v_out,
             lr, b1, b2,
         )
         got_p = to_numpy_fp32(h_p_out)

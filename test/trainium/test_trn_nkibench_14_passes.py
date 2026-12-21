@@ -519,17 +519,11 @@ def test_nkibench_silu_rope_adamw() -> None:
     v_ref = b2 * v0 + (1.0 - b2) * (g0 * g0)
     p_ref = (1.0 - lr * wd) * p0 - lr * (m_ref / bc1) / np.sqrt(v_ref / bc2 + eps)
     with core.activate():
-        h_p_out = sim.as_hbm_tensor(np.zeros_like(p0), sim.nl.float32)
-        h_m_out = sim.as_hbm_tensor(np.zeros_like(m0), sim.nl.float32)
-        h_v_out = sim.as_hbm_tensor(np.zeros_like(v0), sim.nl.float32)
-        _load_nki_kernel_in_sim(src_aw, "adamw_k")(
+        h_p_out, h_m_out, h_v_out = _load_nki_kernel_in_sim(src_aw, "adamw_k")(
             sim.as_hbm_tensor(p0, sim.nl.float32),
             sim.as_hbm_tensor(g0, sim.nl.float32),
             sim.as_hbm_tensor(m0, sim.nl.float32),
             sim.as_hbm_tensor(v0, sim.nl.float32),
-            h_p_out,
-            h_m_out,
-            h_v_out,
         )
         got_p = sim.to_numpy_fp32(h_p_out)
         got_m = sim.to_numpy_fp32(h_m_out)

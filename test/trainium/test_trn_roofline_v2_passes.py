@@ -181,17 +181,11 @@ def test_v2_2_adamw_vec_to_scalar_offload() -> None:
 
     core = NeuronCoreSim(nc_arch="nc_v2")
     with core.activate():
-        h_p_out = as_hbm_tensor(np.zeros_like(p0), dtype=nl.float32)
-        h_m_out = as_hbm_tensor(np.zeros_like(m0), dtype=nl.float32)
-        h_v_out = as_hbm_tensor(np.zeros_like(v0), dtype=nl.float32)
-        _load_nki_kernel_in_sim(code, "adamw_se_offload")(
+        h_p_out, h_m_out, h_v_out = _load_nki_kernel_in_sim(code, "adamw_se_offload")(
             as_hbm_tensor(p0, dtype=nl.float32),
             as_hbm_tensor(g, dtype=nl.float32),
             as_hbm_tensor(m0, dtype=nl.float32),
             as_hbm_tensor(v0, dtype=nl.float32),
-            h_p_out,
-            h_m_out,
-            h_v_out,
         )
         got_p = to_numpy_fp32(h_p_out)
         got_m = to_numpy_fp32(h_m_out)

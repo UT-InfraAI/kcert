@@ -19,7 +19,8 @@ Every script supports two execution modes:
 | `litmus_vector_activation_domains.py` | Scalar `nisa.activation` LUT domain sweeps (`exp`, `tanh`, `silu`, `rsqrt`, `reciprocal`) vs Vector `nisa.reciprocal` wide FP32 range + out-of-range negative control |
 | `litmus_sbuf_psum_ports_and_padding.py` | NCv2 engine port bans (Scalar `tensor_copy`, dual-PSUM `tensor_tensor`, GpSimd PSUM), Vector vs Tensor `nc_transpose` on `NaN`/`Inf`, `oob_mode.skip` `0 * NaN` negative control |
 | `litmus_multibank_pipeline_and_neff.py` | Explicit-address 8-bank PSUM + 2-stage SBUF double-buffered pipeline validation, execution, and NEFF zero-spill inspection |
-| `bench_trn1_anchors.py` | Numerical accuracy and latency/TFLOPS benchmark for the 4 anchor kernels (`bf16_gemm`, `rmsnorm`, `online_softmax`, `fused_online_sdpa`) |
+| `bench_trn1_anchors.py` | End-to-end `Session` + `lower_tile` numerical accuracy and latency/TFLOPS benchmark for the 4 anchor kernels (`bf16_gemm`, `rmsnorm`, `online_softmax`, `fused_online_sdpa`) |
+| `bench_nkibench_trn1.py` | End-to-end `Session` + `lower_tile` NKIBench roofline & 14-task benchmark suite (all 14 official NKIBench tasks + roofline shape sweeps) |
 
 ## Running Locally (`--sim`)
 

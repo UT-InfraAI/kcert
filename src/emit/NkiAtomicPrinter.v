@@ -123,7 +123,7 @@ Inductive nki_stmt : Type :=
 Record nki_kernel : Type := mk_nki_kernel {
   nk_name : string;
   nk_params : list string;
-  nk_return_var : string;
+  nk_return_vars : list string;
   nk_sbuf_ssa_unpin : bool;
   nk_lnc_cores : Z;
   nk_body : list nki_stmt
@@ -507,7 +507,7 @@ Definition render_nki_kernel (k : nki_kernel) : string :=
   "@nki.jit" ++ nl_s ++
   "def " ++ nk_name k ++ "(" ++ normalized_join ", " (nk_params k) ++ "):" ++ nl_s ++
   render_nki_stmts (nk_sbuf_ssa_unpin k) "    " (nk_body k) ++
-  "    return " ++ nk_return_var k ++ nl_s.
+  "    return " ++ normalized_join ", " (nk_return_vars k) ++ nl_s.
 
 (** ** 4. Non-Tautological Lifecycle Extraction Directly Over Emitted [list nki_stmt] *)
 
@@ -692,7 +692,8 @@ Definition nki_lnc_okb (gen : trn_nc_gen) (cores : Z) : bool :=
 Definition nki_kernel_validb (gen : trn_nc_gen) (k : nki_kernel) : bool :=
   nki_valid_identb (nk_name k) &&
   forallb nki_valid_identb (nk_params k) &&
-  nki_valid_identb (nk_return_var k) &&
+  negb (Nat.eqb (length (nk_return_vars k)) 0) &&
+  forallb nki_valid_identb (nk_return_vars k) &&
   nki_lnc_okb gen (nk_lnc_cores k) &&
   forallb nki_stmt_syntax_validb (nk_body k) &&
   nki_stmts_ports_legalb gen (nk_body k) &&
@@ -737,7 +738,7 @@ Proof.
   intros gen k Hv.
   unfold nki_kernel_validb in Hv.
   repeat rewrite Bool.andb_true_iff in Hv.
-  destruct Hv as [[[[[[_ _] _] Hlnc] _] Hports] Hlife].
+  destruct Hv as [[[[[[[_ _] _] _] Hlnc] _] Hports] Hlife].
   auto.
 Qed.
 

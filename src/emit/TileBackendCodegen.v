@@ -866,9 +866,10 @@ Definition build_nki_contraction_2x2 (gen : trn_nc_gen) (sched : tile_schedule_s
       let tn_z : Z := Z.of_nat tn in
       let tn2_z : Z := (2 * tn_z)%Z in
       let out_dt := floating_to_nki_dtype (bc_out_dtype c) in
+      let lhs_tr := bc_lhs_transposed c in
       let sb0 := nsb_init in
-      let '(id_ar0, sb1) := nsb_alloc sb0 "a_raw_0" 128%nat 128%nat NkiBF16 false in
-      let '(id_ar1, sb2) := nsb_alloc sb1 "a_raw_1" 128%nat 128%nat NkiBF16 false in
+      let '(id_ar0, sb1) := if lhs_tr then (0%nat, sb0) else nsb_alloc sb0 "a_raw_0" 128%nat 128%nat NkiBF16 false in
+      let '(id_ar1, sb2) := if lhs_tr then (0%nat, sb1) else nsb_alloc sb1 "a_raw_1" 128%nat 128%nat NkiBF16 false in
       let '(id_at0, sb3) := nsb_alloc sb2 "a_t_0" 128%nat 128%nat NkiBF16 false in
       let '(id_at1, sb4) := nsb_alloc sb3 "a_t_1" 128%nat 128%nat NkiBF16 false in
       let '(id_b0,  sb5) := nsb_alloc sb4 "b_0" 128%nat tn NkiBF16 false in
@@ -882,19 +883,25 @@ Definition build_nki_contraction_2x2 (gen : trn_nc_gen) (sched : tile_schedule_s
         NsPsumAlloc 0%Z "psum_00" 128%nat tn;
         NsPsumAlloc 1%Z "psum_01" 128%nat tn;
         NsPsumAlloc 2%Z "psum_10" 128%nat tn;
-        NsPsumAlloc 3%Z "psum_11" 128%nat tn;
-        NsPsumAlloc 4%Z "t_psum" 128%nat 128%nat
-      ] in
+        NsPsumAlloc 3%Z "psum_11" 128%nat tn
+      ] ++ (if lhs_tr then [] else [NsPsumAlloc 4%Z "t_psum" 128%nat 128%nat]) in
       let lv := buf_var lb in let rv := buf_var rb in
       let m0 := NixVar "m0" in let m1 := NixVar "m1" in
       let n0 := NixVar "n0" in let n1 := NixVar "n1" in
       let k0 := NixVar "k0" in
+      let load_a_stmts :=
+        if lhs_tr then [
+          NsDmaLoad (nki_var_ref "a_t_0") (nki_ref2 lv k0 (NixAdd k0 (NixConst 128%Z)) m0 (NixAdd m0 (NixConst 128%Z)));
+          NsDmaLoad (nki_var_ref "a_t_1") (nki_ref2 lv k0 (NixAdd k0 (NixConst 128%Z)) m1 (NixAdd m1 (NixConst 128%Z)))
+        ] else [
+          NsDmaLoad (nki_var_ref "a_raw_0") (nki_ref2 lv m0 (NixAdd m0 (NixConst 128%Z)) k0 (NixAdd k0 (NixConst 128%Z)));
+          NsTranspose 4%Z "t_psum" "a_t_0" "a_raw_0" true;
+          NsDmaLoad (nki_var_ref "a_raw_1") (nki_ref2 lv m1 (NixAdd m1 (NixConst 128%Z)) k0 (NixAdd k0 (NixConst 128%Z)));
+          NsTranspose 4%Z "t_psum" "a_t_1" "a_raw_1" true
+        ] in
       let k_body := [
-        NsLetIndex "k0" (NixMul (NixVar "ki") (NixConst 128%Z));
-        NsDmaLoad (nki_var_ref "a_raw_0") (nki_ref2 lv m0 (NixAdd m0 (NixConst 128%Z)) k0 (NixAdd k0 (NixConst 128%Z)));
-        NsTranspose 4%Z "t_psum" "a_t_0" "a_raw_0" true;
-        NsDmaLoad (nki_var_ref "a_raw_1") (nki_ref2 lv m1 (NixAdd m1 (NixConst 128%Z)) k0 (NixAdd k0 (NixConst 128%Z)));
-        NsTranspose 4%Z "t_psum" "a_t_1" "a_raw_1" true;
+        NsLetIndex "k0" (NixMul (NixVar "ki") (NixConst 128%Z))
+      ] ++ load_a_stmts ++ [
         NsDmaLoad (nki_var_ref "b_0") (nki_ref2 rv k0 (NixAdd k0 (NixConst 128%Z)) n0 (NixAdd n0 (NixConst tn_z)));
         NsDmaLoad (nki_var_ref "b_1") (nki_ref2 rv k0 (NixAdd k0 (NixConst 128%Z)) n1 (NixAdd n1 (NixConst tn_z)));
         NsMatmulLoopStep 0%Z "ki" "psum_00" "a_t_0" "b_0" false;
@@ -921,7 +928,7 @@ Definition build_nki_contraction_2x2 (gen : trn_nc_gen) (sched : tile_schedule_s
           ]
         ]
       ] in
-      let nk := mk_nki_kernel sym [lv; rv] "out_hbm" (tss_sbuf_ssa_unpin sched) 1%Z
+      let nk := mk_nki_kernel sym [lv; rv] ["out_hbm"] (tss_sbuf_ssa_unpin sched) 1%Z
                   (nsb_finish sb10 pre body) in
       Some (nk, [], [lb; rb; ob], [ob])
   | _, _, _ => None
@@ -978,7 +985,7 @@ Definition build_nki_contraction_dual_engine (sched : tile_schedule_spec)
           ]
         ]
       ] in
-      let nk := mk_nki_kernel sym [lv; rv] "out_hbm" (tss_sbuf_ssa_unpin sched) 1%Z
+      let nk := mk_nki_kernel sym [lv; rv] ["out_hbm"] (tss_sbuf_ssa_unpin sched) 1%Z
                   (nsb_finish sb6 pre body) in
       Some (nk, [], [lb; rb; ob], [ob])
   | _, _, _ => None
@@ -1062,7 +1069,7 @@ Definition build_nki_fp8_double_row_gemm (sched : tile_schedule_spec)
           ]
         ]
       ] in
-      let nk := mk_nki_kernel sym [lv; rv] "out_hbm" (tss_sbuf_ssa_unpin sched) 1%Z
+      let nk := mk_nki_kernel sym [lv; rv] ["out_hbm"] (tss_sbuf_ssa_unpin sched) 1%Z
                   (nsb_finish sb6 pre body) in
       Some (nk, [], [lb; rb; ob], [ob])
   | _, _, _ => None
@@ -1084,7 +1091,7 @@ Definition build_nki_contraction (gen : trn_nc_gen) (sched : tile_schedule_spec)
     | TrnNCv2 => None
     end
   else if (2 <=? tss_superblock_m sched)%nat && (2 <=? tss_superblock_n sched)%nat &&
-          (bsz =? 1)%Z && (nqh =? 1)%Z && negb (bc_lhs_transposed c) && negb (bc_rhs_transposed c) &&
+          (bsz =? 1)%Z && (nqh =? 1)%Z && negb (bc_rhs_transposed c) &&
           negb (tss_spmd_lnc2 sched) && trivial_epi &&
           (m mod 256 =? 0)%Z && ((n mod 1024 =? 0)%Z || (n mod 256 =? 0)%Z) && (k mod 128 =? 0)%Z then
     build_nki_contraction_2x2 gen sched sym st c
@@ -1229,7 +1236,7 @@ Definition build_nki_contraction (gen : trn_nc_gen) (sched : tile_schedule_spec)
                 NsPsumAlloc 7%Z "t_psum" 128%nat 128%nat
               ] in
               let params := map buf_var all_in_ids ++ map scalar_param_var epi_s_params in
-              let nk := mk_nki_kernel sym params "out_hbm" (tss_sbuf_ssa_unpin sched)
+              let nk := mk_nki_kernel sym params ["out_hbm"] (tss_sbuf_ssa_unpin sched)
                           (if lnc_mode then 2%Z else 1%Z) (nsb_finish sb8 pre wrapped) in
               Some (nk, [], nat_dedup (all_in_ids ++ [ob]), [ob])
           end
@@ -1302,12 +1309,11 @@ Definition build_nki_rmsnorm (sched : tile_schedule_spec) (sym : string)
                             (nki_ref2 "y_sbuf" (NixConst 0%Z) m_cur (NixConst 0%Z) n_cur)
                             (nki_ref2 "g_bcast" (NixConst 0%Z) m_cur (NixConst 0%Z) n_cur) NkiMul]
         end in
-      let multi_out := match rob_opt with Some _ => true | None => false end in
-      let out_hbm_v := if multi_out then buf_var ob else "out_hbm" in
+      let out_hbm_v := "out_hbm" in
       let store_res_out :=
         match rob_opt with
-        | Some rob =>
-            [NsDmaStore (nki_ref2 (buf_var rob) m0 (NixAdd m0 m_cur) n0 (NixAdd n0 n_cur))
+        | Some _ =>
+            [NsDmaStore (nki_ref2 "res_out_hbm" m0 (NixAdd m0 m_cur) n0 (NixAdd n0 n_cur))
                         (nki_ref2 "x_sbuf" (NixConst 0%Z) m_cur (NixConst 0%Z) n_cur)]
         | None => []
         end in
@@ -1352,10 +1358,15 @@ Definition build_nki_rmsnorm (sched : tile_schedule_spec) (sym : string)
                          (match wb_opt with Some w => [w] | None => [] end)) in
       let out_ids := ob :: match rob_opt with Some ro => [ro] | None => [] end in
       let pre :=
-        if multi_out then [NsLetIndex "n_total" (NixConst n)]
-        else [NsHbmAlloc "out_hbm" [NixConst m; NixConst n] out_dt true] in
-      let params := map buf_var (if multi_out then nat_dedup (in_ids ++ out_ids) else in_ids) in
-      let nk := mk_nki_kernel sym params out_hbm_v (tss_sbuf_ssa_unpin sched) 1%Z
+        NsHbmAlloc "out_hbm" [NixConst m; NixConst n] out_dt true ::
+        match rob_opt with
+        | Some _ => [NsHbmAlloc "res_out_hbm" [NixConst m; NixConst n] NkiF32 true]
+        | None => []
+        end in
+      let ret_vars :=
+        "out_hbm" :: match rob_opt with Some _ => ["res_out_hbm"] | None => [] end in
+      let params := map buf_var in_ids in
+      let nk := mk_nki_kernel sym params ret_vars (tss_sbuf_ssa_unpin sched) 1%Z
                   (nsb_finish sb11 pre body) in
       Some (nk, [], nat_dedup (in_ids ++ out_ids), out_ids)
   | _, _, _, _, _ => None
@@ -1456,7 +1467,7 @@ Definition build_nki_online_softmax (sched : tile_schedule_spec) (sym : string)
         ])
       ] in
       let pre := [NsHbmAlloc "out_hbm" [NixConst m; NixConst n] out_dt true] in
-      let nk := mk_nki_kernel sym [iv] "out_hbm" (tss_sbuf_ssa_unpin sched) 1%Z
+      let nk := mk_nki_kernel sym [iv] ["out_hbm"] (tss_sbuf_ssa_unpin sched) 1%Z
                   (nsb_finish sb12 pre body) in
       Some (nk, [], [ib; ob], [ob])
   | _, _ => None
@@ -1586,7 +1597,7 @@ Definition build_nki_rope_packed128 (sched : tile_schedule_spec) (sym : string)
         ]
       ] in
       let pre := [NsHbmAlloc "out_hbm" [NixConst m; NixConst (2 * half_d)%Z] out_dt true] in
-      let nk := mk_nki_kernel sym [vx; vc; vs] "out_hbm" (tss_sbuf_ssa_unpin sched) 1%Z
+      let nk := mk_nki_kernel sym [vx; vc; vs] ["out_hbm"] (tss_sbuf_ssa_unpin sched) 1%Z
                   (nsb_finish sb8 pre body) in
       Some (nk, [], [bx; bc; bs; bo], [bo])
   | _, _, _, _ => None
@@ -1620,7 +1631,9 @@ Definition build_nki_elementwise (sched : tile_schedule_spec) (sym : string)
           let multi_out := Nat.ltb 1 (length out_ids) in
           match out_ids, bed_stores e with
           | ob0 :: _, st0 :: _ =>
-              let out_hbm_for (bid : nat) := if multi_out then buf_var bid else "out_hbm" in
+              let out_hbm_for (bid : nat) :=
+                if multi_out then String.append "out_hbm_" (normalized_natural bid)
+                else "out_hbm" in
               let sb0 := nsb_init in
               let '(lbs, sb1) := nki_alloc_dag_loads sb0 0%nat tile_p tile_f load_keys in
               let '(tmps, sb2) := nsb_alloc_temps_aux sb1 0%nat n_temps tile_p tile_f in
@@ -1662,9 +1675,24 @@ Definition build_nki_elementwise (sched : tile_schedule_spec) (sym : string)
                   | Some st_blocks =>
                       let out_cols := if split_h then (2 * n)%Z else n in
                       let out_dt0 := floating_to_nki_dtype (bes_out_dtype st0) in
+                      let lookup_out_dt (bid : nat) : nki_dtype :=
+                        let fix find (xs : list bound_ew_store) : nki_dtype :=
+                          match xs with
+                          | [] => out_dt0
+                          | s :: rest =>
+                              match stage_buf st (bes_out_buf s) with
+                              | Some b =>
+                                  if Nat.eqb b bid then floating_to_nki_dtype (bes_out_dtype s)
+                                  else find rest
+                              | None => find rest
+                              end
+                          end in
+                        find (bed_stores e) in
                       let pre :=
-                        if multi_out then [NsLetIndex "m_total" (NixConst m)]
-                        else [NsHbmAlloc "out_hbm" [NixConst m; NixConst out_cols] out_dt0 true] in
+                        map (fun bid =>
+                               NsHbmAlloc (out_hbm_for bid) [NixConst m; NixConst out_cols]
+                                 (lookup_out_dt bid) true)
+                            out_ids in
                       let body := [
                         NsFor "mi" (NixConst (ceil_div_z m tile_p_z)) [
                           NsLetIndex "m0" (NixMul (NixVar "mi") (NixConst tile_p_z));
@@ -1676,9 +1704,10 @@ Definition build_nki_elementwise (sched : tile_schedule_spec) (sym : string)
                         ]
                       ] in
                       let params :=
-                        map buf_var (if multi_out then nat_dedup (in_ids ++ out_ids) else in_ids) ++
+                        map buf_var in_ids ++
                         map scalar_param_var s_params in
-                      let nk := mk_nki_kernel sym params (out_hbm_for ob0) (tss_sbuf_ssa_unpin sched) 1%Z
+                      let ret_vars := map out_hbm_for out_ids in
+                      let nk := mk_nki_kernel sym params ret_vars (tss_sbuf_ssa_unpin sched) 1%Z
                                   (nsb_finish sb3 pre body) in
                       Some (nk, [], nat_dedup (in_ids ++ out_ids), out_ids)
                   end
@@ -1918,7 +1947,7 @@ Definition build_nki_affine_scan (sched : tile_schedule_spec) (sym : string)
               ] in
               let pre := [NsHbmAlloc "out_hbm" [NixConst d_dim; NixConst l_dim] out_dt true] in
               let params := map buf_var in_ids ++ map scalar_param_var s_params in
-              let nk := mk_nki_kernel sym params "out_hbm" (tss_sbuf_ssa_unpin sched) 1%Z
+              let nk := mk_nki_kernel sym params ["out_hbm"] (tss_sbuf_ssa_unpin sched) 1%Z
                           (nsb_finish sb8 pre body) in
               Some (nk, [], nat_dedup (in_ids ++ [ob]), [ob])
           | _, _, _, _ => None
@@ -2105,7 +2134,7 @@ Definition build_nki_fused_add_rmsnorm_gemm (sched : tile_schedule_spec) (sym : 
             let in_ids := nat_dedup
               (in_a :: (match in_b_opt with Some b => [b] | None => [] end) ++
                        (match wb_opt with Some w => [w] | None => [] end) ++ [mm_rhs]) in
-            let nk := mk_nki_kernel sym (map buf_var in_ids) "out_hbm" (tss_sbuf_ssa_unpin sched) 1%Z
+            let nk := mk_nki_kernel sym (map buf_var in_ids) ["out_hbm"] (tss_sbuf_ssa_unpin sched) 1%Z
                         (nsb_finish sb14 pre body) in
             Some (nk, nat_dedup inter_bufs, nat_dedup (in_ids ++ [mm_out]), [mm_out])
           else None
@@ -2256,7 +2285,7 @@ Definition build_nki_fused_gemm_add_rmsnorm (sched : tile_schedule_spec) (sym : 
             let in_ids := nat_dedup
               ([mm_lhs; mm_rhs] ++ (match c_res_opt with Some cb => [cb] | None => [] end) ++
                (match wb_opt with Some w => [w] | None => [] end)) in
-            let nk := mk_nki_kernel sym (map buf_var in_ids) "out_hbm" (tss_sbuf_ssa_unpin sched) 1%Z
+            let nk := mk_nki_kernel sym (map buf_var in_ids) ["out_hbm"] (tss_sbuf_ssa_unpin sched) 1%Z
                         (nsb_finish sb15 pre body) in
             Some (nk, nat_dedup inter_bufs, nat_dedup (in_ids ++ [rms_out]), [rms_out])
           else None
@@ -2403,7 +2432,7 @@ Definition build_nki_fused_bmm_softmax (sched : tile_schedule_spec) (sym : strin
               NsPsumAlloc 0%Z "s_psum" 128%nat tile_n;
               NsPsumAlloc 7%Z "t_psum" 128%nat 128%nat
             ] in
-            let nk := mk_nki_kernel sym [buf_var qb; buf_var kb] "out_hbm" (tss_sbuf_ssa_unpin sched) 1%Z
+            let nk := mk_nki_kernel sym [buf_var qb; buf_var kb] ["out_hbm"] (tss_sbuf_ssa_unpin sched) 1%Z
                         (nsb_finish sb16 pre body) in
             Some (nk, [sb_mid], [qb; kb; ob], [ob])
           else None
@@ -2483,7 +2512,7 @@ Definition build_nki_fused_swiglu (sched : tile_schedule_spec) (sym : string)
                 NsPsumAlloc 1%Z "up_psum" 128%nat tile_n;
                 NsPsumAlloc 7%Z "t_psum" 128%nat 128%nat
               ] in
-              let nk := mk_nki_kernel sym [buf_var xg; buf_var wg; buf_var wu] "out_hbm"
+              let nk := mk_nki_kernel sym [buf_var xg; buf_var wg; buf_var wu] ["out_hbm"]
                           (tss_sbuf_ssa_unpin sched) 1%Z (nsb_finish sb8 pre body) in
               Some (nk, inter, [xg; wg; wu; e_out], [e_out])
             else None
@@ -2557,7 +2586,7 @@ Definition build_nki_fused_swiglu (sched : tile_schedule_spec) (sym : string)
                     NsPsumAlloc 2%Z "out_psum" 128%nat tile_dn;
                     NsPsumAlloc 7%Z "t_psum" 128%nat 128%nat
                   ] in
-                  let nk := mk_nki_kernel sym [buf_var xg; buf_var wg; buf_var wu; buf_var wd] "out_hbm"
+                  let nk := mk_nki_kernel sym [buf_var xg; buf_var wg; buf_var wu; buf_var wd] ["out_hbm"]
                               (tss_sbuf_ssa_unpin sched) 1%Z (nsb_finish sb10 pre body) in
                   Some (nk, inter, [xg; wg; wu; wd; d_out], [d_out])
                 else None
@@ -2666,7 +2695,7 @@ Definition build_nki_fused_lora (sched : tile_schedule_spec) (sym : string)
           NsPsumAlloc 1%Z "y_psum" 128%nat tile_n;
           NsPsumAlloc 7%Z "t_psum" 128%nat 128%nat
         ] in
-        let nk := mk_nki_kernel sym [buf_var xw; buf_var wb; buf_var ab; buf_var bb] "out_hbm"
+        let nk := mk_nki_kernel sym [buf_var xw; buf_var wb; buf_var ab; buf_var bb] ["out_hbm"]
                     (tss_sbuf_ssa_unpin sched) 1%Z (nsb_finish sb8 pre body) in
         Some (nk, inter, [xw; wb; ab; bb; final_out], [final_out])
       else None
@@ -2919,7 +2948,7 @@ Definition build_nki_fused_sdpa (sched : tile_schedule_spec) (sym : string)
               NsPsumAlloc 1%Z "pv_psum" 128%nat 128%nat;
               NsPsumAlloc 7%Z "t_psum" 128%nat 128%nat
             ] in
-            let nk := mk_nki_kernel sym [buf_var qb; buf_var kb; buf_var vb] "out_hbm"
+            let nk := mk_nki_kernel sym [buf_var qb; buf_var kb; buf_var vb] ["out_hbm"]
                         (tss_sbuf_ssa_unpin sched) 1%Z (nsb_finish sb21 pre wrapped) in
             Some (nk, inter, [qb; kb; vb; ob], [ob])
           else None
