@@ -20,7 +20,7 @@ Every script supports two execution modes:
 | `litmus_tpu_mxu_bf16.py` | `128x128` v5e & `256x256` v6e BF16->FP32 MXU envelope, subnormals, ragged padded tiles, negative controls |
 | `litmus_tpu_vpu_approx.py` | VPU `exp`, `tanh`, `rsqrt`, `reciprocal` `[lo, hi]` domain sweeps + out-of-range negative controls |
 | `litmus_tpu_vmem_dma_and_xlu.py` | Async DMA semaphore ordering, `0 * NaN` unzeroed VMEM padding negative control, `8x128` bit-exact XLU transpose, VMEM capacity limits |
-| `bench_tpu_anchors.py` | Numerical accuracy and latency benchmark of `tpu.bf16_gemm`, `tpu.rmsnorm`, `tpu.online_softmax`, and `tpu.fused_online_sdpa` |
+| `bench_tpu_anchors.py` | Numerical accuracy and latency benchmark of `bf16_gemm`, `rmsnorm`, `online_softmax`, and `fused_online_sdpa` (unified `tile.compile` / `lower_tile` anchors) |
 
 ## Running Locally (`--sim`)
 

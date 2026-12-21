@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Google TPU (tpu_v5e & tpu_v6e) Anchor Kernel Numerical & Latency Benchmark.
 
-Benchmarks the 4 anchor kernels:
-1. ``tpu.bf16_gemm``
-2. ``tpu.rmsnorm``
-3. ``tpu.online_softmax``
-4. ``tpu.fused_online_sdpa``
+Benchmarks the 4 TPU anchor workloads (compiled via KCert's unified ``tile.compile`` / ``lower_tile``):
+1. ``bf16_gemm``
+2. ``rmsnorm``
+3. ``online_softmax``
+4. ``fused_online_sdpa``
 
 Supports ``--sim`` for local dry-run verification against ``test/tpu/mosaic_sim.py``
 and default live TPU VM execution comparing numerical accuracy and latency against JAX/XLA.
@@ -52,7 +52,7 @@ def run_benchmark(*, use_sim: bool = False, tpu_arch: str = "tpu_v5e") -> dict[s
         import jax  # type: ignore[import-not-found]
         import jax.numpy as jnp  # type: ignore[import-not-found]
 
-    # 1. tpu.bf16_gemm
+    # 1. bf16_gemm
     m, n, k = tile, tile, tile
     a = (rng.standard_normal((m, k)) * 0.5).astype(np.float32)
     b = (rng.standard_normal((k, n)) * 0.5).astype(np.float32)
@@ -74,14 +74,14 @@ def run_benchmark(*, use_sim: bool = False, tpu_arch: str = "tpu_v5e") -> dict[s
 
         got, lat_ms = _bench_live_jax(_jax_gemm, jnp.asarray(a, dtype=jnp.bfloat16), jnp.asarray(b, dtype=jnp.bfloat16))
     err_gemm = float(np.max(np.abs(got.astype(np.float64) - ref_gemm)))
-    results["tpu.bf16_gemm"] = {
+    results["bf16_gemm"] = {
         "shape": [m, n, k],
         "max_abs_err": err_gemm,
         "latency_ms": lat_ms,
         "passed": bool((not np.any(np.isnan(got))) and err_gemm < 1e-3),
     }
 
-    # 2. tpu.rmsnorm
+    # 2. rmsnorm
     r_m, r_d = tile, tile
     eps = 1e-5
     x_rms = (rng.standard_normal((r_m, r_d)) * 0.75).astype(np.float32)
@@ -104,14 +104,14 @@ def run_benchmark(*, use_sim: bool = False, tpu_arch: str = "tpu_v5e") -> dict[s
 
         got, lat_ms = _bench_live_jax(_jax_rms, jnp.asarray(x_rms), jnp.asarray(w_rms))
     err_rms = float(np.max(np.abs(got.astype(np.float64) - ref_rms)))
-    results["tpu.rmsnorm"] = {
+    results["rmsnorm"] = {
         "shape": [r_m, r_d],
         "max_abs_err": err_rms,
         "latency_ms": lat_ms,
         "passed": bool((not np.any(np.isnan(got))) and err_rms < 1e-4),
     }
 
-    # 3. tpu.online_softmax
+    # 3. online_softmax
     s_m, s_n = tile, tile * 2
     x_sm = (rng.standard_normal((s_m, s_n)) * 2.0).astype(np.float32)
     xs64 = x_sm.astype(np.float64)
@@ -132,14 +132,14 @@ def run_benchmark(*, use_sim: bool = False, tpu_arch: str = "tpu_v5e") -> dict[s
 
         got, lat_ms = _bench_live_jax(_jax_sm, jnp.asarray(x_sm))
     err_sm = float(np.max(np.abs(got.astype(np.float64) - ref_sm)))
-    results["tpu.online_softmax"] = {
+    results["online_softmax"] = {
         "shape": [s_m, s_n],
         "max_abs_err": err_sm,
         "latency_ms": lat_ms,
         "passed": bool((not np.any(np.isnan(got))) and err_sm < 1e-5),
     }
 
-    # 4. tpu.fused_online_sdpa
+    # 4. fused_online_sdpa
     q_len, kv_len, head_dim = tile, tile, 64
     q = (rng.standard_normal((q_len, head_dim)) * 0.5).astype(np.float32)
     k_mat = (rng.standard_normal((kv_len, head_dim)) * 0.5).astype(np.float32)
@@ -182,7 +182,7 @@ def run_benchmark(*, use_sim: bool = False, tpu_arch: str = "tpu_v5e") -> dict[s
             jnp.asarray(v_mat, dtype=jnp.bfloat16),
         )
     err_sdpa = float(np.max(np.abs(got.astype(np.float64) - ref_sdpa)))
-    results["tpu.fused_online_sdpa"] = {
+    results["fused_online_sdpa"] = {
         "shape": [q_len, kv_len, head_dim],
         "max_abs_err": err_sdpa,
         "latency_ms": lat_ms,
