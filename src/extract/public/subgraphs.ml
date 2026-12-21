@@ -445,6 +445,7 @@ let make_native_launch_stage
     ?(artifact_ext : string option = None)
     ?(nki_source : string option = None)
     ?(mosaic_source : string option = None)
+    ?(lifecycle_manifest : string option = None)
     ?(assurance_label : string option = None)
     ?(theorem : string option = None)
     ~(emission : string) ~(discarded : int list) ~(plan_key : string)
@@ -511,6 +512,7 @@ let make_native_launch_stage
     @ (match artifact_ext with Some ext -> [("artifact_ext", J.String ext)] | None -> [])
     @ (match nki_source with Some src -> [("nki_source", J.String src)] | None -> [])
     @ (match mosaic_source with Some src -> [("mosaic_source", J.String src)] | None -> [])
+    @ (match lifecycle_manifest with Some lm -> [("lifecycle_manifest", J.String lm)] | None -> [])
     @ (match assurance_label with Some lbl -> [("assurance_label", J.String lbl)] | None -> [])
     @ (match theorem with Some thm -> [("theorem", J.String thm)] | None -> [])
   in
@@ -1974,683 +1976,171 @@ let check_subgraph_lower (cache : Program.admitted_stage Cache.t) (req : J.t) : 
             ~bt ~coq_args ~written_bufs:(K.rr_written plan) ~abi ~tensor_maps:None
             ~emission ~discarded ~plan_key ~source_identities ~params ()])
 
-    | ("trn.bf16_gemm" | "trn.rmsnorm" | "trn.online_softmax" | "trn.fused_online_sdpa"
-      | "trn.lnc2_bf16_gemm" | "trn.fp8_double_row_gemm"
-      | "trn.add_rmsnorm_gemm" | "trn.bmm_softmax"
-      | "trn.transpose_matmul" | "trn.bmm" | "trn.rmsnorm_matmul"
-      | "trn.matmul_add_rmsnorm" | "trn.swiglu" | "trn.lora"
-      | "trn.gqa_causal_sdpa" | "trn.silu" | "trn.rope"
-      | "trn.adamw" | "trn.mamba_scan") as trn_family ->
-      let trn2_only = trn_family = "trn.lnc2_bf16_gemm" || trn_family = "trn.fp8_double_row_gemm" in
-      if trn2_only && profile <> "trn2@v0" then
-        Program.fail_diag ~stages:(Some slice_ids) ~code:"template_refused"
-          ~detail:("Subgraph family '" ^ trn_family ^ "' requires trn2@v0 (nc_v3) profile (got " ^ profile ^ ")")
-          ~extra:[("family", J.String trn_family); ("reason", J.String "requires_trn2")]
-          "subgraph lowering requires trn2@v0";
-      if (not trn2_only) && profile <> "trn1@v0" && profile <> "trn2@v0" then
-        Program.fail_diag ~stages:(Some slice_ids) ~code:"template_refused"
-          ~detail:("Subgraph family '" ^ trn_family ^ "' requires trn1@v0 (nc_v2) or trn2@v0 (nc_v3) profile (got " ^ profile ^ ")")
-          ~extra:[("family", J.String trn_family); ("reason", J.String "requires_trn")]
-          "subgraph lowering requires trn1@v0 or trn2@v0";
-      if k_len <> 1 then
-        Program.fail_diag ~stages:(Some slice_ids) ~code:"invalid_params"
-          ~detail:(trn_family ^ " expects exactly 1 stage")
-          "invalid trainium subgraph arity";
-      let kind = match K.parse_trn_kernel_kind (Coq_conv.coq_string trn_family) with
-        | Some k -> k
-        | None ->
-          Program.fail_diag ~stages:(Some slice_ids) ~code:"unknown_subgraph_family"
-            ~detail:("Unknown Trainium kernel kind: " ^ trn_family) "unknown trainium kernel kind"
-      in
-      let trn_policy = match kind with
-        | K.TrnKindBf16Gemm -> "trn1-bf16-matmul/v1"
-        | K.TrnKindRmsnorm -> "trn1-rmsnorm-lut/v1"
-        | K.TrnKindOnlineSoftmax -> "trn1-online-softmax-lut/v1"
-        | K.TrnKindFusedOnlineSdpa -> "trn1-fused-sdpa/v1"
-        | K.TrnKindLnc2Bf16Gemm -> "trn2-lnc2-bf16-matmul/v1"
-        | K.TrnKindFp8DoubleRowGemm -> "trn2-fp8-double-row/v1"
-        | K.TrnKindAddRmsnormGemm -> "trn1-add-rmsnorm-matmul/v1"
-        | K.TrnKindBmmSoftmax -> "trn1-bmm-softmax/v1"
-        | K.TrnKindTransposeMatmul -> "trn1-transpose-matmul/v1"
-        | K.TrnKindBmm -> "trn1-bmm/v1"
-        | K.TrnKindRmsnormMatmul -> "trn1-rmsnorm-matmul/v1"
-        | K.TrnKindMatmulAddRmsnorm -> "trn1-matmul-add-rmsnorm/v1"
-        | K.TrnKindSwiGlu -> "trn1-swiglu/v1"
-        | K.TrnKindLora -> "trn1-lora/v1"
-        | K.TrnKindGqaCausalSdpa -> "trn1-gqa-causal-sdpa/v1"
-        | K.TrnKindSilu -> "trn1-silu/v1"
-        | K.TrnKindRope -> "trn1-rope/v1"
-        | K.TrnKindAdamW -> "trn1-adamw/v1"
-        | K.TrnKindMambaScan -> "trn1-mamba-scan/v1"
-      in
-      let pol = check_policy trn_policy in
-      if pol <> trn_policy then
+    | "tile.compile" ->
+      let req_pol = match req_policy with Some p -> p | None -> "bounded" in
+      if req_pol <> "exact" && req_pol <> "bounded" then
         Program.fail_diag ~stages:(Some slice_ids) ~code:"policy_not_allowed"
-          ~detail:(trn_family ^ " is accepted only under policy '" ^ trn_policy ^ "' (got '" ^ pol ^ "')")
-          ~extra:[("required_policy", J.String trn_policy); ("policy", J.String pol)]
-          ("policy not allowed: " ^ pol);
-      let m_dim = pint "m" 0 in
-      let n_dim = pint "n" 0 in
-      let k_dim = pint "k" 0 in
-      let batch_dim = pint "batch" 1 in
-      let eps_num = pint "eps_num" 1 in
-      let eps_den = pint "eps_den" 1000000 in
-      let default_scale_den = match kind with K.TrnKindBmmSoftmax -> 1 | _ -> 8 in
-      let scale_num = pint "scale_num" 1 in
-      let scale_den = pint "scale_den" default_scale_den in
-      let out_dtype = pstr "out_dtype" "f32" in
-      if out_dtype <> "f32" && out_dtype <> "bf16" then
-        Program.fail_diag ~stages:(Some slice_ids) ~code:"invalid_params"
-          ~detail:("Trainium out_dtype must be 'f32' or 'bf16' (got '" ^ out_dtype ^ "')")
-          "invalid trainium out_dtype";
-      let bf16_out = (out_dtype = "bf16") in
-      if m_dim < 0 || n_dim < 0 || k_dim < 0 || batch_dim < 0 then
-        Program.fail_diag ~stages:(Some slice_ids) ~code:"invalid_params"
-          ~detail:"Trainium kernel dimensions batch, m, n, k must be non-negative integers"
-          "invalid trainium dimensions";
-      let raw_args = J.array (J.get "args" first_st_json) in
-      let raw_writes = List.map J.int (J.array (J.get "writes" first_st_json)) in
-      let abi = List.map (fun arg ->
-        if J.field_s "kind" arg = "buffer" then "pointer" else "index64"
-      ) raw_args in
-      let all_bufs = J.array (J.get "buffers" prog_json) in
-      let all_bufs_arr = Array.of_list all_bufs in
-      let rec resolve_buf_elem fuel idx =
-        if fuel <= 0 || idx < 0 || idx >= Array.length all_bufs_arr then None
-        else
-          let b = all_bufs_arr.(idx) in
-          if J.field_s "kind" b = "subview" then
-            (match J.optional "base" b with
-             | Some (J.Integer bi) -> resolve_buf_elem (fuel - 1) (Int64.to_int bi)
-             | _ ->
-               (match J.optional "parent" b with
-                | Some (J.Integer pi) -> resolve_buf_elem (fuel - 1) (Int64.to_int pi)
-                | _ -> None))
-          else
-            (match J.optional "elem" b with
-             | Some (J.String e) -> Some e
-             | _ -> None)
-      in
-      let actual_elems = List.filter_map (fun arg ->
-        if J.field_s "kind" arg = "buffer" then
-          Some (resolve_buf_elem 16 (J.field_int "buf" arg))
-        else None
-      ) raw_args in
-      let actual_extents = List.filter_map (fun arg ->
-        if J.field_s "kind" arg = "buffer" then
-          let b = List.nth all_bufs (J.field_int "buf" arg) in
-          let ext = if J.field_s "kind" b = "subview" then J.field_i64 "len" b else J.field_i64 "extent" b in
-          Some ext
-        else None
-      ) raw_args in
-      let stage_sym = J.field_s "symbol" first_st_json in
-      let norm_src = J.get stage_sym (J.get "symbols" prog_json) in
-      let rec collect_region_ops reg =
-        List.concat_map (fun op ->
-          let name = J.field_s "name" op in
-          let sub = match J.optional "regions" op with
-            | Some (J.Array rs) -> List.concat_map collect_region_ops rs
-            | _ -> []
-          in
-          name :: sub
-        ) (J.array (J.get "operations" reg))
-      in
-      let ops = collect_region_ops (J.get "body" norm_src) in
-      let has_op name = List.mem name ops in
-      let rank_dim = pint "rank" 16 in
-      let n_q_heads = pint "n_q_heads" 1 in
-      let n_kv_heads = pint "n_kv_heads" 1 in
-      let kv_w = pint "kv_w" 512 in
-      let lhs_transposed = (pint "lhs_transposed" 0) <> 0 in
-      let has_residual_add = (pint "has_residual_add" 1) <> 0 in
-      let causal = (pint "causal" 0) <> 0 in
-      let sbuf_ssa_unpin =
-        match J.optional "sbuf_ssa_unpin" params with
+          ~detail:("tile.compile supports only 'exact' or 'bounded' numerical policy (got '" ^ req_pol ^ "')")
+          ~extra:[("family", J.String "tile.compile"); ("policy", J.String req_pol)]
+          ("unsupported tile.compile policy: " ^ req_pol);
+      let pol = check_policy req_pol in
+      let tile_bool k def =
+        match J.optional k params with
         | Some (J.Bool b) -> b
-        | Some v -> (J.int v) <> 0
-        | None -> false
+        | Some (J.Integer n) -> n <> 0L
+        | _ -> def
       in
-      let b64 = Int64.of_int batch_dim and m64 = Int64.of_int m_dim
-      and n64 = Int64.of_int n_dim and k64 = Int64.of_int k_dim
-      and r64 = Int64.of_int rank_dim
-      and nqh64 = Int64.of_int n_q_heads and nkvh64 = Int64.of_int n_kv_heads in
-      let expected_abi, expected_extents, expected_writes, ops_ok, ops_desc = match kind with
-        | K.TrnKindBf16Gemm | K.TrnKindLnc2Bf16Gemm | K.TrnKindFp8DoubleRowGemm | K.TrnKindTransposeMatmul ->
-          ["pointer"; "pointer"; "pointer"],
-          [Int64.mul m64 k64; Int64.mul k64 n64; Int64.mul m64 n64],
-          [2],
-          (has_op "scf.for" && ((has_op "arith.mulf" && has_op "arith.addf") || has_op "math.fma")),
-          "scf.for + arith.mulf + arith.addf (or math.fma)"
-        | K.TrnKindBmm ->
-          ["pointer"; "pointer"; "pointer"],
-          [Int64.mul b64 (Int64.mul m64 k64);
-           Int64.mul b64 (Int64.mul k64 n64);
-           Int64.mul b64 (Int64.mul m64 n64)],
-          [2],
-          (has_op "scf.for" && ((has_op "arith.mulf" && has_op "arith.addf") || has_op "math.fma")),
-          "scf.for + arith.mulf + arith.addf (or math.fma)"
-        | K.TrnKindRmsnorm ->
-          ["pointer"; "pointer"; "pointer"],
-          [Int64.mul m64 n64; n64; Int64.mul m64 n64],
-          [2],
-          (has_op "arith.mulf" && has_op "arith.addf" && (has_op "math.sqrt" || has_op "math.rsqrt")),
-          "arith.mulf + arith.addf + (math.sqrt or math.rsqrt)"
-        | K.TrnKindOnlineSoftmax ->
-          ["pointer"; "pointer"],
-          [Int64.mul m64 n64; Int64.mul m64 n64],
-          [1],
-          (has_op "math.exp" && has_op "arith.divf"),
-          "math.exp + arith.divf"
-        | K.TrnKindFusedOnlineSdpa ->
-          ["pointer"; "pointer"; "pointer"; "pointer"],
-          [Int64.mul m64 k64; Int64.mul n64 k64; Int64.mul n64 k64; Int64.mul m64 k64],
-          [3],
-          (has_op "arith.mulf" && has_op "arith.addf" && has_op "math.exp"),
-          "arith.mulf + arith.addf + math.exp"
-        | K.TrnKindAddRmsnormGemm ->
-          ["pointer"; "pointer"; "pointer"; "pointer"; "pointer"],
-          [Int64.mul m64 k64; Int64.mul m64 k64; k64; Int64.mul k64 n64; Int64.mul m64 n64],
-          [4],
-          (has_op "scf.for" && has_op "arith.addf" && has_op "arith.mulf"
-           && (has_op "math.sqrt" || has_op "math.rsqrt")),
-          "scf.for + arith.addf + arith.mulf + (math.sqrt or math.rsqrt)"
-        | K.TrnKindRmsnormMatmul ->
-          ["pointer"; "pointer"; "pointer"; "pointer"],
-          [Int64.mul m64 k64; k64; Int64.mul k64 n64; Int64.mul m64 n64],
-          [3],
-          (has_op "scf.for" && has_op "arith.addf" && has_op "arith.mulf"
-           && (has_op "math.sqrt" || has_op "math.rsqrt")),
-          "scf.for + arith.addf + arith.mulf + (math.sqrt or math.rsqrt)"
-        | K.TrnKindBmmSoftmax ->
-          ["pointer"; "pointer"; "pointer"],
-          [Int64.mul b64 (Int64.mul m64 k64);
-           Int64.mul b64 (Int64.mul k64 n64);
-           Int64.mul b64 (Int64.mul m64 n64)],
-          [2],
-          (has_op "scf.for" && has_op "arith.mulf" && has_op "arith.addf"
-           && has_op "math.exp" && has_op "arith.divf"),
-          "scf.for + arith.mulf + arith.addf + math.exp + arith.divf"
-        | K.TrnKindMatmulAddRmsnorm ->
-          ["pointer"; "pointer"; "pointer"; "pointer"; "pointer"],
-          [Int64.mul m64 k64; Int64.mul k64 n64; Int64.mul m64 n64; n64; Int64.mul m64 n64],
-          [4],
-          (has_op "scf.for" && has_op "arith.addf" && has_op "arith.mulf"
-           && (has_op "math.sqrt" || has_op "math.rsqrt")),
-          "scf.for + arith.addf + arith.mulf + (math.sqrt or math.rsqrt)"
-        | K.TrnKindSwiGlu ->
-          ["pointer"; "pointer"; "pointer"; "pointer"],
-          [Int64.mul m64 k64; Int64.mul k64 n64; Int64.mul k64 n64; Int64.mul m64 n64],
-          [3],
-          (has_op "scf.for" && has_op "arith.mulf" && has_op "arith.addf"),
-          "scf.for + arith.mulf + arith.addf"
-        | K.TrnKindLora ->
-          ["pointer"; "pointer"; "pointer"; "pointer"; "pointer"],
-          [Int64.mul m64 k64; Int64.mul k64 n64; Int64.mul k64 r64; Int64.mul r64 n64; Int64.mul m64 n64],
-          [4],
-          (has_op "scf.for" && has_op "arith.mulf" && has_op "arith.addf"),
-          "scf.for + arith.mulf + arith.addf"
-        | K.TrnKindGqaCausalSdpa ->
-          ["pointer"; "pointer"; "pointer"; "pointer"],
-          [Int64.mul b64 (Int64.mul nqh64 (Int64.mul m64 k64));
-           Int64.mul b64 (Int64.mul nkvh64 (Int64.mul n64 k64));
-           Int64.mul b64 (Int64.mul nkvh64 (Int64.mul n64 k64));
-           Int64.mul b64 (Int64.mul nqh64 (Int64.mul m64 k64))],
-          [3],
-          (has_op "arith.mulf" && has_op "arith.addf" && has_op "math.exp"),
-          "arith.mulf + arith.addf + math.exp"
-        | K.TrnKindSilu ->
-          ["pointer"; "pointer"],
-          [Int64.mul m64 n64; Int64.mul m64 n64],
-          [1],
-          (has_op "math.exp" || has_op "arith.mulf"),
-          "math.exp or arith.mulf"
-        | K.TrnKindRope ->
-          let half64 = Int64.div n64 2L in
-          ["pointer"; "pointer"; "pointer"; "pointer"],
-          [Int64.mul m64 n64; Int64.mul m64 half64; Int64.mul m64 half64; Int64.mul m64 n64],
-          [3],
-          (has_op "arith.mulf" && (has_op "arith.addf" || has_op "arith.subf")),
-          "arith.mulf + (arith.addf or arith.subf)"
-        | K.TrnKindAdamW ->
-          ["pointer"; "pointer"; "pointer"; "pointer"; "pointer"],
-          [Int64.mul m64 n64; Int64.mul m64 n64; Int64.mul m64 n64; Int64.mul m64 n64; Int64.mul m64 n64],
-          [4],
-          (has_op "arith.mulf" && has_op "arith.addf"),
-          "arith.mulf + arith.addf"
-        | K.TrnKindMambaScan ->
-          ["pointer"; "pointer"; "pointer"; "pointer"; "pointer"; "pointer"],
-          [Int64.mul m64 n64; Int64.mul m64 n64; Int64.mul m64 k64;
-           Int64.mul k64 n64; Int64.mul k64 n64; Int64.mul m64 n64],
-          [5],
-          (has_op "math.exp" && has_op "arith.mulf" && has_op "arith.addf"),
-          "math.exp + arith.mulf + arith.addf"
+      let tile_opt_z k =
+        match J.optional k params with
+        | None | Some J.Null -> None
+        | Some (J.Integer n) -> Some (Coq_conv.z_of_int64 n)
+        | Some _ ->
+          Program.fail_diag ~stages:(Some slice_ids) ~code:"invalid_params"
+            ~detail:(k ^ " must be an integer or null") "invalid tile schedule parameter"
       in
-      if abi <> expected_abi then
-        Program.fail_diag ~stages:(Some slice_ids) ~code:"template_refused"
-          ~detail:(trn_family ^ " ABI mismatch: expected [" ^ String.concat ", " expected_abi ^ "], got [" ^ String.concat ", " abi ^ "]")
-          ~extra:[("family", J.String trn_family); ("reason", J.String "abi_mismatch")]
-          "trainium stage abi mismatch";
-      let elem_in allowed = function
-        | Some e -> List.mem e allowed
-        | None -> false
-      in
-      let out_allowed = [out_dtype] in
-      let elems_ok, elems_desc = match kind, actual_elems with
-        | (K.TrnKindBf16Gemm | K.TrnKindLnc2Bf16Gemm | K.TrnKindTransposeMatmul | K.TrnKindBmm), [ea; eb; ec] ->
-          (elem_in ["f32"; "bf16"] ea && elem_in ["f32"; "bf16"] eb && elem_in out_allowed ec),
-          "[f32|bf16, f32|bf16, " ^ out_dtype ^ "]"
-        | K.TrnKindFp8DoubleRowGemm, [ea; eb; ec] ->
-          (elem_in ["f32"; "bf16"; "f8E4M3FN"] ea && elem_in ["f32"; "bf16"; "f8E4M3FN"] eb && elem_in out_allowed ec),
-          "[f32|bf16|f8E4M3FN, f32|bf16|f8E4M3FN, " ^ out_dtype ^ "]"
-        | K.TrnKindRmsnorm, [ex; ew; ey] ->
-          (elem_in ["f32"; "bf16"] ex && elem_in ["f32"; "bf16"] ew && elem_in out_allowed ey),
-          "[f32|bf16, f32|bf16, " ^ out_dtype ^ "]"
-        | (K.TrnKindOnlineSoftmax | K.TrnKindSilu), [ex; ey] ->
-          (elem_in ["f32"; "bf16"] ex && elem_in out_allowed ey),
-          "[f32|bf16, " ^ out_dtype ^ "]"
-        | (K.TrnKindFusedOnlineSdpa | K.TrnKindGqaCausalSdpa | K.TrnKindRmsnormMatmul
-          | K.TrnKindSwiGlu | K.TrnKindRope), [e0; e1; e2; eo] ->
-          (elem_in ["f32"; "bf16"] e0 && elem_in ["f32"; "bf16"] e1
-           && elem_in ["f32"; "bf16"] e2 && elem_in out_allowed eo),
-          "[f32|bf16, f32|bf16, f32|bf16, " ^ out_dtype ^ "]"
-        | (K.TrnKindAddRmsnormGemm | K.TrnKindMatmulAddRmsnorm | K.TrnKindLora | K.TrnKindAdamW), [e0; e1; e2; e3; eo] ->
-          (elem_in ["f32"; "bf16"] e0 && elem_in ["f32"; "bf16"] e1
-           && elem_in ["f32"; "bf16"] e2 && elem_in ["f32"; "bf16"] e3
-           && elem_in out_allowed eo),
-          "[f32|bf16, f32|bf16, f32|bf16, f32|bf16, " ^ out_dtype ^ "]"
-        | K.TrnKindBmmSoftmax, [eq; ek; eo] ->
-          (elem_in ["f32"; "bf16"] eq && elem_in ["f32"; "bf16"] ek && elem_in out_allowed eo),
-          "[f32|bf16, f32|bf16, " ^ out_dtype ^ "]"
-        | K.TrnKindMambaScan, [e0; e1; e2; e3; e4; eo] ->
-          (elem_in ["f32"; "bf16"] e0 && elem_in ["f32"; "bf16"] e1
-           && elem_in ["f32"; "bf16"] e2 && elem_in ["f32"; "bf16"] e3
-           && elem_in ["f32"; "bf16"] e4 && elem_in out_allowed eo),
-          "[f32|bf16, f32|bf16, f32|bf16, f32|bf16, f32|bf16, " ^ out_dtype ^ "]"
-        | _ -> false, "matching element types"
-      in
-      if not elems_ok then
-        Program.fail_diag ~stages:(Some slice_ids) ~code:"template_refused"
-          ~detail:(trn_family ^ " buffer element type mismatch: expected " ^ elems_desc
-                   ^ ", got [" ^ String.concat ", " (List.map (function Some s -> s | None -> "<missing>") actual_elems) ^ "]")
-          ~extra:[("family", J.String trn_family); ("reason", J.String "elem_type_mismatch")]
-          "trainium buffer element type mismatch";
-      if actual_extents <> expected_extents then
-        Program.fail_diag ~stages:(Some slice_ids) ~code:"template_refused"
-          ~detail:(trn_family ^ " buffer extent mismatch: expected ["
-                   ^ String.concat ", " (List.map Int64.to_string expected_extents)
-                   ^ "], got [" ^ String.concat ", " (List.map Int64.to_string actual_extents) ^ "]")
-          ~extra:[("family", J.String trn_family); ("reason", J.String "extent_mismatch")]
-          "trainium buffer extent mismatch";
-      if List.sort Int.compare raw_writes <> expected_writes then
-        Program.fail_diag ~stages:(Some slice_ids) ~code:"template_refused"
-          ~detail:(trn_family ^ " written buffer mismatch: expected output arg ["
-                   ^ String.concat ", " (List.map string_of_int expected_writes) ^ "]")
-          ~extra:[("family", J.String trn_family); ("reason", J.String "written_buf_mismatch")]
-          "trainium written buffer mismatch";
-      if not ops_ok then
-        Program.fail_diag ~stages:(Some slice_ids) ~code:"template_refused"
-          ~detail:(trn_family ^ " MLIR body does not match required operations: " ^ ops_desc)
-          ~extra:[("family", J.String trn_family); ("reason", J.String "semantic_ops_mismatch")]
-          "trainium stage semantics mismatch";
-      let sym = pstr "symbol" (name_at 0 (List.nth slice_ids 0)) in
-      let cfg : K.trn_kernel_config = {
-        K.tkc_kind = kind;
-        tkc_symbol = Coq_conv.coq_string sym;
-        tkc_m = m_dim;
-        tkc_n = n_dim;
-        tkc_k = k_dim;
-        tkc_eps_num = Coq_conv.z_of_int64 (Int64.of_int eps_num);
-        tkc_eps_den = Coq_conv.z_of_int64 (Int64.of_int eps_den);
-        tkc_scale_num = Coq_conv.z_of_int64 (Int64.of_int scale_num);
-        tkc_scale_den = Coq_conv.z_of_int64 (Int64.of_int scale_den);
-        tkc_bf16_out = bf16_out;
-        tkc_batch = batch_dim;
-        tkc_lhs_transposed = lhs_transposed;
-        tkc_has_residual_add = has_residual_add;
-        tkc_rank = rank_dim;
-        tkc_n_q_heads = n_q_heads;
-        tkc_n_kv_heads = n_kv_heads;
-        tkc_kv_w = kv_w;
-        tkc_causal = causal;
-        tkc_sbuf_ssa_unpin = sbuf_ssa_unpin;
-      } in
-      let theorem, dev_premises = match kind with
-        | K.TrnKindBf16Gemm ->
-          (if lhs_transposed then
-             "Kcert.Numerics.output.TrnNativeRefinement.trn1_gemm_8bank_pretransposed_emit_refined"
-           else if profile = "trn2@v0" then
-             "Kcert.Numerics.output.TrnNativeRefinement.trn2_bf16_gemm_emit_refined"
-           else
-             "Kcert.Numerics.output.TrnNativeRefinement.trn1_bf16_gemm_emit_refined"),
-          ["trn_nc_matmul_bf16_conformance"]
-        | K.TrnKindRmsnorm ->
-          "Kcert.Numerics.output.TrnNativeRefinement.trn1_rmsnorm_emit_refined",
-          ["trn_activation_conformance"]
-        | K.TrnKindOnlineSoftmax ->
-          "Kcert.Numerics.output.TrnNativeRefinement.trn1_online_softmax_emit_refined",
-          ["trn_activation_conformance"]
-        | K.TrnKindFusedOnlineSdpa ->
-          (if K.trn_sdpa_512_fast_pathb cfg then
-             "Kcert.Numerics.output.TrnNativeRefinement.trn1_sdpa_512_emit_refined"
-           else
-             "Kcert.Numerics.output.TrnNativeRefinement.trn1_fused_online_sdpa_emit_refined"),
-          ["trn_nc_matmul_bf16_conformance"; "trn_activation_conformance"]
-        | K.TrnKindLnc2Bf16Gemm ->
-          "Kcert.Numerics.output.TrnNativeRefinement.trn2_lnc2_bf16_gemm_emit_refined",
-          ["trn_nc_matmul_bf16_conformance"]
-        | K.TrnKindFp8DoubleRowGemm ->
-          "Kcert.Numerics.output.TrnNativeRefinement.trn2_fp8_double_row_gemm_emit_refined",
-          ["trn2_nc_matmul_fp8_conformance"]
-        | K.TrnKindAddRmsnormGemm | K.TrnKindRmsnormMatmul ->
-          "Kcert.Numerics.output.TrnNativeRefinement.trn1_add_rmsnorm_gemm_emit_refined",
-          ["trn_nc_matmul_bf16_conformance"; "trn_activation_conformance"]
-        | K.TrnKindBmmSoftmax ->
-          "Kcert.Numerics.output.TrnNativeRefinement.trn1_bmm_softmax_emit_refined",
-          ["trn_nc_matmul_bf16_conformance"; "trn_activation_conformance"]
-        | K.TrnKindTransposeMatmul | K.TrnKindBmm ->
-          "Kcert.Numerics.output.TrnNativeRefinement.trn1_gemm_8bank_pretransposed_emit_refined",
-          ["trn_nc_matmul_bf16_conformance"]
-        | K.TrnKindMatmulAddRmsnorm ->
-          "Kcert.Numerics.output.TrnNativeRefinement.trn1_matmul_add_rmsnorm_emit_refined",
-          ["trn_nc_matmul_bf16_conformance"; "trn_activation_conformance"]
-        | K.TrnKindSwiGlu ->
-          "Kcert.Numerics.output.TrnNativeRefinement.trn1_swiglu_emit_refined",
-          ["trn_nc_matmul_bf16_conformance"; "trn_activation_conformance"]
-        | K.TrnKindLora ->
-          "Kcert.Numerics.output.TrnNativeRefinement.trn1_lora_emit_refined",
-          ["trn_nc_matmul_bf16_conformance"]
-        | K.TrnKindGqaCausalSdpa ->
-          "Kcert.Numerics.output.TrnNativeRefinement.trn1_gqa_causal_sdpa_emit_refined",
-          ["trn_nc_matmul_bf16_conformance"; "trn_activation_conformance"]
-        | K.TrnKindSilu | K.TrnKindRope | K.TrnKindAdamW ->
-          "Kcert.Numerics.output.TrnNativeRefinement.trn1_sbuf_vector_streaming_emit_refined",
-          ["trn_activation_conformance"]
-        | K.TrnKindMambaScan ->
-          "Kcert.Numerics.output.TrnNativeRefinement.trn1_mamba_scan_emit_refined",
-          ["trn_activation_conformance"]
-      in
-      let nki_code = match K.print_trn_nki_kernel target cfg with
-        | Some text ->
-          let s = Coq_conv.native_string text in
-          register_proved_launch ~label:"proved" s theorem;
-          s
-        | None ->
-          Program.fail_diag ~stages:(Some slice_ids) ~code:"template_refused"
-            ~detail:("Coq print_trn_nki_kernel refused " ^ trn_family ^ ": requires matching Trainium target (nc_v2/nc_v3), valid Python identifier symbol, and valid dimensions (k <= 128 for sdpa, k <= 256 for fp8 double_row)")
-            ~extra:[("family", J.String trn_family); ("reason", J.String "print_trn_nki_kernel_refused")]
-            "trainium nki emission refused"
-      in
-      let grid_cores = if kind = K.TrnKindLnc2Bf16Gemm then 2 else 1 in
-      let coq_args = List.map (fun arg ->
-        if J.field_s "kind" arg = "buffer" then
-          K.PipelineArgument (J.field_int "buf" arg)
-        else if J.field_s "index_kind" arg = "arg" then
-          K.PipelineArgument (bt.Rewrites.bt_num_bufs + J.field_int "param" arg)
-        else
-          let v = match J.optional "value" arg with Some x -> J.integer x | None -> 0L in
-          K.PipelineIndex (Coq_conv.z_of_int64 v)
-      ) raw_args in
-      let written_bufs = List.filter_map (fun pos ->
-        if pos >= 0 && pos < List.length raw_args then
-          let arg = List.nth raw_args pos in
-          if J.field_s "kind" arg = "buffer" then Some (J.field_int "buf" arg) else None
-        else None
-      ) raw_writes in
-      [make_native_launch_stage
-         ~id:(name_at 0 (List.nth slice_ids 0))
-         ~entry:sym ~policy:pol ~relation:"numerical-budget"
-         ~family:trn_family ~variant:(if variant <> "" then variant else "nki_beta2")
-         ~device_premises:dev_premises
-         ~grid:grid_cores ~block:1 ~smem:0
-         ~bt ~coq_args ~written_bufs ~abi ~tensor_maps:None
-         ~backend:(Some "neuron-nki")
-         ~artifact_ext:(Some ".nki.py")
-         ~nki_source:(Some nki_code)
-         ~assurance_label:(Some "proved")
-         ~theorem:(Some theorem)
-         ~emission:nki_code ~discarded:[] ~plan_key ~source_identities ~params ()]
-
-    | ("tpu.bf16_gemm" | "tpu.rmsnorm" | "tpu.online_softmax" | "tpu.fused_online_sdpa") as tpu_family ->
-      if profile <> "tpu_v5e@v0" && profile <> "tpu_v6e@v0" then
-        Program.fail_diag ~stages:(Some slice_ids) ~code:"template_refused"
-          ~detail:("Subgraph family '" ^ tpu_family ^ "' requires tpu_v5e@v0 or tpu_v6e@v0 profile (got " ^ profile ^ ")")
-          ~extra:[("family", J.String tpu_family); ("reason", J.String "requires_tpu")]
-          "subgraph lowering requires tpu_v5e@v0 or tpu_v6e@v0";
-      if k_len <> 1 then
+      let superblock_m = pint "superblock_m" 1 in
+      let superblock_n = pint "superblock_n" 1 in
+      let psum_banks = pint "psum_banks" 1 in
+      if superblock_m < 1 || superblock_n < 1 || psum_banks < 1 || psum_banks > 8 then
         Program.fail_diag ~stages:(Some slice_ids) ~code:"invalid_params"
-          ~detail:(tpu_family ^ " expects exactly 1 stage")
-          "invalid tpu subgraph arity";
-      let kind = match K.parse_tpu_kernel_kind (Coq_conv.coq_string tpu_family) with
-        | Some k -> k
-        | None ->
-          Program.fail_diag ~stages:(Some slice_ids) ~code:"unknown_subgraph_family"
-            ~detail:("Unknown TPU kernel kind: " ^ tpu_family) "unknown tpu kernel kind"
+          ~detail:"tile.compile requires superblock_m >= 1, superblock_n >= 1, and 1 <= psum_banks <= 8"
+          "invalid tile schedule bounds";
+      let double_buffer = tile_bool "double_buffer" false in
+      let hoist_readonly = tile_bool "hoist_readonly" false in
+      let dual_engine_split = tile_opt_z "dual_engine_split" in
+      let offload_ve_to_se = tile_bool "offload_ve_to_se" false in
+      let pack_128 = tile_bool "pack_128" false in
+      let fuse_exp_scale = tile_bool "fuse_exp_scale" false in
+      let spmd_lnc2 = tile_bool "spmd_lnc2" false in
+      let fp8_double_row = tile_bool "fp8_double_row" false in
+      let sbuf_ssa_unpin = tile_bool "sbuf_ssa_unpin" false in
+      let default_sym = name_at 0 (List.nth slice_ids (k_len - 1)) in
+      let sym = pstr "symbol" default_sym in
+      let sched = K.mk_tile_schedule_spec
+        (Coq_conv.nat superblock_m) (Coq_conv.nat superblock_n) double_buffer
+        (Coq_conv.nat psum_banks) hoist_readonly dual_engine_split
+        offload_ve_to_se pack_128 fuse_exp_scale spmd_lnc2 fp8_double_row sbuf_ssa_unpin
       in
-      let tpu_policy = match kind with
-        | K.TpuKindBf16Gemm -> "tpu-bf16-matmul/v1"
-        | K.TpuKindRmsnorm -> "tpu-rmsnorm-vpu/v1"
-        | K.TpuKindOnlineSoftmax -> "tpu-online-softmax-vpu/v1"
-        | K.TpuKindFusedOnlineSdpa -> "tpu-fused-sdpa/v1"
-      in
-      let pol = check_policy tpu_policy in
-      if pol <> tpu_policy then
-        Program.fail_diag ~stages:(Some slice_ids) ~code:"policy_not_allowed"
-          ~detail:(tpu_family ^ " is accepted only under policy '" ^ tpu_policy ^ "' (got '" ^ pol ^ "')")
-          ~extra:[("required_policy", J.String tpu_policy); ("policy", J.String pol)]
-          ("policy not allowed: " ^ pol);
-      let m_dim = pint "m" 0 in
-      let n_dim = pint "n" 0 in
-      let k_dim = pint "k" 0 in
-      let eps_num = pint "eps_num" 1 in
-      let eps_den = pint "eps_den" 1000000 in
-      let scale_num = pint "scale_num" 1 in
-      let scale_den = pint "scale_den" 8 in
-      if m_dim < 0 || n_dim < 0 || k_dim < 0 then
-        Program.fail_diag ~stages:(Some slice_ids) ~code:"invalid_params"
-          ~detail:"TPU kernel dimensions m, n, k must be non-negative integers"
-          "invalid tpu dimensions";
-      let raw_args = J.array (J.get "args" first_st_json) in
-      let raw_writes = List.map J.int (J.array (J.get "writes" first_st_json)) in
-      let abi = List.map (fun arg ->
-        if J.field_s "kind" arg = "buffer" then "pointer" else "index64"
-      ) raw_args in
-      let all_bufs = J.array (J.get "buffers" prog_json) in
-      let all_bufs_arr = Array.of_list all_bufs in
-      let rec resolve_buf_elem fuel idx =
-        if fuel <= 0 || idx < 0 || idx >= Array.length all_bufs_arr then None
-        else
-          let b = all_bufs_arr.(idx) in
+      let symbols_obj = J.get "symbols" prog_json in
+      let seen_syms = Hashtbl.create 8 in
+      let norm_funcs = List.filter_map (fun st_json ->
+        let s = J.field_s "symbol" st_json in
+        if Hashtbl.mem seen_syms s then None
+        else begin
+          Hashtbl.replace seen_syms s ();
+          let clean_src = Program.strip_kdsl_id (J.get s symbols_obj) in
+          let (_, _, fn) = Program.source_of_json clean_src in
+          Some { fn with K.function_symbol = Coq_conv.coq_string s }
+        end
+      ) slice_jsons in
+      let all_bufs = Array.of_list (J.array (J.get "buffers" prog_json)) in
+      let live_set = Hashtbl.create 16 in
+      let rec mark_live depth b_idx =
+        if depth > 0 && b_idx >= 0 && b_idx < Array.length all_bufs then begin
+          Hashtbl.replace live_set b_idx ();
+          let b = all_bufs.(b_idx) in
           if J.field_s "kind" b = "subview" then
-            (match J.optional "base" b with
-             | Some (J.Integer bi) -> resolve_buf_elem (fuel - 1) (Int64.to_int bi)
-             | _ ->
-               (match J.optional "parent" b with
-                | Some (J.Integer pi) -> resolve_buf_elem (fuel - 1) (Int64.to_int pi)
-                | _ -> None))
-          else
-            (match J.optional "elem" b with
-             | Some (J.String e) -> Some e
-             | _ -> None)
+            mark_live (depth - 1) (J.field_int "base" b)
+        end
       in
-      let actual_elems = List.filter_map (fun arg ->
-        if J.field_s "kind" arg = "buffer" then
-          Some (resolve_buf_elem 16 (J.field_int "buf" arg))
-        else None
-      ) raw_args in
-      let actual_extents = List.filter_map (fun arg ->
-        if J.field_s "kind" arg = "buffer" then
-          let b = List.nth all_bufs (J.field_int "buf" arg) in
-          let ext = if J.field_s "kind" b = "subview" then J.field_i64 "len" b else J.field_i64 "extent" b in
-          Some ext
-        else None
-      ) raw_args in
-      let stage_sym = J.field_s "symbol" first_st_json in
-      let norm_src = J.get stage_sym (J.get "symbols" prog_json) in
-      let rec collect_region_ops reg =
-        List.concat_map (fun op ->
-          let name = J.field_s "name" op in
-          let sub = match J.optional "regions" op with
-            | Some (J.Array rs) -> List.concat_map collect_region_ops rs
-            | _ -> []
-          in
-          name :: sub
-        ) (J.array (J.get "operations" reg))
-      in
-      let ops = collect_region_ops (J.get "body" norm_src) in
-      let has_op name = List.mem name ops in
-      let m64 = Int64.of_int m_dim and n64 = Int64.of_int n_dim and k64 = Int64.of_int k_dim in
-      let expected_abi, expected_extents, expected_writes, ops_ok, ops_desc = match kind with
-        | K.TpuKindBf16Gemm ->
-          ["pointer"; "pointer"; "pointer"],
-          [Int64.mul m64 k64; Int64.mul k64 n64; Int64.mul m64 n64],
-          [2],
-          (has_op "scf.for" && ((has_op "arith.mulf" && has_op "arith.addf") || has_op "math.fma")),
-          "scf.for + arith.mulf + arith.addf (or math.fma)"
-        | K.TpuKindRmsnorm ->
-          ["pointer"; "pointer"; "pointer"],
-          [Int64.mul m64 n64; n64; Int64.mul m64 n64],
-          [2],
-          (has_op "arith.mulf" && has_op "arith.addf" && (has_op "math.sqrt" || has_op "math.rsqrt")),
-          "arith.mulf + arith.addf + (math.sqrt or math.rsqrt)"
-        | K.TpuKindOnlineSoftmax ->
-          ["pointer"; "pointer"],
-          [Int64.mul m64 n64; Int64.mul m64 n64],
-          [1],
-          (has_op "math.exp" && has_op "arith.divf"),
-          "math.exp + arith.divf"
-        | K.TpuKindFusedOnlineSdpa ->
-          ["pointer"; "pointer"; "pointer"; "pointer"],
-          [Int64.mul m64 k64; Int64.mul n64 k64; Int64.mul n64 k64; Int64.mul m64 k64],
-          [3],
-          (has_op "arith.mulf" && has_op "arith.addf" && has_op "math.exp"),
-          "arith.mulf + arith.addf + math.exp"
-      in
-      if abi <> expected_abi then
-        Program.fail_diag ~stages:(Some slice_ids) ~code:"template_refused"
-          ~detail:(tpu_family ^ " ABI mismatch: expected [" ^ String.concat ", " expected_abi ^ "], got [" ^ String.concat ", " abi ^ "]")
-          ~extra:[("family", J.String tpu_family); ("reason", J.String "abi_mismatch")]
-          "tpu stage abi mismatch";
-      let elem_in allowed = function
-        | Some e -> List.mem e allowed
-        | None -> false
-      in
-      let elems_ok, elems_desc = match kind, actual_elems with
-        | K.TpuKindBf16Gemm, [ea; eb; ec] ->
-          (elem_in ["f32"; "bf16"] ea && elem_in ["f32"; "bf16"] eb && elem_in ["f32"] ec),
-          "[f32|bf16, f32|bf16, f32]"
-        | K.TpuKindRmsnorm, [ex; ew; ey] ->
-          (elem_in ["f32"] ex && elem_in ["f32"] ew && elem_in ["f32"] ey),
-          "[f32, f32, f32]"
-        | K.TpuKindOnlineSoftmax, [ex; ey] ->
-          (elem_in ["f32"] ex && elem_in ["f32"] ey),
-          "[f32, f32]"
-        | K.TpuKindFusedOnlineSdpa, [eq; ek; ev; eo] ->
-          (elem_in ["f32"; "bf16"] eq && elem_in ["f32"; "bf16"] ek && elem_in ["f32"; "bf16"] ev && elem_in ["f32"] eo),
-          "[f32|bf16, f32|bf16, f32|bf16, f32]"
-        | _ -> false, "matching element types"
-      in
-      if not elems_ok then
-        Program.fail_diag ~stages:(Some slice_ids) ~code:"template_refused"
-          ~detail:(tpu_family ^ " buffer element type mismatch: expected " ^ elems_desc
-                   ^ ", got [" ^ String.concat ", " (List.map (function Some s -> s | None -> "<missing>") actual_elems) ^ "]")
-          ~extra:[("family", J.String tpu_family); ("reason", J.String "elem_type_mismatch")]
-          "tpu buffer element type mismatch";
-      if actual_extents <> expected_extents then
-        Program.fail_diag ~stages:(Some slice_ids) ~code:"template_refused"
-          ~detail:(tpu_family ^ " buffer extent mismatch: expected ["
-                   ^ String.concat ", " (List.map Int64.to_string expected_extents)
-                   ^ "], got [" ^ String.concat ", " (List.map Int64.to_string actual_extents) ^ "]")
-          ~extra:[("family", J.String tpu_family); ("reason", J.String "extent_mismatch")]
-          "tpu buffer extent mismatch";
-      if List.sort Int.compare raw_writes <> expected_writes then
-        Program.fail_diag ~stages:(Some slice_ids) ~code:"template_refused"
-          ~detail:(tpu_family ^ " written buffer mismatch: expected output arg ["
-                   ^ String.concat ", " (List.map string_of_int expected_writes) ^ "]")
-          ~extra:[("family", J.String tpu_family); ("reason", J.String "written_buf_mismatch")]
-          "tpu written buffer mismatch";
-      if not ops_ok then
-        Program.fail_diag ~stages:(Some slice_ids) ~code:"template_refused"
-          ~detail:(tpu_family ^ " MLIR body does not match required operations: " ^ ops_desc)
-          ~extra:[("family", J.String tpu_family); ("reason", J.String "semantic_ops_mismatch")]
-          "tpu stage semantics mismatch";
-      let sym = pstr "symbol" (name_at 0 (List.nth slice_ids 0)) in
-      let cfg : K.tpu_kernel_config = {
-        K.tk_kind0 = kind;
-        tk_symbol0 = Coq_conv.coq_string sym;
-        tk_m0 = m_dim;
-        tk_n0 = n_dim;
-        tk_k = k_dim;
-        tk_eps_num = Coq_conv.z_of_int64 (Int64.of_int eps_num);
-        tk_eps_den = Coq_conv.z_of_int64 (Int64.of_int eps_den);
-        tk_scale_num = Coq_conv.z_of_int64 (Int64.of_int scale_num);
-        tk_scale_den = Coq_conv.z_of_int64 (Int64.of_int scale_den);
-      } in
-      let is_v6e = profile = "tpu_v6e@v0" in
-      let theorem, dev_premises = match kind with
-        | K.TpuKindBf16Gemm ->
-          (if is_v6e then
-             "Kcert.Numerics.output.TpuNativeRefinement.tpu_v6e_bf16_gemm_emit_refined"
-           else
-             "Kcert.Numerics.output.TpuNativeRefinement.tpu_v5e_bf16_gemm_emit_refined"),
-          ["tpu_mxu_bf16_conformance"]
-        | K.TpuKindRmsnorm ->
-          (if is_v6e then
-             "Kcert.Numerics.output.TpuNativeRefinement.tpu_v6e_rmsnorm_emit_refined"
-           else
-             "Kcert.Numerics.output.TpuNativeRefinement.tpu_v5e_rmsnorm_emit_refined"),
-          ["tpu_vpu_conformance"]
-        | K.TpuKindOnlineSoftmax ->
-          (if is_v6e then
-             "Kcert.Numerics.output.TpuNativeRefinement.tpu_v6e_online_softmax_emit_refined"
-           else
-             "Kcert.Numerics.output.TpuNativeRefinement.tpu_v5e_online_softmax_emit_refined"),
-          ["tpu_vpu_conformance"]
-        | K.TpuKindFusedOnlineSdpa ->
-          (if is_v6e then
-             "Kcert.Numerics.output.TpuNativeRefinement.tpu_v6e_fused_online_sdpa_emit_refined"
-           else
-             "Kcert.Numerics.output.TpuNativeRefinement.tpu_v5e_fused_online_sdpa_emit_refined"),
-          ["tpu_mxu_bf16_conformance"; "tpu_vpu_conformance"]
-      in
-      let mosaic_code = match K.print_tpu_mosaic_kernel target cfg with
-        | Some text ->
-          let s = Coq_conv.native_string text in
-          register_proved_launch ~label:"proved" s theorem;
-          s
-        | None ->
-          Program.fail_diag ~stages:(Some slice_ids) ~code:"template_refused"
-            ~detail:("Coq print_tpu_mosaic_kernel refused " ^ tpu_family ^ ": requires TPU target (tpu_v5e/tpu_v6e), valid MLIR symbol, valid dimensions (k <= 128 on v5e or k <= 256 on v6e for sdpa), and VMEM capacity fit")
-            ~extra:[("family", J.String tpu_family); ("reason", J.String "print_tpu_mosaic_kernel_refused")]
-            "tpu mosaic emission refused"
-      in
-      let coq_args = List.map (fun arg ->
-        if J.field_s "kind" arg = "buffer" then
-          K.PipelineArgument (J.field_int "buf" arg)
-        else if J.field_s "index_kind" arg = "arg" then
-          K.PipelineArgument (bt.Rewrites.bt_num_bufs + J.field_int "param" arg)
+      let rec buf_is_public depth b_idx =
+        if depth <= 0 || b_idx < 0 || b_idx >= Array.length all_bufs then true
         else
-          let v = match J.optional "value" arg with Some x -> J.integer x | None -> 0L in
-          K.PipelineIndex (Coq_conv.z_of_int64 v)
-      ) raw_args in
-      let written_bufs = List.filter_map (fun pos ->
-        if pos >= 0 && pos < List.length raw_args then
-          let arg = List.nth raw_args pos in
-          if J.field_s "kind" arg = "buffer" then Some (J.field_int "buf" arg) else None
-        else None
-      ) raw_writes in
-      [make_native_launch_stage
-         ~id:(name_at 0 (List.nth slice_ids 0))
-         ~entry:sym ~policy:pol ~relation:"numerical-budget"
-         ~family:tpu_family ~variant:(if variant <> "" then variant else "mosaic_mlir")
-         ~device_premises:dev_premises
-         ~grid:1 ~block:1 ~smem:0
-         ~bt ~coq_args ~written_bufs ~abi ~tensor_maps:None
-         ~backend:(Some "mosaic-tpu")
-         ~artifact_ext:(Some ".tpu.mlir")
-         ~mosaic_source:(Some mosaic_code)
-         ~assurance_label:(Some "proved")
-         ~theorem:(Some theorem)
-         ~emission:mosaic_code ~discarded:[] ~plan_key ~source_identities ~params ()]
+          let b = all_bufs.(b_idx) in
+          match J.field_s "kind" b with
+          | "public" -> true
+          | "subview" -> buf_is_public (depth - 1) (J.field_int "base" b)
+          | _ -> false
+      in
+      Array.iteri (fun b_idx _ ->
+        if buf_is_public 16 b_idx then mark_live 16 b_idx
+      ) all_bufs;
+      List.iteri (fun i st ->
+        if i < start_idx || i >= start_idx + k_len then begin
+          let st_args = Array.of_list (J.array (J.get "args" st)) in
+          List.iter (fun pos ->
+            if pos >= 0 && pos < Array.length st_args then
+              let arg = st_args.(pos) in
+              if J.field_s "kind" arg = "buffer" then
+                mark_live 16 (J.field_int "buf" arg)
+          ) (List.map J.int (J.array (J.get "reads" st)))
+        end
+      ) all_stages;
+      let live_after_slice =
+        Hashtbl.fold (fun b () acc -> b :: acc) live_set []
+        |> List.sort compare
+      in
+      (match K.compile_scratchpad_tile_slice target (Coq_conv.coq_string pol) sched
+               (Coq_conv.coq_string sym) coq_prog norm_funcs indices live_after_slice with
+       | None ->
+         let is_tile_profile =
+           profile = "trn1@v0" || profile = "trn2@v0" || profile = "tpu_v5e@v0" || profile = "tpu_v6e@v0"
+         in
+         let reason, detail =
+           if not is_tile_profile then
+             "non_tile_profile",
+             "tile.compile requires a Trainium (trn1@v0, trn2@v0) or TPU (tpu_v5e@v0, tpu_v6e@v0) profile (got " ^ profile ^ ")"
+           else if profile = "trn1@v0" && (spmd_lnc2 || fp8_double_row) then
+             "requires_trn2",
+             "tile.compile schedule flags spmd_lnc2/fp8_double_row require trn2@v0 (rejected on trn1@v0)"
+           else if (profile = "tpu_v5e@v0" || profile = "tpu_v6e@v0") && (spmd_lnc2 || fp8_double_row) then
+             "trn2_flags_on_tpu",
+             "tile.compile Trainium2 flags spmd_lnc2/fp8_double_row are illegal on TPU profile " ^ profile
+           else if pol = "exact" then
+             "exact_policy_or_pattern_refused",
+             "Coq compile_scratchpad_tile_slice refused slice under policy 'exact' (contains non-exact/systolic/approximate ops, live intermediate, or unsupported scf.for body)"
+           else
+             "tile_compile_refused",
+             "Coq compile_scratchpad_tile_slice refused slice (unsupported scf.for body, illegal schedule/scratchpad bounds, or live intermediate buffer)"
+         in
+         Program.fail_diag ~stages:(Some slice_ids) ~code:"template_refused" ~detail
+           ~extra:[("family", J.String "tile.compile"); ("profile", J.String profile);
+                   ("policy", J.String pol); ("reason", J.String reason)]
+           ("tile.compile refused: " ^ reason)
+       | Some art ->
+         let backend = Coq_conv.native_string (K.cta_backend art) in
+         let ext = Coq_conv.native_string (K.cta_artifact_ext art) in
+         let code = Coq_conv.native_string (K.cta_code art) in
+         let manifest = Coq_conv.native_string (K.cta_manifest_json art) in
+         let art_pol = Coq_conv.native_string (K.cta_policy art) in
+         let dev_premises = List.map Coq_conv.native_string (K.cta_premises art) in
+         let discarded = K.cta_discarded_bufs art in
+         let arg_bufs = K.cta_arg_bufs art in
+         let write_bufs = K.cta_write_bufs art in
+         check_discarded_liveness target coq_prog discarded retained_serial_lazy retained_native_coq slice_ids;
+         let theorem =
+           if art_pol = "exact" then
+             "Kcert.Numerics.output.TileNativeRefinement.compile_scratchpad_tile_slice_exact_policy_sound"
+           else if backend = "neuron-nki" then
+             "Kcert.Numerics.output.TileNativeRefinement.compile_scratchpad_tile_slice_nki_refined"
+           else
+             "Kcert.Numerics.output.TileNativeRefinement.compile_scratchpad_tile_slice_mosaic_refined"
+         in
+         register_proved_launch ~label:"proved" code theorem;
+         let coq_args = List.map (fun b -> K.PipelineArgument b) arg_bufs in
+         let abi = List.map (fun _ -> "pointer") arg_bufs in
+         let grid_cores = if backend = "neuron-nki" && spmd_lnc2 then 2 else 1 in
+         let default_variant = if backend = "neuron-nki" then "nki_beta2" else "mosaic_mlir" in
+         let relation = if art_pol = "exact" then "exact" else "numerical-budget" in
+         let nki_source = if backend = "neuron-nki" then Some code else None in
+         let mosaic_source = if backend = "mosaic-tpu" then Some code else None in
+         let plan_key = Coq_conv.content_hash (
+           "tile.compile:" ^ profile ^ ":" ^ backend ^ ":" ^ art_pol ^ ":" ^ sym ^ ":" ^ code
+         ) in
+         [make_native_launch_stage
+            ~id:default_sym
+            ~entry:sym ~policy:art_pol ~relation
+            ~family:"tile.compile" ~variant:(if variant <> "" then variant else default_variant)
+            ~device_premises:dev_premises
+            ~grid:grid_cores ~block:1 ~smem:0
+            ~bt ~coq_args ~written_bufs:write_bufs ~abi ~tensor_maps:None
+            ~backend:(Some backend)
+            ~artifact_ext:(Some ext)
+            ~nki_source ~mosaic_source
+            ~lifecycle_manifest:(Some manifest)
+            ~assurance_label:(Some "proved")
+            ~theorem:(Some theorem)
+            ~emission:code ~discarded ~plan_key ~source_identities ~params ()])
 
     | other ->
       Program.fail_diag ~stages:(Some slice_ids) ~code:"unknown_subgraph_family"
