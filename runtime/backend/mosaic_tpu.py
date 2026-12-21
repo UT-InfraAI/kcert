@@ -21,6 +21,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 import hashlib
 import importlib.util
+import json
 from pathlib import Path
 import re
 from typing import Any
@@ -35,6 +36,7 @@ __all__ = [
     "ParsedKernel",
     "parse_mosaic_mlir",
     "validate_mosaic_mlir",
+    "verify_mosaic_dma_manifest",
     "compile_mosaic_mlir",
 ]
 
@@ -530,12 +532,18 @@ def parse_mosaic_mlir(code: str) -> ParsedKernel:
     return ParsedKernel(kernel_name=kernel_name, args=tuple(args), body=body)
 
 
-def validate_mosaic_mlir(code: str, *, tpu_arch: str = "tpu_v5e") -> dict[str, Any]:
+def validate_mosaic_mlir(
+    code: str,
+    *,
+    tpu_arch: str = "tpu_v5e",
+    manifest: dict[str, Any] | str | None = None,
+) -> dict[str, Any]:
     """Validate deterministic Mosaic MLIR for ``tpu_v5e`` or ``tpu_v6e`` (fail-closed).
 
     Returns structured metadata:
     ``kernel_name``, ``tpu_arch``, ``vmem_allocations``, ``dma_sems_used``,
     ``mxu_ops``, ``sha256``.
+    When ``manifest`` is provided, also runs ``verify_mosaic_dma_manifest``.
     """
     if tpu_arch not in _ARCH_LIMITS:
         raise MosaicValidationError(f"unsupported tpu_arch {tpu_arch!r}; expected one of {sorted(_ARCH_LIMITS)}")
@@ -844,7 +852,7 @@ def validate_mosaic_mlir(code: str, *, tpu_arch: str = "tpu_v5e") -> dict[str, A
         raise MosaicValidationError("function body must terminate with 'return'")
 
     digest = hashlib.sha256(code.encode("utf-8")).hexdigest()
-    return {
+    result: dict[str, Any] = {
         "kernel_name": parsed.kernel_name,
         "tpu_arch": tpu_arch,
         "vmem_allocations": vmem_allocations,
@@ -852,6 +860,160 @@ def validate_mosaic_mlir(code: str, *, tpu_arch: str = "tpu_v5e") -> dict[str, A
         "mxu_ops": mxu_ops,
         "sha256": digest,
     }
+    if manifest is not None:
+        result["manifest_verification"] = _verify_mosaic_manifest_on_parsed(
+            parsed,
+            _load_mosaic_manifest(manifest),
+            tpu_arch=tpu_arch,
+        )
+    return result
+
+
+def _load_mosaic_manifest(manifest: dict[str, Any] | str) -> dict[str, Any]:
+    if isinstance(manifest, str):
+        try:
+            loaded = json.loads(manifest)
+        except json.JSONDecodeError as exc:
+            raise MosaicValidationError(f"malformed Mosaic DMA manifest JSON: {exc}") from exc
+    elif isinstance(manifest, dict):
+        loaded = manifest
+    else:
+        raise MosaicValidationError(
+            f"Mosaic DMA manifest must be a dict or JSON string, got {type(manifest).__name__}"
+        )
+    if not isinstance(loaded, dict):
+        raise MosaicValidationError("Mosaic DMA manifest must decode to a JSON object")
+    if loaded.get("schema") != "kcert.tpu-dma-manifest/v1":
+        raise MosaicValidationError(
+            f"unsupported Mosaic DMA manifest schema: {loaded.get('schema')!r}"
+        )
+    return loaded
+
+
+def _verify_mosaic_manifest_on_parsed(
+    parsed: ParsedKernel,
+    manifest: dict[str, Any],
+    *,
+    tpu_arch: str,
+) -> dict[str, Any]:
+    if tpu_arch not in _ARCH_LIMITS:
+        raise MosaicValidationError(f"unsupported tpu_arch {tpu_arch!r}")
+    limits = _ARCH_LIMITS[tpu_arch]
+
+    required_keys = (
+        "kernel_name", "tpu_arch", "mxu_dim", "vmem_bytes_limit", "vmem_allocs", "ops",
+    )
+    for k in required_keys:
+        if k not in manifest:
+            raise MosaicValidationError(f"Mosaic DMA manifest missing required key {k!r}")
+
+    if manifest["tpu_arch"] != tpu_arch:
+        raise MosaicValidationError(
+            f"Mosaic manifest tpu_arch mismatch: manifest={manifest['tpu_arch']!r}, expected={tpu_arch!r}"
+        )
+    if manifest["mxu_dim"] != limits["mxu_dim"]:
+        raise MosaicValidationError(
+            f"Mosaic manifest mxu_dim mismatch: manifest={manifest['mxu_dim']!r}, expected={limits['mxu_dim']!r}"
+        )
+    if manifest["vmem_bytes_limit"] != limits["vmem_bytes"]:
+        raise MosaicValidationError(
+            f"Mosaic manifest vmem_bytes_limit mismatch: manifest={manifest['vmem_bytes_limit']!r}, "
+            f"expected={limits['vmem_bytes']!r}"
+        )
+    if parsed.kernel_name != manifest["kernel_name"]:
+        raise MosaicValidationError(
+            f"Mosaic kernel_name mismatch: MLIR={parsed.kernel_name!r}, manifest={manifest['kernel_name']!r}"
+        )
+
+    extracted_allocs: list[dict[str, Any]] = []
+    extracted_ops: list[dict[str, Any]] = []
+
+    def _walk(stmts: tuple[ParsedOp | ParsedForLoop, ...]) -> None:
+        for stmt in stmts:
+            if isinstance(stmt, ParsedForLoop):
+                _walk(stmt.body)
+                continue
+            if stmt.op == "tpu.vmem_alloc":
+                assert stmt.result is not None and stmt.result_type is not None
+                extracted_allocs.append({
+                    "name": stmt.result,
+                    "byte_offset": stmt.attrs["byte_offset"],
+                    "byte_len": stmt.attrs["byte_len"],
+                    "shape": list(stmt.result_type.shape),
+                    "dtype": stmt.result_type.dtype,
+                })
+            elif stmt.op == "tpu.vmem_zero":
+                extracted_ops.append({
+                    "kind": "vmem_zero",
+                    "buf": stmt.operands[0],
+                })
+            elif stmt.op == "tpu.enqueue_dma":
+                extracted_ops.append({
+                    "kind": "enqueue_dma",
+                    "sem": stmt.attrs["sem"],
+                    "src": stmt.operands[0],
+                    "dst": stmt.operands[1],
+                    "rows": stmt.attrs.get("rows"),
+                    "cols": stmt.attrs.get("cols"),
+                })
+            elif stmt.op == "tpu.wait_dma":
+                extracted_ops.append({
+                    "kind": "wait_dma",
+                    "sem": stmt.attrs["sem"],
+                })
+            elif stmt.op == "tpu.matmul":
+                extracted_ops.append({
+                    "kind": "matmul",
+                    "lhs": stmt.operands[0],
+                    "rhs": stmt.operands[1],
+                    "acc": stmt.operands[2],
+                    "m": stmt.attrs["m"],
+                    "n": stmt.attrs["n"],
+                    "k": stmt.attrs["k"],
+                    "accumulate": stmt.attrs.get("accumulate", False),
+                })
+
+    _walk(parsed.body)
+
+    exp_allocs = manifest["vmem_allocs"]
+    if len(extracted_allocs) != len(exp_allocs):
+        raise MosaicValidationError(
+            f"VMEM allocation count mismatch: MLIR has {len(extracted_allocs)}, manifest has {len(exp_allocs)}"
+        )
+    for idx, (ext, exp) in enumerate(zip(extracted_allocs, exp_allocs)):
+        for field in ("name", "byte_offset", "byte_len", "shape", "dtype"):
+            if ext[field] != exp.get(field):
+                raise MosaicValidationError(
+                    f"VMEM allocation #{idx} {field} mismatch: MLIR={ext[field]!r}, manifest={exp.get(field)!r}"
+                )
+
+    exp_ops = manifest["ops"]
+    if extracted_ops != exp_ops:
+        raise MosaicValidationError(
+            f"Mosaic DMA/MXU op sequence mismatch: MLIR={extracted_ops!r}, manifest={exp_ops!r}"
+        )
+
+    return {
+        "verified": True,
+        "schema": "kcert.tpu-dma-manifest/v1",
+        "kernel_name": parsed.kernel_name,
+        "tpu_arch": tpu_arch,
+        "vmem_allocs_checked": len(extracted_allocs),
+        "ops_checked": len(extracted_ops),
+    }
+
+
+def verify_mosaic_dma_manifest(
+    mlir_text: str,
+    manifest: dict[str, Any] | str,
+    *,
+    tpu_arch: str = "tpu_v5e",
+) -> dict[str, Any]:
+    """Independently parse Mosaic MLIR and fail-closed verify VMEM allocations,
+    vmem_zero, async DMA semaphore pairing/ordering, and MXU matmuls against ``manifest``."""
+    parsed_manifest = _load_mosaic_manifest(manifest)
+    val = validate_mosaic_mlir(mlir_text, tpu_arch=tpu_arch, manifest=parsed_manifest)
+    return val["manifest_verification"]
 
 
 def _detect_jax_tpu_runtime() -> dict[str, Any]:
@@ -877,6 +1039,7 @@ def compile_mosaic_mlir(
     *,
     profile: str = "tpu_v5e@v0",
     out_dir: Path | None = None,
+    manifest: dict[str, Any] | str | None = None,
 ) -> dict[str, Any]:
     """Validate and prepare a Mosaic MLIR kernel for ``tpu_v5e@v0`` or ``tpu_v6e@v0``.
 
@@ -889,7 +1052,7 @@ def compile_mosaic_mlir(
             f"profile {profile!r} has backend {prof.get('backend', 'nvptx')!r}, expected 'mosaic-tpu'"
         )
     tpu_arch = prof["tpu_arch"]
-    validation = validate_mosaic_mlir(code, tpu_arch=tpu_arch)
+    validation = validate_mosaic_mlir(code, tpu_arch=tpu_arch, manifest=manifest)
 
     artifact_path: str | None = None
     if out_dir is not None:
