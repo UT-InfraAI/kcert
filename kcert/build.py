@@ -299,11 +299,13 @@ def build_session(
                 nki_text = mlir_bytes.decode("utf-8")
                 stage_params = raw_st.get("subgraph_binding", {}).get("params", {}) if isinstance(raw_st, dict) else {}
                 allow_unpinned_sbuf = bool(stage_params.get("sbuf_ssa_unpin", False))
+                raw_manifest = raw_st.get("lifecycle_manifest")
                 compile_receipt = compile_nki_source(
                     nki_text,
                     profile=session.target,
                     out_dir=out_path,
                     allow_unpinned_sbuf=allow_unpinned_sbuf,
+                    manifest=raw_manifest,
                 )
                 rec["backend"] = "neuron-nki"
                 rec["artifact_ext"] = artifact_ext
@@ -312,9 +314,19 @@ def build_session(
                 rec["validation"] = compile_receipt["validation"]
                 rec["compile_status"] = compile_receipt["status"]
                 rec["neuron_compile"] = compile_receipt
+                if raw_manifest is not None:
+                    rec["lifecycle_manifest"] = (
+                        json.loads(raw_manifest) if isinstance(raw_manifest, str) else raw_manifest
+                    )
             elif is_tpu:
                 mosaic_text = mlir_bytes.decode("utf-8")
-                compile_receipt = compile_mosaic_mlir(mosaic_text, profile=session.target, out_dir=out_path)
+                raw_manifest = raw_st.get("lifecycle_manifest")
+                compile_receipt = compile_mosaic_mlir(
+                    mosaic_text,
+                    profile=session.target,
+                    out_dir=out_path,
+                    manifest=raw_manifest,
+                )
                 rec["backend"] = "mosaic-tpu"
                 rec["artifact_ext"] = artifact_ext
                 rec["mosaic_source"] = mosaic_text
@@ -322,6 +334,10 @@ def build_session(
                 rec["validation"] = compile_receipt["validation"]
                 rec["compile_status"] = compile_receipt["status"]
                 rec["tpu_compile"] = compile_receipt
+                if raw_manifest is not None:
+                    rec["lifecycle_manifest"] = (
+                        json.loads(raw_manifest) if isinstance(raw_manifest, str) else raw_manifest
+                    )
             elif st.launch is not None:
                 rec["launch"]["dynamic_smem"] = resolve_launch_shared_memory(
                     rec["launch"], mlir_bytes, session.target, native=raw_st.get("kind") == "native_launch")

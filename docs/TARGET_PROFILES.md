@@ -2,7 +2,7 @@
 
 A target profile names one GPU target of the compiler, its backend recipe, and its device checks.
 The public API, the backend, the cubin inspector, the native launchers, and the toolchain pins select a profile explicitly rather than assuming an A100.
-Two profiles exist: `a100@v0` (the default) and `h100@v0`.
+Two CUDA GPU profiles exist (`a100@v0`, the default for wire requests, and `h100@v0`), alongside four unified scratchpad-tile accelerator profiles for AWS Trainium (`trn1@v0`, `trn2@v0`) and Google TPU (`tpu_v5e@v0`, `tpu_v6e@v0`; see [Scratchpad tile profiles](#scratchpad-tile-profiles-aws-trainium-and-google-tpu)).
 `h100@v0` is [compile-only](#the-h100-profile) on hosts without a Hopper GPU: its kernels are built and inspected there.
 On Hopper hosts (H100 and GH200) they are built, loaded, and run.
 
@@ -259,6 +259,21 @@ The runner's tools have the recorded contents, so its pins have no `sha256` sect
 Hosts without a Hopper GPU cannot load `sm_90a` code.
 `kcert.Session.build(..., target="h100@v0")` runs every backend step without a device: replay, lowering, the PTX check, `ptxas -arch=sm_90a`, the `sm=90a` cubin check, the inspector's `h100@v0` bounds, and the extracted resource check.
 Local toolchain pins can select the `h100@v0` profile and `sm_90a` target via `KCERT_TOOLCHAIN_PINS` (see [hosts/example/](hosts/example/)).
+
+## Scratchpad tile profiles (AWS Trainium and Google TPU)
+
+Four non-CUDA accelerator profiles share KCert's unified `scf.for -> ScratchpadTileIR` compiler (`tile.compile` / `kcert.lower_tile`) with the minimal two-state numerical policy (`"exact"` or `"bounded"`):
+
+| Profile | Architecture | Backend & Artifact | Systolic / MXU Geometry | On-Chip Scratchpad & Sync | Target-Gated `TileSchedule` Extensions |
+| --- | --- | --- | --- | --- | --- |
+| `trn1@v0` | `nc_v2` (AWS Trainium1) | `neuron-nki` (`.nki.py` via `NkiAtomicPrinter.v`) | `128x128` stationary x `128x512` moving BF16 -> FP32 Tensor Engine | SBUF: `128` partitions x `196,608` B (`192 KiB/part`); PSUM: `8` banks (`128x512` FP32) | `superblock_m/n`, `double_buffer`, `psum_banks`, `hoist_readonly`, `dual_engine_split`, `offload_ve_to_se`, `pack_128`, `fuse_exp_scale`, `sbuf_ssa_unpin` |
+| `trn2@v0` | `nc_v3` (AWS Trainium2) | `neuron-nki` (`.nki.py` via `NkiAtomicPrinter.v`) | `128x128` BF16 & `256`-deep OCP `float8_e4m3fn` `double_row` Tensor Engine | SBUF: `128` partitions x `229,376` B (`224 KiB/part`); PSUM: `8` banks; `LNC=2` `nisa.core_barrier` | All `trn1@v0` options plus `spmd_lnc2` (`LNC=2` SPMD) and `fp8_double_row` (`K_p <= 256` FP8) |
+| `tpu_v5e@v0` | `tpu_v5e` (Google TPU v5e) | `mosaic-tpu` (`.tpu.mlir` via `MosaicAtomicPrinter.v`) | `128x128` BF16 -> FP32 MXU, `8x128` XLU transpose | VMEM: `16 MiB` (`16,777,216` B, 4 KiB-aligned); `8` async DMA semaphores (`0..7`) | Generic tile scheduling (`superblock_m/n`, `double_buffer`, `hoist_readonly`); Trainium-only flags rejected fail-closed |
+| `tpu_v6e@v0` | `tpu_v6e` (Google TPU v6e) | `mosaic-tpu` (`.tpu.mlir` via `MosaicAtomicPrinter.v`) | `256x256` BF16 -> FP32 MXU, `8x128` XLU transpose | VMEM: `32 MiB` (`33,554,432` B, 4 KiB-aligned); `8` async DMA semaphores (`0..7`) | Generic tile scheduling; wider `256x256` MXU & `d_head <= 256` SDPA; Trainium-only flags rejected fail-closed |
+
+- **Fail-closed target isolation:** CUDA targets (`a100@v0`, `h100@v0`) reject `tile.compile`, and Trainium/TPU targets reject CUDA/Hopper passes (`contraction.tf32_wgmma`, `contraction.tf32_mma_bmm`, etc.) as well as target-illegal `TileSchedule` flags (enforced in Rocq by `TileSchedulePasses.tile_schedule_target_legalb`).
+- **Build-time translation validation:** `kcert/build.py` automatically passes Rocq's emitted `lifecycle_manifest` to `compile_nki_source` (`verify_nki_lifecycle_manifest` in `runtime/backend/neuron_nki.py`) or `compile_mosaic_mlir` (`verify_mosaic_dma_manifest` in `runtime/backend/mosaic_tpu.py`) and records the parsed manifest in each stage's build receipt.
+- **Compile-only hosts:** On hosts without `neuronx-cc` or a live JAX TPU runtime, `Session.build()` validates syntax, hardware limits, and manifest correspondence and returns `compile_status = "compile_only_host"`, while `test/trainium/nki_isa_sim.py` and `test/tpu/mosaic_sim.py` provide full physical ISA simulation for `--sim` verification.
 
 ## What remains A100-specific
 

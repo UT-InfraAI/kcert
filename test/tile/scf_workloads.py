@@ -1216,6 +1216,8 @@ def make_mamba_scan_program(
     state_dim: int = 16,
     *,
     dtype: str = "f32",
+    out_dtype: str | None = None,
+    exp_scale: float | None = None,
 ) -> tuple[str, dict[str, Any]]:
     """Build a single-stage Mamba selective affine scan ``@pipeline`` program.
 
@@ -1224,11 +1226,14 @@ def make_mamba_scan_program(
         (contract role ``"state"``).
       - ``state_dim == 1``: 2-loop ``(d, t)`` scan writing directly into ``%y``
         (contract role ``"output"``).
+    When ``exp_scale`` is given, computes ``dA = exp(exp_scale * delta * a)``,
+    which normalizes to ``UnaryExpScaled`` and enables ``TileSchedule(fuse_exp_scale=True)``.
     """
     d = _check_pos_int("d", d)
     seq_len = _check_pos_int("seq_len", seq_len)
     state_dim = _check_pos_int("state_dim", state_dim)
     dtype = _check_dtype("dtype", dtype)
+    eff_out_dtype = dtype if out_dtype is None else _check_dtype("out_dtype", out_dtype)
 
     dl = d * seq_len
     ds = d * state_dim
@@ -1239,7 +1244,7 @@ def make_mamba_scan_program(
     a_ty = f"memref<{ds}x{dtype}>"
     b_ty = f"memref<{sl}x{dtype}>"
     c_ty = f"memref<{sl}x{dtype}>"
-    y_ty = f"memref<{dl}x{dtype}>"
+    y_ty = f"memref<{dl}x{eff_out_dtype}>"
 
     lines = [
         f"  func.func @mamba_scan(%delta: {delta_ty}, %u: {u_ty}, %a: {a_ty}, %b: {b_ty}, %c: {c_ty}, %y: {y_ty}) {{",
@@ -1251,6 +1256,8 @@ def make_mamba_scan_program(
     if state_dim > 1:
         lines.append(f"    %cs = arith.constant {state_dim} : index")
     lines.append("    %zero = arith.constant 0.0 : f32")
+    if exp_scale is not None:
+        lines.append(f"    %exp_scale = arith.constant {_fmt_f32(exp_scale)} : f32")
 
     if state_dim > 1:
         lines.extend([
@@ -1271,20 +1278,26 @@ def make_mamba_scan_program(
         lines.extend(_load_as_f32("%vu", "%u", "%dt", dl, dtype, "          "))
         lines.extend(_load_as_f32("%vb", "%b", "%st", sl, dtype, "          "))
         lines.extend(_load_as_f32("%vc", "%c", "%st", sl, dtype, "          "))
+        if exp_scale is not None:
+            lines.extend([
+                "          %da_base = arith.mulf %vd, %va : f32",
+                "          %da_arg = arith.mulf %da_base, %exp_scale : f32",
+            ])
+        else:
+            lines.append("          %da_arg = arith.mulf %vd, %va : f32")
         lines.extend([
-            "          %da_arg = arith.mulf %vd, %va : f32",
             f"          %da = math.exp %da_arg {EXP_ATTR} : f32",
             "          %db = arith.mulf %vd, %vb : f32",
             "          %dbu = arith.mulf %db, %vu : f32",
             "          %ah = arith.mulf %da, %h : f32",
             "          %h_next = arith.addf %ah, %dbu : f32",
         ])
-        lines.extend(_load_as_f32("%y_old", "%y", "%dt", dl, dtype, "          "))
+        lines.extend(_load_as_f32("%y_old", "%y", "%dt", dl, eff_out_dtype, "          "))
         lines.extend([
             "          %hc = arith.mulf %h_next, %vc : f32",
             "          %y_new = arith.addf %y_old, %hc : f32",
         ])
-        lines.extend(_store_from_f32("%y_new", "%y", "%dt", dl, dtype, "          "))
+        lines.extend(_store_from_f32("%y_new", "%y", "%dt", dl, eff_out_dtype, "          "))
         lines.extend([
             "          scf.yield %h_next : f32",
             "        }",
@@ -1306,8 +1319,14 @@ def make_mamba_scan_program(
         lines.extend(_load_as_f32("%vu", "%u", "%dt", dl, dtype, "        "))
         lines.extend(_load_as_f32("%vb", "%b", "%t", sl, dtype, "        "))
         lines.extend(_load_as_f32("%vc", "%c", "%t", sl, dtype, "        "))
+        if exp_scale is not None:
+            lines.extend([
+                "        %da_base = arith.mulf %vd, %va : f32",
+                "        %da_arg = arith.mulf %da_base, %exp_scale : f32",
+            ])
+        else:
+            lines.append("        %da_arg = arith.mulf %vd, %va : f32")
         lines.extend([
-            "        %da_arg = arith.mulf %vd, %va : f32",
             f"        %da = math.exp %da_arg {EXP_ATTR} : f32",
             "        %db = arith.mulf %vd, %vb : f32",
             "        %dbu = arith.mulf %db, %vu : f32",
@@ -1315,7 +1334,7 @@ def make_mamba_scan_program(
             "        %h_next = arith.addf %ah, %dbu : f32",
             "        %y_new = arith.mulf %h_next, %vc : f32",
         ])
-        lines.extend(_store_from_f32("%y_new", "%y", "%dt", dl, dtype, "        "))
+        lines.extend(_store_from_f32("%y_new", "%y", "%dt", dl, eff_out_dtype, "        "))
         lines.extend([
             "        scf.yield %h_next : f32",
             "      }",
