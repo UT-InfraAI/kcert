@@ -1720,12 +1720,18 @@ Fixpoint subst_scan_state_expr (carry_id scan_res_id : nat) (e : bound_scalar_ex
 
 (** Strip the outer accumulation [y_old + term] when [bas_accumulates_out = true]. *)
 Definition extract_scan_y_contrib (out_buf : nat) (e : bound_scalar_expr) : bound_scalar_expr :=
-  match unwrap_cast_expr e with
-  | SEBinary BinAdd (SELoad b _ _) term =>
-      if Nat.eqb b out_buf then term else e
-  | SEBinary BinAdd term (SELoad b _ _) =>
-      if Nat.eqb b out_buf then term else e
-  | _ => e
+  let inner := unwrap_cast_expr e in
+  match inner with
+  | SEBinary BinAdd lhs rhs =>
+      match unwrap_cast_expr lhs with
+      | SELoad b _ _ => if Nat.eqb b out_buf then rhs else inner
+      | _ =>
+          match unwrap_cast_expr rhs with
+          | SELoad b _ _ => if Nat.eqb b out_buf then lhs else inner
+          | _ => inner
+          end
+      end
+  | _ => inner
   end.
 
 (** Classify a scan load index into [(D, L)] full, [(D, S)] col-bcast, or [(S, L)] row-bcast. *)
@@ -1803,7 +1809,8 @@ Definition build_nki_affine_scan (sched : tile_schedule_spec) (sym : string)
       let scan_res_id : nat := 4096%nat in
       let y_sub := subst_scan_state_expr (bas_carry_id sc) scan_res_id (bsd_expr (bas_y_expr sc)) in
       let y_contrib :=
-        if bas_accumulates_out sc then extract_scan_y_contrib (bas_out_buf sc) y_sub else y_sub in
+        if bas_accumulates_out sc then extract_scan_y_contrib (bas_out_buf sc) y_sub
+        else unwrap_cast_expr y_sub in
       let d_var_opt :=
         match find_d_var_in_expr s_dim a_e with
         | Some v => Some v
@@ -1866,14 +1873,26 @@ Definition build_nki_affine_scan (sched : tile_schedule_spec) (sym : string)
                       [NsDmaStore (nki_ref2 "out_hbm" d0 (NixAdd d0 d_cur) l0 (NixAdd l0 l_cur))
                                   (nki_ref2 "acc_sbuf" (NixConst 0%Z) d_cur (NixConst 0%Z) l_cur)]
                   end in
+                let load_prev_acc :=
+                  match out_dt with
+                  | NkiBF16 =>
+                      [NsSbufZero id_obf "out_bf";
+                       NsDmaLoad (nki_ref2 "out_bf" (NixConst 0%Z) d_cur (NixConst 0%Z) l_cur)
+                                 (nki_ref2 "out_hbm" d0 (NixAdd d0 d_cur) l0 (NixAdd l0 l_cur));
+                       NsSbufZero id_acc "acc_sbuf";
+                       NsSbufCopy (nki_ref2 "acc_sbuf" (NixConst 0%Z) d_cur (NixConst 0%Z) l_cur)
+                                  (nki_ref2 "out_bf" (NixConst 0%Z) d_cur (NixConst 0%Z) l_cur)]
+                  | _ =>
+                      [NsSbufZero id_acc "acc_sbuf";
+                       NsDmaLoad (nki_ref2 "acc_sbuf" (NixConst 0%Z) d_cur (NixConst 0%Z) l_cur)
+                                 (nki_ref2 "out_hbm" d0 (NixAdd d0 d_cur) l0 (NixAdd l0 l_cur))]
+                  end in
                 if bas_accumulates_out sc then
                   [NsIfGuard (NcondCmp NcmpEq si (NixConst 0%Z))
                      [NsSbufCopy (nki_var_ref "acc_sbuf") (nki_var_ref (tmp_var 0%nat))]
-                     [NsSbufZero id_acc "acc_sbuf";
-                      NsDmaLoad (nki_ref2 "acc_sbuf" (NixConst 0%Z) d_cur (NixConst 0%Z) l_cur)
-                                (nki_ref2 "out_hbm" d0 (NixAdd d0 d_cur) l0 (NixAdd l0 l_cur));
-                      NsTensorBinary (nki_var_ref "acc_sbuf") (nki_var_ref "acc_sbuf")
-                                     (nki_var_ref (tmp_var 0%nat)) NkiAdd]] ++ store_acc
+                     (load_prev_acc ++ [
+                       NsTensorBinary (nki_var_ref "acc_sbuf") (nki_var_ref "acc_sbuf")
+                                      (nki_var_ref (tmp_var 0%nat)) NkiAdd])] ++ store_acc
                 else
                   [NsSbufCopy (nki_var_ref "acc_sbuf") (nki_var_ref (tmp_var 0%nat))] ++ store_acc in
               let l_loop :=
