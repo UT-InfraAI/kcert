@@ -284,6 +284,63 @@ def test_nkibench_bmm_bmm_softmax_rmsnorm_matmul_and_add_rmsnorm_matmul() -> Non
     np.testing.assert_allclose(got_arm, ref_arm, atol=3e-2, rtol=3e-2)
 
 
+@pytest.mark.parametrize("has_residual_add", [False, True])
+@pytest.mark.parametrize("shape", [(64, 128, 96), (128, 256, 128)])
+def test_nkibench_rmsnorm_matmul_bf16_inputs(
+    has_residual_add: bool,
+    shape: tuple[int, int, int],
+) -> None:
+    """Verify BF16-input rmsnorm_matmul and add_rmsnorm_matmul (in_dtype=bf16, out_dtype=bf16).
+
+    Covers both the ragged general path (64x128x96) and the aligned resident-K fast path
+    (128x256x128) across normal and large-magnitude inputs in NeuronCoreSim.
+    """
+    m, k, n = shape
+    stages = ["add", "rmsnorm", "gemm"] if has_residual_add else ["rmsnorm", "gemm"]
+    sym = f"{'arm' if has_residual_add else 'rm'}_bf16_{m}x{k}x{n}"
+    mlir, contract = sw.make_rmsnorm_matmul_pipeline(
+        m, k, n, has_residual_add=has_residual_add, eps=1e-6, in_dtype="bf16", out_dtype="bf16"
+    )
+    src, _ = _lower_and_get_source(mlir, contract, stages, symbol=sym)
+
+    rng = np.random.default_rng(202612 + m + int(has_residual_add))
+    g = sim.round_to_bf16_fp32(rng.uniform(0.5, 1.5, size=(1, k)).astype(np.float32))
+    w = sim.round_to_bf16_fp32(rng.normal(0.0, 0.15, size=(k, n)).astype(np.float32))
+
+    core = sim.NeuronCoreSim(nc_arch="nc_v2")
+    for input_scale in (0.5, 1e4):
+        x = sim.round_to_bf16_fp32((rng.normal(0.0, 1.0, size=(m, k)) * input_scale).astype(np.float32))
+        x2 = sim.round_to_bf16_fp32((rng.normal(0.0, 1.0, size=(m, k)) * input_scale).astype(np.float32))
+
+        h = (x.astype(np.float64) + x2.astype(np.float64)) if has_residual_add else x.astype(np.float64)
+        inv_rms = 1.0 / np.sqrt(np.mean(h * h, axis=1, keepdims=True) + 1e-6)
+        x_norm = sim.round_to_bf16_fp32(((h * inv_rms) * g.astype(np.float64)).astype(np.float32))
+        ref = sim.round_to_bf16_fp32(np.matmul(x_norm.astype(np.float64), w.astype(np.float64)).astype(np.float32))
+
+        with core.activate():
+            fn = _load_nki_kernel_in_sim(src, sym)
+            if has_residual_add:
+                got = sim.to_numpy_fp32(
+                    fn(
+                        sim.as_hbm_tensor(x, sim.nl.bfloat16),
+                        sim.as_hbm_tensor(x2, sim.nl.bfloat16),
+                        sim.as_hbm_tensor(g, sim.nl.bfloat16),
+                        sim.as_hbm_tensor(w, sim.nl.bfloat16),
+                    )
+                )
+            else:
+                got = sim.to_numpy_fp32(
+                    fn(
+                        sim.as_hbm_tensor(x, sim.nl.bfloat16),
+                        sim.as_hbm_tensor(g, sim.nl.bfloat16),
+                        sim.as_hbm_tensor(w, sim.nl.bfloat16),
+                    )
+                )
+
+        assert np.all(np.isfinite(got)), f"Non-finite output for {sym} at input_scale={input_scale}"
+        np.testing.assert_allclose(got, ref, atol=0.1, rtol=3e-2)
+
+
 # ---------------------------------------------------------------------------
 # 3. Task 7: Fused 3-Stage [gemm, add, rmsnorm]
 # ---------------------------------------------------------------------------

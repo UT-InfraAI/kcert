@@ -1666,3 +1666,10 @@ regression: direct-winograd-regression
 
 direct-winograd-public-regression: public-regression direct-winograd-regression
 source-public-regression: direct-winograd-public-regression
+
+.PHONY: tile-regressions
+tile-regressions: proof
+	$(COQC) $(shell cat $(COQPROJECT)) -Q test KcertTest test/tile/TileSourceBindersRegression.v
+	$(COQC) $(shell cat $(COQPROJECT)) -Q test KcertTest test/tile/TileFusionRegression.v
+	$(COQC) $(shell cat $(COQPROJECT)) -Q test KcertTest test/tile/TileBackendCodegenDriver.v
+	$(COQC) $(shell cat $(COQPROJECT)) -Q test KcertTest test/tile/TileOptPassesRegression.v

@@ -336,11 +336,8 @@ class SimTensor:
         assert self._sim is not None and self.address is not None
         if not isinstance(key, tuple):
             key = (key,)
-        if len(key) == 3 and len(self.shape) == 3 and isinstance(key[1], (int, np.integer)):
-            p_slice, mid_idx_raw, f_slice = key
-            mid_idx = int(mid_idx_raw)
-            if not (0 <= mid_idx < self.shape[1]):
-                raise TrnHardwareViolation(f"3D SBUF slice index {mid_idx} out of bounds for dim {self.shape[1]}")
+        if len(key) == 3 and len(self.shape) == 3:
+            p_slice, mid_key, f_slice = key
             if isinstance(p_slice, slice):
                 p_start, p_stop, p_step = p_slice.indices(self.shape[0])
             else:
@@ -359,13 +356,36 @@ class SimTensor:
                 raise TrnHardwareViolation("non-unit slice stride not supported on SBUF/PSUM views")
             p_len = max(0, p_stop - p_start)
             f_len = max(0, f_stop - f_start)
-            if p_len == 0 or f_len == 0:
-                raise TrnHardwareViolation(f"3D {self.buffer} slice produced empty shape ({p_len}, {f_len})")
-            new_addr = (
-                self.address[0] + p_start,
-                self.address[1] + (mid_idx * self.shape[2] + f_start) * self.dtype.itemsize,
-            )
-            return SimTensor((p_len, f_len), self.dtype, self.buffer, address=new_addr, sim=self._sim)
+            if isinstance(mid_key, (int, np.integer)):
+                mid_idx = int(mid_key)
+                if not (0 <= mid_idx < self.shape[1]):
+                    raise TrnHardwareViolation(f"3D SBUF slice index {mid_idx} out of bounds for dim {self.shape[1]}")
+                if p_len == 0 or f_len == 0:
+                    raise TrnHardwareViolation(f"3D {self.buffer} slice produced empty shape ({p_len}, {f_len})")
+                new_addr = (
+                    self.address[0] + p_start,
+                    self.address[1] + (mid_idx * self.shape[2] + f_start) * self.dtype.itemsize,
+                )
+                return SimTensor((p_len, f_len), self.dtype, self.buffer, address=new_addr, sim=self._sim)
+            if isinstance(mid_key, slice):
+                mid_start, mid_stop, mid_step = mid_key.indices(self.shape[1])
+                if mid_step != 1:
+                    raise TrnHardwareViolation("non-unit slice stride not supported on SBUF/PSUM views")
+                mid_len = max(0, mid_stop - mid_start)
+                if p_len == 0 or mid_len == 0 or f_len == 0:
+                    raise TrnHardwareViolation(
+                        f"3D {self.buffer} slice produced empty shape ({p_len}, {mid_len}, {f_len})"
+                    )
+                if mid_len > 1 and (f_start != 0 or f_len != self.shape[2]):
+                    raise TrnHardwareViolation(
+                        "3D SBUF/PSUM multi-strip slice requires full inner free dimension"
+                    )
+                new_addr = (
+                    self.address[0] + p_start,
+                    self.address[1] + (mid_start * self.shape[2] + f_start) * self.dtype.itemsize,
+                )
+                return SimTensor((p_len, mid_len, f_len), self.dtype, self.buffer, address=new_addr, sim=self._sim)
+            raise TrnHardwareViolation(f"unsupported 3D {self.buffer} middle index type: {type(mid_key).__name__}")
         if len(key) != 2 or len(self.shape) != 2:
             raise TrnHardwareViolation("SBUF/PSUM slicing in simulator requires 2D (p_slice, f_slice)")
         p_slice, f_slice = key
@@ -695,8 +715,10 @@ class NeuronCoreSim:
 
     def memset(self, dst: SimTensor, value: float = 0.0, *, engine: str = "vector") -> None:
         self._bump("memset")
+        if dst.buffer not in ("sbuf", "psum"):
+            raise TrnHardwareViolation(f"nisa.memset requires SBUF or PSUM dst, got {dst.buffer!r}")
         self._check_gpsimd_psum(engine, dst)
-        arr = np.full(dst.shape, float(value), dtype=np.float32)
+        arr = np.full(dst.shape, np.float32(float(value)), dtype=np.float32)
         dst.write_fp32(arr)
         if dst.buffer == "psum" and dst.bank_id is not None:
             # memset does NOT seed the nc_matmul PSUM accumulation automaton:

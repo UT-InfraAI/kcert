@@ -210,8 +210,19 @@ Definition fp32_bits_to_tile_scalar (caps : tile_target_caps) (raw : Z)
 
 Definition ratio_to_tpu_scalar (num den : Z) : tile_scalar :=
   let scale12 : Z := 1000000000000 in
-  let scaled : Z := (num * scale12 + den / 2) / den in
+  let neg := xorb (num <? 0) (den <? 0) in
+  let anum := Z.abs num in
+  let aden := Z.abs den in
+  let mag : Z := (anum * scale12 + aden / 2) / aden in
+  let scaled : Z := if neg then -mag else mag in
   TscSci scaled (-12).
+
+Definition tpu_safe_pos_domain_lo (eps_sc : tile_scalar) : tile_scalar :=
+  match eps_sc with
+  | TscInt z => if 0 <? z then TscSci (z * 5) (-1) else TscSci 1 (-12)
+  | TscSci m e => if 0 <? m then TscSci (m * 5) (e - 1) else TscSci 1 (-12)
+  | _ => TscSci 5 (-7)
+  end.
 
 End Fp32ScalarDecode.
 
@@ -326,7 +337,7 @@ Definition trn_tile_load_col1 (tid : nat) (sbuf_v : string) (hbm_id : nat) (hbm_
     [TsHbmLoad (tile_var_ref tid sbuf_v) h_full tile_p 1%nat false].
 
 Definition trn_fill_slice_const (r : tile_ref) (sv : tile_scalar) : tile_stmt :=
-  TsElemScalar r r TileBinMul (TscInt 0%Z) (Some (TileBinAdd, sv)) false None.
+  TsFillScalar r sv None.
 
 (** ** 4. Generic Scalar DAG Load Classification, CSE & Expression Compilers *)
 
@@ -1171,7 +1182,7 @@ Definition lower_trn_contraction_canonical
       let epi_loads :=
         if trivial_epi then [] else dedup_load_keys (collect_expr_loads_raw epi_clf epi_expr) in
       let epi_s_params :=
-        if trivial_epi then [] else nat_dedup (collect_expr_param_floats_raw epi_expr) in
+        if trivial_epi then [] else nat_sort_dedup (collect_expr_param_floats_raw epi_expr) in
       let n_temps := if trivial_epi then 0%nat else Nat.max 2%nat (expr_temp_need epi_expr) in
       match map_option (fun lk => stage_buf st (dlk_buf lk)) epi_loads with
       | None => None
@@ -1431,7 +1442,7 @@ Definition lower_trn_row_norm
          end) ++
         [mk_hbm_decl_static ob "out_hbm" [m_nat; n_nat] out_dt true true] ++
         (match rob_opt with
-         | Some rob => [mk_hbm_decl_static rob "res_out_hbm" [m_nat; n_nat] TileF32 true true]
+         | Some rob => [mk_hbm_decl_static rob "res_out_hbm" [m_nat; n_nat] in_dt true true]
          | None => []
          end) in
       let ret_vars :=
@@ -1487,10 +1498,10 @@ Definition lower_trn_row_norm
         let scale_y_fast :=
           match wb_opt with
           | Some _ =>
-              [TsElemBinary (tile_var_ref id_y "y_sbuf")
-                 (tile_var_ref id_x "x_sbuf") (tile_var_ref id_wb "w_b") TileBinMul None;
-               TsElemScalar (tile_var_ref id_y "y_sbuf") (tile_var_ref id_y "y_sbuf")
-                 TileBinMul (TscRef (tile_var_ref id_inv "inv_rms")) None false None]
+              [TsElemScalar (tile_var_ref id_y "y_sbuf") (tile_var_ref id_x "x_sbuf")
+                 TileBinMul (TscRef (tile_var_ref id_inv "inv_rms")) None false None;
+               TsElemBinary (tile_var_ref id_y "y_sbuf")
+                 (tile_var_ref id_y "y_sbuf") (tile_var_ref id_wb "w_b") TileBinMul None]
           | None =>
               [TsElemScalar (tile_var_ref id_y "y_sbuf") (tile_var_ref id_x "x_sbuf")
                  TileBinMul (TscRef (tile_var_ref id_inv "inv_rms")) None false None]
@@ -1556,6 +1567,14 @@ Definition lower_trn_row_norm
         let '(id_ybf, b_p26) :=
           if need_bf then tpb_alloc_2d b_p25 "y_bf" 128%nat tile_n TileBF16 false
           else (0%nat, b_p25) in
+        let need_res_bf :=
+          match rob_opt with
+          | Some _ => tile_dtype_is_bf16b in_dt
+          | None => false
+          end in
+        let '(id_rbf, b_p27) :=
+          if need_res_bf then tpb_alloc_2d b_p26 "res_bf" 128%nat tile_n TileBF16 false
+          else (0%nat, b_p26) in
         let m0 := TixVar "m0" in let m_cur := TixVar "m_cur" in
         let n0 := TixVar "n0" in let n_cur := TixVar "n_cur" in
         let load_and_add (idx_x : nat) (vx : string) (idx_r : nat) (vr : string) :=
@@ -1583,9 +1602,18 @@ Definition lower_trn_row_norm
         let store_res_out :=
           match rob_opt with
           | Some rob =>
-              [TsHbmStore (hbm_ref2 rob "res_out_hbm" m0 (TixAdd m0 m_cur) n0 (TixAdd n0 n_cur))
-                          (tile_ref2 id_x2 "x_sbuf_2" (TixConst 0%Z) m_cur (TixConst 0%Z) n_cur)
-                          128%nat tile_n]
+              if need_res_bf then
+                [TsElemUnaryExact
+                   (tile_ref2 id_rbf "res_bf" (TixConst 0%Z) m_cur (TixConst 0%Z) n_cur)
+                   (tile_ref2 id_x2 "x_sbuf_2" (TixConst 0%Z) m_cur (TixConst 0%Z) n_cur)
+                   (TileUnaryCast TileBF16) false None;
+                 TsHbmStore (hbm_ref2 rob "res_out_hbm" m0 (TixAdd m0 m_cur) n0 (TixAdd n0 n_cur))
+                            (tile_ref2 id_rbf "res_bf" (TixConst 0%Z) m_cur (TixConst 0%Z) n_cur)
+                            128%nat tile_n]
+              else
+                [TsHbmStore (hbm_ref2 rob "res_out_hbm" m0 (TixAdd m0 m_cur) n0 (TixAdd n0 n_cur))
+                            (tile_ref2 id_x2 "x_sbuf_2" (TixConst 0%Z) m_cur (TixConst 0%Z) n_cur)
+                            128%nat tile_n]
           | None => []
           end in
         let store_y :=
@@ -1623,7 +1651,7 @@ Definition lower_trn_row_norm
                 TileBinMul inv_n_sv (Some (TileBinAdd, eps_sv)) false None;
               TsElemLut (tile_var_ref id_inv "inv_rms") (tile_var_ref id_rms "rms_sbuf")
                 TileLutRsqrt None None false None
-            ] ++ tpb_finish b_p26 [] [
+            ] ++ tpb_finish b_p27 [] [
               TsFor "ni" (TixConst 0%Z) (TixConst (ceil_div_z n tile_n_z)) (TixConst 1%Z) TlkParallel ([
                 TsLet "n0" (TixMul (TixVar "ni") (TixConst tile_n_z));
                 TsLet "n_cur" (TixMin (TixConst tile_n_z) (TixSub (TixConst n) n0))
@@ -2644,8 +2672,7 @@ Definition lower_trn_affine_scan
                   else
                     match init_const_nonzero_opt with
                     | Some sv =>
-                        [TsElemScalar (tile_var_ref id_call "carry_all") (tile_var_ref id_call "carry_all")
-                           TileBinMul (TscInt 0%Z) (Some (TileBinAdd, sv)) false None]
+                        [TsFillScalar (tile_var_ref id_call "carry_all") sv None]
                     | None =>
                         if (1 <? n_sg_z)%Z then
                           [TsIf (TcondCmp TcmpGt (TixVar "sg") (TixConst 0%Z))
@@ -3109,11 +3136,10 @@ Definition lower_trn_fused_prenorm_contraction
                     TsElemScalar (tile_var_ref id_ss "s_sum") (tile_var_ref id_ss "s_sum")
                       TileBinMul inv_k_sv (Some (TileBinAdd, eps_sv)) false None;
                     TsElemLut (tile_var_ref id_ir "inv_rms") (tile_var_ref id_ss "s_sum")
-                      TileLutRsqrt None None false None
-                  ] ++ apply_w_full ++ [
+                      TileLutRsqrt None None false None;
                     TsElemScalar (tile_var_ref id_h v_h) (tile_var_ref id_h v_h)
                       TileBinMul (TscRef (tile_var_ref id_ir "inv_rms")) None false None
-                  ] ++ maybe_cast_bf
+                  ] ++ apply_w_full ++ maybe_cast_bf
                 ) in
               let phase2_transpose := [
                 TsFor "ki" (TixConst 0%Z) (TixConst k_tiles_z) (TixConst 1%Z) TlkParallel [
@@ -3467,10 +3493,10 @@ Definition lower_trn_fused_post_contraction_norm
               let scale_and_store :=
                 match wb_opt, need_bf with
                 | Some _, true =>
-                    [TsElemBinary (tile_var_ref id_h "h_sbuf")
-                       (tile_var_ref id_h "h_sbuf") (tile_var_ref id_wb "w_b") TileBinMul None;
-                     TsElemScalar (tile_var_ref id_yb "y_bf") (tile_var_ref id_h "h_sbuf")
+                    [TsElemScalar (tile_var_ref id_h "h_sbuf") (tile_var_ref id_h "h_sbuf")
                        TileBinMul (TscRef (tile_var_ref id_ir "inv_rms")) None false None;
+                     TsElemBinary (tile_var_ref id_yb "y_bf")
+                       (tile_var_ref id_h "h_sbuf") (tile_var_ref id_wb "w_b") TileBinMul None;
                      TsHbmStore (hbm_ref2 rms_out "out_hbm" m0 (TixAdd m0 (TixConst 128%Z)) (TixConst 0%Z) (TixConst n))
                                 (tile_var_ref id_yb "y_bf") 128%nat n_nat]
                 | None, true =>
@@ -3479,10 +3505,10 @@ Definition lower_trn_fused_post_contraction_norm
                      TsHbmStore (hbm_ref2 rms_out "out_hbm" m0 (TixAdd m0 (TixConst 128%Z)) (TixConst 0%Z) (TixConst n))
                                 (tile_var_ref id_yb "y_bf") 128%nat n_nat]
                 | Some _, false =>
-                    [TsElemBinary (tile_var_ref id_h "h_sbuf")
-                       (tile_var_ref id_h "h_sbuf") (tile_var_ref id_wb "w_b") TileBinMul None;
-                     TsElemScalar (tile_var_ref id_h "h_sbuf") (tile_var_ref id_h "h_sbuf")
+                    [TsElemScalar (tile_var_ref id_h "h_sbuf") (tile_var_ref id_h "h_sbuf")
                        TileBinMul (TscRef (tile_var_ref id_ir "inv_rms")) None false None;
+                     TsElemBinary (tile_var_ref id_h "h_sbuf")
+                       (tile_var_ref id_h "h_sbuf") (tile_var_ref id_wb "w_b") TileBinMul None;
                      TsHbmStore (hbm_ref2 rms_out "out_hbm" m0 (TixAdd m0 (TixConst 128%Z)) (TixConst 0%Z) (TixConst n))
                                 (tile_var_ref id_h "h_sbuf") 128%nat n_nat]
                 | None, false =>
@@ -5152,14 +5178,22 @@ Definition lower_tpu_contraction
       | None => None
       | Some extra_ids =>
           let tb0 := tpb_init in
+          let lhs_need_t_tmp := negb (tile_dtype_is_bf16b lhs_hbm_dt) && lhs_t in
+          let rhs_need_t_tmp := negb (tile_dtype_is_bf16b rhs_hbm_dt) && rhs_t in
           let '(id_ar, tb1) :=
             if lhs_need_raw then tpb_alloc_2d tb0 "a_raw" tile tile lhs_hbm_dt false
             else (0%nat, tb0) in
-          let '(id_a,  tb2) := tpb_alloc_2d tb1 "a_tile" tile tile TileBF16 false in
+          let '(id_at, tb1b) :=
+            if lhs_need_t_tmp then tpb_alloc_2d tb1 "a_t_tile" tile tile TileBF16 false
+            else (0%nat, tb1) in
+          let '(id_a,  tb2) := tpb_alloc_2d tb1b "a_tile" tile tile TileBF16 false in
           let '(id_br, tb3) :=
             if rhs_need_raw then tpb_alloc_2d tb2 "b_raw" tile tile rhs_hbm_dt false
             else (0%nat, tb2) in
-          let '(id_b,  tb4) := tpb_alloc_2d tb3 "b_tile" tile tile TileBF16 false in
+          let '(id_bt, tb3b) :=
+            if rhs_need_t_tmp then tpb_alloc_2d tb3 "b_t_tile" tile tile TileBF16 false
+            else (0%nat, tb3) in
+          let '(id_b,  tb4) := tpb_alloc_2d tb3b "b_tile" tile tile TileBF16 false in
           let '(id_c,  tb5) := tpb_alloc_2d tb4 "c_tile" tile tile TileF32 false in
           let '(id_cb, tb6) :=
             if out_need_bf16 then tpb_alloc_2d tb5 "c_bf16" tile tile TileBF16 false
@@ -5183,9 +5217,9 @@ Definition lower_tpu_contraction
                       (TileUnaryCast TileBF16) false None])
               | false, true =>
                   (id_ar, "a_raw",
-                   [TsElemUnaryExact (tile_var_ref id_a "a_tile") (tile_var_ref id_ar "a_raw")
+                   [TsElemUnaryExact (tile_var_ref id_at "a_t_tile") (tile_var_ref id_ar "a_raw")
                       (TileUnaryCast TileBF16) false None;
-                    TsTranspose 0%Z "" (tile_var_ref id_a "a_tile") (tile_var_ref id_a "a_tile")
+                    TsTranspose 0%Z "" (tile_var_ref id_a "a_tile") (tile_var_ref id_at "a_t_tile")
                       tile tile TileBF16 false])
               end in
             let src := if lhs_t then hbm_idx2 lb lv (TixVar "ki") (TixVar "mi")
@@ -5205,9 +5239,9 @@ Definition lower_tpu_contraction
                       (TileUnaryCast TileBF16) false None])
               | false, true =>
                   (id_br, "b_raw",
-                   [TsElemUnaryExact (tile_var_ref id_b "b_tile") (tile_var_ref id_br "b_raw")
+                   [TsElemUnaryExact (tile_var_ref id_bt "b_t_tile") (tile_var_ref id_br "b_raw")
                       (TileUnaryCast TileBF16) false None;
-                    TsTranspose 0%Z "" (tile_var_ref id_b "b_tile") (tile_var_ref id_b "b_tile")
+                    TsTranspose 0%Z "" (tile_var_ref id_b "b_tile") (tile_var_ref id_bt "b_t_tile")
                       tile tile TileBF16 false])
               end in
             let src := if rhs_t then hbm_idx2 rb rv (TixVar "ni") (TixVar "ki")
@@ -5321,17 +5355,35 @@ Definition lower_tpu_rmsnorm
         | Some bits => match fp32_bits_to_tpu_scalar bits with Some sc => sc | None => TscSci 1%Z (-6)%Z end
         | None => TscSci 1%Z (-6)%Z
         end in
+      let dom_lo := tpu_safe_pos_domain_lo eps_sc in
+      let in_dt := floating_to_tile_dtype caps (brr_input_dtype r) in
+      let out_dt := floating_to_tile_dtype caps (brr_out_dtype r) in
+      let in_is_bf := tile_dtype_is_bf16b in_dt in
+      let out_is_bf := tile_dtype_is_bf16b out_dt in
       let tb0 := tpb_init in
-      let '(id_x,  tb1)  := tpb_alloc_2d tb0 "x_tile" tm n_nat TileF32 false in
+      let '(id_xr, tb0a) :=
+        if in_is_bf then tpb_alloc_2d tb0 "x_raw" tm n_nat TileBF16 false
+        else (0%nat, tb0) in
+      let '(id_x,  tb1)  := tpb_alloc_2d tb0a "x_tile" tm n_nat TileF32 false in
+      let '(id_rr, tb1a) :=
+        match rb_opt, in_is_bf with
+        | Some _, true => tpb_alloc_2d tb1 "r_raw" tm n_nat TileBF16 false
+        | _, _ => (0%nat, tb1)
+        end in
       let '(id_r,  tb2)  :=
         match rb_opt with
-        | Some _ => tpb_alloc_2d tb1 "r_tile" tm n_nat TileF32 false
-        | None => (0%nat, tb1)
+        | Some _ => tpb_alloc_2d tb1a "r_tile" tm n_nat TileF32 false
+        | None => (0%nat, tb1a)
+        end in
+      let '(id_wr, tb2a) :=
+        match wb_opt, in_is_bf with
+        | Some _, true => tpb_alloc_2d tb2 "w_raw" 1%nat n_nat TileBF16 false
+        | _, _ => (0%nat, tb2)
         end in
       let '(id_w,  tb3)  :=
         match wb_opt with
-        | Some _ => tpb_alloc_2d tb2 "w_tile" 1%nat n_nat TileF32 false
-        | None => (0%nat, tb2)
+        | Some _ => tpb_alloc_2d tb2a "w_tile" 1%nat n_nat TileF32 false
+        | None => (0%nat, tb2a)
         end in
       let '(id_sq, tb4)  := tpb_alloc_2d tb3 "x_sq" tm n_nat TileF32 false in
       let '(id_rs, tb5)  := tpb_alloc_2d tb4 "row_sum" tm 1%nat TileF32 false in
@@ -5340,20 +5392,44 @@ Definition lower_tpu_rmsnorm
       let '(id_ir, tb8)  := tpb_alloc_2d tb7 "inv_rms" tm 1%nat TileF32 false in
       let '(id_nm, tb9)  := tpb_alloc_2d tb8 "normed" tm n_nat TileF32 false in
       let '(id_y,  tb10) := tpb_alloc_2d tb9 "y_tile" tm n_nat TileF32 false in
+      let '(id_yb, tb11) :=
+        if out_is_bf then tpb_alloc_2d tb10 "y_bf16" tm n_nat TileBF16 false
+        else (0%nat, tb10) in
       let iv := buf_var ib in let ov := buf_var ob in
       let load_w :=
         match wb_opt with
         | Some wb =>
-            [TsHbmLoad (tile_var_ref id_w "w_tile")
-               (hbm_idx2 wb (buf_var wb) (TixConst 0%Z) (TixConst 0%Z)) 1%nat n_nat true]
+            if in_is_bf then
+              [TsHbmLoad (tile_var_ref id_wr "w_raw")
+                 (hbm_idx2 wb (buf_var wb) (TixConst 0%Z) (TixConst 0%Z)) 1%nat n_nat true;
+               TsElemUnaryExact (tile_var_ref id_w "w_tile") (tile_var_ref id_wr "w_raw")
+                 (TileUnaryCast TileF32) false None]
+            else
+              [TsHbmLoad (tile_var_ref id_w "w_tile")
+                 (hbm_idx2 wb (buf_var wb) (TixConst 0%Z) (TixConst 0%Z)) 1%nat n_nat true]
         | None => []
         end in
+      let load_x :=
+        if in_is_bf then
+          [TsHbmLoad (tile_var_ref id_xr "x_raw")
+             (hbm_idx2 ib iv (TixVar "mi") (TixConst 0%Z)) tm n_nat true;
+           TsElemUnaryExact (tile_var_ref id_x "x_tile") (tile_var_ref id_xr "x_raw")
+             (TileUnaryCast TileF32) false None]
+        else
+          [TsHbmLoad (tile_var_ref id_x "x_tile")
+             (hbm_idx2 ib iv (TixVar "mi") (TixConst 0%Z)) tm n_nat true] in
       let add_res :=
         match rb_opt with
         | Some rb =>
-            [TsHbmLoad (tile_var_ref id_r "r_tile")
-               (hbm_idx2 rb (buf_var rb) (TixVar "mi") (TixConst 0%Z)) tm n_nat true;
-             TsElemBinary (tile_var_ref id_x "x_tile")
+            (if in_is_bf then
+               [TsHbmLoad (tile_var_ref id_rr "r_raw")
+                  (hbm_idx2 rb (buf_var rb) (TixVar "mi") (TixConst 0%Z)) tm n_nat true;
+                TsElemUnaryExact (tile_var_ref id_r "r_tile") (tile_var_ref id_rr "r_raw")
+                  (TileUnaryCast TileF32) false None]
+             else
+               [TsHbmLoad (tile_var_ref id_r "r_tile")
+                  (hbm_idx2 rb (buf_var rb) (TixVar "mi") (TixConst 0%Z)) tm n_nat true]) ++
+            [TsElemBinary (tile_var_ref id_x "x_tile")
                (tile_var_ref id_x "x_tile") (tile_var_ref id_r "r_tile") TileBinAdd None]
         | None => []
         end in
@@ -5366,11 +5442,18 @@ Definition lower_tpu_rmsnorm
             [TsElemUnaryExact (tile_var_ref id_y "y_tile") (tile_var_ref id_nm "normed")
                TileUnaryCopy false None]
         end in
+      let store_y :=
+        if out_is_bf then
+          [TsElemUnaryExact (tile_var_ref id_yb "y_bf16") (tile_var_ref id_y "y_tile")
+             (TileUnaryCast TileBF16) false None;
+           TsHbmStore (hbm_idx2 ob ov (TixVar "mi") (TixConst 0%Z))
+             (tile_var_ref id_yb "y_bf16") tm n_nat]
+        else
+          [TsHbmStore (hbm_idx2 ob ov (TixVar "mi") (TixConst 0%Z))
+             (tile_var_ref id_y "y_tile") tm n_nat] in
       let body := load_w ++ [
-        TsFor "mi" (TixConst 0%Z) (TixConst m_pad) (TixConst tm_z) TlkParallel ([
-          TsHbmLoad (tile_var_ref id_x "x_tile")
-            (hbm_idx2 ib iv (TixVar "mi") (TixConst 0%Z)) tm n_nat true
-        ] ++ add_res ++ [
+        TsFor "mi" (TixConst 0%Z) (TixConst m_pad) (TixConst tm_z) TlkParallel (
+          load_x ++ add_res ++ [
           TsElemBinary (tile_var_ref id_sq "x_sq")
             (tile_var_ref id_x "x_tile") (tile_var_ref id_x "x_tile") TileBinMul None;
           TsRowReduce (tile_var_ref id_rs "row_sum") (tile_var_ref id_sq "x_sq")
@@ -5380,24 +5463,21 @@ Definition lower_tpu_rmsnorm
           TsElemScalar (tile_var_ref id_rv "row_var") (tile_var_ref id_rm "row_mean")
             TileBinAdd eps_sc None false None;
           TsElemLut (tile_var_ref id_ir "inv_rms") (tile_var_ref id_rv "row_var")
-            TileLutRsqrt None (Some (TscSci 1%Z (-6)%Z, TscSci 1%Z 6%Z)) false None;
+            TileLutRsqrt None (Some (dom_lo, TscSci 1%Z 6%Z)) false None;
           TsElemBinary (tile_var_ref id_nm "normed")
             (tile_var_ref id_x "x_tile") (tile_var_ref id_ir "inv_rms") TileBinMul None
-        ] ++ apply_w ++ [
-          TsHbmStore (hbm_idx2 ob ov (TixVar "mi") (TixConst 0%Z))
-            (tile_var_ref id_y "y_tile") tm n_nat
-        ])
+        ] ++ apply_w ++ store_y)
       ] in
       let hbm_decls :=
-        [mk_hbm_decl_static ib iv [m_nat; n_nat] TileF32 false false] ++
-        (match rb_opt with Some rb => [mk_hbm_decl_static rb (buf_var rb) [m_nat; n_nat] TileF32 false false] | None => [] end) ++
-        (match wb_opt with Some wb => [mk_hbm_decl_static wb (buf_var wb) [1%nat; n_nat] TileF32 false false] | None => [] end) ++
-        [mk_hbm_decl_static ob ov [m_nat; n_nat] TileF32 true false] in
+        [mk_hbm_decl_static ib iv [m_nat; n_nat] in_dt false false] ++
+        (match rb_opt with Some rb => [mk_hbm_decl_static rb (buf_var rb) [m_nat; n_nat] in_dt false false] | None => [] end) ++
+        (match wb_opt with Some wb => [mk_hbm_decl_static wb (buf_var wb) [1%nat; n_nat] in_dt false false] | None => [] end) ++
+        [mk_hbm_decl_static ob ov [m_nat; n_nat] out_dt true false] in
       let all_ids := nat_dedup
         ([ib] ++ (match rb_opt with Some b => [b] | None => [] end) ++
          (match wb_opt with Some w => [w] | None => [] end) ++ [ob]) in
       Some (mk_tile_program sym (ttc_arch caps) hbm_decls (map thd_name hbm_decls) []
-              all_ids [ob] [] 1%Z false (tpb_finish tb10 [] body))
+              all_ids [ob] [] 1%Z false (tpb_finish tb11 [] body))
   | _, _, _, _ => None
   end.
 
@@ -5423,8 +5503,15 @@ Definition lower_tpu_online_softmax
         | Some bits => fp32_bits_to_tpu_scalar bits
         | None => None
         end in
+      let in_dt := floating_to_tile_dtype caps (brr_input_dtype r) in
+      let out_dt := floating_to_tile_dtype caps (brr_out_dtype r) in
+      let in_is_bf := tile_dtype_is_bf16b in_dt in
+      let out_is_bf := tile_dtype_is_bf16b out_dt in
       let tb0 := tpb_init in
-      let '(id_x,   tb1)  := tpb_alloc_2d tb0 "x_tile" tm tn TileF32 false in
+      let '(id_xr,  tb0a) :=
+        if in_is_bf then tpb_alloc_2d tb0 "x_raw" tm tn TileBF16 false
+        else (0%nat, tb0) in
+      let '(id_x,   tb1)  := tpb_alloc_2d tb0a "x_tile" tm tn TileF32 false in
       let '(id_mr,  tb2)  := tpb_alloc_2d tb1 "m_run" tm 1%nat TileF32 false in
       let '(id_mt,  tb3)  := tpb_alloc_2d tb2 "m_tile" tm 1%nat TileF32 false in
       let '(id_mn,  tb4)  := tpb_alloc_2d tb3 "m_new" tm 1%nat TileF32 false in
@@ -5437,7 +5524,24 @@ Definition lower_tpu_online_softmax
       let '(id_sh,  tb11) := tpb_alloc_2d tb10 "shifted" tm tn TileF32 false in
       let '(id_ex,  tb12) := tpb_alloc_2d tb11 "exp_tile" tm tn TileF32 false in
       let '(id_out, tb13) := tpb_alloc_2d tb12 "out_tile" tm tn TileF32 false in
+      let '(id_obf, tb14) :=
+        if out_is_bf then tpb_alloc_2d tb13 "out_bf16" tm tn TileBF16 false
+        else (0%nat, tb13) in
       let iv := buf_var ib in let ov := buf_var ob in
+      let load_x col_idx ac :=
+        if in_is_bf then
+          [TsHbmLoad (tile_var_ref id_xr "x_raw") (hbm_idx2 ib iv (TixVar "mi") col_idx) tm ac true;
+           TsElemUnaryExact (tile_var_ref id_x "x_tile") (tile_var_ref id_xr "x_raw")
+             (TileUnaryCast TileF32) false (Some (tm, ac))]
+        else
+          [TsHbmLoad (tile_var_ref id_x "x_tile") (hbm_idx2 ib iv (TixVar "mi") col_idx) tm ac true] in
+      let store_out col_idx ac :=
+        if out_is_bf then
+          [TsElemUnaryExact (tile_var_ref id_obf "out_bf16") (tile_var_ref id_out "out_tile")
+             (TileUnaryCast TileBF16) false (Some (tm, ac));
+           TsHbmStore (hbm_idx2 ob ov (TixVar "mi") col_idx) (tile_var_ref id_obf "out_bf16") tm ac]
+        else
+          [TsHbmStore (hbm_idx2 ob ov (TixVar "mi") col_idx) (tile_var_ref id_out "out_tile") tm ac] in
       let maybe_sc ac :=
         match scale_opt with
         | Some sc => [TsElemScalar (tile_var_ref id_x "x_tile") (tile_var_ref id_x "x_tile")
@@ -5445,7 +5549,7 @@ Definition lower_tpu_online_softmax
         | None => []
         end in
       let pass1 (col_idx : tix_expr) (ac : nat) :=
-        [TsHbmLoad (tile_var_ref id_x "x_tile") (hbm_idx2 ib iv (TixVar "mi") col_idx) tm ac true] ++
+        load_x col_idx ac ++
         maybe_sc ac ++ [
           TsRowReduce (tile_var_ref id_mt "m_tile") (tile_var_ref id_x "x_tile") TileRedMax 1%nat tm ac;
           TsElemBinary (tile_var_ref id_mn "m_new")
@@ -5467,16 +5571,15 @@ Definition lower_tpu_online_softmax
             TileUnaryCopy false None
         ] in
       let pass2 (col_idx : tix_expr) (ac : nat) :=
-        [TsHbmLoad (tile_var_ref id_x "x_tile") (hbm_idx2 ib iv (TixVar "mi") col_idx) tm ac true] ++
+        load_x col_idx ac ++
         maybe_sc ac ++ [
           TsElemBinary (tile_var_ref id_sh "shifted")
             (tile_var_ref id_x "x_tile") (tile_var_ref id_mr "m_run") TileBinSub (Some (tm, ac));
           TsElemLut (tile_var_ref id_ex "exp_tile") (tile_var_ref id_sh "shifted")
             TileLutExp None None false (Some (tm, ac));
           TsElemBinary (tile_var_ref id_out "out_tile")
-            (tile_var_ref id_ex "exp_tile") (tile_var_ref id_il "inv_l") TileBinMul (Some (tm, ac));
-          TsHbmStore (hbm_idx2 ob ov (TixVar "mi") col_idx) (tile_var_ref id_out "out_tile") tm ac
-        ] in
+            (tile_var_ref id_ex "exp_tile") (tile_var_ref id_il "inv_l") TileBinMul (Some (tm, ac))
+        ] ++ store_out col_idx ac in
       let p1_full :=
         if (0 <? full_n)%Z then
           [TsFor "ni" (TixConst 0%Z) (TixConst full_n) (TixConst tn_z) TlkSequential
@@ -5499,11 +5602,11 @@ Definition lower_tpu_online_softmax
         ] ++ p2_full ++ p2_rem)
       ] in
       let hbm_decls := [
-        mk_hbm_decl_static ib iv [m_nat; n_nat] TileF32 false false;
-        mk_hbm_decl_static ob ov [m_nat; n_nat] TileF32 true false
+        mk_hbm_decl_static ib iv [m_nat; n_nat] in_dt false false;
+        mk_hbm_decl_static ob ov [m_nat; n_nat] out_dt true false
       ] in
       Some (mk_tile_program sym (ttc_arch caps) hbm_decls (map thd_name hbm_decls) []
-              (nat_dedup [ib; ob]) [ob] [] 1%Z false (tpb_finish tb13 [] body))
+              (nat_dedup [ib; ob]) [ob] [] 1%Z false (tpb_finish tb14 [] body))
   | _, _ => None
   end.
 
@@ -5658,19 +5761,41 @@ Definition lower_tpu_fused_online_attention
                   | None => None
                   end
               end in
+            let q_dt := floating_to_tile_dtype caps (bc_lhs_dtype cqk) in
+            let k_dt := floating_to_tile_dtype caps (bc_rhs_dtype cqk) in
+            let v_dt := floating_to_tile_dtype caps (bc_rhs_dtype cpv) in
+            let o_dt := floating_to_tile_dtype caps (bc_out_dtype cpv) in
+            let q_need_raw := negb (tile_dtype_is_bf16b q_dt) in
+            let k_need_raw := negb (tile_dtype_is_bf16b k_dt) in
+            let v_need_raw := negb (tile_dtype_is_bf16b v_dt) in
+            let o_need_bf := tile_dtype_is_bf16b o_dt in
             let tb0 := tpb_init in
-            let '(id_q,   tb1)  := tpb_alloc_2d tb0 "q_tile" tq hd_nat TileBF16 false in
-            let '(id_k,   tb2)  :=
-              if rhs_t then tpb_alloc_2d tb1 "k_tile" tkv hd_nat TileBF16 false
+            let '(id_qr,  tb0a) :=
+              if q_need_raw then tpb_alloc_2d tb0 "q_raw" tq hd_nat q_dt false
+              else (0%nat, tb0) in
+            let '(id_q,   tb1)  := tpb_alloc_2d tb0a "q_tile" tq hd_nat TileBF16 false in
+            let '(id_kr,  tb1a) :=
+              if k_need_raw then
+                tpb_alloc_2d tb1 "k_raw" (if rhs_t then tkv else hd_nat)
+                  (if rhs_t then hd_nat else tkv) k_dt false
               else (0%nat, tb1) in
+            let '(id_k,   tb2)  :=
+              if rhs_t then tpb_alloc_2d tb1a "k_tile" tkv hd_nat TileBF16 false
+              else (0%nat, tb1a) in
             let '(id_kt,  tb3)  := tpb_alloc_2d tb2 "kt_tile" hd_nat tkv TileBF16 false in
-            let '(id_v,   tb4)  := tpb_alloc_2d tb3 "v_tile" tkv hd_nat TileBF16 false in
+            let '(id_vr,  tb3a) :=
+              if v_need_raw then tpb_alloc_2d tb3 "v_raw" tkv hd_nat v_dt false
+              else (0%nat, tb3) in
+            let '(id_v,   tb4)  := tpb_alloc_2d tb3a "v_tile" tkv hd_nat TileBF16 false in
             let '(id_s,   tb5)  := tpb_alloc_2d tb4 "s_tile" tq tkv TileF32 false in
             let '(id_pf,  tb6)  := tpb_alloc_2d tb5 "p_f32" tq tkv TileF32 false in
             let '(id_pb,  tb7)  := tpb_alloc_2d tb6 "p_bf16" tq tkv TileBF16 false in
             let '(id_oa,  tb8)  := tpb_alloc_2d tb7 "o_acc" tq hd_nat TileF32 false in
             let '(id_oo,  tb9)  := tpb_alloc_2d tb8 "o_out" tq hd_nat TileF32 false in
-            let '(id_mr,  tb10) := tpb_alloc_2d tb9 "m_run" tq 1%nat TileF32 false in
+            let '(id_obf, tb9a) :=
+              if o_need_bf then tpb_alloc_2d tb9 "o_bf16" tq hd_nat TileBF16 false
+              else (0%nat, tb9) in
+            let '(id_mr,  tb10) := tpb_alloc_2d tb9a "m_run" tq 1%nat TileF32 false in
             let '(id_mt,  tb11) := tpb_alloc_2d tb10 "m_tile" tq 1%nat TileF32 false in
             let '(id_mn,  tb12) := tpb_alloc_2d tb11 "m_new" tq 1%nat TileF32 false in
             let '(id_md,  tb13) := tpb_alloc_2d tb12 "m_diff" tq 1%nat TileF32 false in
@@ -5680,16 +5805,50 @@ Definition lower_tpu_fused_online_attention
             let '(id_lt,  tb17) := tpb_alloc_2d tb16 "l_tile" tq 1%nat TileF32 false in
             let '(id_il,  tb18) := tpb_alloc_2d tb17 "inv_l" tq 1%nat TileF32 false in
             let qv := buf_var qb in let kv := buf_var kb in let vv := buf_var vb in let ov := buf_var ob in
+            let load_q :=
+              if q_need_raw then
+                [TsHbmLoad (tile_var_ref id_qr "q_raw")
+                   (hbm_idx2 qb qv (TixVar "qi") (TixConst 0%Z)) tq hd_nat true;
+                 TsElemUnaryExact (tile_var_ref id_q "q_tile") (tile_var_ref id_qr "q_raw")
+                   (TileUnaryCast TileBF16) false None]
+              else
+                [TsHbmLoad (tile_var_ref id_q "q_tile")
+                   (hbm_idx2 qb qv (TixVar "qi") (TixConst 0%Z)) tq hd_nat true] in
+            let store_o :=
+              if o_need_bf then
+                [TsElemUnaryExact (tile_var_ref id_obf "o_bf16") (tile_var_ref id_oo "o_out")
+                   (TileUnaryCast TileBF16) false None;
+                 TsHbmStore (hbm_idx2 ob ov (TixVar "qi") (TixConst 0%Z))
+                   (tile_var_ref id_obf "o_bf16") tq hd_nat]
+              else
+                [TsHbmStore (hbm_idx2 ob ov (TixVar "qi") (TixConst 0%Z))
+                   (tile_var_ref id_oo "o_out") tq hd_nat] in
             let kv_block (kv_idx : tix_expr) (akv : nat) :=
               let load_k :=
                 if rhs_t then
-                  [TsHbmLoad (tile_var_ref id_k "k_tile") (hbm_idx2 kb kv kv_idx (TixConst 0%Z)) akv hd_nat true;
-                   TsTranspose 0%Z "" (tile_var_ref id_kt "kt_tile") (tile_var_ref id_k "k_tile")
+                  (if k_need_raw then
+                     [TsHbmLoad (tile_var_ref id_kr "k_raw") (hbm_idx2 kb kv kv_idx (TixConst 0%Z)) akv hd_nat true;
+                      TsElemUnaryExact (tile_var_ref id_k "k_tile") (tile_var_ref id_kr "k_raw")
+                        (TileUnaryCast TileBF16) false (Some (akv, hd_nat))]
+                   else
+                     [TsHbmLoad (tile_var_ref id_k "k_tile") (hbm_idx2 kb kv kv_idx (TixConst 0%Z)) akv hd_nat true]) ++
+                  [TsTranspose 0%Z "" (tile_var_ref id_kt "kt_tile") (tile_var_ref id_k "k_tile")
                      akv hd_nat TileBF16 false]
                 else
-                  [TsHbmLoad (tile_var_ref id_kt "kt_tile") (hbm_idx2 kb kv (TixConst 0%Z) kv_idx) hd_nat akv true] in
-              load_k ++ [
-                TsHbmLoad (tile_var_ref id_v "v_tile") (hbm_idx2 vb vv kv_idx (TixConst 0%Z)) akv hd_nat true;
+                  if k_need_raw then
+                    [TsHbmLoad (tile_var_ref id_kr "k_raw") (hbm_idx2 kb kv (TixConst 0%Z) kv_idx) hd_nat akv true;
+                     TsElemUnaryExact (tile_var_ref id_kt "kt_tile") (tile_var_ref id_kr "k_raw")
+                       (TileUnaryCast TileBF16) false (Some (hd_nat, akv))]
+                  else
+                    [TsHbmLoad (tile_var_ref id_kt "kt_tile") (hbm_idx2 kb kv (TixConst 0%Z) kv_idx) hd_nat akv true] in
+              let load_v :=
+                if v_need_raw then
+                  [TsHbmLoad (tile_var_ref id_vr "v_raw") (hbm_idx2 vb vv kv_idx (TixConst 0%Z)) akv hd_nat true;
+                   TsElemUnaryExact (tile_var_ref id_v "v_tile") (tile_var_ref id_vr "v_raw")
+                     (TileUnaryCast TileBF16) false (Some (akv, hd_nat))]
+                else
+                  [TsHbmLoad (tile_var_ref id_v "v_tile") (hbm_idx2 vb vv kv_idx (TixConst 0%Z)) akv hd_nat true] in
+              load_k ++ load_v ++ [
                 TsContraction 0%Z (tile_var_ref id_s "s_tile")
                   (tile_var_ref id_q "q_tile") (tile_var_ref id_kt "kt_tile")
                   tq hd_nat akv TileBF16 TamOverwrite false
@@ -5733,9 +5892,8 @@ Definition lower_tpu_fused_online_attention
               else [] in
             let kv_rem := if Nat.ltb 0%nat rem_kv then kv_block (TixConst full_kv) rem_kv else [] in
             let body := [
-              TsFor "qi" (TixConst 0%Z) (TixConst q_pad) (TixConst tq_z) TlkParallel ([
-                TsHbmLoad (tile_var_ref id_q "q_tile")
-                  (hbm_idx2 qb qv (TixVar "qi") (TixConst 0%Z)) tq hd_nat true;
+              TsFor "qi" (TixConst 0%Z) (TixConst q_pad) (TixConst tq_z) TlkParallel (
+                load_q ++ [
                 TsZeroTile id_oa "o_acc";
                 TsFillScalar (tile_var_ref id_mr "m_run") (TscSci (-1)%Z 30%Z) None;
                 TsZeroTile id_lr "l_run"
@@ -5743,17 +5901,15 @@ Definition lower_tpu_fused_online_attention
                 TsElemLut (tile_var_ref id_il "inv_l") (tile_var_ref id_lr "l_run")
                   TileLutRecip None (Some (TscSci 1%Z (-6)%Z, TscSci 1%Z 6%Z)) false None;
                 TsElemBinary (tile_var_ref id_oo "o_out")
-                  (tile_var_ref id_oa "o_acc") (tile_var_ref id_il "inv_l") TileBinMul None;
-                TsHbmStore (hbm_idx2 ob ov (TixVar "qi") (TixConst 0%Z))
-                  (tile_var_ref id_oo "o_out") tq hd_nat
-              ])
+                  (tile_var_ref id_oa "o_acc") (tile_var_ref id_il "inv_l") TileBinMul None
+              ] ++ store_o)
             ] in
             let k_shape := if rhs_t then [kv_nat; hd_nat] else [hd_nat; kv_nat] in
             let hbm_decls := [
-              mk_hbm_decl_static qb qv [q_nat; hd_nat] TileBF16 false false;
-              mk_hbm_decl_static kb kv k_shape TileBF16 false false;
-              mk_hbm_decl_static vb vv [kv_nat; hd_nat] TileBF16 false false;
-              mk_hbm_decl_static ob ov [q_nat; hd_nat] TileF32 true false
+              mk_hbm_decl_static qb qv [q_nat; hd_nat] q_dt false false;
+              mk_hbm_decl_static kb kv k_shape k_dt false false;
+              mk_hbm_decl_static vb vv [kv_nat; hd_nat] v_dt false false;
+              mk_hbm_decl_static ob ov [q_nat; hd_nat] o_dt true false
             ] in
             Some (mk_tile_program sym (ttc_arch caps) hbm_decls (map thd_name hbm_decls) []
                     (nat_dedup [qb; kb; vb; ob]) [ob] inter 1%Z false

@@ -97,6 +97,7 @@ Inductive nki_stmt : Type :=
 | NsSbufAlloc (buf_id : nat) (var : string) (rect : trn_sbuf_rect) (dt : nki_dtype) (zeroed : bool)
 | NsSbufAllocNd (buf_id : nat) (var : string) (rect : trn_sbuf_rect) (f_dims : list nat) (dt : nki_dtype) (zeroed : bool)
 | NsSbufZero (buf_id : nat) (var : string)
+| NsMemset (dst : nki_tensor_ref) (val : nki_scalar_val)
 | NsSbufFree (buf_id : nat)
 | NsPsumAlloc (bank : Z) (var : string) (p_len f_elems : nat)
 | NsHbmAlloc (var : string) (shape : list nki_index_expr) (dt : nki_dtype) (shared : bool)
@@ -234,7 +235,7 @@ Fixpoint nki_stmt_ports_legalb (gen : trn_nc_gen) (st : nki_stmt) {struct st} : 
   match st with
   | NsSbufAlloc _ _ _ _ false | NsSbufAllocNd _ _ _ _ _ false | NsSbufFree _
   | NsPsumAlloc _ _ _ _ | NsHbmAlloc _ _ _ _ | NsLetIndex _ _ => true
-  | NsSbufAlloc _ _ _ _ true | NsSbufAllocNd _ _ _ _ _ true | NsSbufZero _ _ =>
+  | NsSbufAlloc _ _ _ _ true | NsSbufAllocNd _ _ _ _ _ true | NsSbufZero _ _ | NsMemset _ _ =>
       trn_port_legalb gen TrnVector TrnOpMemset
   | NsDmaLoad _ _ => trn_port_legalb gen TrnDma TrnOpDmaLoad
   | NsDmaStore _ _ => trn_port_legalb gen TrnDma TrnOpDmaStore
@@ -249,7 +250,9 @@ Fixpoint nki_stmt_ports_legalb (gen : trn_nc_gen) (st : nki_stmt) {struct st} : 
   | NsPsumDrainScaled _ _ _ _ => trn_port_legalb gen TrnVector (TrnOpTensorScalar TrnPsum TrnSbuf)
   | NsSbufCopy _ _ => trn_port_legalb gen TrnVector TrnOpTensorCopy
   | NsTensorBinary _ _ _ _ => trn_port_legalb gen TrnVector (TrnOpTensorTensor TrnSbuf TrnSbuf TrnSbuf)
-  | NsTensorScalar _ _ _ _ _ _ => trn_port_legalb gen TrnVector (TrnOpTensorScalar TrnSbuf TrnSbuf)
+  | NsTensorScalar _ _ _ _ _ use_se =>
+      trn_port_legalb gen (if use_se then TrnScalar else TrnVector)
+        (TrnOpTensorScalar TrnSbuf TrnSbuf)
   | NsTensorReduce _ _ _ => trn_port_legalb gen TrnVector (TrnOpTensorReduce TrnSbuf TrnSbuf)
   | NsActivation _ _ _ _ => trn_port_legalb gen TrnScalar (TrnOpActivation TrnSbuf TrnSbuf)
   | NsActivationReduce _ _ _ _ _ _ => trn_port_legalb gen TrnScalar (TrnOpActivation TrnSbuf TrnSbuf)
@@ -285,6 +288,12 @@ Fixpoint nki_stmt_syntax_validb (st : nki_stmt) {struct st} : bool :=
       forallb (Nat.ltb 0) fdims &&
       (Z.of_nat (nat_list_prod fdims) * nki_dtype_bytes dt =? sbuf_f_byte_len r)%Z
   | NsSbufZero _ v => nki_valid_identb v
+  | NsMemset dst val =>
+      nki_tensor_ref_validb dst &&
+      match val with
+      | NsvTensor _ => false
+      | _ => nki_scalar_val_validb val
+      end
   | NsSbufFree _ => true
   | NsPsumAlloc b v p_len f_elems =>
       nki_valid_identb v && trn_psum_bank_validb b &&
@@ -431,6 +440,9 @@ Fixpoint render_nki_stmt_ind (unpin : bool) (ind : string) (st : nki_stmt) {stru
       render_nki_sbuf_alloc_line unpin ind var
         (normalized_decimal (sbuf_p_len r) :: map normalized_natural fdims) r dt zeroed
   | NsSbufZero _ var => ind ++ "nisa.memset(" ++ var ++ ", value=0.0)" ++ nl_s
+  | NsMemset dst val =>
+      ind ++ "nisa.memset(" ++ render_nki_tensor_ref dst ++ ", value=" ++
+      render_nki_scalar_val val ++ ")" ++ nl_s
   | NsSbufFree _ => ""
   | NsPsumAlloc b var p_len f_elems =>
       let addr :=
@@ -472,13 +484,14 @@ Fixpoint render_nki_stmt_ind (unpin : bool) (ind : string) (st : nki_stmt) {stru
   | NsTensorBinary dst s1 s2 op =>
       ind ++ "nisa.tensor_tensor(" ++ render_nki_tensor_ref dst ++ ", " ++ render_nki_tensor_ref s1 ++
       ", " ++ render_nki_tensor_ref s2 ++ ", op=" ++ render_nki_alu op ++ ")" ++ nl_s
-  | NsTensorScalar dst src op0 c0 op1_opt _ =>
+  | NsTensorScalar dst src op0 c0 op1_opt use_se =>
+      let eng := if use_se then "nisa.engine.scalar" else "nisa.engine.vector" in
       let tail1 := match op1_opt with
         | Some (op1, c1) => ", op1=" ++ render_nki_alu op1 ++ ", operand1=" ++ render_nki_scalar_val c1
         | None => "" end in
       ind ++ "nisa.tensor_scalar(" ++ render_nki_tensor_ref dst ++ ", " ++ render_nki_tensor_ref src ++
       ", op0=" ++ render_nki_alu op0 ++ ", operand0=" ++ render_nki_scalar_val c0 ++
-      tail1 ++ ", engine=nisa.engine.vector)" ++ nl_s
+      tail1 ++ ", engine=" ++ eng ++ ")" ++ nl_s
   | NsTensorReduce dst src op =>
       ind ++ "nisa.tensor_reduce(" ++ render_nki_tensor_ref dst ++ ", op=" ++ render_nki_alu op ++
       ", data=" ++ render_nki_tensor_ref src ++ ", axis=1, keepdims=True)" ++ nl_s
@@ -566,7 +579,7 @@ Fixpoint extract_nki_lifecycle_stmt (st : nki_stmt) {struct st} : list trn_lifec
   | NsPsumDrainScaled b _ _ _ => [OpPsumDrain b TrnVector (TrnOpTensorScalar TrnPsum TrnSbuf)]
   | NsFor _ _ body => go body
   | NsIfGuard _ tb eb => app (go tb) (go eb)
-  | NsPsumAlloc _ _ _ _ | NsHbmAlloc _ _ _ _ | NsLetIndex _ _
+  | NsMemset _ _ | NsPsumAlloc _ _ _ _ | NsHbmAlloc _ _ _ _ | NsLetIndex _ _
   | NsDmaLoad _ _ | NsDmaStore _ _ | NsSbufCopy _ _
   | NsTensorBinary _ _ _ _ | NsTensorScalar _ _ _ _ _ _
   | NsTensorReduce _ _ _ | NsActivation _ _ _ _ | NsActivationReduce _ _ _ _ _ _ | NsReciprocal _ _ _
@@ -675,7 +688,7 @@ Fixpoint nki_collect_ports (st : nki_stmt) {struct st} : list string :=
   let fix go (xs : list nki_stmt) {struct xs} : list string :=
     match xs with [] => [] | s :: r => app (nki_collect_ports s) (go r) end in
   match st with
-  | NsSbufAlloc _ _ _ _ true | NsSbufAllocNd _ _ _ _ _ true | NsSbufZero _ _ =>
+  | NsSbufAlloc _ _ _ _ true | NsSbufAllocNd _ _ _ _ _ true | NsSbufZero _ _ | NsMemset _ _ =>
       [nki_port_json "memset" "vector"]
   | NsDmaLoad _ _ | NsDmaStore _ _ => [nki_port_json "dma_copy" "dma"]
   | NsMatmul _ _ _ _ _ _ => [nki_port_json "nc_matmul" "tensor"]
@@ -689,7 +702,8 @@ Fixpoint nki_collect_ports (st : nki_stmt) {struct st} : list string :=
   | NsPsumDrainScaled _ _ _ _ => [nki_port_json "tensor_scalar" "vector"]
   | NsSbufCopy _ _ => [nki_port_json "tensor_copy" "vector"]
   | NsTensorBinary _ _ _ _ => [nki_port_json "tensor_tensor" "vector"]
-  | NsTensorScalar _ _ _ _ _ _ => [nki_port_json "tensor_scalar" "vector"]
+  | NsTensorScalar _ _ _ _ _ use_se =>
+      [nki_port_json "tensor_scalar" (if use_se then "scalar" else "vector")]
   | NsTensorReduce _ _ _ => [nki_port_json "tensor_reduce" "vector"]
   | NsActivation _ _ _ _ => [nki_port_json "activation" "scalar"]
   | NsActivationReduce _ _ _ _ _ _ => [nki_port_json "activation_reduce" "scalar"]

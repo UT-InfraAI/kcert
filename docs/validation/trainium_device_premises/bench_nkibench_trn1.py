@@ -39,9 +39,20 @@ import time
 import types
 from typing import Any, Sequence
 
-# Every KCert-emitted .nki.py kernel has a distinct symbol name and artifact path,
-# so trace caching avoids per-iteration Python AST re-tracing overhead without collisions.
-os.environ.setdefault("NKI_ENABLE_TRACE_CACHE", "1")
+TIMING_METHOD = "scalar_device_sync_excludes_full_d2h"
+
+
+def _configure_trace_cache(override: str | None = None) -> str:
+    """Configure NKI_ENABLE_TRACE_CACHE from CLI override, existing env var, or default '1'.
+
+    Every KCert-emitted .nki.py kernel has a distinct symbol name and artifact path,
+    so trace caching avoids per-iteration Python AST re-tracing overhead without collisions.
+    """
+    if override is not None:
+        os.environ["NKI_ENABLE_TRACE_CACHE"] = override
+    else:
+        os.environ.setdefault("NKI_ENABLE_TRACE_CACHE", "1")
+    return os.environ["NKI_ENABLE_TRACE_CACHE"]
 
 import numpy as np
 
@@ -87,22 +98,30 @@ def _load_backend(use_sim: bool):
     return nki, nl, nisa, None
 
 
+def _sync_device(y: Any) -> None:
+    """Synchronize NeuronCore execution with a 1-element scalar D2H read (~2-4 bytes)
+    so full output tensor D2H copies (e.g. 537 MB for falcon_bmm) are excluded from timing."""
+    t = y[0] if isinstance(y, (tuple, list)) else y
+    _ = t.reshape(-1)[0].cpu()
+
+
 def _bench_device(fn, *args, warmup: int = 10, iters: int = 40):
+    if warmup < 0 or iters < 1:
+        raise ValueError(f"Expected warmup >= 0 and iters >= 1, got warmup={warmup}, iters={iters}")
     y = None
-    for _ in range(max(warmup, 10)):
+    for _ in range(warmup):
+        y = fn(*args)
+    if y is not None:
+        _sync_device(y)
+    t0 = time.perf_counter()
+    for _ in range(iters):
         y = fn(*args)
     assert y is not None
-    _ = y.cpu() if not isinstance(y, (tuple, list)) else y[0].cpu()
-    # Second short warmup pass ensures NEFF residency and steady NeuronCore clocks
-    # for both KCert NKI kernels and PyTorch eager baselines.
-    for _ in range(6):
-        y = fn(*args)
-    _ = y.cpu() if not isinstance(y, (tuple, list)) else y[0].cpu()
-    t0 = time.perf_counter()
-    for _ in range(max(iters, 40)):
-        y = fn(*args)
+    _sync_device(y)
+    t1 = time.perf_counter()
+    # Pull the full output tensor to host AFTER stopping the timer (for numerical verification only).
     out = y.cpu() if not isinstance(y, (tuple, list)) else tuple(t.cpu() for t in y)
-    ms = (time.perf_counter() - t0) * 1000.0 / max(iters, 40)
+    ms = (t1 - t0) * 1000.0 / iters
     return out, ms
 
 
@@ -180,7 +199,13 @@ def _compile_nki_workload(
     return _load_compiled_nki_fn(Path(st["artifact"]), symbol, use_sim=use_sim, sim_mod=sim_mod)
 
 
-def run_benchmarks(use_sim: bool, only_group: int | None = None) -> dict[str, Any]:
+def run_benchmarks(
+    use_sim: bool,
+    only_group: int | None = None,
+    *,
+    single_warm_process: bool = False,
+) -> dict[str, Any]:
+    trace_cache = _configure_trace_cache()
     _, nl, _, sim_mod = _load_backend(use_sim)
     rng = np.random.default_rng(2026)
     dev = None if use_sim else _neuron_device()
@@ -999,7 +1024,7 @@ def run_benchmarks(use_sim: bool, only_group: int | None = None) -> dict[str, An
                     "hbm_gbps": round(gbps, 1),
                     "eager_latency_ms": round(ms_pt, 4),
                     "speedup_vs_eager": round(ms_pt / ms_nki, 2),
-                    "max_diff_vs_pt": round(err, 6),
+                    "max_diff_vs_pt": float(f"{err:.3e}"),
                 }
 
         if only_group in (None, 15):
@@ -1082,7 +1107,7 @@ def run_benchmarks(use_sim: bool, only_group: int | None = None) -> dict[str, An
                     "pct_hbm_peak": round(100.0 * gbps / NCV2_PEAK_HBM_GBPS, 1),
                     "eager_latency_ms": round(ms_pt, 4),
                     "speedup_vs_eager": round(ms_pt / ms_nki, 2),
-                    "max_diff_vs_pt": round(err, 6),
+                    "max_diff_vs_pt": float(f"{err:.3e}"),
                 }
 
         if only_group in (None, 16):
@@ -1152,13 +1177,16 @@ def run_benchmarks(use_sim: bool, only_group: int | None = None) -> dict[str, An
                     "passed": bool((not torch.isnan(y_nki).any()) and err < 1e-3),
                     "shape": [D_mb, L_mb, S_mb],
                     "latency_ms": round(ms_nki, 4),
-                    "max_abs_err": round(err, 6),
+                    "max_abs_err": float(f"{err:.3e}"),
                 }
 
     all_passed = all(v["passed"] for v in benches.values())
     return {
         "compiler": "kcert.tile.compile/v1",
         "mode": "sim" if use_sim else "live_trn1",
+        "nki_enable_trace_cache": trace_cache,
+        "timing_method": TIMING_METHOD,
+        "single_warm_process": bool(single_warm_process),
         "nc_v2_peak_bf16_tflops_nominal": NCV2_PEAK_BF16_TFLOPS_NOMINAL,
         "nc_v2_peak_bf16_tflops_max": NCV2_PEAK_BF16_TFLOPS_MAX,
         "nc_v2_peak_hbm_gbps": NCV2_PEAK_HBM_GBPS,
@@ -1168,6 +1196,7 @@ def run_benchmarks(use_sim: bool, only_group: int | None = None) -> dict[str, An
 
 
 def _run_live_warm_groups() -> dict[str, Any]:
+    trace_cache = _configure_trace_cache()
     import torch  # type: ignore[import-not-found]
 
     # Warm up NeuronCore clocks with a host-allocated BF16 matmul so group 1
@@ -1176,16 +1205,18 @@ def _run_live_warm_groups() -> dict[str, Any]:
     rng_w = np.random.default_rng(1)
     wa = torch.tensor((rng_w.standard_normal((2048, 2048)) * 0.05).astype(np.float32), dtype=torch.bfloat16, device=dev)
     wb = torch.tensor((rng_w.standard_normal((2048, 2048)) * 0.05).astype(np.float32), dtype=torch.bfloat16, device=dev)
+    wc = None
     for _ in range(30):
         wc = torch.matmul(wa, wb)
-    _ = wc.cpu()
+    assert wc is not None
+    _sync_device(wc)
     del wa, wb, wc
     gc.collect()
 
     benches: dict[str, dict[str, Any]] = {}
     groups = list(range(1, 17))
     for idx, g in enumerate(groups, 1):
-        part = run_benchmarks(use_sim=False, only_group=g)
+        part = run_benchmarks(use_sim=False, only_group=g, single_warm_process=True)
         for k, v in part["benchmarks"].items():
             benches[k] = v
             status = "PASS" if v.get("passed") else "FAIL"
@@ -1195,6 +1226,9 @@ def _run_live_warm_groups() -> dict[str, Any]:
     return {
         "compiler": "kcert.tile.compile/v1",
         "mode": "live_trn1",
+        "nki_enable_trace_cache": trace_cache,
+        "timing_method": TIMING_METHOD,
+        "single_warm_process": True,
         "nc_v2_peak_bf16_tflops_nominal": NCV2_PEAK_BF16_TFLOPS_NOMINAL,
         "nc_v2_peak_bf16_tflops_max": NCV2_PEAK_BF16_TFLOPS_MAX,
         "nc_v2_peak_hbm_gbps": NCV2_PEAK_HBM_GBPS,
@@ -1204,12 +1238,22 @@ def _run_live_warm_groups() -> dict[str, Any]:
 
 
 def _run_live_isolated_groups() -> dict[str, Any]:
+    trace_cache = _configure_trace_cache()
     benches: dict[str, dict[str, Any]] = {}
     groups = list(range(1, 17))
     with tempfile.TemporaryDirectory(prefix="kcert_nkibench_grp_") as tmp_s:
         for idx, g in enumerate(groups, 1):
             out_p = Path(tmp_s) / f"group_{g}.json"
-            cmd = [sys.executable, str(Path(__file__).resolve()), "--only-group", str(g), "--output", str(out_p)]
+            cmd = [
+                sys.executable,
+                str(Path(__file__).resolve()),
+                "--only-group",
+                str(g),
+                "--trace-cache",
+                trace_cache,
+                "--output",
+                str(out_p),
+            ]
             proc = subprocess.run(cmd, check=False)
             if proc.returncode != 0 and not out_p.is_file():
                 raise RuntimeError(f"NKIBench group {g} subprocess failed with exit code {proc.returncode}")
@@ -1222,6 +1266,9 @@ def _run_live_isolated_groups() -> dict[str, Any]:
     return {
         "compiler": "kcert.tile.compile/v1",
         "mode": "live_trn1",
+        "nki_enable_trace_cache": trace_cache,
+        "timing_method": TIMING_METHOD,
+        "single_warm_process": False,
         "nc_v2_peak_bf16_tflops_nominal": NCV2_PEAK_BF16_TFLOPS_NOMINAL,
         "nc_v2_peak_bf16_tflops_max": NCV2_PEAK_BF16_TFLOPS_MAX,
         "nc_v2_peak_hbm_gbps": NCV2_PEAK_HBM_GBPS,
@@ -1235,12 +1282,19 @@ def main() -> int:
     ap.add_argument("--sim", action="store_true", help="Run on physical NKI ISA simulator instead of live trn1")
     ap.add_argument("--only-group", type=int, default=None, help="Run only one isolated benchmark group (1..16)")
     ap.add_argument("--isolated", action="store_true", help="Run each group in a fresh subprocess")
+    ap.add_argument(
+        "--trace-cache",
+        choices=["0", "1"],
+        default=None,
+        help="Override NKI_ENABLE_TRACE_CACHE ('0' or '1'; default: respect existing env var or '1')",
+    )
     ap.add_argument("--output", type=str, default=None, help="Optional JSON output path")
     args = ap.parse_args()
+    _configure_trace_cache(args.trace_cache)
     if (not args.sim) and args.only_group is None:
         res = _run_live_isolated_groups() if args.isolated else _run_live_warm_groups()
     else:
-        res = run_benchmarks(use_sim=args.sim, only_group=args.only_group)
+        res = run_benchmarks(use_sim=args.sim, only_group=args.only_group, single_warm_process=False)
     text = json.dumps(res, indent=2)
     if args.only_group is None:
         print(text)

@@ -263,12 +263,35 @@ Fixpoint dedup_z (xs : list Z) : list Z :=
       if z_in_list x rest' then rest' else x :: rest'
   end.
 
+Fixpoint dedup_nat (xs : list nat) : list nat :=
+  match xs with
+  | [] => []
+  | x :: rest =>
+      let rest' := dedup_nat rest in
+      if nat_in_list x rest' then rest' else x :: rest'
+  end.
+
 Fixpoint dedup_nat_str (xs : list (nat * string)) : list (nat * string) :=
   match xs with
   | [] => []
   | (k, v) :: rest =>
       let rest' := dedup_nat_str rest in
       if existsb (fun p => Nat.eqb (fst p) k) rest' then rest' else (k, v) :: rest'
+  end.
+
+Fixpoint tix_free_vars (e : tix_expr) : list string :=
+  match e with
+  | TixConst _ | TixProgramId _ => []
+  | TixVar v => [v]
+  | TixAdd a b | TixSub a b | TixMul a b | TixFloorDiv a b | TixMin a b =>
+      tix_free_vars a ++ tix_free_vars b
+  end.
+
+Fixpoint lets_free_vars (stmts : list tile_stmt) : list string :=
+  match stmts with
+  | [] => []
+  | TsLet _ e :: rest => tix_free_vars e ++ lets_free_vars rest
+  | _ :: rest => lets_free_vars rest
   end.
 
 (** *** 1.2 Variable Dependency Queries *)
@@ -481,6 +504,135 @@ Fixpoint tile_stmt_reads_tid (tid : nat) (st : tile_stmt) {struct st} : bool :=
 Definition tile_stmts_reads_tid (tid : nat) (stmts : list tile_stmt) : bool :=
   existsb (tile_stmt_reads_tid tid) stmts.
 
+Definition tile_ref_tids (r : tile_ref) : list nat :=
+  match tr_id r with
+  | TbrTile t _ => [t]
+  | _ => []
+  end.
+
+Definition tile_scalar_tids (sc : tile_scalar) : list nat :=
+  match sc with
+  | TscRef r => tile_ref_tids r
+  | _ => []
+  end.
+
+Definition tile_scalar_opt_tids (o : option tile_scalar) : list nat :=
+  match o with
+  | Some sc => tile_scalar_tids sc
+  | None => []
+  end.
+
+Fixpoint tile_stmt_read_tids (st : tile_stmt) {struct st} : list nat :=
+  let fix go (xs : list tile_stmt) {struct xs} : list nat :=
+    match xs with
+    | [] => []
+    | s :: r => tile_stmt_read_tids s ++ go r
+    end in
+  match st with
+  | TsAllocTile _ _ _ _ _ _ | TsZeroTile _ _ | TsFreeTile _
+  | TsAllocAccum _ _ _ _ | TsLet _ _ | TsCoreBarrier None => []
+  | TsCoreBarrier (Some (t, _)) => [t]
+  | TsFor _ _ _ _ _ body => go body
+  | TsIf _ tb eb => go tb ++ go eb
+  | TsHbmLoad _ src _ _ _ | TsHbmStore _ src _ _
+  | TsTranspose _ _ _ src _ _ _ _ | TsRowReduce _ src _ _ _ _
+  | TsBroadcastRow _ src _ _ _ | TsElemUnaryExact _ src _ _ _ =>
+      tile_ref_tids src
+  | TsContraction _ acc lhs rhs _ _ _ _ am _ =>
+      tile_ref_tids lhs ++ tile_ref_tids rhs ++
+      match am with TamOverwrite => [] | _ => tile_ref_tids acc end
+  | TsAccumDrain _ _ _ _ _ sc_opt _ => tile_scalar_opt_tids sc_opt
+  | TsElemBinary _ lhs rhs _ _ => tile_ref_tids lhs ++ tile_ref_tids rhs
+  | TsElemScalar _ src _ c0 op1_opt _ _ =>
+      tile_ref_tids src ++ tile_scalar_tids c0 ++
+      match op1_opt with Some (_, c1) => tile_scalar_tids c1 | None => [] end
+  | TsFillScalar _ c0 _ => tile_scalar_tids c0
+  | TsElemLut _ src _ sc_opt dom_opt _ _ =>
+      tile_ref_tids src ++ tile_scalar_opt_tids sc_opt ++
+      match dom_opt with
+      | Some (lo, hi) => tile_scalar_tids lo ++ tile_scalar_tids hi
+      | None => []
+      end
+  | TsActReduce _ src _ bias_opt _ _ =>
+      tile_ref_tids src ++
+      match bias_opt with Some b => tile_ref_tids b | None => [] end
+  | TsCausalMask _ src _ _ fv => tile_ref_tids src ++ tile_scalar_tids fv
+  | TsAffineScan _ a b init _ _ _ _ =>
+      tile_ref_tids a ++ tile_ref_tids b ++ tile_ref_tids init
+  end.
+
+Definition tile_stmts_read_tids (stmts : list tile_stmt) : list nat :=
+  dedup_nat (flat_map tile_stmt_read_tids stmts).
+
+Fixpoint tile_stmt_written_tids (st : tile_stmt) {struct st} : list nat :=
+  let fix go (xs : list tile_stmt) {struct xs} : list nat :=
+    match xs with
+    | [] => []
+    | s :: r => tile_stmt_written_tids s ++ go r
+    end in
+  match st with
+  | TsZeroTile t _ => [t]
+  | TsAllocTile _ _ _ _ _ _ | TsFreeTile _ | TsAllocAccum _ _ _ _
+  | TsLet _ _ | TsHbmStore _ _ _ _ | TsCoreBarrier _ => []
+  | TsFor _ _ _ _ _ body => go body
+  | TsIf _ tb eb => go tb ++ go eb
+  | TsHbmLoad dst _ _ _ _ | TsAccumDrain dst _ _ _ _ _ _
+  | TsTranspose _ _ dst _ _ _ _ _ | TsRowReduce dst _ _ _ _ _
+  | TsBroadcastRow dst _ _ _ _ | TsElemBinary dst _ _ _ _
+  | TsElemScalar dst _ _ _ _ _ _ | TsFillScalar dst _ _
+  | TsElemLut dst _ _ _ _ _ _ | TsElemUnaryExact dst _ _ _ _
+  | TsCausalMask dst _ _ _ _ | TsAffineScan dst _ _ _ _ _ _ _ =>
+      tile_ref_tids dst
+  | TsContraction _ acc _ _ _ _ _ _ _ _ => tile_ref_tids acc
+  | TsActReduce dst _ _ _ _ red_dst => tile_ref_tids dst ++ tile_ref_tids red_dst
+  end.
+
+Definition tile_stmts_written_tids (stmts : list tile_stmt) : list nat :=
+  dedup_nat (flat_map tile_stmt_written_tids stmts).
+
+Fixpoint stmt_writes_hbm_buf (hid : nat) (st : tile_stmt) {struct st} : bool :=
+  let fix any (xs : list tile_stmt) {struct xs} : bool :=
+    match xs with
+    | [] => false
+    | s :: rest => stmt_writes_hbm_buf hid s || any rest
+    end in
+  match st with
+  | TsHbmStore dst _ _ _ =>
+      match tr_id dst with
+      | TbrHbm h _ => Nat.eqb h hid
+      | _ => false
+      end
+  | TsFor _ _ _ _ _ body => any body
+  | TsIf _ tb eb => any tb || any eb
+  | _ => false
+  end.
+
+Definition stmts_writes_hbm_buf (hid : nat) (stmts : list tile_stmt) : bool :=
+  existsb (stmt_writes_hbm_buf hid) stmts.
+
+Definition ref_hbm_not_written_in (src : tile_ref) (stmts : list tile_stmt) : bool :=
+  match tr_id src with
+  | TbrHbm hid _ => negb (stmts_writes_hbm_buf hid stmts)
+  | _ => true
+  end.
+
+Fixpoint stmt_hbm_loads_disjoint_from_stores (st : tile_stmt) (scope : list tile_stmt)
+    {struct st} : bool :=
+  let fix all_ok (xs : list tile_stmt) {struct xs} : bool :=
+    match xs with
+    | [] => true
+    | s :: rest => stmt_hbm_loads_disjoint_from_stores s scope && all_ok rest
+    end in
+  match st with
+  | TsHbmLoad _ src _ _ _ => ref_hbm_not_written_in src scope
+  | TsFor _ _ _ _ _ body => all_ok body
+  | TsIf _ tb eb => all_ok tb && all_ok eb
+  | _ => true
+  end.
+
+Definition stmts_hbm_loads_disjoint_from_stores (stmts scope : list tile_stmt) : bool :=
+  forallb (fun s => stmt_hbm_loads_disjoint_from_stores s scope) stmts.
+
 Fixpoint tile_stmt_allocs_tid (tid : nat) (st : tile_stmt) {struct st} : bool :=
   let fix any (xs : list tile_stmt) {struct xs} : bool :=
     match xs with
@@ -555,6 +707,12 @@ Fixpoint collect_alloc_tids_stmt (st : tile_stmt) {struct st} : list (nat * stri
 
 Definition collect_alloc_tids_stmts (stmts : list tile_stmt) : list (nat * string) :=
   dedup_nat_str (flat_map collect_alloc_tids_stmt stmts).
+
+Definition block_alloc_tids (stmts : list tile_stmt) : list nat :=
+  map fst (collect_alloc_tids_stmts stmts).
+
+Definition collect_alloc_names_stmts (stmts : list tile_stmt) : list string :=
+  map snd (collect_alloc_tids_stmts stmts).
 
 (** Allocation descriptor table mapping [tid] -> [(name, p_dim, f_dims, dt, zeroed)]. *)
 Definition tile_alloc_info : Type := (string * nat * list nat * tile_dtype * bool)%type.
@@ -737,25 +895,13 @@ Fixpoint stmt_check_no_carry (tid : nat) (written : bool) (st : tile_stmt)
     | TsLet _ _ | TsCoreBarrier None => Some false
     | TsCoreBarrier (Some (t, _)) => if Nat.eqb t tid then None else Some false
     | TsZeroTile t _ => Some (Nat.eqb t tid)
-    | TsFor _ lo hi step kind body =>
+    | TsFor _ lo hi step _ body =>
         if negb (tile_stmts_uses_tid tid body) then Some false
         else
           let nonempty := loop_provably_nonempty lo hi step in
-          match kind with
-          | TlkParallel =>
-              if nonempty && tile_stmts_writes_tid tid body &&
-                 negb (tile_stmts_reads_tid tid body) && negb (stmts_has_if body) then
-                Some true
-              else
-                match go false body with
-                | None => None
-                | Some w_sub => Some (w_sub && nonempty)
-                end
-          | _ =>
-              match go false body with
-              | None => None
-              | Some w_sub => Some (w_sub && nonempty)
-              end
+          match go false body with
+          | None => None
+          | Some w_sub => Some (w_sub && nonempty)
           end
     | TsIf _ tb eb =>
         if negb (tile_stmts_uses_tid tid tb) && negb (tile_stmts_uses_tid tid eb) then
@@ -1621,16 +1767,17 @@ Fixpoint match_pre_lets_then_par_loop (stmts : list tile_stmt)
   end.
 
 (** Partition leading [TsLet]s of [inner_body] into [(iv2_only_lets, rest_inner)]
-    where [iv2_only_lets] do not reference any variable in [forbidden]. *)
-Fixpoint split_pullable_lets (forbidden : list string) (stmts : list tile_stmt)
+    where [iv2_only_lets] neither reference [forbidden] nor capture/shadow [no_capture]. *)
+Fixpoint split_pullable_lets (forbidden no_capture : list string) (stmts : list tile_stmt)
     : list tile_stmt * list tile_stmt :=
   match stmts with
   | TsLet v e :: rest =>
-      if tix_has_any_var forbidden e then
-        let '(pulled, kept) := split_pullable_lets (v :: forbidden) rest in
+      if tix_has_any_var forbidden e || str_in_list v no_capture then
+        let '(pulled, kept) :=
+          split_pullable_lets (v :: forbidden) (v :: tix_free_vars e ++ no_capture) rest in
         (pulled, TsLet v e :: kept)
       else
-        let '(pulled, kept) := split_pullable_lets forbidden rest in
+        let '(pulled, kept) := split_pullable_lets forbidden no_capture rest in
         (TsLet v e :: pulled, kept)
   | _ => ([], stmts)
   end.
@@ -1657,22 +1804,23 @@ Proof.
     split; [reflexivity | exact Hok].
 Qed.
 
-Local Lemma split_pullable_lets_exact : forall forbidden stmts,
+Local Lemma split_pullable_lets_exact : forall forbidden no_capture stmts,
   forallb tile_stmt_exact_okb stmts = true ->
-  let '(pulled, kept) := split_pullable_lets forbidden stmts in
+  let '(pulled, kept) := split_pullable_lets forbidden no_capture stmts in
   forallb tile_stmt_exact_okb pulled = true /\
   forallb tile_stmt_exact_okb kept = true.
 Proof.
-  intros forbidden stmts. revert forbidden.
-  induction stmts as [|s rest IH]; intros forbidden Hok; cbn in *;
+  intros forbidden no_capture stmts. revert forbidden no_capture.
+  induction stmts as [|s rest IH]; intros forbidden no_capture Hok; cbn in *;
     [split; reflexivity|].
   destruct s; cbn in *; try (split; [reflexivity | exact Hok]).
-  destruct (tix_has_any_var forbidden expr).
-  - specialize (IH (iv :: forbidden) Hok).
-    destruct (split_pullable_lets (iv :: forbidden) rest) as [p k].
+  destruct (tix_has_any_var forbidden expr || str_in_list iv no_capture).
+  - specialize (IH (iv :: forbidden) (iv :: tix_free_vars expr ++ no_capture) Hok).
+    destruct (split_pullable_lets (iv :: forbidden) (iv :: tix_free_vars expr ++ no_capture) rest)
+      as [p k].
     destruct IH as [Hp Hk]. split; [exact Hp | cbn; exact Hk].
-  - specialize (IH forbidden Hok).
-    destruct (split_pullable_lets forbidden rest) as [p k].
+  - specialize (IH forbidden no_capture Hok).
+    destruct (split_pullable_lets forbidden no_capture rest) as [p k].
     destruct IH as [Hp Hk]. split; [cbn; exact Hp | exact Hk].
 Qed.
 
@@ -1811,14 +1959,21 @@ Fixpoint select_reuse_loop_order_stmts_fuel (fuel : nat) (caps : tile_target_cap
                     negb (tix_has_var iv2 lo1 ||
                           tix_has_var iv2 hi1 ||
                           tix_has_var iv2 s1) in
-                  let pre_lets_ok := negb (tile_stmts_has_any_var [iv2] pre_lets) in
+                  let pre_lets_ok :=
+                    negb (tile_stmts_has_any_var [iv2] pre_lets) &&
+                    negb (str_in_list iv2 pre_let_vars) in
                   let should_swap :=
                     negb (String.eqb iv1 iv2) &&
                     has_cont &&
                     bounds2_indep && bounds1_indep && pre_lets_ok &&
                     ((2 <=? n_cont)%nat || (negb has_lhs_tr && trip_ok) || cost_swap) in
                   if should_swap then
-                    let '(iv2_lets, rem_inner) := split_pullable_lets iv1_forb inner_body in
+                    let no_capture :=
+                      iv1 :: iv2 :: pre_let_vars ++
+                      tix_free_vars lo1 ++ tix_free_vars hi1 ++ tix_free_vars s1 ++
+                      lets_free_vars pre_lets in
+                    let '(iv2_lets, rem_inner) :=
+                      split_pullable_lets iv1_forb no_capture inner_body in
                     TsFor iv2 lo2 hi2 s2 TlkParallel
                       (iv2_lets ++ [TsFor iv1 lo1 hi1 s1 TlkParallel (pre_lets ++ rem_inner)])
                   else
@@ -1858,8 +2013,18 @@ Proof.
     destruct (_ && _); cbn; [|exact IH].
     apply match_pre_lets_then_par_loop_exact in Hm; [|exact IH].
     destruct Hm as [Hpl Hin].
-    pose proof (split_pullable_lets_exact (iv :: collect_let_vars_flat pre_lets) inner_body Hin) as Hsp.
-    destruct (split_pullable_lets (iv :: collect_let_vars_flat pre_lets) inner_body) as [iv2_lets rem_inner].
+    pose proof (split_pullable_lets_exact
+                  (iv :: collect_let_vars_flat pre_lets)
+                  (iv :: iv2 :: collect_let_vars_flat pre_lets ++
+                   tix_free_vars lo ++ tix_free_vars hi ++ tix_free_vars step ++
+                   lets_free_vars pre_lets)
+                  inner_body Hin) as Hsp.
+    destruct (split_pullable_lets
+                (iv :: collect_let_vars_flat pre_lets)
+                (iv :: iv2 :: collect_let_vars_flat pre_lets ++
+                 tix_free_vars lo ++ tix_free_vars hi ++ tix_free_vars step ++
+                 lets_free_vars pre_lets)
+                inner_body) as [iv2_lets rem_inner].
     destruct Hsp as [Hpulled Hkept].
     apply forallb_app_true; [exact Hpulled|].
     cbn. rewrite Bool.andb_true_r.
@@ -2154,7 +2319,7 @@ Definition max_hoist_budget (caps : tile_target_caps) (sched : tile_schedule_spe
 Definition loop_not_zero_trip (lo hi step : tix_expr) : bool :=
   match tix_eval_const lo, tix_eval_const hi, tix_eval_const step with
   | Some l, Some h, Some s => (0 <? s)%Z && (l <? h)%Z
-  | _, _, _ => true
+  | _, _, _ => false
   end.
 
 (** Check if a candidate defining statement [def_st] in [body] (at index split [prefix, def_st :: suffix])
@@ -2166,6 +2331,7 @@ Definition licm_candidate_def (body_vars : list string) (body : list tile_stmt)
       match tr_id dst, tr_slices dst with
       | TbrTile tid _, [] =>
           if negb (tile_ref_has_any_var body_vars src) &&
+             ref_hbm_not_written_in src body &&
              Nat.eqb (count_writes_tid_stmts tid body) 1%nat &&
              negb (tile_stmts_reads_tid tid prefix) then
             Some (tid, None)
@@ -2229,6 +2395,7 @@ Definition licm_match_zp (body_vars : list string) (full_body prefix rest : list
           if Nat.eqb tid tid' &&
              negb (tile_ref_has_any_var body_vars dst) &&
              negb (tile_ref_has_any_var body_vars src) &&
+             ref_hbm_not_written_in src full_body &&
              Nat.eqb (count_writes_tid_stmts tid full_body) 2%nat &&
              negb (tile_stmts_reads_tid tid prefix) then
             Some (tid, zst, load_st, tail2)
@@ -2249,7 +2416,7 @@ Proof.
     unfold licm_match_zp in H; try discriminate; destruct s1; try discriminate.
   destruct s2; try discriminate.
   destruct (tr_id dst); try discriminate.
-  destruct (_ && _ && _ && _ && _); [|discriminate].
+  match type of H with (if ?b then _ else _) = _ => destruct b end; [|discriminate].
   injection H as _ <- <- <-.
   cbn in Hok. repeat split; try exact Hok; reflexivity.
 Qed.
@@ -2712,6 +2879,8 @@ Definition strip_match_zp (iv_par_vars k_let_vars : list string)
           if negb (tile_ref_has_any_var (iv_par_vars ++ k_let_vars) dst) &&
              negb (tile_ref_has_any_var iv_par_vars src) &&
              tile_ref_has_any_var k_let_vars src &&
+             ref_hbm_not_written_in src full_k_body &&
+             ref_hbm_not_written_in src body_p_other &&
              Nat.eqb tid tid' &&
              Nat.eqb (count_writes_tid_stmts tid full_k_body) 2%nat &&
              negb (tile_stmts_reads_tid tid prefix) &&
@@ -2739,7 +2908,7 @@ Proof.
   destruct zero_pad; [discriminate|].
   destruct (tr_id dst); try discriminate.
   destruct (tr_slices dst) as [|a [|b [|c d0]]]; try destruct a; try destruct b; try discriminate.
-  destruct (_ && _ && _ && _ && _ && _ && _ && _); [|discriminate].
+  match type of H with (if ?b then _ else _) = _ => destruct b end; [|discriminate].
   injection H as _ _ _ _ _ _ _ _ _ <-.
   cbn in Hok. exact Hok.
 Qed.
@@ -2804,12 +2973,16 @@ Fixpoint strip_try_promote_one
               match tr_id dst, tr_slices dst with
               | TbrTile tid tname, [] =>
                   let src_ok :=
+                    negb zp &&
                     negb (tile_ref_has_any_var iv_par_vars src) &&
-                    tile_ref_has_any_var k_let_vars src in
+                    tile_ref_has_any_var k_let_vars src &&
+                    ref_hbm_not_written_in src full_k_body &&
+                    ref_hbm_not_written_in src body_p_other in
                   let tid_ok :=
                     Nat.eqb (count_writes_tid_stmts tid full_k_body) 1%nat &&
                     negb (tile_stmts_reads_tid tid prefix) &&
-                    negb (tile_stmts_uses_tid tid body_p_other) in
+                    negb (tile_stmts_uses_tid tid body_p_other) &&
+                    tid_reads_unsliced_stmts tid (prefix ++ tail) in
                   if src_ok && tid_ok then
                     let dt :=
                       match lookup_alloc_env aenv tid with
@@ -2821,7 +2994,8 @@ Fixpoint strip_try_promote_one
                     | Some (tb, tn, tid_t, tname_t, r, c, dt_t, be) =>
                         if Nat.eqb (count_reads_tid_stmts tid full_k_body) 1%nat &&
                            Nat.eqb (count_writes_tid_stmts tid_t full_k_body) 1%nat &&
-                           negb (tile_stmts_uses_tid tid_t body_p_other) then
+                           negb (tile_stmts_uses_tid tid_t body_p_other) &&
+                           tid_reads_unsliced_stmts tid_t (prefix ++ tail) then
                           let strip_bytes := (k_tiles * Z.of_nat r * tile_dtype_bytes dt_t)%Z in
                           if (strip_bytes <=? rem_budget)%Z then
                             let strip_tid := next_tid in
@@ -3040,10 +3214,16 @@ Definition p4c_match_load_at (full_body : list tile_stmt) (rest : list tile_stmt
   | _ => None
   end.
 
+Definition fresh_mat_name (used : list string) (tname : string) (tid : nat) : string :=
+  let base := (tname ++ "_mat")%string in
+  if str_in_list base used then (base ++ "_" ++ nat_to_str tid)%string
+  else base.
+
 (** P4c Sub-case 1 ([t_k = 1]): hoist an outer-loop-invariant load across inner [TlkParallel] [iv_n]. *)
 Fixpoint p4c_try_hoist_1d
     (caps : tile_target_caps) (p4c_cap : Z)
-    (aenv : tile_alloc_env) (bad_vars : list string) (iv_n : string) (t_n : Z)
+    (aenv : tile_alloc_env) (used_names : list string)
+    (bad_vars : list string) (iv_n : string) (t_n : Z)
     (n_lets : list tile_stmt) (other_stmts full_body_n : list tile_stmt)
     (rem_budget : Z) (next_tid : nat) (prefix rest : list tile_stmt) {struct rest}
     : option (list tile_stmt * list tile_stmt * list tile_stmt * Z * nat) :=
@@ -3060,8 +3240,11 @@ Fixpoint p4c_try_hoist_1d
                     tix_has_any_var (bad_vars ++ n_let_vars) c0 ||
                     tix_has_any_var (bad_vars ++ n_let_vars) c1) in
             let src_ok :=
+              negb zp &&
               negb (tile_ref_has_any_var bad_vars src) &&
-              tile_ref_has_any_var n_let_vars src in
+              tile_ref_has_any_var n_let_vars src &&
+              ref_hbm_not_written_in src full_body_n &&
+              ref_hbm_not_written_in src other_stmts in
             let tid_ok :=
               existsb (stmt_is_alloc_tid tid) full_body_n &&
               existsb (stmt_is_free_tid tid) full_body_n &&
@@ -3079,7 +3262,7 @@ Fixpoint p4c_try_hoist_1d
                   let hoist_bytes := (t_n * Z.of_nat f_len * tile_dtype_bytes dt)%Z in
                   if (hoist_bytes <=? p4c_cap)%Z && (hoist_bytes <=? rem_budget)%Z then
                     let hoist_tid := next_tid in
-                    let hoist_name := (tname ++ "_mat")%string in
+                    let hoist_name := fresh_mat_name used_names tname hoist_tid in
                     let off := find_mul_let_var iv_n (Z.of_nat f_len) n_lets in
                     let use_ref :=
                       mk_tile_ref (TbrTile hoist_tid hoist_name)
@@ -3123,25 +3306,27 @@ Fixpoint p4c_try_hoist_1d
       match try_here with
       | Some res => Some res
       | None =>
-          p4c_try_hoist_1d caps p4c_cap aenv bad_vars iv_n t_n n_lets other_stmts full_body_n
+          p4c_try_hoist_1d caps p4c_cap aenv used_names bad_vars iv_n t_n n_lets other_stmts full_body_n
             rem_budget next_tid (prefix ++ [st]) tail
       end
   end.
 
 Fixpoint p4c_hoist_1d_iter (iters : nat) (caps : tile_target_caps) (p4c_cap : Z)
-    (aenv : tile_alloc_env) (bad_vars : list string) (iv_n : string) (t_n : Z)
+    (aenv : tile_alloc_env) (used_names : list string)
+    (bad_vars : list string) (iv_n : string) (t_n : Z)
     (n_lets other_stmts body_n : list tile_stmt) (rem_budget : Z) (next_tid : nat)
     : list tile_stmt * list tile_stmt * list tile_stmt * Z * nat :=
   match iters with
   | 0%nat => ([], body_n, [], rem_budget, next_tid)
   | S iters' =>
-      match p4c_try_hoist_1d caps p4c_cap aenv bad_vars iv_n t_n n_lets other_stmts body_n
+      match p4c_try_hoist_1d caps p4c_cap aenv used_names bad_vars iv_n t_n n_lets other_stmts body_n
               rem_budget next_tid [] body_n with
       | None => ([], body_n, [], rem_budget, next_tid)
       | Some (pre1, bn1, post1, bud1, nt1) =>
           let next_cap := Z.min p4c_cap 32768%Z in
+          let used1 := used_names ++ collect_alloc_names_stmts pre1 in
           let '(pre2, bn2, post2, bud2, nt2) :=
-            p4c_hoist_1d_iter iters' caps next_cap aenv bad_vars iv_n t_n n_lets other_stmts
+            p4c_hoist_1d_iter iters' caps next_cap aenv used1 bad_vars iv_n t_n n_lets other_stmts
               bn1 bud1 nt1 in
           (pre1 ++ pre2, bn2, post2 ++ post1, bud2, nt2)
       end
@@ -3150,7 +3335,7 @@ Fixpoint p4c_hoist_1d_iter (iters : nat) (caps : tile_target_caps) (p4c_cap : Z)
 (** P4c Sub-case 2 ([t_k >= 2]): hoist an outer-loop-invariant load across [for iv_n: for ki:]. *)
 Fixpoint p4c_try_hoist_2d
     (caps : tile_target_caps) (p4c_cap : Z)
-    (aenv : tile_alloc_env) (bad_vars : list string)
+    (aenv : tile_alloc_env) (used_names : list string) (bad_vars : list string)
     (iv_n : string) (t_n : Z) (n_lets : list tile_stmt)
     (ki : string) (t_k : Z) (k_lets : list tile_stmt)
     (other_stmts full_k_body : list tile_stmt)
@@ -3170,9 +3355,12 @@ Fixpoint p4c_try_hoist_2d
                     tix_has_any_var (bad_vars ++ n_let_vars ++ k_let_vars) c0 ||
                     tix_has_any_var (bad_vars ++ n_let_vars ++ k_let_vars) c1) in
             let src_ok :=
+              negb zp &&
               negb (tile_ref_has_any_var bad_vars src) &&
               tile_ref_has_any_var n_let_vars src &&
-              tile_ref_has_any_var k_let_vars src in
+              tile_ref_has_any_var k_let_vars src &&
+              ref_hbm_not_written_in src full_k_body &&
+              ref_hbm_not_written_in src other_stmts in
             let tid_ok :=
               existsb (stmt_is_alloc_tid tid) full_k_body &&
               existsb (stmt_is_free_tid tid) full_k_body &&
@@ -3190,7 +3378,7 @@ Fixpoint p4c_try_hoist_2d
                   let hoist_bytes := (t_k * t_n * Z.of_nat f_len * tile_dtype_bytes dt)%Z in
                   if (hoist_bytes <=? p4c_cap)%Z && (hoist_bytes <=? rem_budget)%Z then
                     let hoist_tid := next_tid in
-                    let hoist_name := (tname ++ "_mat")%string in
+                    let hoist_name := fresh_mat_name used_names tname hoist_tid in
                     let off := find_mul_let_var iv_n (Z.of_nat f_len) n_lets in
                     let use_ref_3d :=
                       mk_tile_ref (TbrTile hoist_tid hoist_name)
@@ -3244,26 +3432,28 @@ Fixpoint p4c_try_hoist_2d
       match try_here with
       | Some res => Some res
       | None =>
-          p4c_try_hoist_2d caps p4c_cap aenv bad_vars iv_n t_n n_lets ki t_k k_lets other_stmts
+          p4c_try_hoist_2d caps p4c_cap aenv used_names bad_vars iv_n t_n n_lets ki t_k k_lets other_stmts
             full_k_body rem_budget next_tid (prefix ++ [st]) tail
       end
   end.
 
 Fixpoint p4c_hoist_2d_iter (iters : nat) (caps : tile_target_caps) (p4c_cap : Z)
-    (aenv : tile_alloc_env) (bad_vars : list string) (iv_n : string) (t_n : Z)
+    (aenv : tile_alloc_env) (used_names : list string)
+    (bad_vars : list string) (iv_n : string) (t_n : Z)
     (n_lets : list tile_stmt) (ki : string) (t_k : Z)
     (k_lets other_stmts k_body : list tile_stmt) (rem_budget : Z) (next_tid : nat)
     : list tile_stmt * list tile_stmt * list tile_stmt * Z * nat :=
   match iters with
   | 0%nat => ([], k_body, [], rem_budget, next_tid)
   | S iters' =>
-      match p4c_try_hoist_2d caps p4c_cap aenv bad_vars iv_n t_n n_lets ki t_k k_lets
+      match p4c_try_hoist_2d caps p4c_cap aenv used_names bad_vars iv_n t_n n_lets ki t_k k_lets
               other_stmts k_body rem_budget next_tid [] k_body with
       | None => ([], k_body, [], rem_budget, next_tid)
       | Some (pre1, kb1, post1, bud1, nt1) =>
           let next_cap := Z.min p4c_cap 32768%Z in
+          let used1 := used_names ++ collect_alloc_names_stmts pre1 in
           let '(pre2, kb2, post2, bud2, nt2) :=
-            p4c_hoist_2d_iter iters' caps next_cap aenv bad_vars iv_n t_n n_lets ki t_k k_lets
+            p4c_hoist_2d_iter iters' caps next_cap aenv used1 bad_vars iv_n t_n n_lets ki t_k k_lets
               other_stmts kb1 bud1 nt1 in
           (pre1 ++ pre2, kb2, post2 ++ post1, bud2, nt2)
       end
@@ -3271,7 +3461,7 @@ Fixpoint p4c_hoist_2d_iter (iters : nat) (caps : tile_target_caps) (p4c_cap : Z)
 
 (** Scan all direct inner [TlkParallel] loops in [body_o] for P4c matrix hoisting. *)
 Fixpoint p4c_scan_outer_body (caps : tile_target_caps) (p4c_cap : Z)
-    (aenv : tile_alloc_env) (iv_outer_vars : list string)
+    (aenv : tile_alloc_env) (used_names : list string) (iv_outer_vars : list string)
     (rem_budget : Z) (next_tid : nat) (prefix rest : list tile_stmt) {struct rest}
     : list tile_stmt * list tile_stmt * list tile_stmt * Z * nat :=
   match rest with
@@ -3309,7 +3499,7 @@ Fixpoint p4c_scan_outer_body (caps : tile_target_caps) (p4c_cap : Z)
                     bad_n_vars ++
                     filter (fun v => negb (str_in_list v k_let_vars)) all_k_let_vars in
                   let '(p2, kb', pt2, b2, n2) :=
-                    p4c_hoist_2d_iter (length k_body) caps p4c_cap aenv bad_2d_vars
+                    p4c_hoist_2d_iter (length k_body) caps p4c_cap aenv used_names bad_2d_vars
                       iv_n t_n n_lets ki t_k k_lets
                       (bo_other ++ bn_pre ++ bn_post) k_body rem_budget next_tid in
                   (p2,
@@ -3320,28 +3510,30 @@ Fixpoint p4c_scan_outer_body (caps : tile_target_caps) (p4c_cap : Z)
               | None => ([], body_n, [], rem_budget, next_tid)
               end in
             (* Also try 1D ([for iv_n:]) loads *)
+            let used1 := used_names ++ collect_alloc_names_stmts pre2 in
             let cap_after_2d :=
               if negb (Nat.eqb (length pre2) 0%nat) then Z.min p4c_cap 32768%Z
               else p4c_cap in
             let '(pre1, body_n2, post1, bud2, nt2) :=
-              p4c_hoist_1d_iter (length body_n1) caps cap_after_2d aenv bad_n_vars
+              p4c_hoist_1d_iter (length body_n1) caps cap_after_2d aenv used1 bad_n_vars
                 iv_n t_n n_lets bo_other body_n1 bud1 nt1 in
+            let used2 := used1 ++ collect_alloc_names_stmts pre1 in
             let new_loop := TsFor iv_n lo_n hi_n step_n TlkParallel body_n2 in
             let cap_next :=
               if negb (Nat.eqb (length pre1) 0%nat) then Z.min cap_after_2d 32768%Z
               else cap_after_2d in
             let '(pre_r, out_body, post_r, bud_r, nt_r) :=
-              p4c_scan_outer_body caps cap_next aenv iv_outer_vars bud2 nt2 (prefix ++ [new_loop]) tail in
+              p4c_scan_outer_body caps cap_next aenv used2 iv_outer_vars bud2 nt2 (prefix ++ [new_loop]) tail in
             (pre2 ++ pre1 ++ pre_r, out_body, post_r ++ post1 ++ post2, bud_r, nt_r)
           else
-            p4c_scan_outer_body caps p4c_cap aenv iv_outer_vars rem_budget next_tid
+            p4c_scan_outer_body caps p4c_cap aenv used_names iv_outer_vars rem_budget next_tid
               (prefix ++ [loop_st]) tail
       | _, _, _ =>
-          p4c_scan_outer_body caps p4c_cap aenv iv_outer_vars rem_budget next_tid
+          p4c_scan_outer_body caps p4c_cap aenv used_names iv_outer_vars rem_budget next_tid
             (prefix ++ [loop_st]) tail
       end
   | st :: tail =>
-      p4c_scan_outer_body caps p4c_cap aenv iv_outer_vars rem_budget next_tid
+      p4c_scan_outer_body caps p4c_cap aenv used_names iv_outer_vars rem_budget next_tid
         (prefix ++ [st]) tail
   end.
 
@@ -3391,18 +3583,23 @@ Proof.
     | TsHbmLoad dst src p_len f_len zp =>
         match tr_id dst, tr_slices dst with
         | TbrTile tid tname, [] =>
-            if negb (tile_ref_has_any_var iv_par_vars src) &&
-               tile_ref_has_any_var (ki :: collect_let_vars_flat k_lets) src &&
+            if (negb zp &&
+                negb (tile_ref_has_any_var iv_par_vars src) &&
+                tile_ref_has_any_var (ki :: collect_let_vars_flat k_lets) src &&
+                ref_hbm_not_written_in src full_k_body &&
+                ref_hbm_not_written_in src body_p_other) &&
                (Nat.eqb (count_writes_tid_stmts tid full_k_body) 1%nat &&
                 negb (tile_stmts_reads_tid tid prefix) &&
-                negb (tile_stmts_uses_tid tid body_p_other)) then
+                negb (tile_stmts_uses_tid tid body_p_other) &&
+                tid_reads_unsliced_stmts tid (prefix ++ tail)) then
               let dt := match lookup_alloc_env aenv tid with Some (_, _, _, d, _) => d | None => TileBF16 end in
               let k_tiles_nat := Z.to_nat k_tiles in
               match find_transpose_of_tid tid tail with
               | Some (tb, tn, tid_t, tname_t, r, c, dt_t, be) =>
                   if Nat.eqb (count_reads_tid_stmts tid full_k_body) 1%nat &&
                      Nat.eqb (count_writes_tid_stmts tid_t full_k_body) 1%nat &&
-                     negb (tile_stmts_uses_tid tid_t body_p_other) then
+                     negb (tile_stmts_uses_tid tid_t body_p_other) &&
+                     tid_reads_unsliced_stmts tid_t (prefix ++ tail) then
                     let strip_bytes := (k_tiles * Z.of_nat r * tile_dtype_bytes dt_t)%Z in
                     if (strip_bytes <=? rem_budget)%Z then
                       let strip_tid := next_tid in
@@ -3488,12 +3685,12 @@ Proof.
     destruct st; try exact (IH (prefix ++ [_]) pre kb' post bud' nt' Hkl Hfk Hpref_st Htail Hs).
     destruct (tr_id dst) as [|tid tname| |], (tr_slices dst);
       try exact (IH (prefix ++ [_]) pre kb' post bud' nt' Hkl Hfk Hpref_st Htail Hs).
-    destruct (_ && _ && _);
+    match type of Hs with (if ?b then _ else _) = _ => destruct b end;
       [|exact (IH (prefix ++ [_]) pre kb' post bud' nt' Hkl Hfk Hpref_st Htail Hs)].
     cbn zeta in Hs.
     destruct (find_transpose_of_tid tid tail)
       as [[[[[[[[tb tn] tid_t] tname_t] r] c] dt_t] be]|] eqn:Htr.
-    - destruct (_ && _ && _);
+    - match type of Hs with (if ?b then _ else _) = _ => destruct b end;
         [|exact (IH (prefix ++ [_]) pre kb' post bud' nt' Hkl Hfk Hpref_st Htail Hs)].
       match type of Hs with
       | (if ?b then _ else _) = _ => destruct b
@@ -3639,18 +3836,18 @@ Proof.
 Qed.
 
 Local Lemma p4c_try_hoist_1d_exact :
-  forall caps p4c_cap aenv bad_vars iv_n t_n n_lets other_stmts full_body_n rem_budget next_tid
+  forall caps p4c_cap aenv used_names bad_vars iv_n t_n n_lets other_stmts full_body_n rem_budget next_tid
          prefix rest pre bn' post bud' nt',
     forallb tile_stmt_exact_okb n_lets = true ->
     forallb tile_stmt_exact_okb prefix = true ->
     forallb tile_stmt_exact_okb rest = true ->
-    p4c_try_hoist_1d caps p4c_cap aenv bad_vars iv_n t_n n_lets other_stmts full_body_n
+    p4c_try_hoist_1d caps p4c_cap aenv used_names bad_vars iv_n t_n n_lets other_stmts full_body_n
       rem_budget next_tid prefix rest = Some (pre, bn', post, bud', nt') ->
     forallb tile_stmt_exact_okb pre = true /\
     forallb tile_stmt_exact_okb bn' = true /\
     forallb tile_stmt_exact_okb post = true.
 Proof.
-  intros caps p4c_cap aenv bad_vars iv_n t_n n_lets other_stmts full_body_n rem_budget next_tid prefix rest.
+  intros caps p4c_cap aenv used_names bad_vars iv_n t_n n_lets other_stmts full_body_n rem_budget next_tid prefix rest.
   revert prefix.
   induction rest as [|st tail IH];
     intros prefix pre bn' post bud' nt' Hnl Hpre Hrest H;
@@ -3680,43 +3877,43 @@ Proof.
 Qed.
 
 Local Lemma p4c_hoist_1d_iter_exact :
-  forall iters caps p4c_cap aenv bad_vars iv_n t_n n_lets other_stmts body_n rem_budget next_tid,
+  forall iters caps p4c_cap aenv used_names bad_vars iv_n t_n n_lets other_stmts body_n rem_budget next_tid,
     forallb tile_stmt_exact_okb n_lets = true ->
     forallb tile_stmt_exact_okb body_n = true ->
     let '(pre, bn', post, _, _) :=
-      p4c_hoist_1d_iter iters caps p4c_cap aenv bad_vars iv_n t_n n_lets other_stmts body_n rem_budget next_tid in
+      p4c_hoist_1d_iter iters caps p4c_cap aenv used_names bad_vars iv_n t_n n_lets other_stmts body_n rem_budget next_tid in
     forallb tile_stmt_exact_okb pre = true /\
     forallb tile_stmt_exact_okb bn' = true /\
     forallb tile_stmt_exact_okb post = true.
 Proof.
   induction iters as [|iters' IH];
-    intros caps p4c_cap aenv bad_vars iv_n t_n n_lets other_stmts body_n rem_budget next_tid Hnl Hbn;
+    intros caps p4c_cap aenv used_names bad_vars iv_n t_n n_lets other_stmts body_n rem_budget next_tid Hnl Hbn;
     cbn; [repeat split; exact Hbn || reflexivity|].
-  destruct (p4c_try_hoist_1d caps p4c_cap aenv bad_vars iv_n t_n n_lets other_stmts body_n rem_budget next_tid [] body_n)
+  destruct (p4c_try_hoist_1d caps p4c_cap aenv used_names bad_vars iv_n t_n n_lets other_stmts body_n rem_budget next_tid [] body_n)
     as [[[[[pre1 bn1] post1] bud1] nt1]|] eqn:Hone.
   - apply p4c_try_hoist_1d_exact in Hone; [|exact Hnl | reflexivity | exact Hbn].
     destruct Hone as [Hp1 [Hb1 Hpt1]].
-    specialize (IH caps (Z.min p4c_cap 32768%Z) aenv bad_vars iv_n t_n n_lets other_stmts bn1 bud1 nt1 Hnl Hb1).
-    destruct (p4c_hoist_1d_iter iters' _ _ _ _ _ _ _ _ _ _ _) as [[[[pre2 bn2] post2] bud2] nt2].
+    specialize (IH caps (Z.min p4c_cap 32768%Z) aenv (used_names ++ collect_alloc_names_stmts pre1) bad_vars iv_n t_n n_lets other_stmts bn1 bud1 nt1 Hnl Hb1).
+    destruct (p4c_hoist_1d_iter iters' _ _ _ _ _ _ _ _ _ _ _ _) as [[[[pre2 bn2] post2] bud2] nt2].
     destruct IH as [Hp2 [Hb2 Hpt2]].
     repeat split; try apply forallb_app_true; assumption.
   - repeat split; exact Hbn || reflexivity.
 Qed.
 
 Local Lemma p4c_try_hoist_2d_exact :
-  forall caps p4c_cap aenv bad_vars iv_n t_n n_lets ki t_k k_lets other_stmts full_k_body
+  forall caps p4c_cap aenv used_names bad_vars iv_n t_n n_lets ki t_k k_lets other_stmts full_k_body
          rem_budget next_tid prefix rest pre kb' post bud' nt',
     forallb tile_stmt_exact_okb n_lets = true ->
     forallb tile_stmt_exact_okb k_lets = true ->
     forallb tile_stmt_exact_okb prefix = true ->
     forallb tile_stmt_exact_okb rest = true ->
-    p4c_try_hoist_2d caps p4c_cap aenv bad_vars iv_n t_n n_lets ki t_k k_lets other_stmts
+    p4c_try_hoist_2d caps p4c_cap aenv used_names bad_vars iv_n t_n n_lets ki t_k k_lets other_stmts
       full_k_body rem_budget next_tid prefix rest = Some (pre, kb', post, bud', nt') ->
     forallb tile_stmt_exact_okb pre = true /\
     forallb tile_stmt_exact_okb kb' = true /\
     forallb tile_stmt_exact_okb post = true.
 Proof.
-  intros caps p4c_cap aenv bad_vars iv_n t_n n_lets ki t_k k_lets other_stmts full_k_body rem_budget next_tid prefix rest.
+  intros caps p4c_cap aenv used_names bad_vars iv_n t_n n_lets ki t_k k_lets other_stmts full_k_body rem_budget next_tid prefix rest.
   revert prefix.
   induction rest as [|st tail IH];
     intros prefix pre kb' post bud' nt' Hnl Hkl Hpre Hrest H;
@@ -3747,54 +3944,54 @@ Proof.
 Qed.
 
 Local Lemma p4c_hoist_2d_iter_exact :
-  forall iters caps p4c_cap aenv bad_vars iv_n t_n n_lets ki t_k k_lets other_stmts k_body rem_budget next_tid,
+  forall iters caps p4c_cap aenv used_names bad_vars iv_n t_n n_lets ki t_k k_lets other_stmts k_body rem_budget next_tid,
     forallb tile_stmt_exact_okb n_lets = true ->
     forallb tile_stmt_exact_okb k_lets = true ->
     forallb tile_stmt_exact_okb k_body = true ->
     let '(pre, kb', post, _, _) :=
-      p4c_hoist_2d_iter iters caps p4c_cap aenv bad_vars iv_n t_n n_lets ki t_k k_lets other_stmts k_body rem_budget next_tid in
+      p4c_hoist_2d_iter iters caps p4c_cap aenv used_names bad_vars iv_n t_n n_lets ki t_k k_lets other_stmts k_body rem_budget next_tid in
     forallb tile_stmt_exact_okb pre = true /\
     forallb tile_stmt_exact_okb kb' = true /\
     forallb tile_stmt_exact_okb post = true.
 Proof.
   induction iters as [|iters' IH];
-    intros caps p4c_cap aenv bad_vars iv_n t_n n_lets ki t_k k_lets other_stmts k_body rem_budget next_tid Hnl Hkl Hkb;
+    intros caps p4c_cap aenv used_names bad_vars iv_n t_n n_lets ki t_k k_lets other_stmts k_body rem_budget next_tid Hnl Hkl Hkb;
     cbn; [repeat split; exact Hkb || reflexivity|].
-  destruct (p4c_try_hoist_2d caps p4c_cap aenv bad_vars iv_n t_n n_lets ki t_k k_lets other_stmts k_body rem_budget next_tid [] k_body)
+  destruct (p4c_try_hoist_2d caps p4c_cap aenv used_names bad_vars iv_n t_n n_lets ki t_k k_lets other_stmts k_body rem_budget next_tid [] k_body)
     as [[[[[pre1 kb1] post1] bud1] nt1]|] eqn:Hone.
   - apply p4c_try_hoist_2d_exact in Hone; [|exact Hnl | exact Hkl | reflexivity | exact Hkb].
     destruct Hone as [Hp1 [Hb1 Hpt1]].
-    specialize (IH caps (Z.min p4c_cap 32768%Z) aenv bad_vars iv_n t_n n_lets ki t_k k_lets other_stmts kb1 bud1 nt1 Hnl Hkl Hb1).
-    destruct (p4c_hoist_2d_iter iters' _ _ _ _ _ _ _ _ _ _ _ _ _ _) as [[[[pre2 kb2] post2] bud2] nt2].
+    specialize (IH caps (Z.min p4c_cap 32768%Z) aenv (used_names ++ collect_alloc_names_stmts pre1) bad_vars iv_n t_n n_lets ki t_k k_lets other_stmts kb1 bud1 nt1 Hnl Hkl Hb1).
+    destruct (p4c_hoist_2d_iter iters' _ _ _ _ _ _ _ _ _ _ _ _ _ _ _) as [[[[pre2 kb2] post2] bud2] nt2].
     destruct IH as [Hp2 [Hb2 Hpt2]].
     repeat split; try apply forallb_app_true; assumption.
   - repeat split; exact Hkb || reflexivity.
 Qed.
 
 Local Lemma p4c_scan_outer_body_exact :
-  forall caps p4c_cap aenv iv_outer_vars rem_budget next_tid prefix rest,
+  forall caps p4c_cap aenv used_names iv_outer_vars rem_budget next_tid prefix rest,
     forallb tile_stmt_exact_okb prefix = true ->
     forallb tile_stmt_exact_okb rest = true ->
     let '(pre, out_b, post, _, _) :=
-      p4c_scan_outer_body caps p4c_cap aenv iv_outer_vars rem_budget next_tid prefix rest in
+      p4c_scan_outer_body caps p4c_cap aenv used_names iv_outer_vars rem_budget next_tid prefix rest in
     forallb tile_stmt_exact_okb pre = true /\
     forallb tile_stmt_exact_okb out_b = true /\
     forallb tile_stmt_exact_okb post = true.
 Proof.
-  intros caps p4c_cap aenv iv_outer_vars rem_budget next_tid prefix rest.
-  revert p4c_cap rem_budget next_tid prefix.
+  intros caps p4c_cap aenv used_names iv_outer_vars rem_budget next_tid prefix rest.
+  revert p4c_cap used_names rem_budget next_tid prefix.
   induction rest as [|st tail IH];
-    intros p4c_cap rem_budget next_tid prefix Hpre Hrest; cbn.
+    intros p4c_cap used_names rem_budget next_tid prefix Hpre Hrest; cbn.
   - repeat split; exact Hpre || reflexivity.
   - cbn in Hrest. apply Bool.andb_true_iff in Hrest as [Hst Htail].
     assert (Hpref_st : forallb tile_stmt_exact_okb (prefix ++ [st]) = true)
       by (apply forallb_app_true; [exact Hpre | cbn; rewrite Hst; reflexivity]).
-    destruct st; try exact (IH p4c_cap rem_budget next_tid (prefix ++ [_]) Hpref_st Htail).
-    destruct kind; try exact (IH p4c_cap rem_budget next_tid (prefix ++ [_]) Hpref_st Htail).
-    destruct (tix_eval_const lo) as [[| |]|]; try exact (IH p4c_cap rem_budget next_tid (prefix ++ [_]) Hpref_st Htail).
-    destruct (tix_eval_const hi) as [t_n|]; try exact (IH p4c_cap rem_budget next_tid (prefix ++ [_]) Hpref_st Htail).
-    destruct (tix_eval_const step) as [[|[| |]|]|]; try exact (IH p4c_cap rem_budget next_tid (prefix ++ [_]) Hpref_st Htail).
-    destruct (2 <=? t_n)%Z; [|exact (IH p4c_cap rem_budget next_tid (prefix ++ [_]) Hpref_st Htail)].
+    destruct st; try exact (IH p4c_cap used_names rem_budget next_tid (prefix ++ [_]) Hpref_st Htail).
+    destruct kind; try exact (IH p4c_cap used_names rem_budget next_tid (prefix ++ [_]) Hpref_st Htail).
+    destruct (tix_eval_const lo) as [[| |]|]; try exact (IH p4c_cap used_names rem_budget next_tid (prefix ++ [_]) Hpref_st Htail).
+    destruct (tix_eval_const hi) as [t_n|]; try exact (IH p4c_cap used_names rem_budget next_tid (prefix ++ [_]) Hpref_st Htail).
+    destruct (tix_eval_const step) as [[|[| |]|]|]; try exact (IH p4c_cap used_names rem_budget next_tid (prefix ++ [_]) Hpref_st Htail).
+    destruct (2 <=? t_n)%Z; [|exact (IH p4c_cap used_names rem_budget next_tid (prefix ++ [_]) Hpref_st Htail)].
     assert (Hnl : forallb tile_stmt_exact_okb
                     (filter (fun s => match s with
                                       | TsLet _ e => negb (tix_has_any_var iv_outer_vars e)
@@ -3811,7 +4008,7 @@ Proof.
               (iv_outer_vars ++ filter (fun v => negb (str_in_list v (collect_let_vars_flat (filter (fun s => match s with TsLet _ e => negb (tix_has_any_var iv_outer_vars e) | _ => false end) body)))) (collect_let_vars_flat body)) ++
               filter (fun v => negb (str_in_list v (collect_let_vars_flat k_lets))) (collect_let_vars_flat k_body) in
             let '(p2, kb', pt2, b2, n2) :=
-              p4c_hoist_2d_iter (length k_body) caps p4c_cap aenv bad_2d_vars
+              p4c_hoist_2d_iter (length k_body) caps p4c_cap aenv used_names bad_2d_vars
                 iv t_n (filter (fun s => match s with TsLet _ e => negb (tix_has_any_var iv_outer_vars e) | _ => false end) body)
                 ki t_k k_lets ((prefix ++ tail) ++ bn_pre ++ bn_post) k_body rem_budget next_tid in
             (p2, bn_pre ++ [TsFor ki (TixConst 0%Z) (TixConst t_k) (TixConst 1%Z) TlkReduce kb'] ++ bn_post, pt2, b2, n2)
@@ -3829,10 +4026,10 @@ Proof.
         by (apply forallb_filter_true; exact Hkb).
       cbn zeta.
       match goal with
-      | |- context [p4c_hoist_2d_iter ?it ?cp ?pc ?ae ?bv ?in_ ?tn ?nl ?ki_ ?tk ?kl ?os ?kb ?rb ?nt] =>
-          pose proof (p4c_hoist_2d_iter_exact it cp pc ae bv in_ tn nl ki_ tk kl os kb rb nt Hnl Hkl Hkb) as H2ok
+      | |- context [p4c_hoist_2d_iter ?it ?cp ?pc ?ae ?un ?bv ?in_ ?tn ?nl ?ki_ ?tk ?kl ?os ?kb ?rb ?nt] =>
+          pose proof (p4c_hoist_2d_iter_exact it cp pc ae un bv in_ tn nl ki_ tk kl os kb rb nt Hnl Hkl Hkb) as H2ok
       end.
-      destruct (p4c_hoist_2d_iter _ _ _ _ _ _ _ _ _ _ _ _ _ _ _) as [[[[p2 kb'] pt2] b2] n2].
+      destruct (p4c_hoist_2d_iter _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _) as [[[[p2 kb'] pt2] b2] n2].
       destruct H2ok as [Hp2 [Hkb' Hpt2]].
       split; [exact Hp2 | split; [|exact Hpt2]].
       apply forallb_app_true; [exact Hbp|].
@@ -3842,18 +4039,18 @@ Proof.
       as [[[[pre2 body_n1] post2] bud1] nt1].
     destruct H2d as [Hp2 [Hbn1 Hpt2]].
     match goal with
-    | |- context [p4c_hoist_1d_iter ?it ?cp ?pc ?ae ?bv ?in_ ?tn ?nl ?os ?bn ?rb ?nt] =>
-        pose proof (p4c_hoist_1d_iter_exact it cp pc ae bv in_ tn nl os bn rb nt Hnl Hbn1) as H1ok
+    | |- context [p4c_hoist_1d_iter ?it ?cp ?pc ?ae ?un ?bv ?in_ ?tn ?nl ?os ?bn ?rb ?nt] =>
+        pose proof (p4c_hoist_1d_iter_exact it cp pc ae un bv in_ tn nl os bn rb nt Hnl Hbn1) as H1ok
     end.
-    destruct (p4c_hoist_1d_iter _ _ _ _ _ _ _ _ _ _ _ _) as [[[[pre1 body_n2] post1] bud2] nt2].
+    destruct (p4c_hoist_1d_iter _ _ _ _ _ _ _ _ _ _ _ _ _) as [[[[pre1 body_n2] post1] bud2] nt2].
     destruct H1ok as [Hp1 [Hbn2 Hpt1]].
     assert (Hpref_nl : forallb tile_stmt_exact_okb (prefix ++ [TsFor iv lo hi step TlkParallel body_n2]) = true)
       by (apply forallb_app_true; [exact Hpre | cbn; rewrite Hbn2; reflexivity]).
     match goal with
-    | |- context [p4c_scan_outer_body caps ?cn aenv iv_outer_vars bud2 nt2 ?pr tail] =>
-        specialize (IH cn bud2 nt2 pr Hpref_nl Htail)
+    | |- context [p4c_scan_outer_body caps ?cn aenv ?un2 iv_outer_vars bud2 nt2 ?pr tail] =>
+        specialize (IH cn un2 bud2 nt2 pr Hpref_nl Htail)
     end.
-    destruct (p4c_scan_outer_body caps _ aenv iv_outer_vars bud2 nt2 _ tail) as [[[[pre_r out_b] post_r] bud_r] nt_r].
+    destruct (p4c_scan_outer_body caps _ aenv _ iv_outer_vars bud2 nt2 _ tail) as [[[[pre_r out_b] post_r] bud_r] nt_r].
     destruct IH as [Hpr [Hob Hptr]].
     repeat split; try (rewrite !forallb_app, ?Hp2, ?Hp1, ?Hpr, ?Hptr, ?Hpt1, ?Hpt2; reflexivity); exact Hob.
 Qed.
@@ -3918,7 +4115,10 @@ Fixpoint hoist_readonly_and_strips_fuel (fuel : nat) (caps : tile_target_caps)
                           (Z.max 0%Z
                             ((ttc_scratchpad_bytes caps / 2) -
                              4 * stmts_3d_strip_alloc_bytes caps body3))%Z in
-                      p4c_scan_outer_body caps eff_p4c_cap aenv iv_outer_vars bud_s nt_s [] body3
+                      let used0 :=
+                        map (fun e => fst (fst (fst (fst (snd e))))) aenv ++
+                        collect_alloc_names_stmts body3 in
+                      p4c_scan_outer_body caps eff_p4c_cap aenv used0 iv_outer_vars bud_s nt_s [] body3
                     else ([], body3, [], bud_s, nt_s)
                 | _ => ([], body3, [], bud_s, nt_s)
                 end in
@@ -3959,6 +4159,7 @@ Fixpoint coalesce_k_row_transpose_scan (caps : tile_target_caps) (aenv : tile_al
                 | _ => false
                 end) full_k_body in
             if feeds_sliced_tr &&
+               ref_hbm_not_written_in src full_k_body &&
                Nat.eqb (count_writes_tid_stmts tid full_k_body) 1%nat &&
                Nat.eqb (count_reads_tid_stmts tid full_k_body) 1%nat &&
                existsb (stmt_is_alloc_tid tid) full_k_body &&
@@ -4163,7 +4364,10 @@ Proof.
                   (Z.max 0%Z
                     ((ttc_scratchpad_bytes caps / 2) -
                      4 * stmts_3d_strip_alloc_bytes caps body3))%Z in
-              p4c_scan_outer_body caps eff_p4c_cap aenv (collect_dep_vars_stmts [iv] body3) bud_s nt_s [] body3
+              let used0 :=
+                map (fun e => fst (fst (fst (fst (snd e))))) aenv ++
+                collect_alloc_names_stmts body3 in
+              p4c_scan_outer_body caps eff_p4c_cap aenv used0 (collect_dep_vars_stmts [iv] body3) bud_s nt_s [] body3
             else ([], body3, [], bud_s, nt_s)
         | _ => ([], body3, [], bud_s, nt_s)
         end in
@@ -4206,7 +4410,8 @@ Proof.
   cbn zeta in H.
   destruct (tr_id dst) as [|tid tname| |], (tr_slices dst), (tr_id src);
     try exact (IH pre kb' post nt' Hfk H).
-  destruct (_ && _ && _ && _ && _ && _); [|exact (IH pre kb' post nt' Hfk H)].
+  match type of H with context [if ?b then _ else None] => destruct b end;
+    [|exact (IH pre kb' post nt' Hfk H)].
   destruct (_ <=? 16384)%Z; [|exact (IH pre kb' post nt' Hfk H)].
   destruct (try_coalesce_contig_src_last _ _ _ _ _ _); [|exact (IH pre kb' post nt' Hfk H)].
   injection H as <- <- <- <-.
@@ -4615,7 +4820,9 @@ Fixpoint try_lift_k_transpose_scan
       let try_here :=
         match tr_id dst, tr_slices dst with
         | TbrTile tid_raw tname_raw, [] =>
-            if Nat.eqb (count_writes_tid_stmts tid_raw full_k_body) 1%nat &&
+            if negb zp &&
+               ref_hbm_not_written_in src full_k_body &&
+               Nat.eqb (count_writes_tid_stmts tid_raw full_k_body) 1%nat &&
                Nat.eqb (count_reads_tid_stmts tid_raw full_k_body) 1%nat &&
                existsb (stmt_is_alloc_tid tid_raw) full_k_body then
               match find_transpose_of_tid tid_raw full_k_body with
@@ -4827,66 +5034,172 @@ Definition select_superblock_factors (caps : tile_target_caps) (sched : tile_sch
     else (so0, si0)
   else (1%nat, 1%nat).
 
+(** Helper: classify sequential [TsLet] chains inside [k_body] into [o]-only,
+    [i]-only, and [both] variable sets. *)
+Fixpoint classify_k_body_lets (o_lv i_lv both_lv : list string) (stmts : list tile_stmt)
+    : list string * list string * list string :=
+  match stmts with
+  | [] => (o_lv, i_lv, both_lv)
+  | TsLet v e :: rest =>
+      let dep_o := tix_has_any_var o_lv e in
+      let dep_i := tix_has_any_var i_lv e in
+      let dep_b := tix_has_any_var both_lv e in
+      if dep_b || (dep_o && dep_i) then
+        classify_k_body_lets o_lv i_lv (v :: both_lv) rest
+      else if dep_o then
+        classify_k_body_lets (v :: o_lv) i_lv both_lv rest
+      else if dep_i then
+        classify_k_body_lets o_lv (v :: i_lv) both_lv rest
+      else
+        classify_k_body_lets o_lv i_lv both_lv rest
+  | _ :: rest => classify_k_body_lets o_lv i_lv both_lv rest
+  end.
+
+Fixpoint classify_k_body_go (o_tids i_tids : list nat)
+    (o_lv i_lv both_lv : list string) (stmts : list tile_stmt)
+    : list tile_stmt * list tile_stmt * list tile_stmt *
+      list tile_stmt * list tile_stmt * list tile_stmt :=
+  match stmts with
+  | [] => ([], [], [], [], [], [])
+  | st :: rest =>
+      match st with
+      | TsLet v e =>
+          let dep_o := tix_has_any_var o_lv e in
+          let dep_i := tix_has_any_var i_lv e in
+          let dep_b := tix_has_any_var both_lv e in
+          if dep_b || (dep_o && dep_i) then
+            let '(sh, os, ofr, is_, ifr, bth) :=
+              classify_k_body_go o_tids i_tids o_lv i_lv (v :: both_lv) rest in
+            (sh, os, ofr, is_, ifr, st :: bth)
+          else if dep_o then
+            let '(sh, os, ofr, is_, ifr, bth) :=
+              classify_k_body_go o_tids i_tids (v :: o_lv) i_lv both_lv rest in
+            (sh, st :: os, ofr, is_, ifr, bth)
+          else if dep_i then
+            let '(sh, os, ofr, is_, ifr, bth) :=
+              classify_k_body_go o_tids i_tids o_lv (v :: i_lv) both_lv rest in
+            (sh, os, ofr, st :: is_, ifr, bth)
+          else
+            let '(sh, os, ofr, is_, ifr, bth) :=
+              classify_k_body_go o_tids i_tids o_lv i_lv both_lv rest in
+            (st :: sh, os, ofr, is_, ifr, bth)
+      | _ =>
+          let '(sh, os, ofr, is_, ifr, bth) :=
+            classify_k_body_go o_tids i_tids o_lv i_lv both_lv rest in
+          let is_o_only :=
+            match st with
+            | TsContraction _ _ _ _ _ _ _ _ _ _ | TsAccumDrain _ _ _ _ _ _ _
+            | TsAllocAccum _ _ _ _ | TsLet _ _ => false
+            | TsAllocTile t _ _ _ _ _ | TsFreeTile t | TsZeroTile t _ =>
+                nat_in_list t o_tids
+            | _ =>
+                existsb (fun t => tile_stmt_writes_tid t st) o_tids &&
+                negb (tile_stmt_has_any_var (i_lv ++ both_lv) st ||
+                      existsb (fun t => tile_stmt_uses_tid t st) i_tids)
+            end in
+          let is_i_only :=
+            match st with
+            | TsContraction _ _ _ _ _ _ _ _ _ _ | TsAccumDrain _ _ _ _ _ _ _
+            | TsAllocAccum _ _ _ _ | TsLet _ _ => false
+            | TsAllocTile t _ _ _ _ _ | TsFreeTile t | TsZeroTile t _ =>
+                nat_in_list t i_tids
+            | _ =>
+                existsb (fun t => tile_stmt_writes_tid t st) i_tids &&
+                negb (tile_stmt_has_any_var (o_lv ++ both_lv) st ||
+                      existsb (fun t => tile_stmt_uses_tid t st) o_tids)
+            end in
+          if is_o_only then
+            match st with
+            | TsFreeTile _ => (sh, os, st :: ofr, is_, ifr, bth)
+            | _ => (sh, st :: os, ofr, is_, ifr, bth)
+            end
+          else if is_i_only then
+            match st with
+            | TsFreeTile _ => (sh, os, ofr, is_, st :: ifr, bth)
+            | _ => (sh, os, ofr, st :: is_, ifr, bth)
+            end
+          else
+            (sh, os, ofr, is_, ifr, st :: bth)
+      end
+  end.
+
 (** Partition [k_body] (already stripped of [TsAllocAccum]) into shared lets,
     [iv_o]-only setup/frees, [iv_i]-only setup/frees, and per-[(r, c)] contraction/both
-    statements. Only promotes tiles allocated inside [k_body] into [o_setup]/[i_setup]
-    so standalone calls can never produce dangling references or cross-slot aliasing. *)
+    statements. Classifies [TsLet]s sequentially by [o_vars]/[i_vars] dependence,
+    and only promotes tiles allocated inside [k_body] into [o_setup]/[i_setup]. *)
 Definition classify_k_body (o_vars i_vars : list string) (k_body : list tile_stmt)
     : list tile_stmt * list tile_stmt * list tile_stmt *
       list tile_stmt * list tile_stmt * list tile_stmt :=
+  let k_let_names := collect_let_vars_flat k_body in
+  let o_init := filter (fun v => negb (str_in_list v k_let_names) && negb (str_in_list v i_vars)) o_vars in
+  let i_init := filter (fun v => negb (str_in_list v k_let_names) && negb (str_in_list v o_vars)) i_vars in
+  let both_init := filter (fun v => negb (str_in_list v k_let_names) && str_in_list v i_vars) o_vars in
+  let '(o_all_vars, i_all_vars, both_all_vars) :=
+    classify_k_body_lets o_init i_init both_init k_body in
   let k_alloc_tids := map fst (collect_alloc_tids_stmts k_body) in
-  let o_tids_raw := collect_iv_tids_stmts o_vars k_body in
-  let i_tids_raw := collect_iv_tids_stmts i_vars k_body in
-  let o_cand := filter (fun t => negb (nat_in_list t i_tids_raw)) o_tids_raw in
-  let i_cand := filter (fun t => negb (nat_in_list t o_tids_raw)) i_tids_raw in
+  let o_tids_raw := collect_iv_tids_stmts o_all_vars k_body in
+  let i_tids_raw := collect_iv_tids_stmts i_all_vars k_body in
+  let both_tids_raw := collect_iv_tids_stmts both_all_vars k_body in
+  let o_cand :=
+    filter (fun t => negb (nat_in_list t i_tids_raw || nat_in_list t both_tids_raw)) o_tids_raw in
+  let i_cand :=
+    filter (fun t => negb (nat_in_list t o_tids_raw || nat_in_list t both_tids_raw)) i_tids_raw in
   let o_tids :=
     if forallb (fun t => nat_in_list t k_alloc_tids) o_cand then o_cand else [] in
   let i_tids :=
     if forallb (fun t => nat_in_list t k_alloc_tids) i_cand then i_cand else [] in
-  let is_o_only (st : tile_stmt) : bool :=
+  classify_k_body_go o_tids i_tids o_init i_init both_init k_body.
+
+(** Structural fallback for stationary-axis detection from output [TsHbmStore] slices:
+    last slice = moving (RHS/N) axis, second-to-last slice = stationary (LHS/M) axis. *)
+Fixpoint hbm_store_lhs_is_inner (o_vars i_vars : list string) (stmts : list tile_stmt)
+    : bool :=
+  let fix go_stmt (st : tile_stmt) {struct st} : option bool :=
+    let fix go_list (xs : list tile_stmt) {struct xs} : option bool :=
+      match xs with
+      | [] => None
+      | s :: r =>
+          match go_stmt s with
+          | Some b => Some b
+          | None => go_list r
+          end
+      end in
     match st with
-    | TsContraction _ _ _ _ _ _ _ _ _ _ | TsAccumDrain _ _ _ _ _ _ _
-    | TsAllocAccum _ _ _ _ | TsLet _ _ => false
-    | TsAllocTile t _ _ _ _ _ | TsFreeTile t | TsZeroTile t _ =>
-        nat_in_list t o_tids
-    | _ =>
-        existsb (fun t => tile_stmt_writes_tid t st) o_tids &&
-        negb (tile_stmt_has_any_var i_vars st ||
-              existsb (fun t => tile_stmt_uses_tid t st) i_tids)
+    | TsHbmStore dst _ _ _ =>
+        match split_last_slice (tr_slices dst) with
+        | Some (pref, col_sl) =>
+            let co := tile_slice_has_any_var o_vars col_sl in
+            let ci := tile_slice_has_any_var i_vars col_sl in
+            if co && negb ci then Some true
+            else if ci && negb co then Some false
+            else
+              match split_last_slice pref with
+              | Some (_, row_sl) =>
+                  let ro := tile_slice_has_any_var o_vars row_sl in
+                  let ri := tile_slice_has_any_var i_vars row_sl in
+                  if ri && negb ro then Some true
+                  else if ro && negb ri then Some false
+                  else None
+              | None => None
+              end
+        | None => None
+        end
+    | TsFor _ _ _ _ _ body => go_list body
+    | TsIf _ tb eb =>
+        match go_list tb with
+        | Some b => Some b
+        | None => go_list eb
+        end
+    | _ => None
     end in
-  let is_i_only (st : tile_stmt) : bool :=
-    match st with
-    | TsContraction _ _ _ _ _ _ _ _ _ _ | TsAccumDrain _ _ _ _ _ _ _
-    | TsAllocAccum _ _ _ _ | TsLet _ _ => false
-    | TsAllocTile t _ _ _ _ _ | TsFreeTile t | TsZeroTile t _ =>
-        nat_in_list t i_tids
-    | _ =>
-        existsb (fun t => tile_stmt_writes_tid t st) i_tids &&
-        negb (tile_stmt_has_any_var o_vars st ||
-              existsb (fun t => tile_stmt_uses_tid t st) o_tids)
-    end in
-  let shared_lets :=
-    filter (fun s =>
-      match s with
-      | TsLet _ e => negb (tix_has_any_var o_vars e || tix_has_any_var i_vars e)
-      | _ => false
-      end) k_body in
-  let o_all := filter is_o_only k_body in
-  let i_all := filter is_i_only k_body in
-  let both :=
-    filter (fun s =>
-      negb (match s with
-            | TsLet _ e => negb (tix_has_any_var o_vars e || tix_has_any_var i_vars e)
-            | _ => false
-            end) &&
-      negb (is_o_only s) && negb (is_i_only s)) k_body in
-  let is_free (s : tile_stmt) : bool :=
-    match s with TsFreeTile _ => true | _ => false end in
-  let o_setup := filter (fun s => negb (is_free s)) o_all in
-  let o_frees := filter is_free o_all in
-  let i_setup := filter (fun s => negb (is_free s)) i_all in
-  let i_frees := filter is_free i_all in
-  (shared_lets, o_setup, o_frees, i_setup, i_frees, both).
+  match stmts with
+  | [] => false
+  | s :: rest =>
+      match go_stmt s with
+      | Some b => b
+      | None => hbm_store_lhs_is_inner o_vars i_vars rest
+      end
+  end.
 
 Definition subst_and_simplify_stmts (v : string) (rep : tix_expr) (stmts : list tile_stmt)
     : list tile_stmt :=
@@ -5254,7 +5567,7 @@ Definition apply_mode_a_superblock
       let i_all_tids :=
         collect_iv_tids_stmts i_vars (pre_k_no_acc ++ lifted_i_pre ++ k_body_eff) in
       let lhs_is_inner :=
-        match find_first_contraction_refs k_body_eff with
+        match find_first_contraction_refs (k_body_eff ++ pre_k_body) with
         | Some (lhs, rhs) =>
             let lo := tile_ref_has_any_var o_vars lhs || ref_uses_any_tid o_all_tids lhs in
             let li := tile_ref_has_any_var i_vars lhs || ref_uses_any_tid i_all_tids lhs in
@@ -5264,8 +5577,8 @@ Definition apply_mode_a_superblock
             else if lo && negb li then false
             else if ro && negb ri then true
             else if ri && negb ro then false
-            else String.eqb iv_o "ni"%string || String.eqb iv_i "mi"%string
-        | None => String.eqb iv_o "ni"%string || String.eqb iv_i "mi"%string
+            else hbm_store_lhs_is_inner o_vars i_vars (post_k ++ outer_post)
+        | None => hbm_store_lhs_is_inner o_vars i_vars (post_k ++ outer_post)
         end in
       let max_banks := Nat.min (tss_psum_banks sched) (ttc_accum_banks caps) in
       let avail_banks := if inner_has_tr then (max_banks - 1)%nat else max_banks in
@@ -5427,20 +5740,32 @@ Definition apply_mode_a_superblock
             let '(ob, (nb, nnm)) := entry in
             let '(p, f) := find_accum_dims_for_bank ob inner_body in
             TsAllocAccum nb nnm p f) bm in
+        let o_setup_let_vars := collect_let_vars_flat o_setup in
+        let i_setup_let_vars := collect_let_vars_flat i_setup in
+        let rename_o_setup_let_uses (r : nat) (xs : list tile_stmt) : list tile_stmt :=
+          let suf := ("_ok" ++ nat_to_str r)%string in
+          fold_left (fun acc v => subst_tix_stmts v (TixVar (v ++ suf)%string) acc)
+            o_setup_let_vars xs in
+        let rename_i_setup_let_uses (c : nat) (xs : list tile_stmt) : list tile_stmt :=
+          let suf := ("_ik" ++ nat_to_str c)%string in
+          fold_left (fun acc v => subst_tix_stmts v (TixVar (v ++ suf)%string) acc)
+            i_setup_let_vars xs in
         let mk_o_setup_r (r : nat) : list tile_stmt :=
           let ren_r := nth r outer_rens [] in
           let eo := slot_iv_expr iv_o_g so r g_o in
-          rename_tid_map_stmts ren_r
-            (remap_accum_stmts [] t_bank_opt
-              (rename_outer_let_uses r (subst_and_simplify_stmts iv_o eo o_setup))) in
+          let suf := ("_ok" ++ nat_to_str r)%string in
+          let s1 := rename_outer_let_uses r (subst_and_simplify_stmts iv_o eo o_setup) in
+          let '(s2, _) := rename_lets_in_stmts suf s1 [] in
+          rename_tid_map_stmts ren_r (remap_accum_stmts [] t_bank_opt s2) in
         let mk_o_frees_r (r : nat) : list tile_stmt :=
           rename_tid_map_stmts (nth r outer_rens []) o_frees in
         let mk_i_setup_c (c : nat) : list tile_stmt :=
           let ren_c := nth c i_rens [] in
           let ei := slot_iv_expr iv_i_g si c g_i in
-          rename_tid_map_stmts ren_c
-            (remap_accum_stmts [] t_bank_opt
-              (rename_inner_let_uses c (subst_and_simplify_stmts iv_i ei i_setup))) in
+          let suf := ("_ik" ++ nat_to_str c)%string in
+          let s1 := rename_inner_let_uses c (subst_and_simplify_stmts iv_i ei i_setup) in
+          let '(s2, _) := rename_lets_in_stmts suf s1 [] in
+          rename_tid_map_stmts ren_c (remap_accum_stmts [] t_bank_opt s2) in
         let mk_i_frees_c (c : nat) : list tile_stmt :=
           rename_tid_map_stmts (nth c i_rens []) i_frees in
         let xform_rc (rc : nat * nat) (xs : list tile_stmt) : list tile_stmt :=
@@ -5449,12 +5774,15 @@ Definition apply_mode_a_superblock
           let ei := slot_iv_expr iv_i_g si c g_i in
           let bm := build_slot_bank_map r c si accum_per_tile 0%nat orig_banks in
           let ren := nth r outer_rens [] ++ nth c i_rens [] ++ lookup_2d_ren rc_rens r c in
-          rename_tid_map_stmts ren
-            (remap_accum_stmts bm t_bank_opt
-              (rename_inner_let_uses c
-                (rename_outer_let_uses r
-                  (subst_and_simplify_stmts iv_i ei
-                    (subst_and_simplify_stmts iv_o eo xs))))) in
+          let s1 :=
+            rename_i_setup_let_uses c
+              (rename_o_setup_let_uses r
+                (rename_inner_let_uses c
+                  (rename_outer_let_uses r
+                    (subst_and_simplify_stmts iv_i ei
+                      (subst_and_simplify_stmts iv_o eo xs))))) in
+          let '(s2, _) := rename_lets_in_stmts ("_rc" ++ nat_to_str r ++ nat_to_str c)%string s1 [] in
+          rename_tid_map_stmts ren (remap_accum_stmts bm t_bank_opt s2) in
         let xform_k_rc (rc : nat * nat) : list tile_stmt :=
           let '(r, c) := rc in
           let kb1 :=
@@ -5789,6 +6117,7 @@ Definition apply_mode_b_q_unroll
               negb (stmts_has_store lbody) &&
               negb (tile_stmt_has_any_var q_vars st) &&
               negb (stmt_uses_q_dep st) &&
+              stmts_hbm_loads_disjoint_from_stores lbody q_body &&
               existsb (fun s => match s with TsHbmLoad _ _ _ _ _ => true | _ => false end) lbody
           | _ => false
           end in
@@ -5802,6 +6131,7 @@ Definition apply_mode_b_q_unroll
                 match tr_id dst with
                 | TbrTile t _ =>
                     if negb (tile_ref_has_any_var q_vars src) &&
+                       ref_hbm_not_written_in src q_body &&
                        negb (nat_in_list t q_dep_tids) &&
                        Nat.eqb (count_writes_tid_stmts t kv_body) 1%nat then
                       t :: acc
@@ -5842,12 +6172,15 @@ Definition apply_mode_b_q_unroll
           let kv_banks := dedup_z (flat_map collect_contraction_banks_stmt per_q_kv) in
           let all_drained :=
             forallb (fun b => stmts_drains_bank b per_q_kv) kv_banks in
-          if negb all_drained then None
+          let q_local_tids := collect_alloc_tids_stmts (q_pre ++ per_q_kv ++ q_post) in
+          let q_local_ids := map fst q_local_tids in
+          let per_q_writes_local :=
+            forallb (fun t => nat_in_list t q_local_ids) (tile_stmts_written_tids per_q_kv) in
+          if negb all_drained || negb per_q_writes_local then None
           else
             let t_q := Z.to_nat t_q_z in
             let g_q := Nat.div t_q 2%nat in
             let iv_q_g := (iv_q ++ "_g")%string in
-            let q_local_tids := collect_alloc_tids_stmts (q_pre ++ per_q_kv ++ q_post) in
             let '(ren0, nt1) := build_fresh_tid_ren "_q0" next_tid q_local_tids in
             let '(ren1, nt2) := build_fresh_tid_ren "_q1" nt1 q_local_tids in
             let '(pre0, kv0, post0) := mode_b_mk_slot iv_q iv_q_g g_q 0%nat ren0 q_pre per_q_kv q_post in
@@ -6058,7 +6391,7 @@ Proof.
   destruct Hsp as [Hqpre [Hkv Hqpost]].
   cbn zeta in H.
   destruct (Nat.eqb _ 0%nat); [discriminate|].
-  destruct (negb (forallb _ _)); [discriminate|].
+  match type of H with (if ?b then _ else _) = _ => destruct b end; [discriminate|].
   destruct (build_fresh_tid_ren "_q0" nt _) as [ren0 nt1].
   destruct (build_fresh_tid_ren "_q1" nt1 _) as [ren1 nt2].
   match type of H with
@@ -6281,19 +6614,21 @@ Fixpoint count_writes_tid_rec_stmt (tid : nat) (st : tile_stmt) {struct st} : na
 Definition count_writes_tid_rec_stmts (tid : nat) (stmts : list tile_stmt) : nat :=
   fold_left (fun acc s => acc + count_writes_tid_rec_stmt tid s) stmts 0%nat.
 
-(** True if [tid] is freed or unconditionally fully overwritten before any read in [stmts]. *)
-Fixpoint tid_dead_before_overwrite (tid : nat) (stmts : list tile_stmt) : bool :=
+(** True if [tid] is freed or unconditionally fully overwritten before any read in [stmts],
+    and not live after [stmts] if control reaches the end without overwrite/free. *)
+Fixpoint tid_dead_before_overwrite (tid : nat) (live_after : list nat)
+    (stmts : list tile_stmt) : bool :=
   match stmts with
-  | [] => true
+  | [] => negb (nat_in_list tid live_after)
   | s :: rest =>
       match s with
       | TsFreeTile t =>
-          if Nat.eqb t tid then true else tid_dead_before_overwrite tid rest
+          if Nat.eqb t tid then true else tid_dead_before_overwrite tid live_after rest
       | _ =>
           if tile_stmt_reads_tid tid s then false
           else if stmt_is_full_write_tid tid s then true
           else if tile_stmt_writes_tid tid s then false
-          else tid_dead_before_overwrite tid rest
+          else tid_dead_before_overwrite tid live_after rest
       end
   end.
 
@@ -6310,8 +6645,9 @@ Fixpoint tid_first_flat_use_is_full_write (tid : nat) (stmts : list tile_stmt) :
   end.
 
 (** Remove any [TsAllocTile tid] (and its flat [TsFreeTile tid]) in a flat block where
-    [tid] is no longer referenced by any other statement in that block. *)
-Definition drop_dead_local_allocs (stmts : list tile_stmt) : list tile_stmt :=
+    [tid] is no longer referenced by any other statement in that block and not in [live_after]. *)
+Definition drop_dead_local_allocs_live (live_after : list nat) (stmts : list tile_stmt)
+    : list tile_stmt :=
   let dead_tids :=
     fold_left (fun acc st =>
       match st with
@@ -6320,7 +6656,7 @@ Definition drop_dead_local_allocs (stmts : list tile_stmt) : list tile_stmt :=
             existsb (fun s =>
               if stmt_is_alloc_tid tid s || stmt_is_free_tid tid s then false
               else tile_stmt_uses_tid tid s) stmts in
-          if negb other_uses then tid :: acc else acc
+          if negb other_uses && negb (nat_in_list tid live_after) then tid :: acc else acc
       | _ => acc
       end) stmts [] in
   filter (fun s =>
@@ -6329,12 +6665,22 @@ Definition drop_dead_local_allocs (stmts : list tile_stmt) : list tile_stmt :=
     | _ => true
     end) stmts.
 
+Definition drop_dead_local_allocs (stmts : list tile_stmt) : list tile_stmt :=
+  drop_dead_local_allocs_live [] stmts.
+
+Local Lemma drop_dead_local_allocs_live_exact : forall live_after stmts,
+  forallb tile_stmt_exact_okb stmts = true ->
+  forallb tile_stmt_exact_okb (drop_dead_local_allocs_live live_after stmts) = true.
+Proof.
+  intros live_after stmts Hok. unfold drop_dead_local_allocs_live.
+  apply forallb_filter_true. exact Hok.
+Qed.
+
 Local Lemma drop_dead_local_allocs_exact : forall stmts,
   forallb tile_stmt_exact_okb stmts = true ->
   forallb tile_stmt_exact_okb (drop_dead_local_allocs stmts) = true.
 Proof.
-  intros stmts Hok. unfold drop_dead_local_allocs.
-  apply forallb_filter_true. exact Hok.
+  intros stmts. apply drop_dead_local_allocs_live_exact.
 Qed.
 
 Fixpoint clear_redundant_zeroed (stmts : list tile_stmt) : list tile_stmt :=
@@ -6445,8 +6791,9 @@ Qed.
 (** Non-recursive helper: Copy-headed patterns (self-copy, forward fold, slice->transpose,
     and whole-block copy propagation). *)
 Definition copy_prop_try_head (caps : tile_target_caps) (aenv : tile_alloc_env)
-    (henv : hbm_dtype_env) (orig_body prefix : list tile_stmt)
-    (st1 : tile_stmt) (rest1 : list tile_stmt) : option (list tile_stmt) :=
+    (henv : hbm_dtype_env) (orig_body : list tile_stmt) (live_after : list nat)
+    (prefix : list tile_stmt) (st1 : tile_stmt) (rest1 : list tile_stmt)
+    : option (list tile_stmt) :=
   match st1 with
   | TsElemUnaryExact dst_ref src_ref TileUnaryCopy _ _ =>
       if tile_ref_eqb dst_ref src_ref then
@@ -6495,10 +6842,12 @@ Definition copy_prop_try_head (caps : tile_target_caps) (aenv : tile_alloc_env)
                         negb (tile_stmts_writes_tid d_tid prefix) &&
                         negb (tile_stmts_reads_tid d_tid prefix) &&
                         negb (tile_stmts_writes_tid d_tid tail) &&
-                        negb (tile_stmts_reads_tid d_tid tail) in
+                        negb (tile_stmts_reads_tid d_tid tail) &&
+                        negb (nat_in_list d_tid live_after) in
                       let global_single :=
                         Nat.eqb (count_reads_tid_rec_stmts d_tid orig_body) 1%nat &&
-                        Nat.eqb (count_writes_tid_rec_stmts d_tid orig_body) 1%nat in
+                        Nat.eqb (count_writes_tid_rec_stmts d_tid orig_body) 1%nat &&
+                        negb (nat_in_list d_tid live_after) in
                       if same_dt && not_self && tr_slice_ok &&
                          tile_ref_eqb dst_ref tr_src &&
                          (local_single || global_single) then
@@ -6523,6 +6872,7 @@ Definition copy_prop_try_head (caps : tile_target_caps) (aenv : tile_alloc_env)
                        negb (tile_stmts_writes_tid d_tid prefix) &&
                        negb (tile_stmts_reads_tid d_tid prefix) &&
                        negb (tile_stmts_writes_tid d_tid rest1) &&
+                       negb (nat_in_list d_tid live_after) &&
                        src_safe_until_last_use d_tid src_ref rest1 then
                       let tail1 := replace_tid_ref_stmts d_tid src_ref rest1 in
                       Some (filter (fun s => negb (stmt_is_alloc_tid d_tid s || stmt_is_free_tid d_tid s))
@@ -6537,7 +6887,7 @@ Definition copy_prop_try_head (caps : tile_target_caps) (aenv : tile_alloc_env)
 
 (** Non-recursive helper: Backward copy folding [[st1 writing tmp; dst = copy(tmp)]]. *)
 Definition copy_prop_try_bwd (caps : tile_target_caps) (aenv : tile_alloc_env)
-    (henv : hbm_dtype_env) (prefix : list tile_stmt)
+    (henv : hbm_dtype_env) (live_after : list nat) (prefix : list tile_stmt)
     (st1 : tile_stmt) (rest1 : list tile_stmt) : option (list tile_stmt) :=
   match rest1 with
   | TsElemUnaryExact dst_ref tmp_ref' TileUnaryCopy _ _ :: tail =>
@@ -6556,10 +6906,11 @@ Definition copy_prop_try_bwd (caps : tile_target_caps) (aenv : tile_alloc_env)
                     negb (tile_stmts_reads_tid tmp_tid tail) &&
                     negb (tile_stmts_writes_tid tmp_tid tail) &&
                     negb (tile_stmts_reads_tid tmp_tid prefix) &&
-                    negb (tile_stmts_writes_tid tmp_tid prefix) in
+                    negb (tile_stmts_writes_tid tmp_tid prefix) &&
+                    negb (nat_in_list tmp_tid live_after) in
                   let local_dead_before_ov :=
                     existsb (stmt_is_alloc_tid tmp_tid) prefix &&
-                    tid_dead_before_overwrite tmp_tid tail in
+                    tid_dead_before_overwrite tmp_tid live_after tail in
                   if tile_ref_eqb tmp_ref tmp_ref' && same_dt &&
                      (globally_dead || local_dead_before_ov) then
                     let combined := prefix ++ st1' :: tail in
@@ -6582,29 +6933,30 @@ Definition copy_prop_try_bwd (caps : tile_target_caps) (aenv : tile_alloc_env)
 (** Pass 6a: One sweep of self-copy drop, forward copy folding, slice->transpose
     forwarding, general copy propagation, and backward copy folding in a flat block. *)
 Fixpoint copy_prop_one_step (caps : tile_target_caps) (aenv : tile_alloc_env)
-    (henv : hbm_dtype_env) (orig_body : list tile_stmt)
+    (henv : hbm_dtype_env) (orig_body : list tile_stmt) (live_after : list nat)
     (prefix rest : list tile_stmt) {struct rest}
     : option (list tile_stmt) :=
   match rest with
   | [] => None
   | st1 :: rest1 =>
-      match copy_prop_try_head caps aenv henv orig_body prefix st1 rest1 with
+      match copy_prop_try_head caps aenv henv orig_body live_after prefix st1 rest1 with
       | Some res => Some res
       | None =>
-          match copy_prop_try_bwd caps aenv henv prefix st1 rest1 with
+          match copy_prop_try_bwd caps aenv henv live_after prefix st1 rest1 with
           | Some res => Some res
-          | None => copy_prop_one_step caps aenv henv orig_body (prefix ++ [st1]) rest1
+          | None => copy_prop_one_step caps aenv henv orig_body live_after (prefix ++ [st1]) rest1
           end
       end
   end.
 
 Fixpoint copy_prop_iter (iters : nat) (caps : tile_target_caps) (aenv : tile_alloc_env)
-    (henv : hbm_dtype_env) (orig_body stmts : list tile_stmt) : list tile_stmt :=
+    (henv : hbm_dtype_env) (orig_body : list tile_stmt) (live_after : list nat)
+    (stmts : list tile_stmt) : list tile_stmt :=
   match iters with
   | 0%nat => stmts
   | S iters' =>
-      match copy_prop_one_step caps aenv henv orig_body [] stmts with
-      | Some stmts' => copy_prop_iter iters' caps aenv henv orig_body stmts'
+      match copy_prop_one_step caps aenv henv orig_body live_after [] stmts with
+      | Some stmts' => copy_prop_iter iters' caps aenv henv orig_body live_after stmts'
       | None => stmts
       end
   end.
@@ -6649,7 +7001,8 @@ Proof.
 Qed.
 
 Fixpoint find_coalesce_src (d_tid : nat) (d_p : nat) (d_fdims : list nat) (d_dt : tile_dtype)
-    (prefix live_part tail : list tile_stmt) (srcs : list tile_ref) : option (nat * string) :=
+    (live_after : list nat) (prefix live_part tail : list tile_stmt) (srcs : list tile_ref)
+    : option (nat * string) :=
   match srcs with
   | [] => None
   | r :: rest =>
@@ -6664,7 +7017,8 @@ Fixpoint find_coalesce_src (d_tid : nat) (d_p : nat) (d_fdims : list nat) (d_dt 
                 let dead_after :=
                   negb (tile_stmts_reads_tid s_tid tail) &&
                   negb (tile_stmts_writes_tid s_tid tail) &&
-                  negb (tile_stmts_frees_tid s_tid prefix) in
+                  negb (tile_stmts_frees_tid s_tid prefix) &&
+                  negb (nat_in_list s_tid live_after) in
                 let free_ok :=
                   existsb (stmt_is_free_tid s_tid) tail &&
                   negb (existsb (fun s =>
@@ -6674,15 +7028,16 @@ Fixpoint find_coalesce_src (d_tid : nat) (d_p : nat) (d_fdims : list nat) (d_dt 
                           end) live_part) in
                 if same_shape && dead_after && free_ok then
                   Some (s_tid, s_name)
-                else find_coalesce_src d_tid d_p d_fdims d_dt prefix live_part tail rest
-            | _ => find_coalesce_src d_tid d_p d_fdims d_dt prefix live_part tail rest
+                else find_coalesce_src d_tid d_p d_fdims d_dt live_after prefix live_part tail rest
+            | _ => find_coalesce_src d_tid d_p d_fdims d_dt live_after prefix live_part tail rest
             end
-          else find_coalesce_src d_tid d_p d_fdims d_dt prefix live_part tail rest
-      | _, _ => find_coalesce_src d_tid d_p d_fdims d_dt prefix live_part tail rest
+          else find_coalesce_src d_tid d_p d_fdims d_dt live_after prefix live_part tail rest
+      | _, _ => find_coalesce_src d_tid d_p d_fdims d_dt live_after prefix live_part tail rest
       end
   end.
 
-Fixpoint coalesce_one_step (prefix rest : list tile_stmt) : option (list tile_stmt) :=
+Fixpoint coalesce_one_step (live_after : list nat) (prefix rest : list tile_stmt)
+    : option (list tile_stmt) :=
   match rest with
   | [] => None
   | st :: tail =>
@@ -6691,11 +7046,12 @@ Fixpoint coalesce_one_step (prefix rest : list tile_stmt) : option (list tile_st
           match tr_id dst, tr_slices dst with
           | TbrTile d_tid _, [] =>
               if negb (tile_stmt_reads_tid d_tid st) &&
-                 negb (tile_stmts_frees_tid d_tid prefix) then
+                 negb (tile_stmts_frees_tid d_tid prefix) &&
+                 negb (nat_in_list d_tid live_after) then
                 match find_flat_alloc_tid d_tid prefix with
                 | Some (TsAllocTile _ _ d_p d_fdims d_dt _) =>
                     let '(live_part, after_part) := split_live_range d_tid tail in
-                    match find_coalesce_src d_tid d_p d_fdims d_dt prefix live_part tail srcs with
+                    match find_coalesce_src d_tid d_p d_fdims d_dt live_after prefix live_part tail srcs with
                     | Some (s_tid, s_name) =>
                         let st1 := rename_tid_stmt d_tid s_tid s_name st in
                         let tail1 :=
@@ -6706,23 +7062,24 @@ Fixpoint coalesce_one_step (prefix rest : list tile_stmt) : option (list tile_st
                           else
                             rename_tid_stmts d_tid s_tid s_name live_part ++ after_part in
                         Some (prefix ++ st1 :: tail1)
-                    | None => coalesce_one_step (prefix ++ [st]) tail
+                    | None => coalesce_one_step live_after (prefix ++ [st]) tail
                     end
-                | _ => coalesce_one_step (prefix ++ [st]) tail
+                | _ => coalesce_one_step live_after (prefix ++ [st]) tail
                 end
-              else coalesce_one_step (prefix ++ [st]) tail
-          | _, _ => coalesce_one_step (prefix ++ [st]) tail
+              else coalesce_one_step live_after (prefix ++ [st]) tail
+          | _, _ => coalesce_one_step live_after (prefix ++ [st]) tail
           end
-      | None => coalesce_one_step (prefix ++ [st]) tail
+      | None => coalesce_one_step live_after (prefix ++ [st]) tail
       end
   end.
 
-Fixpoint coalesce_iter (iters : nat) (stmts : list tile_stmt) : list tile_stmt :=
+Fixpoint coalesce_iter (iters : nat) (live_after : list nat) (stmts : list tile_stmt)
+    : list tile_stmt :=
   match iters with
   | 0%nat => stmts
   | S iters' =>
-      match coalesce_one_step [] stmts with
-      | Some stmts' => coalesce_iter iters' stmts'
+      match coalesce_one_step live_after [] stmts with
+      | Some stmts' => coalesce_iter iters' live_after stmts'
       | None => stmts
       end
   end.
@@ -6742,32 +7099,48 @@ Proof.
   apply forallb_filter_true. exact Hok.
 Qed.
 
-Fixpoint copy_slice_and_coalesce_fuel (fuel : nat) (caps : tile_target_caps)
-    (aenv : tile_alloc_env) (henv : hbm_dtype_env) (orig_body stmts : list tile_stmt)
+Fixpoint copy_slice_and_coalesce_fuel_live (fuel : nat) (caps : tile_target_caps)
+    (aenv : tile_alloc_env) (henv : hbm_dtype_env) (orig_body : list tile_stmt)
+    (live_after : list nat) (stmts : list tile_stmt)
     {struct fuel} : list tile_stmt :=
   match fuel with
   | 0%nat => stmts
   | S fuel' =>
-      let stmts1 :=
-        map (fun st =>
-          match st with
-          | TsFor iv lo hi s kind body =>
-              TsFor iv lo hi s kind
-                (copy_slice_and_coalesce_fuel fuel' caps aenv henv orig_body body)
-          | TsIf c tb eb =>
-              TsIf c (copy_slice_and_coalesce_fuel fuel' caps aenv henv orig_body tb)
-                     (copy_slice_and_coalesce_fuel fuel' caps aenv henv orig_body eb)
-          | _ => st
-          end) stmts in
-      let stmts2 := copy_prop_iter (2 * length stmts1)%nat caps aenv henv orig_body stmts1 in
+      let fix rec_children (xs : list tile_stmt) {struct xs} : list tile_stmt :=
+        match xs with
+        | [] => []
+        | TsFor iv lo hi s kind body :: rest =>
+            let body_allocs := block_alloc_tids body in
+            let carried_reads :=
+              filter (fun t => negb (nat_in_list t body_allocs)) (tile_stmts_read_tids body) in
+            let child_live := dedup_nat (live_after ++ tile_stmts_read_tids rest ++ carried_reads) in
+            TsFor iv lo hi s kind
+              (copy_slice_and_coalesce_fuel_live fuel' caps aenv henv orig_body child_live body)
+            :: rec_children rest
+        | TsIf c tb eb :: rest =>
+            let child_live := dedup_nat (live_after ++ tile_stmts_read_tids rest) in
+            TsIf c
+              (copy_slice_and_coalesce_fuel_live fuel' caps aenv henv orig_body child_live tb)
+              (copy_slice_and_coalesce_fuel_live fuel' caps aenv henv orig_body child_live eb)
+            :: rec_children rest
+        | st :: rest => st :: rec_children rest
+        end in
+      let stmts1 := rec_children stmts in
+      let stmts2 :=
+        copy_prop_iter (2 * length stmts1)%nat caps aenv henv orig_body live_after stmts1 in
       let stmts3 :=
         if ttc_supports_tile_slices caps then
-          let sc := drop_self_copies (coalesce_iter (2 * length stmts2)%nat stmts2) in
-          clear_redundant_zeroed (drop_dead_local_allocs sc)
+          let sc := drop_self_copies (coalesce_iter (2 * length stmts2)%nat live_after stmts2) in
+          clear_redundant_zeroed (drop_dead_local_allocs_live live_after sc)
         else
-          drop_dead_local_allocs stmts2 in
+          drop_dead_local_allocs_live live_after stmts2 in
       stmts3
   end.
+
+Definition copy_slice_and_coalesce_fuel (fuel : nat) (caps : tile_target_caps)
+    (aenv : tile_alloc_env) (henv : hbm_dtype_env) (orig_body stmts : list tile_stmt)
+    : list tile_stmt :=
+  copy_slice_and_coalesce_fuel_live fuel caps aenv henv orig_body [] stmts.
 
 Definition pass_copy_slice_and_coalesce (caps : tile_target_caps) (tp : tile_program)
     : tile_program :=
@@ -6777,14 +7150,14 @@ Definition pass_copy_slice_and_coalesce (caps : tile_target_caps) (tp : tile_pro
     (copy_slice_and_coalesce_fuel (S (tile_stmts_depth (tp_body tp)))
        caps aenv henv (tp_body tp) (tp_body tp)).
 
-Local Lemma copy_prop_try_head_exact : forall caps aenv henv orig_body prefix st1 rest1 out,
+Local Lemma copy_prop_try_head_exact : forall caps aenv henv orig_body live_after prefix st1 rest1 out,
   forallb tile_stmt_exact_okb prefix = true ->
   tile_stmt_exact_okb st1 = true ->
   forallb tile_stmt_exact_okb rest1 = true ->
-  copy_prop_try_head caps aenv henv orig_body prefix st1 rest1 = Some out ->
+  copy_prop_try_head caps aenv henv orig_body live_after prefix st1 rest1 = Some out ->
   forallb tile_stmt_exact_okb out = true.
 Proof.
-  intros caps aenv henv orig_body prefix st1 rest1 out Hpre Hst1 Hrest1 H.
+  intros caps aenv henv orig_body live_after prefix st1 rest1 out Hpre Hst1 Hrest1 H.
   unfold copy_prop_try_head in H.
   destruct st1; try discriminate.
   destruct uop; try discriminate.
@@ -6807,6 +7180,7 @@ Proof.
         negb (tile_stmts_writes_tid d_tid prefix) &&
         negb (tile_stmts_reads_tid d_tid prefix) &&
         negb (tile_stmts_writes_tid d_tid rest1) &&
+        negb (nat_in_list d_tid live_after) &&
         src_safe_until_last_use d_tid src rest1
      then Some (filter (fun s => negb (stmt_is_alloc_tid d_tid s || stmt_is_free_tid d_tid s))
                   (prefix ++ replace_tid_ref_stmts d_tid src rest1))
@@ -6832,15 +7206,18 @@ Proof.
                negb (tile_stmts_writes_tid d_tid prefix) &&
                negb (tile_stmts_reads_tid d_tid prefix) &&
                negb (tile_stmts_writes_tid d_tid tail) &&
-               negb (tile_stmts_reads_tid d_tid tail)) ||
+               negb (tile_stmts_reads_tid d_tid tail) &&
+               negb (nat_in_list d_tid live_after)) ||
               (Nat.eqb (count_reads_tid_rec_stmts d_tid orig_body) 1%nat &&
-               Nat.eqb (count_writes_tid_rec_stmts d_tid orig_body) 1%nat))
+               Nat.eqb (count_writes_tid_rec_stmts d_tid orig_body) 1%nat &&
+               negb (nat_in_list d_tid live_after)))
           then
             if existsb (stmt_is_alloc_tid d_tid) prefix &&
                negb (tile_stmts_writes_tid d_tid prefix) &&
                negb (tile_stmts_reads_tid d_tid prefix) &&
                negb (tile_stmts_writes_tid d_tid tail) &&
-               negb (tile_stmts_reads_tid d_tid tail)
+               negb (tile_stmts_reads_tid d_tid tail) &&
+               negb (nat_in_list d_tid live_after)
             then Some (filter (fun s => negb (stmt_is_alloc_tid d_tid s || stmt_is_free_tid d_tid s))
                          (prefix ++ TsTranspose tb tn tr_dst src r c dt be :: tail))
             else Some (prefix ++ TsTranspose tb tn tr_dst src r c dt be :: tail)
@@ -6863,6 +7240,7 @@ Proof.
            negb (tile_stmts_writes_tid d_tid prefix) &&
            negb (tile_stmts_reads_tid d_tid prefix) &&
            negb (tile_stmts_writes_tid d_tid rest1) &&
+           negb (nat_in_list d_tid live_after) &&
            src_safe_until_last_use d_tid src rest1
         then Some (filter (fun s => negb (stmt_is_alloc_tid d_tid s || stmt_is_free_tid d_tid s))
                      (prefix ++ replace_tid_ref_stmts d_tid src rest1))
@@ -6892,14 +7270,14 @@ Proof.
   cbn. rewrite (forward_fold_consumer_exact _ _ _ _ _ Hs2 Hff), Htail. reflexivity.
 Qed.
 
-Local Lemma copy_prop_try_bwd_exact : forall caps aenv henv prefix st1 rest1 out,
+Local Lemma copy_prop_try_bwd_exact : forall caps aenv henv live_after prefix st1 rest1 out,
   forallb tile_stmt_exact_okb prefix = true ->
   tile_stmt_exact_okb st1 = true ->
   forallb tile_stmt_exact_okb rest1 = true ->
-  copy_prop_try_bwd caps aenv henv prefix st1 rest1 = Some out ->
+  copy_prop_try_bwd caps aenv henv live_after prefix st1 rest1 = Some out ->
   forallb tile_stmt_exact_okb out = true.
 Proof.
-  intros caps aenv henv prefix st1 rest1 out Hpre Hst1 Hrest1 H.
+  intros caps aenv henv live_after prefix st1 rest1 out Hpre Hst1 Hrest1 H.
   unfold copy_prop_try_bwd in H.
   destruct rest1 as [|s2 tail]; [discriminate|].
   cbn in Hrest1. apply Bool.andb_true_iff in Hrest1 as [_ Htail].
@@ -6920,32 +7298,32 @@ Proof.
     injection H as <-; [apply forallb_filter_true; exact Hcomb | exact Hcomb].
 Qed.
 
-Local Lemma copy_prop_one_step_exact : forall caps aenv henv orig_body prefix rest out,
+Local Lemma copy_prop_one_step_exact : forall caps aenv henv orig_body live_after prefix rest out,
   forallb tile_stmt_exact_okb prefix = true ->
   forallb tile_stmt_exact_okb rest = true ->
-  copy_prop_one_step caps aenv henv orig_body prefix rest = Some out ->
+  copy_prop_one_step caps aenv henv orig_body live_after prefix rest = Some out ->
   forallb tile_stmt_exact_okb out = true.
 Proof.
-  intros caps aenv henv orig_body prefix rest. revert prefix.
+  intros caps aenv henv orig_body live_after prefix rest. revert prefix.
   induction rest as [|st1 rest1 IH]; intros prefix out Hpre Hrest H;
     cbn [copy_prop_one_step] in H; [discriminate|].
   cbn in Hrest. apply Bool.andb_true_iff in Hrest as [Hst1 Hrest1].
-  destruct (copy_prop_try_head caps aenv henv orig_body prefix st1 rest1) as [res|] eqn:Hh.
+  destruct (copy_prop_try_head caps aenv henv orig_body live_after prefix st1 rest1) as [res|] eqn:Hh.
   - injection H as <-.
     eapply copy_prop_try_head_exact; [exact Hpre | exact Hst1 | exact Hrest1 | exact Hh].
-  - destruct (copy_prop_try_bwd caps aenv henv prefix st1 rest1) as [res|] eqn:Hb.
+  - destruct (copy_prop_try_bwd caps aenv henv live_after prefix st1 rest1) as [res|] eqn:Hb.
     + injection H as <-.
       eapply copy_prop_try_bwd_exact; [exact Hpre | exact Hst1 | exact Hrest1 | exact Hb].
     + apply (IH (prefix ++ [st1]) out); [|exact Hrest1 | exact H].
       apply forallb_app_true; [exact Hpre | cbn; rewrite Hst1; reflexivity].
 Qed.
 
-Local Lemma copy_prop_iter_exact : forall iters caps aenv henv orig_body stmts,
+Local Lemma copy_prop_iter_exact : forall iters caps aenv henv orig_body live_after stmts,
   forallb tile_stmt_exact_okb stmts = true ->
-  forallb tile_stmt_exact_okb (copy_prop_iter iters caps aenv henv orig_body stmts) = true.
+  forallb tile_stmt_exact_okb (copy_prop_iter iters caps aenv henv orig_body live_after stmts) = true.
 Proof.
-  induction iters as [|iters' IH]; intros caps aenv henv orig_body stmts Hok; cbn; [exact Hok|].
-  destruct (copy_prop_one_step caps aenv henv orig_body [] stmts) as [stmts'|] eqn:Hstep;
+  induction iters as [|iters' IH]; intros caps aenv henv orig_body live_after stmts Hok; cbn; [exact Hok|].
+  destruct (copy_prop_one_step caps aenv henv orig_body live_after [] stmts) as [stmts'|] eqn:Hstep;
     [|exact Hok].
   apply IH. eapply copy_prop_one_step_exact with (prefix := []);
     [reflexivity | exact Hok | exact Hstep].
@@ -6960,13 +7338,13 @@ Proof.
   cbn in H. rewrite !Bool.andb_true_r in H. exact H.
 Qed.
 
-Local Lemma coalesce_one_step_exact : forall prefix rest out,
+Local Lemma coalesce_one_step_exact : forall live_after prefix rest out,
   forallb tile_stmt_exact_okb prefix = true ->
   forallb tile_stmt_exact_okb rest = true ->
-  coalesce_one_step prefix rest = Some out ->
+  coalesce_one_step live_after prefix rest = Some out ->
   forallb tile_stmt_exact_okb out = true.
 Proof.
-  intros prefix rest. revert prefix.
+  intros live_after prefix rest. revert prefix.
   induction rest as [|st tail IH]; intros prefix out Hpre Hrest H;
     cbn in H; [discriminate|].
   cbn in Hrest. apply Bool.andb_true_iff in Hrest as [Hst Htail].
@@ -6976,7 +7354,7 @@ Proof.
     [|exact (IH (prefix ++ [st]) out Hpref_st Htail H)].
   destruct (tr_id dst) as [|d_tid _| |], (tr_slices dst);
     try exact (IH (prefix ++ [st]) out Hpref_st Htail H).
-  destruct (_ && _);
+  match type of H with (if ?b then _ else _) = _ => destruct b end;
     [|exact (IH (prefix ++ [st]) out Hpref_st Htail H)].
   destruct (find_flat_alloc_tid d_tid prefix) as [alloc_st|];
     [|exact (IH (prefix ++ [st]) out Hpref_st Htail H)].
@@ -6985,7 +7363,7 @@ Proof.
   pose proof (split_live_range_exact d_tid tail Htail) as Hsl.
   destruct (split_live_range d_tid tail) as [lp ap].
   destruct Hsl as [Hlp Hap].
-  destruct (find_coalesce_src d_tid p_dim f_dims dt prefix lp tail srcs) as [[s_tid s_name]|];
+  destruct (find_coalesce_src d_tid p_dim f_dims dt live_after prefix lp tail srcs) as [[s_tid s_name]|];
     [|exact (IH (prefix ++ [st]) out Hpref_st Htail H)].
   injection H as <-.
   apply forallb_app_true; [exact Hpre|].
@@ -7006,14 +7384,59 @@ Proof.
     rewrite rename_tid_map_stmts_preserves_exact. exact Hlp.
 Qed.
 
-Local Lemma coalesce_iter_exact : forall iters stmts,
+Local Lemma coalesce_iter_exact : forall iters live_after stmts,
   forallb tile_stmt_exact_okb stmts = true ->
-  forallb tile_stmt_exact_okb (coalesce_iter iters stmts) = true.
+  forallb tile_stmt_exact_okb (coalesce_iter iters live_after stmts) = true.
 Proof.
-  induction iters as [|iters' IH]; intros stmts Hok; cbn; [exact Hok|].
-  destruct (coalesce_one_step [] stmts) as [stmts'|] eqn:Hstep; [|exact Hok].
+  induction iters as [|iters' IH]; intros live_after stmts Hok; cbn; [exact Hok|].
+  destruct (coalesce_one_step live_after [] stmts) as [stmts'|] eqn:Hstep; [|exact Hok].
   apply IH. eapply coalesce_one_step_exact with (prefix := []);
     [reflexivity | exact Hok | exact Hstep].
+Qed.
+
+Local Lemma copy_slice_and_coalesce_fuel_live_exact :
+  forall fuel caps aenv henv orig_body live_after stmts,
+    forallb tile_stmt_exact_okb stmts = true ->
+    forallb tile_stmt_exact_okb
+      (copy_slice_and_coalesce_fuel_live fuel caps aenv henv orig_body live_after stmts) = true.
+Proof.
+  induction fuel as [|fuel' IH]; intros caps aenv henv orig_body live_after stmts Hok;
+    cbn [copy_slice_and_coalesce_fuel_live]; [exact Hok|].
+  set (rec_children :=
+    fix rec_children (xs : list tile_stmt) {struct xs} : list tile_stmt :=
+      match xs with
+      | [] => []
+      | TsFor iv lo hi s kind body :: rest =>
+          let body_allocs := block_alloc_tids body in
+          let carried_reads :=
+            filter (fun t => negb (nat_in_list t body_allocs)) (tile_stmts_read_tids body) in
+          let child_live := dedup_nat (live_after ++ tile_stmts_read_tids rest ++ carried_reads) in
+          TsFor iv lo hi s kind
+            (copy_slice_and_coalesce_fuel_live fuel' caps aenv henv orig_body child_live body)
+          :: rec_children rest
+      | TsIf c tb eb :: rest =>
+          let child_live := dedup_nat (live_after ++ tile_stmts_read_tids rest) in
+          TsIf c
+            (copy_slice_and_coalesce_fuel_live fuel' caps aenv henv orig_body child_live tb)
+            (copy_slice_and_coalesce_fuel_live fuel' caps aenv henv orig_body child_live eb)
+          :: rec_children rest
+      | st :: rest => st :: rec_children rest
+      end) in *.
+  assert (H1 : forallb tile_stmt_exact_okb (rec_children stmts) = true).
+  { induction stmts as [|s rest IHr]; cbn in *; [reflexivity|].
+    apply Bool.andb_true_iff in Hok as [Hs Hr].
+    destruct s; cbn [rec_children forallb tile_stmt_exact_okb] in *;
+      try discriminate;
+      try (rewrite ?Hs, (IHr Hr); reflexivity).
+    - rewrite (IH caps aenv henv orig_body _ body Hs), (IHr Hr). reflexivity.
+    - apply Bool.andb_true_iff in Hs as [Ht He].
+      rewrite (IH caps aenv henv orig_body _ then_b Ht),
+              (IH caps aenv henv orig_body _ else_b He),
+              (IHr Hr). reflexivity. }
+  destruct (ttc_supports_tile_slices caps).
+  - apply clear_redundant_zeroed_exact, drop_dead_local_allocs_live_exact,
+          drop_self_copies_exact, coalesce_iter_exact, copy_prop_iter_exact; exact H1.
+  - apply drop_dead_local_allocs_live_exact, copy_prop_iter_exact; exact H1.
 Qed.
 
 Local Lemma copy_slice_and_coalesce_fuel_exact : forall fuel caps aenv henv orig_body stmts,
@@ -7021,29 +7444,8 @@ Local Lemma copy_slice_and_coalesce_fuel_exact : forall fuel caps aenv henv orig
   forallb tile_stmt_exact_okb
     (copy_slice_and_coalesce_fuel fuel caps aenv henv orig_body stmts) = true.
 Proof.
-  induction fuel as [|fuel' IH]; intros caps aenv henv orig_body stmts Hok; cbn; [exact Hok|].
-  assert (H1 : forallb tile_stmt_exact_okb
-                 (map (fun st => match st with
-                                 | TsFor iv lo hi s kind body =>
-                                     TsFor iv lo hi s kind
-                                       (copy_slice_and_coalesce_fuel fuel' caps aenv henv orig_body body)
-                                 | TsIf c tb eb =>
-                                     TsIf c (copy_slice_and_coalesce_fuel fuel' caps aenv henv orig_body tb)
-                                            (copy_slice_and_coalesce_fuel fuel' caps aenv henv orig_body eb)
-                                 | _ => st
-                                 end) stmts) = true).
-  { induction stmts as [|s rest IHr]; cbn in *; [reflexivity|].
-    apply Bool.andb_true_iff in Hok as [Hs Hr].
-    apply Bool.andb_true_iff. split; [|exact (IHr Hr)].
-    destruct s; cbn in *; try exact Hs.
-    - exact (IH caps aenv henv orig_body body Hs).
-    - apply Bool.andb_true_iff in Hs as [Ht He].
-      rewrite (IH caps aenv henv orig_body then_b Ht),
-              (IH caps aenv henv orig_body else_b He). reflexivity. }
-  destruct (ttc_supports_tile_slices caps).
-  - apply clear_redundant_zeroed_exact, drop_dead_local_allocs_exact,
-          drop_self_copies_exact, coalesce_iter_exact, copy_prop_iter_exact; exact H1.
-  - apply drop_dead_local_allocs_exact, copy_prop_iter_exact; exact H1.
+  intros fuel caps aenv henv orig_body stmts.
+  apply copy_slice_and_coalesce_fuel_live_exact.
 Qed.
 
 Theorem pass_copy_slice_and_coalesce_preserves_policy : forall caps pol tp,
@@ -7058,25 +7460,271 @@ Qed.
 
 (** ** 8. Pass 7: Capability- & Policy-Gated Peephole Fusion ([pass_peephole_fuse]) *)
 
-Definition ref_dead_in (r : tile_ref) (stmts : list tile_stmt) : bool :=
+Definition ref_dead_in (r : tile_ref) (live_after : list nat) (stmts : list tile_stmt) : bool :=
   match tr_id r with
-  | TbrTile tid _ => negb (tile_stmts_reads_tid tid stmts)
+  | TbrTile tid _ => negb (tile_stmts_reads_tid tid stmts) && negb (nat_in_list tid live_after)
   | _ => false
   end.
 
-Definition cond_is_upper_tri_guard (c : tile_cond) : bool :=
+Definition ref_unsliced_tid (r : tile_ref) : option nat :=
+  match tr_id r, tr_slices r with
+  | TbrTile t _, [] => Some t
+  | _, _ => None
+  end.
+
+Fixpoint lookup_tix_let (lenv : list (string * tix_expr)) (v : string) : option tix_expr :=
+  match lenv with
+  | [] => None
+  | (k, e) :: rest => if String.eqb k v then Some e else lookup_tix_let rest v
+  end.
+
+Fixpoint tix_expand (fuel : nat) (lenv : list (string * tix_expr)) (e : tix_expr) : tix_expr :=
+  match fuel with
+  | 0%nat => tix_simplify e
+  | S fuel' =>
+      let e' :=
+        match e with
+        | TixVar v =>
+            match lookup_tix_let lenv v with
+            | Some rhs => tix_expand fuel' lenv rhs
+            | None => TixVar v
+            end
+        | TixAdd a b => TixAdd (tix_expand fuel' lenv a) (tix_expand fuel' lenv b)
+        | TixSub a b => TixSub (tix_expand fuel' lenv a) (tix_expand fuel' lenv b)
+        | TixMul a b => TixMul (tix_expand fuel' lenv a) (tix_expand fuel' lenv b)
+        | TixFloorDiv a b => TixFloorDiv (tix_expand fuel' lenv a) (tix_expand fuel' lenv b)
+        | TixMin a b => TixMin (tix_expand fuel' lenv a) (tix_expand fuel' lenv b)
+        | _ => e
+        end in
+      tix_simplify e'
+  end.
+
+Fixpoint tix_provably_nonneg (nonneg : list string) (e : tix_expr) : bool :=
+  match e with
+  | TixConst z => (0 <=? z)%Z
+  | TixProgramId _ => true
+  | TixVar v => str_in_list v nonneg
+  | TixAdd a b => tix_provably_nonneg nonneg a && tix_provably_nonneg nonneg b
+  | TixMul a b => tix_provably_nonneg nonneg a && tix_provably_nonneg nonneg b
+  | TixMin a b => tix_provably_nonneg nonneg a && tix_provably_nonneg nonneg b
+  | TixFloorDiv a b =>
+      tix_provably_nonneg nonneg a &&
+      match tix_eval_const b with Some d => (0 <? d)%Z | None => false end
+  | TixSub _ _ => false
+  end.
+
+Fixpoint tix_is_mul_of (k : Z) (fuel : nat) (lenv : list (string * tix_expr))
+    (e : tix_expr) : bool :=
+  match fuel with
+  | 0%nat => false
+  | S fuel' =>
+      if (k <=? 0)%Z then false
+      else
+        match tix_simplify e with
+        | TixConst z => Z.eqb (Z.modulo z k) 0%Z
+        | TixVar v =>
+            match lookup_tix_let lenv v with
+            | Some rhs => tix_is_mul_of k fuel' lenv rhs
+            | None => false
+            end
+        | TixMul a b =>
+            tix_is_mul_of k fuel' lenv a || tix_is_mul_of k fuel' lenv b
+        | TixAdd a b | TixSub a b =>
+            tix_is_mul_of k fuel' lenv a && tix_is_mul_of k fuel' lenv b
+        | _ => false
+        end
+  end.
+
+Fixpoint tix_upper_bound_const (fuel : nat) (lenv : list (string * tix_expr))
+    (e : tix_expr) : option Z :=
+  match fuel with
+  | 0%nat => None
+  | S fuel' =>
+      match tix_simplify e with
+      | TixConst z => Some z
+      | TixVar v =>
+          match lookup_tix_let lenv v with
+          | Some rhs => tix_upper_bound_const fuel' lenv rhs
+          | None => None
+          end
+      | TixMin a b =>
+          match tix_upper_bound_const fuel' lenv a, tix_upper_bound_const fuel' lenv b with
+          | Some x, Some y => Some (Z.min x y)
+          | Some x, None => Some x
+          | None, Some y => Some y
+          | None, None => None
+          end
+      | TixAdd a b =>
+          match tix_upper_bound_const fuel' lenv a, tix_upper_bound_const fuel' lenv b with
+          | Some x, Some y => Some (x + y)%Z
+          | _, _ => None
+          end
+      | TixSub a b =>
+          match tix_upper_bound_const fuel' lenv a, tix_eval_const b with
+          | Some x, Some y => Some (x - y)%Z
+          | _, _ => None
+          end
+      | _ => None
+      end
+  end.
+
+Definition tix_same_expr (lenv : list (string * tix_expr)) (a b : tix_expr) : bool :=
+  tix_eqb (tix_simplify a) (tix_simplify b) ||
+  tix_eqb (tix_expand 2%nat lenv a) (tix_expand 2%nat lenv b).
+
+(** Check whether [hi <= q_lo + slack] is provable from [lenv] (used to verify
+    that an enclosing [TsIf] guard proves [kv_lo <= q_lo] or, when both are
+    multiples of 128, [kv_lo <= q_lo + 127], which implies [kv_lo <= q_lo]). *)
+Fixpoint expr_le_q_plus_slack (fuel : nat) (lenv : list (string * tix_expr))
+    (q_lo hi : tix_expr) (slack : Z) : bool :=
+  match fuel with
+  | 0%nat => false
+  | S fuel' =>
+      if tix_same_expr lenv hi q_lo then (0 <=? slack)%Z
+      else
+        let hi_s := tix_simplify hi in
+        match hi_s with
+        | TixVar v =>
+            match lookup_tix_let lenv v with
+            | Some rhs => expr_le_q_plus_slack fuel' lenv q_lo rhs slack
+            | None => false
+            end
+        | TixAdd a b =>
+            (if tix_same_expr lenv a q_lo then
+               match tix_upper_bound_const 3%nat lenv b with
+               | Some ub => (ub <=? slack)%Z
+               | None => false
+               end
+             else false) ||
+            (if tix_same_expr lenv b q_lo then
+               match tix_upper_bound_const 3%nat lenv a with
+               | Some ub => (ub <=? slack)%Z
+               | None => false
+               end
+             else false)
+        | TixSub a b =>
+            match tix_eval_const b with
+            | Some c =>
+                if (0 <=? c)%Z then
+                  expr_le_q_plus_slack fuel' lenv q_lo a (slack + c)%Z
+                else false
+            | None => false
+            end
+        | _ => false
+        end
+  end.
+
+Definition cmp_proves_kv_le_q (lenv : list (string * tix_expr))
+    (q_lo kv_lo : tix_expr) (base_slack : Z) (op : tile_cmp_op) (lhs rhs : tix_expr) : bool :=
+  let check_le (lo hi : tix_expr) (strict : Z) : bool :=
+    tix_same_expr lenv lo kv_lo &&
+    expr_le_q_plus_slack 4%nat lenv q_lo hi (base_slack + strict)%Z in
+  match op with
+  | TcmpLe => check_le lhs rhs 0%Z
+  | TcmpLt => check_le lhs rhs 1%Z
+  | TcmpGe => check_le rhs lhs 0%Z
+  | TcmpGt => check_le rhs lhs 1%Z
+  | TcmpEq => check_le lhs rhs 0%Z || check_le rhs lhs 0%Z
+  | TcmpNe => false
+  end.
+
+Fixpoint cond_proves_causal_nonempty (lenv : list (string * tix_expr))
+    (q_lo kv_lo : tix_expr) (base_slack : Z) (c : tile_cond) : bool :=
   match c with
-  | TcondCmp TcmpLe _ _ | TcondCmp TcmpLt _ _
-  | TcondCmp TcmpGe _ _ | TcondCmp TcmpGt _ _ => true
-  | _ => false
+  | TcondCmp op l r => cmp_proves_kv_le_q lenv q_lo kv_lo base_slack op l r
+  | TcondAnd a b =>
+      cond_proves_causal_nonempty lenv q_lo kv_lo base_slack a ||
+      cond_proves_causal_nonempty lenv q_lo kv_lo base_slack b
+  | TcondOr _ _ => false
   end.
 
-Definition is_single_pass_causal_offset (off : tix_expr) : bool :=
-  match off with
-  | TixVar v => String.eqb v "m0"%string
-  | TixConst _ => true
-  | _ => false
+(** Sound check that [off = q_start - kv_start >= 0] holds for every row [r in [0..127]],
+    guaranteeing at least one unmasked key per row so [exp(-1e30 - m[r]) = 0.0].
+    Rejects strictly upper-triangular guards (e.g. [m0 + 128 <= k0], [q < kv]) and
+    unrelated comparisons, with zero hardcoded variable names. *)
+Definition causal_offset_nonempty_row (nonneg : list string)
+    (lenv : list (string * tix_expr)) (guards : list tile_cond) (off : tix_expr) : bool :=
+  if tix_provably_nonneg nonneg (tix_simplify off) ||
+     tix_provably_nonneg nonneg (tix_expand 2%nat lenv off) then
+    true
+  else
+    let check_sub (q_lo kv_lo : tix_expr) : bool :=
+      let aligned128 :=
+        tix_is_mul_of 128%Z 3%nat lenv q_lo && tix_is_mul_of 128%Z 3%nat lenv kv_lo in
+      let slack := if aligned128 then 127%Z else 0%Z in
+      existsb (cond_proves_causal_nonempty lenv q_lo kv_lo slack) guards in
+    match tix_simplify off with
+    | TixSub q_lo kv_lo => check_sub q_lo kv_lo
+    | _ =>
+        match tix_expand 2%nat lenv off with
+        | TixSub q_lo kv_lo => check_sub q_lo kv_lo
+        | _ => false
+        end
+    end.
+
+Definition update_nonneg_let (nonneg : list string) (v : string) (e : tix_expr)
+    : list string :=
+  let rest := filter (fun u => negb (String.eqb u v)) nonneg in
+  if tix_provably_nonneg nonneg e then v :: rest else rest.
+
+Definition update_lenv_let (lenv : list (string * tix_expr)) (v : string) (e : tix_expr)
+    : list (string * tix_expr) :=
+  (v, e) :: filter (fun p => negb (String.eqb (fst p) v)) lenv.
+
+Definition causal_track_state : Type := list (nat * nat * tix_expr * bool).
+
+Definition tracked_remove_tid (tid : nat) (tr : causal_track_state) : causal_track_state :=
+  filter (fun e => let '(t, _, _, _) := e in negb (Nat.eqb t tid)) tr.
+
+Fixpoint tracked_lookup_tid (tid : nat) (tr : causal_track_state)
+    : option (nat * tix_expr * bool) :=
+  match tr with
+  | [] => None
+  | (t, w, off, pe) :: rest =>
+      if Nat.eqb t tid then Some (w, off, pe) else tracked_lookup_tid tid rest
   end.
+
+Definition tracked_matches (tid w : nat) (off : tix_expr) (tr : causal_track_state) : bool :=
+  existsb (fun e =>
+    let '(t, w', off', pe) := e in
+    Nat.eqb t tid && Nat.eqb w w' && tix_eqb off off' && pe) tr.
+
+Definition tracked_set (tid w : nat) (off : tix_expr) (pe : bool) (tr : causal_track_state)
+    : causal_track_state :=
+  (tid, w, off, pe) :: tracked_remove_tid tid tr.
+
+Definition tracked_invalidate_stmt (st : tile_stmt) (tr : causal_track_state)
+    : causal_track_state :=
+  match st with
+  | TsLet v _ => filter (fun e => let '(_, _, off, _) := e in negb (tix_has_var v off)) tr
+  | _ =>
+      filter (fun e =>
+        let '(t, _, _, _) := e in
+        negb (tile_stmt_writes_tid t st ||
+              tile_stmt_allocs_tid t st ||
+              tile_stmt_frees_tid t st)) tr
+  end.
+
+Definition scalar_is_pos_const (c : tile_scalar) : bool :=
+  match c with
+  | TscInt z => (0 <? z)%Z
+  | TscSci m _ => (0 <? m)%Z
+  | TscRatio n d => ((0 <? n)%Z && (0 <? d)%Z) || ((n <? 0)%Z && (d <? 0)%Z)
+  | TscRef _ => false
+  end.
+
+Definition causal_scalar_op_ok (post_exp : bool) (op : tile_bin_op) (c : tile_scalar) : bool :=
+  if post_exp then
+    match op with
+    | TileBinMul => true
+    | _ => false
+    end
+  else
+    match op with
+    | TileBinSub | TileBinAdd => true
+    | TileBinMul => scalar_is_pos_const c
+    | _ => false
+    end.
 
 Definition is_neginf_mask_val (sc : tile_scalar) : bool :=
   match sc with
@@ -7089,6 +7737,106 @@ Definition is_zero_mask_val (sc : tile_scalar) : bool :=
   | TscSci 0%Z 0%Z => true
   | _ => false
   end.
+
+(** Explicit tile-ID dataflow transfer for causal mask tracking:
+    - [TsCausalMask dst _ w off (-1e30)] records [(dst_tid, w, off, false)] (pre-exp);
+    - [TsElemScalar] propagates pre-exp on max-shift/positive-const-scale and post-exp
+      on scaling ([TileBinMul]);
+    - [TsElemLut ... TileLutExp] and [TsActReduce ... TactExp] transition pre-exp -> post-exp
+      (so upper triangle holds [exp(-1e30 - m) = 0.0]);
+    - [TsElemUnaryExact ... TileUnaryCopy] / [TileUnaryCast TileBF16] preserve state;
+    - Any other write/alloc/free/let-rebind invalidates affected tracked entries. *)
+Definition causal_track_step (st : tile_stmt) (tr : causal_track_state)
+    : causal_track_state :=
+  match st with
+  | TsCausalMask dst _ w off fv =>
+      if is_neginf_mask_val fv then
+        match ref_unsliced_tid dst with
+        | Some d_tid => tracked_set d_tid w off false tr
+        | None => tracked_invalidate_stmt st tr
+        end
+      else
+        tracked_invalidate_stmt st tr
+  | TsElemLut dst src TileLutExp sc_opt _ _ _ =>
+      let sc_ok :=
+        match sc_opt with
+        | None => true
+        | Some sc => scalar_is_pos_const sc
+        end in
+      let prop :=
+        if sc_ok then
+          match ref_unsliced_tid dst, ref_unsliced_tid src with
+          | Some d_tid, Some s_tid =>
+              match tracked_lookup_tid s_tid tr with
+              | Some (w, off, false) => Some (d_tid, w, off)
+              | _ => None
+              end
+          | _, _ => None
+          end
+        else None in
+      match prop with
+      | Some (d_tid, w, off) => tracked_set d_tid w off true tr
+      | None => tracked_invalidate_stmt st tr
+      end
+  | TsActReduce dst src TactExp _ _ red_dst =>
+      let prop :=
+        match ref_unsliced_tid dst, ref_unsliced_tid src with
+        | Some d_tid, Some s_tid =>
+            if negb (tile_ref_uses_tid d_tid red_dst) then
+              match tracked_lookup_tid s_tid tr with
+              | Some (w, off, false) => Some (d_tid, w, off)
+              | _ => None
+              end
+            else None
+        | _, _ => None
+        end in
+      let tr1 := tracked_invalidate_stmt st tr in
+      match prop with
+      | Some (d_tid, w, off) => tracked_set d_tid w off true tr1
+      | None => tr1
+      end
+  | TsElemScalar dst src op0 c0 op1_opt _ _ =>
+      let prop :=
+        match ref_unsliced_tid dst, ref_unsliced_tid src with
+        | Some d_tid, Some s_tid =>
+            match tracked_lookup_tid s_tid tr with
+            | Some (w, off, pe) =>
+                let ops_ok :=
+                  causal_scalar_op_ok pe op0 c0 &&
+                  match op1_opt with
+                  | Some (op1, c1) => causal_scalar_op_ok pe op1 c1
+                  | None => true
+                  end in
+                if ops_ok then Some (d_tid, w, off, pe) else None
+            | None => None
+            end
+        | _, _ => None
+        end in
+      match prop with
+      | Some (d_tid, w, off, pe) => tracked_set d_tid w off pe tr
+      | None => tracked_invalidate_stmt st tr
+      end
+  | TsElemUnaryExact dst src TileUnaryCopy _ _
+  | TsElemUnaryExact dst src (TileUnaryCast TileBF16) _ _ =>
+      let prop :=
+        match ref_unsliced_tid dst, ref_unsliced_tid src with
+        | Some d_tid, Some s_tid =>
+            match tracked_lookup_tid s_tid tr with
+            | Some (w, off, pe) => Some (d_tid, w, off, pe)
+            | None => None
+            end
+        | _, _ => None
+        end in
+      match prop with
+      | Some (d_tid, w, off, pe) => tracked_set d_tid w off pe tr
+      | None => tracked_invalidate_stmt st tr
+      end
+  | _ => tracked_invalidate_stmt st tr
+  end.
+
+Definition causal_track_steps (stmts : list tile_stmt) (tr : causal_track_state)
+    : causal_track_state :=
+  fold_left (fun acc s => causal_track_step s acc) stmts tr.
 
 (** Helper: peel an optional leading [TsAllocTile] (for a subsequent destination)
     from a statement list so fusion works both with top-of-block and interleaved allocs. *)
@@ -7192,7 +7940,8 @@ Definition scalar_invar_for_loop (iv : string) (nb_body frees : list tile_stmt)
 
 (** Scan up to [steps] non-control statements not touching [ex_tid] for a dead-source
     BF16 cast [p_bf = cast_bf16(ex)], allowing [TsActReduce] to emit BF16 directly. *)
-Fixpoint find_bf16_cast_of (steps : nat) (ex_tid : nat) (ex m_ref l_ref : tile_ref)
+Fixpoint find_bf16_cast_of (steps : nat) (live_after : list nat)
+    (ex_tid : nat) (ex m_ref l_ref : tile_ref)
     (mid_rev rest : list tile_stmt) {struct steps}
     : option (tile_ref * list tile_stmt * list tile_stmt * list tile_stmt) :=
   match steps, rest with
@@ -7201,7 +7950,7 @@ Fixpoint find_bf16_cast_of (steps : nat) (ex_tid : nat) (ex m_ref l_ref : tile_r
       let mid := rev mid_rev in
       match tr_id p_bf with
       | TbrTile p_tid _ =>
-          if tile_ref_eqb ex ex'' && ref_dead_in ex tail5 &&
+          if tile_ref_eqb ex ex'' && ref_dead_in ex live_after tail5 &&
              negb (tile_ref_uses_tid p_tid m_ref) &&
              negb (tile_ref_uses_tid p_tid l_ref) &&
              negb (tile_stmts_reads_tid p_tid mid) &&
@@ -7220,36 +7969,64 @@ Fixpoint find_bf16_cast_of (steps : nat) (ex_tid : nat) (ex m_ref l_ref : tile_r
           if tile_stmt_reads_tid ex_tid s ||
              tile_stmt_writes_tid ex_tid s ||
              tile_stmt_frees_tid ex_tid s then None
-          else find_bf16_cast_of steps' ex_tid ex m_ref l_ref (s :: mid_rev) tl
+          else find_bf16_cast_of steps' live_after ex_tid ex m_ref l_ref (s :: mid_rev) tl
       end
   end.
 
 (** Pre-sweep Rule (f): eliminate redundant zero-value causal masks BEFORE
-    [peephole_fuse_block] so Sweep 1 immediately exposes [TsActReduce(exp)] + BF16 cast fold. *)
-Fixpoint elim_redundant_causal_masks_aux (in_utri_guard : bool)
-    (seen_neginf : list (nat * tix_expr)) (stmts : list tile_stmt) : list tile_stmt :=
+    [peephole_fuse_block] with explicit tile-ID dataflow tracking so Sweep 1
+    immediately exposes [TsActReduce(exp)] + BF16 cast fold. *)
+Fixpoint elim_redundant_causal_masks_aux (nonneg : list string)
+    (lenv : list (string * tix_expr)) (guards : list tile_cond)
+    (tracked : causal_track_state) (stmts : list tile_stmt) : list tile_stmt :=
   match stmts with
   | [] => []
+  | (TsLet v e as st0) :: rest =>
+      let nonneg' := update_nonneg_let nonneg v e in
+      let lenv' := update_lenv_let lenv v e in
+      let guards' := filter (fun c => negb (tile_cond_has_any_var [v] c)) guards in
+      let tracked' := causal_track_step st0 tracked in
+      st0 :: elim_redundant_causal_masks_aux nonneg' lenv' guards' tracked' rest
   | (TsCausalMask dst src w off fv as st0) :: rest =>
       if is_neginf_mask_val fv then
-        st0 :: elim_redundant_causal_masks_aux in_utri_guard
-                 ((w, off) :: seen_neginf) rest
+        let tracked' := causal_track_step st0 tracked in
+        st0 :: elim_redundant_causal_masks_aux nonneg lenv guards tracked' rest
       else if is_zero_mask_val fv &&
-              existsb (fun p => Nat.eqb w (fst p) && tix_eqb off (snd p)) seen_neginf &&
-              (is_single_pass_causal_offset off || in_utri_guard) then
-        let rest' :=
-          elim_redundant_causal_masks_aux in_utri_guard seen_neginf rest in
-        if tile_ref_eqb dst src then rest'
-        else TsElemUnaryExact dst src TileUnaryCopy false None :: rest'
+              causal_offset_nonempty_row nonneg lenv guards off then
+        match ref_unsliced_tid src with
+        | Some s_tid =>
+            if tracked_matches s_tid w off tracked then
+              if tile_ref_eqb dst src then
+                elim_redundant_causal_masks_aux nonneg lenv guards tracked rest
+              else
+                match ref_unsliced_tid dst with
+                | Some d_tid =>
+                    let tracked' := tracked_set d_tid w off true tracked in
+                    TsElemUnaryExact dst src TileUnaryCopy false None ::
+                    elim_redundant_causal_masks_aux nonneg lenv guards tracked' rest
+                | None =>
+                    let tracked' := causal_track_step st0 tracked in
+                    st0 :: elim_redundant_causal_masks_aux nonneg lenv guards tracked' rest
+                end
+            else
+              let tracked' := causal_track_step st0 tracked in
+              st0 :: elim_redundant_causal_masks_aux nonneg lenv guards tracked' rest
+        | None =>
+            let tracked' := causal_track_step st0 tracked in
+            st0 :: elim_redundant_causal_masks_aux nonneg lenv guards tracked' rest
+        end
       else
-        st0 :: elim_redundant_causal_masks_aux in_utri_guard seen_neginf rest
+        let tracked' := causal_track_step st0 tracked in
+        st0 :: elim_redundant_causal_masks_aux nonneg lenv guards tracked' rest
   | st0 :: rest =>
-      st0 :: elim_redundant_causal_masks_aux in_utri_guard seen_neginf rest
+      let tracked' := causal_track_step st0 tracked in
+      st0 :: elim_redundant_causal_masks_aux nonneg lenv guards tracked' rest
   end.
 
-Definition elim_redundant_causal_masks_block (is_bounded in_utri_guard : bool)
-    (seen_neginf : list (nat * tix_expr)) (stmts : list tile_stmt) : list tile_stmt :=
-  if is_bounded then elim_redundant_causal_masks_aux in_utri_guard seen_neginf stmts
+Definition elim_redundant_causal_masks_block (is_bounded : bool)
+    (nonneg : list string) (lenv : list (string * tix_expr)) (guards : list tile_cond)
+    (tracked : causal_track_state) (stmts : list tile_stmt) : list tile_stmt :=
+  if is_bounded then elim_redundant_causal_masks_aux nonneg lenv guards tracked stmts
   else stmts.
 
 Definition tile_scalar_is_const (sc : tile_scalar) : bool :=
@@ -7264,16 +8041,18 @@ Definition tile_bin_op_nki_ok (op : tile_bin_op) : bool :=
   | _ => true
   end.
 
-(** Rule (g): Direct BF16 Cast Fold into producing [TsElemScalar], [TsElemBinary], or [TsElemLut]. *)
-Definition try_fold_bf16_cast_next (caps : tile_target_caps) (tmp : tile_ref)
+(** Rule (g): Direct BF16 Cast Fold into producing [TsElemScalar], [TsElemBinary], or [TsElemLut].
+    Gated on [is_bounded] so [TilePolicyExact] never changes rounding precision. *)
+Definition try_fold_bf16_cast_next (caps : tile_target_caps) (is_bounded : bool)
+    (live_after : list nat) (tmp : tile_ref)
     (rest : list tile_stmt) : option (list tile_stmt * tile_ref * list tile_stmt) :=
-  if ttc_has_psum_scalar_drain caps &&
+  if ttc_has_psum_scalar_drain caps && is_bounded &&
      match tr_slices tmp with [] => true | _ => false end then
     let '(al1, rest1) := peel_opt_alloc rest in
     match rest1 with
     | TsElemUnaryExact dst_bf tmp' (TileUnaryCast TileBF16) _ _ :: tail =>
         if tile_ref_eqb tmp tmp' &&
-           ref_dead_in tmp tail &&
+           ref_dead_in tmp live_after tail &&
            negb (tile_ref_eqb tmp dst_bf) &&
            (match tr_slices dst_bf with [] => true | _ => ttc_supports_tile_slices caps end) then
           Some (al1, dst_bf, tail)
@@ -7285,7 +8064,7 @@ Definition try_fold_bf16_cast_next (caps : tile_target_caps) (tmp : tile_ref)
 (** Rule (h): 2-Op [tensor_scalar] Fusion (at least one operand must be a literal constant).
     Defers to Rule (c) ([fuse_exp_scale]) when the second op is a multiply feeding [TileLutExp]. *)
 Definition try_fuse_two_op_scalar (caps : tile_target_caps) (is_bounded : bool)
-    (fuse_exp_scale : bool)
+    (fuse_exp_scale : bool) (live_after : list nat)
     (t : tile_ref) (op0 : tile_bin_op) (c0 : tile_scalar) (rest : list tile_stmt)
     : option (list tile_stmt * tile_ref * tile_bin_op * tile_scalar * list tile_stmt) :=
   if ttc_has_psum_scalar_drain caps && is_bounded && tile_bin_op_nki_ok op0 then
@@ -7314,7 +8093,7 @@ Definition try_fuse_two_op_scalar (caps : tile_target_caps) (is_bounded : bool)
            tile_bin_op_nki_ok op1 &&
            tile_ref_eqb t t' &&
            negb c1_uses_t &&
-           (ref_dead_in t tail || tile_ref_eqb d t) &&
+           (ref_dead_in t live_after tail || tile_ref_eqb d t) &&
            (match tr_slices t with [] => true | _ => tile_ref_eqb d t end) &&
            (tile_scalar_is_const c0 || tile_scalar_is_const c1) then
           Some (al1, d, op1, c1, tail)
@@ -7325,11 +8104,21 @@ Definition try_fuse_two_op_scalar (caps : tile_target_caps) (is_bounded : bool)
 
 Fixpoint peephole_fuse_block (bfuel : nat)
     (caps : tile_target_caps) (is_bounded : bool) (sched : tile_schedule_spec)
-    (in_utri_guard : bool) (seen_neginf : list (nat * tix_expr))
+    (nonneg : list string) (lenv : list (string * tix_expr)) (guards : list tile_cond)
+    (live_after : list nat) (tracked : causal_track_state)
     (next_tid : nat) (stmts : list tile_stmt) {struct bfuel}
     : list tile_stmt * nat :=
   match bfuel, stmts with
   | 0%nat, _ | _, [] => (stmts, next_tid)
+  | S bfuel', (TsLet v e as st0) :: rest =>
+      let nonneg' := update_nonneg_let nonneg v e in
+      let lenv' := update_lenv_let lenv v e in
+      let guards' := filter (fun c => negb (tile_cond_has_any_var [v] c)) guards in
+      let tracked' := causal_track_step st0 tracked in
+      let '(rest', nt') :=
+        peephole_fuse_block bfuel' caps is_bounded sched nonneg' lenv' guards' live_after
+          tracked' next_tid rest in
+      (st0 :: rest', nt')
   (* Rule (e3): Loop-post scale pushdown into [TsAccumDrain] (allowed under Exact & Bounded!) *)
   | S bfuel', (TsFor iv lo hi step TlkParallel nb_body as st0) :: rest =>
       let '(frees, rest1) := peel_leading_frees rest in
@@ -7347,25 +8136,27 @@ Fixpoint peephole_fuse_block (bfuel : nat)
                  Nat.ltb 0%nat (count_unscaled_drains_tid s_tid nb_body) &&
                  all_writes_are_unscaled_drains s_tid nb_body then
                 let nb_body' := push_scale_into_drains_stmts s_tid sc nb_body in
+                let st_new := TsFor iv lo hi step TlkParallel nb_body' in
+                let tracked' := causal_track_steps (st_new :: frees) tracked in
                 let '(tail', nt') :=
-                  peephole_fuse_block bfuel' caps is_bounded sched in_utri_guard seen_neginf
-                    next_tid tail in
-                (TsFor iv lo hi step TlkParallel nb_body' :: frees ++ tail', nt')
+                  peephole_fuse_block bfuel' caps is_bounded sched nonneg lenv guards live_after
+                    tracked' next_tid tail in
+                (st_new :: frees ++ tail', nt')
               else
                 let '(rest', nt') :=
-                  peephole_fuse_block bfuel' caps is_bounded sched in_utri_guard seen_neginf
-                    next_tid rest in
+                  peephole_fuse_block bfuel' caps is_bounded sched nonneg lenv guards live_after
+                    (causal_track_step st0 tracked) next_tid rest in
                 (st0 :: rest', nt')
           | _, _ =>
               let '(rest', nt') :=
-                peephole_fuse_block bfuel' caps is_bounded sched in_utri_guard seen_neginf
-                  next_tid rest in
+                peephole_fuse_block bfuel' caps is_bounded sched nonneg lenv guards live_after
+                  (causal_track_step st0 tracked) next_tid rest in
               (st0 :: rest', nt')
           end
       | _ =>
           let '(rest', nt') :=
-            peephole_fuse_block bfuel' caps is_bounded sched in_utri_guard seen_neginf
-              next_tid rest in
+            peephole_fuse_block bfuel' caps is_bounded sched nonneg lenv guards live_after
+              (causal_track_step st0 tracked) next_tid rest in
           (st0 :: rest', nt')
       end
   (* Rule (e): VE scaled PSUM drain (allowed under BOTH Exact and Bounded!) *)
@@ -7376,19 +8167,23 @@ Fixpoint peephole_fuse_block (bfuel : nat)
           let tmp_ok :=
             ttc_has_psum_scalar_drain caps &&
             tile_ref_eqb tmp tmp' &&
-            (ref_dead_in tmp tail || tile_ref_eqb dst tmp) &&
+            (ref_dead_in tmp live_after tail || tile_ref_eqb dst tmp) &&
             (match tr_slices tmp with [] => true | _ => tile_ref_eqb dst tmp end) in
           if tmp_ok then
+            let em := al1 ++ [TsAccumDrain dst b an m n (Some sc) false] in
             let '(tail', nt') :=
-              peephole_fuse_block bfuel' caps is_bounded sched in_utri_guard seen_neginf next_tid tail in
-            (al1 ++ TsAccumDrain dst b an m n (Some sc) false :: tail', nt')
+              peephole_fuse_block bfuel' caps is_bounded sched nonneg lenv guards live_after
+                (causal_track_steps em tracked) next_tid tail in
+            (em ++ tail', nt')
           else
             let '(rest', nt') :=
-              peephole_fuse_block bfuel' caps is_bounded sched in_utri_guard seen_neginf next_tid rest in
+              peephole_fuse_block bfuel' caps is_bounded sched nonneg lenv guards live_after
+                (causal_track_step st0 tracked) next_tid rest in
             (st0 :: rest', nt')
       | _ =>
           let '(rest', nt') :=
-            peephole_fuse_block bfuel' caps is_bounded sched in_utri_guard seen_neginf next_tid rest in
+            peephole_fuse_block bfuel' caps is_bounded sched nonneg lenv guards live_after
+              (causal_track_step st0 tracked) next_tid rest in
           (st0 :: rest', nt')
       end
   (* Rule (e2): Fused BF16 cast on scaled PSUM drain (allowed under BOTH Exact and Bounded!) *)
@@ -7399,20 +8194,24 @@ Fixpoint peephole_fuse_block (bfuel : nat)
           let cast_ok :=
             ttc_has_psum_scalar_drain caps &&
             tile_ref_eqb tmp tmp' &&
-            ref_dead_in tmp tail &&
+            ref_dead_in tmp live_after tail &&
             (match tr_slices tmp with [] => true | _ => false end) &&
             (match tr_slices dst with [] => true | _ => ttc_supports_tile_slices caps end) in
           if cast_ok then
+            let em := al1 ++ [TsAccumDrain dst b an m n (Some sc) false] in
             let '(tail', nt') :=
-              peephole_fuse_block bfuel' caps is_bounded sched in_utri_guard seen_neginf next_tid tail in
-            (al1 ++ TsAccumDrain dst b an m n (Some sc) false :: tail', nt')
+              peephole_fuse_block bfuel' caps is_bounded sched nonneg lenv guards live_after
+                (causal_track_steps em tracked) next_tid tail in
+            (em ++ tail', nt')
           else
             let '(rest', nt') :=
-              peephole_fuse_block bfuel' caps is_bounded sched in_utri_guard seen_neginf next_tid rest in
+              peephole_fuse_block bfuel' caps is_bounded sched nonneg lenv guards live_after
+                (causal_track_step st0 tracked) next_tid rest in
             (st0 :: rest', nt')
       | _ =>
           let '(rest', nt') :=
-            peephole_fuse_block bfuel' caps is_bounded sched in_utri_guard seen_neginf next_tid rest in
+            peephole_fuse_block bfuel' caps is_bounded sched nonneg lenv guards live_after
+              (causal_track_step st0 tracked) next_tid rest in
           (st0 :: rest', nt')
       end
   (* Rule (a): activation_reduce(square, add), or Rule (g): direct BF16 cast fold *)
@@ -7424,7 +8223,7 @@ Fixpoint peephole_fuse_block (bfuel : nat)
               let '(al1, rest1) := peel_opt_alloc rest in
               match rest1 with
               | TsRowReduce sum sq' TileRedAdd 1%nat _ _ :: tail =>
-                  if tile_ref_eqb x1 x2 && tile_ref_eqb sq sq' && ref_dead_in sq tail then
+                  if tile_ref_eqb x1 x2 && tile_ref_eqb sq sq' && ref_dead_in sq live_after tail then
                     Some (al1, sum, tail)
                   else None
               | _ => None
@@ -7434,18 +8233,23 @@ Fixpoint peephole_fuse_block (bfuel : nat)
         end in
       match try_a with
       | Some (al1, sum, tail) =>
+          let em := al1 ++ [TsActReduce sq x1 TactSquare None TileRedAdd sum] in
           let '(tail', nt') :=
-            peephole_fuse_block bfuel' caps is_bounded sched in_utri_guard seen_neginf next_tid tail in
-          (al1 ++ TsActReduce sq x1 TactSquare None TileRedAdd sum :: tail', nt')
+            peephole_fuse_block bfuel' caps is_bounded sched nonneg lenv guards live_after
+              (causal_track_steps em tracked) next_tid tail in
+          (em ++ tail', nt')
       | None =>
-          match try_fold_bf16_cast_next caps sq rest with
+          match try_fold_bf16_cast_next caps is_bounded live_after sq rest with
           | Some (al1, dst_bf, tail) =>
+              let em := al1 ++ [TsElemBinary dst_bf x1 x2 bop dims] in
               let '(tail', nt') :=
-                peephole_fuse_block bfuel' caps is_bounded sched in_utri_guard seen_neginf next_tid tail in
-              (al1 ++ TsElemBinary dst_bf x1 x2 bop dims :: tail', nt')
+                peephole_fuse_block bfuel' caps is_bounded sched nonneg lenv guards live_after
+                  (causal_track_steps em tracked) next_tid tail in
+              (em ++ tail', nt')
           | None =>
               let '(rest', nt') :=
-                peephole_fuse_block bfuel' caps is_bounded sched in_utri_guard seen_neginf next_tid rest in
+                peephole_fuse_block bfuel' caps is_bounded sched nonneg lenv guards live_after
+                  (causal_track_step st0 tracked) next_tid rest in
               (st0 :: rest', nt')
           end
       end
@@ -7471,25 +8275,27 @@ Fixpoint peephole_fuse_block (bfuel : nat)
                         | TsRowReduce l ex' TileRedAdd 1%nat p _ :: rest4 =>
                             if tile_ref_eqb dst0 sh' && tile_ref_eqb ex ex' &&
                                negb (tile_ref_eqb dst0 m_ref) &&
-                               (tile_ref_eqb dst0 ex || ref_dead_in dst0 rest2) then
+                               (tile_ref_eqb dst0 ex || ref_dead_in dst0 live_after rest2) then
                               let ex_tid := match tr_id ex with TbrTile t _ => t | _ => 0%nat end in
                               let '(target_dst, extra_al, mid_after, tail_after) :=
-                                match find_bf16_cast_of 8%nat ex_tid ex m_ref l [] rest4 with
+                                match find_bf16_cast_of 8%nat live_after ex_tid ex m_ref l [] rest4 with
                                 | Some (p_bf, al_p, mid_p, tail5) => (p_bf, al_p, mid_p, tail5)
                                 | None => (ex, [], [], rest4)
                                 end in
                               let neg_m_tid := next_tid in
                               let neg_m_name := ("neg_m_" ++ nat_to_str neg_m_tid)%string in
                               let neg_m_ref := tile_var_ref neg_m_tid neg_m_name in
+                              let em :=
+                                al1 ++ al2 ++ extra_al ++
+                                [TsAllocTile neg_m_tid neg_m_name p [1%nat] TileF32 false;
+                                 TsElemScalar neg_m_ref m_ref TileBinMul (TscInt (-1)%Z) None false None;
+                                 TsActReduce target_dst src0 TactExp (Some neg_m_ref) TileRedAdd l;
+                                 TsFreeTile neg_m_tid] ++ fr_sh in
                               let '(tail', nt') :=
-                                peephole_fuse_block bfuel' caps is_bounded sched in_utri_guard seen_neginf
+                                peephole_fuse_block bfuel' caps is_bounded sched nonneg lenv guards live_after
+                                  (causal_track_steps em tracked)
                                   (S next_tid) (mid_after ++ tail_after) in
-                              Some (al1 ++ al2 ++ extra_al ++
-                                    [TsAllocTile neg_m_tid neg_m_name p [1%nat] TileF32 false;
-                                     TsElemScalar neg_m_ref m_ref TileBinMul (TscInt (-1)%Z) None false None;
-                                     TsActReduce target_dst src0 TactExp (Some neg_m_ref) TileRedAdd l;
-                                     TsFreeTile neg_m_tid] ++
-                                    fr_sh ++ tail', nt')
+                              Some (em ++ tail', nt')
                             else None
                         | _ => None
                         end
@@ -7502,10 +8308,12 @@ Fixpoint peephole_fuse_block (bfuel : nat)
                     match rest1 with
                     | TsElemLut dst tmp' TileLutExp None dom_opt ve dims :: tail =>
                         if tile_ref_eqb dst0 tmp' &&
-                           (ref_dead_in dst0 tail || tile_ref_eqb dst dst0) then
+                           (ref_dead_in dst0 live_after tail || tile_ref_eqb dst dst0) then
+                          let em := al1 ++ [TsElemLut dst src0 TileLutExp (Some sc) dom_opt ve dims] in
                           let '(tail', nt') :=
-                            peephole_fuse_block bfuel' caps is_bounded sched in_utri_guard seen_neginf next_tid tail in
-                          Some (al1 ++ TsElemLut dst src0 TileLutExp (Some sc) dom_opt ve dims :: tail', nt')
+                            peephole_fuse_block bfuel' caps is_bounded sched nonneg lenv guards live_after
+                              (causal_track_steps em tracked) next_tid tail in
+                          Some (em ++ tail', nt')
                         else None
                     | _ => None
                     end
@@ -7519,37 +8327,47 @@ Fixpoint peephole_fuse_block (bfuel : nat)
       | None =>
           let try_h :=
             match op1_opt with
-            | None => try_fuse_two_op_scalar caps is_bounded (tss_fuse_exp_scale sched) dst0 op0 c0 rest
+            | None =>
+                try_fuse_two_op_scalar caps is_bounded (tss_fuse_exp_scale sched) live_after
+                  dst0 op0 c0 rest
             | Some _ => None
             end in
           match try_h with
           | Some (al1, d, op1, c1, tail) =>
+              let em := al1 ++ [TsElemScalar d src0 op0 c0 (Some (op1, c1)) false dims0] in
               let '(tail', nt') :=
-                peephole_fuse_block bfuel' caps is_bounded sched in_utri_guard seen_neginf next_tid tail in
-              (al1 ++ TsElemScalar d src0 op0 c0 (Some (op1, c1)) false dims0 :: tail', nt')
+                peephole_fuse_block bfuel' caps is_bounded sched nonneg lenv guards live_after
+                  (causal_track_steps em tracked) next_tid tail in
+              (em ++ tail', nt')
           | None =>
-              match try_fold_bf16_cast_next caps dst0 rest with
+              match try_fold_bf16_cast_next caps is_bounded live_after dst0 rest with
               | Some (al1, dst_bf, tail) =>
+                  let em := al1 ++ [TsElemScalar dst_bf src0 op0 c0 op1_opt use_se0 dims0] in
                   let '(tail', nt') :=
-                    peephole_fuse_block bfuel' caps is_bounded sched in_utri_guard seen_neginf next_tid tail in
-                  (al1 ++ TsElemScalar dst_bf src0 op0 c0 op1_opt use_se0 dims0 :: tail', nt')
+                    peephole_fuse_block bfuel' caps is_bounded sched nonneg lenv guards live_after
+                      (causal_track_steps em tracked) next_tid tail in
+                  (em ++ tail', nt')
               | None =>
                   let '(rest', nt') :=
-                    peephole_fuse_block bfuel' caps is_bounded sched in_utri_guard seen_neginf next_tid rest in
+                    peephole_fuse_block bfuel' caps is_bounded sched nonneg lenv guards live_after
+                      (causal_track_step st0 tracked) next_tid rest in
                   (st0 :: rest', nt')
               end
           end
       end
   (* Rule (g) on [TsElemLut]: direct BF16 cast fold *)
   | S bfuel', (TsElemLut tmp src lop sc_opt dom_opt use_ve dims as st0) :: rest =>
-      match try_fold_bf16_cast_next caps tmp rest with
+      match try_fold_bf16_cast_next caps is_bounded live_after tmp rest with
       | Some (al1, dst_bf, tail) =>
+          let em := al1 ++ [TsElemLut dst_bf src lop sc_opt dom_opt use_ve dims] in
           let '(tail', nt') :=
-            peephole_fuse_block bfuel' caps is_bounded sched in_utri_guard seen_neginf next_tid tail in
-          (al1 ++ TsElemLut dst_bf src lop sc_opt dom_opt use_ve dims :: tail', nt')
+            peephole_fuse_block bfuel' caps is_bounded sched nonneg lenv guards live_after
+              (causal_track_steps em tracked) next_tid tail in
+          (em ++ tail', nt')
       | None =>
           let '(rest', nt') :=
-            peephole_fuse_block bfuel' caps is_bounded sched in_utri_guard seen_neginf next_tid rest in
+            peephole_fuse_block bfuel' caps is_bounded sched nonneg lenv guards live_after
+              (causal_track_step st0 tracked) next_tid rest in
           (st0 :: rest', nt')
       end
   (* Rule (d): rsqrt = recip(sqrt(x)) *)
@@ -7559,77 +8377,139 @@ Fixpoint peephole_fuse_block (bfuel : nat)
         match rest1 with
         | TsElemLut dst tmp' TileLutRecip None dom_opt _ dims :: tail =>
             if tile_ref_eqb tmp tmp' &&
-               (ref_dead_in tmp tail || tile_ref_eqb dst tmp) then
+               (ref_dead_in tmp live_after tail || tile_ref_eqb dst tmp) then
+              let em := al1 ++ [TsElemLut dst src TileLutRsqrt None dom_opt false dims] in
               let '(tail', nt') :=
-                peephole_fuse_block bfuel' caps is_bounded sched in_utri_guard seen_neginf next_tid tail in
-              (al1 ++ TsElemLut dst src TileLutRsqrt None dom_opt false dims :: tail', nt')
+                peephole_fuse_block bfuel' caps is_bounded sched nonneg lenv guards live_after
+                  (causal_track_steps em tracked) next_tid tail in
+              (em ++ tail', nt')
             else
               let '(rest', nt') :=
-                peephole_fuse_block bfuel' caps is_bounded sched in_utri_guard seen_neginf next_tid rest in
+                peephole_fuse_block bfuel' caps is_bounded sched nonneg lenv guards live_after
+                  (causal_track_step st0 tracked) next_tid rest in
               (st0 :: rest', nt')
         | _ =>
             let '(rest', nt') :=
-              peephole_fuse_block bfuel' caps is_bounded sched in_utri_guard seen_neginf next_tid rest in
+              peephole_fuse_block bfuel' caps is_bounded sched nonneg lenv guards live_after
+                (causal_track_step st0 tracked) next_tid rest in
             (st0 :: rest', nt')
         end
       else
         let '(rest', nt') :=
-          peephole_fuse_block bfuel' caps is_bounded sched in_utri_guard seen_neginf next_tid rest in
+          peephole_fuse_block bfuel' caps is_bounded sched nonneg lenv guards live_after
+            (causal_track_step st0 tracked) next_tid rest in
         (st0 :: rest', nt')
-  (* Rule (f): sound single causal mask (Review Fix B6) *)
+  (* Rule (f): sound single causal mask with explicit tile-ID dataflow tracking *)
   | S bfuel', (TsCausalMask dst src w off fv as st0) :: rest =>
       if is_bounded && is_neginf_mask_val fv then
         let '(rest', nt') :=
-          peephole_fuse_block bfuel' caps is_bounded sched in_utri_guard
-            ((w, off) :: seen_neginf) next_tid rest in
+          peephole_fuse_block bfuel' caps is_bounded sched nonneg lenv guards live_after
+            (causal_track_step st0 tracked) next_tid rest in
         (st0 :: rest', nt')
       else if is_bounded && is_zero_mask_val fv &&
-              existsb (fun p => Nat.eqb w (fst p) && tix_eqb off (snd p)) seen_neginf &&
-              (is_single_pass_causal_offset off || in_utri_guard) then
-        let '(rest', nt') :=
-          peephole_fuse_block bfuel' caps is_bounded sched in_utri_guard seen_neginf next_tid rest in
-        if tile_ref_eqb dst src then (rest', nt')
-        else (TsElemUnaryExact dst src TileUnaryCopy false None :: rest', nt')
+              causal_offset_nonempty_row nonneg lenv guards off then
+        match ref_unsliced_tid src with
+        | Some s_tid =>
+            if tracked_matches s_tid w off tracked then
+              if tile_ref_eqb dst src then
+                peephole_fuse_block bfuel' caps is_bounded sched nonneg lenv guards live_after
+                  tracked next_tid rest
+              else
+                match ref_unsliced_tid dst with
+                | Some d_tid =>
+                    let '(rest', nt') :=
+                      peephole_fuse_block bfuel' caps is_bounded sched nonneg lenv guards live_after
+                        (tracked_set d_tid w off true tracked) next_tid rest in
+                    (TsElemUnaryExact dst src TileUnaryCopy false None :: rest', nt')
+                | None =>
+                    let '(rest', nt') :=
+                      peephole_fuse_block bfuel' caps is_bounded sched nonneg lenv guards live_after
+                        (causal_track_step st0 tracked) next_tid rest in
+                    (st0 :: rest', nt')
+                end
+            else
+              let '(rest', nt') :=
+                peephole_fuse_block bfuel' caps is_bounded sched nonneg lenv guards live_after
+                  (causal_track_step st0 tracked) next_tid rest in
+              (st0 :: rest', nt')
+        | None =>
+            let '(rest', nt') :=
+              peephole_fuse_block bfuel' caps is_bounded sched nonneg lenv guards live_after
+                (causal_track_step st0 tracked) next_tid rest in
+            (st0 :: rest', nt')
+        end
       else
         let '(rest', nt') :=
-          peephole_fuse_block bfuel' caps is_bounded sched in_utri_guard seen_neginf next_tid rest in
+          peephole_fuse_block bfuel' caps is_bounded sched nonneg lenv guards live_after
+            (causal_track_step st0 tracked) next_tid rest in
         (st0 :: rest', nt')
   | S bfuel', st0 :: rest =>
       let '(rest', nt') :=
-        peephole_fuse_block bfuel' caps is_bounded sched in_utri_guard seen_neginf next_tid rest in
+        peephole_fuse_block bfuel' caps is_bounded sched nonneg lenv guards live_after
+          (causal_track_step st0 tracked) next_tid rest in
       (st0 :: rest', nt')
   end.
 
-Fixpoint peephole_fuse_stmts_fuel (fuel : nat) (caps : tile_target_caps)
-    (is_bounded : bool) (sched : tile_schedule_spec) (in_utri_guard : bool)
-    (next_tid : nat) (stmts : list tile_stmt) {struct fuel} : list tile_stmt * nat :=
+Fixpoint peephole_fuse_stmts_fuel_live (fuel : nat) (caps : tile_target_caps)
+    (is_bounded : bool) (sched : tile_schedule_spec)
+    (nonneg : list string) (lenv : list (string * tix_expr)) (guards : list tile_cond)
+    (live_after : list nat) (next_tid : nat) (stmts : list tile_stmt) {struct fuel}
+    : list tile_stmt * nat :=
   match fuel with
   | 0%nat => (stmts, next_tid)
   | S fuel' =>
-      let '(stmts1, nt1) :=
-        map_state1
-          (fun nt st =>
-            match st with
-            | TsFor iv lo hi s kind body =>
-                let '(body', nt') :=
-                  peephole_fuse_stmts_fuel fuel' caps is_bounded sched false nt body in
-                (TsFor iv lo hi s kind body', nt')
-            | TsIf c tb eb =>
-                let tb_guard := in_utri_guard || cond_is_upper_tri_guard c in
-                let '(tb', nt1) :=
-                  peephole_fuse_stmts_fuel fuel' caps is_bounded sched tb_guard nt tb in
-                let '(eb', nt2) :=
-                  peephole_fuse_stmts_fuel fuel' caps is_bounded sched in_utri_guard nt1 eb in
-                (TsIf c tb' eb', nt2)
-            | _ => (st, nt)
-            end) next_tid stmts in
-      let stmts1b := elim_redundant_causal_masks_block is_bounded in_utri_guard [] stmts1 in
+      let fix rec_children (nn : list string) (le : list (string * tix_expr))
+          (gs : list tile_cond) (nt : nat) (xs : list tile_stmt) {struct xs}
+          : list tile_stmt * nat :=
+        match xs with
+        | [] => ([], nt)
+        | (TsLet v e as st) :: rest =>
+            let nn' := update_nonneg_let nn v e in
+            let le' := update_lenv_let le v e in
+            let gs' := filter (fun c => negb (tile_cond_has_any_var [v] c)) gs in
+            let '(rest', nt') := rec_children nn' le' gs' nt rest in
+            (st :: rest', nt')
+        | TsFor iv lo hi s kind body :: rest =>
+            let body_allocs := block_alloc_tids body in
+            let carried_reads :=
+              filter (fun t => negb (nat_in_list t body_allocs)) (tile_stmts_read_tids body) in
+            let child_live := dedup_nat (live_after ++ tile_stmts_read_tids rest ++ carried_reads) in
+            let nn_base := filter (fun u => negb (String.eqb u iv)) nn in
+            let child_nn := if tix_provably_nonneg nn lo then iv :: nn_base else nn_base in
+            let child_le := filter (fun p => negb (String.eqb (fst p) iv)) le in
+            let child_gs := filter (fun c => negb (tile_cond_has_any_var [iv] c)) gs in
+            let '(body', nt1) :=
+              peephole_fuse_stmts_fuel_live fuel' caps is_bounded sched
+                child_nn child_le child_gs child_live nt body in
+            let '(rest', nt2) := rec_children nn le gs nt1 rest in
+            (TsFor iv lo hi s kind body' :: rest', nt2)
+        | TsIf c tb eb :: rest =>
+            let child_live := dedup_nat (live_after ++ tile_stmts_read_tids rest) in
+            let '(tb', nt1) :=
+              peephole_fuse_stmts_fuel_live fuel' caps is_bounded sched
+                nn le (c :: gs) child_live nt tb in
+            let '(eb', nt2) :=
+              peephole_fuse_stmts_fuel_live fuel' caps is_bounded sched
+                nn le gs child_live nt1 eb in
+            let '(rest', nt3) := rec_children nn le gs nt2 rest in
+            (TsIf c tb' eb' :: rest', nt3)
+        | st :: rest =>
+            let '(rest', nt') := rec_children nn le gs nt rest in
+            (st :: rest', nt')
+        end in
+      let '(stmts1, nt1) := rec_children nonneg lenv guards next_tid stmts in
+      let stmts1b := elim_redundant_causal_masks_block is_bounded nonneg lenv guards [] stmts1 in
       let '(stmts2, nt2) :=
-        peephole_fuse_block (length stmts1b) caps is_bounded sched in_utri_guard [] nt1 stmts1b in
+        peephole_fuse_block (length stmts1b) caps is_bounded sched nonneg lenv guards live_after [] nt1 stmts1b in
       let '(stmts3, nt3) :=
-        peephole_fuse_block (length stmts2) caps is_bounded sched in_utri_guard [] nt2 stmts2 in
-      (drop_dead_local_allocs stmts3, nt3)
+        peephole_fuse_block (length stmts2) caps is_bounded sched nonneg lenv guards live_after [] nt2 stmts2 in
+      (drop_dead_local_allocs_live live_after stmts3, nt3)
   end.
+
+Definition peephole_fuse_stmts_fuel (fuel : nat) (caps : tile_target_caps)
+    (is_bounded : bool) (sched : tile_schedule_spec) (_in_utri_guard : bool)
+    (next_tid : nat) (stmts : list tile_stmt) : list tile_stmt * nat :=
+  peephole_fuse_stmts_fuel_live fuel caps is_bounded sched [] [] [] [] next_tid stmts.
 
 Local Lemma peel_opt_alloc_exact : forall stmts,
   forallb tile_stmt_exact_okb stmts = true ->
@@ -7641,92 +8521,86 @@ Proof.
   destruct s; split; try reflexivity; exact Hok.
 Qed.
 
-Local Lemma try_fold_bf16_cast_next_exact : forall caps tmp rest al1 dst_bf tail,
-  forallb tile_stmt_exact_okb rest = true ->
-  try_fold_bf16_cast_next caps tmp rest = Some (al1, dst_bf, tail) ->
-  forallb tile_stmt_exact_okb al1 = true /\
-  forallb tile_stmt_exact_okb tail = true.
-Proof.
-  intros caps tmp rest al1 dst_bf tail Hok H.
-  unfold try_fold_bf16_cast_next in H.
-  destruct (_ && _); [|discriminate].
-  pose proof (peel_opt_alloc_exact rest Hok) as Hpa.
-  destruct (peel_opt_alloc rest) as [al rest1].
-  destruct Hpa as [Hal Hrest1].
-  destruct rest1 as [|s1 tl]; [discriminate|].
-  destruct s1; try discriminate.
-  destruct uop; try discriminate.
-  destruct to_dt; try discriminate.
-  destruct (_ && _ && _ && _); [|discriminate].
-  injection H as <- <- <-.
-  cbn in Hrest1. split; [exact Hal | exact Hrest1].
-Qed.
-
 (** When [is_bounded = false] ([TilePolicyExact]), ONLY exact-preserving PSUM drain
-    rules (e), (e2), (e3) and direct BF16 cast fold (g) can fire, so
-    [forallb tile_stmt_exact_okb] is preserved. *)
+    rules (e), (e2), (e3) can fire, so [forallb tile_stmt_exact_okb] is preserved. *)
 Local Lemma peephole_fuse_block_exact :
-  forall bfuel caps sched in_utri seen nt stmts,
+  forall bfuel caps sched nonneg lenv guards live_after tracked nt stmts,
     forallb tile_stmt_exact_okb stmts = true ->
     forallb tile_stmt_exact_okb
-      (fst (peephole_fuse_block bfuel caps false sched in_utri seen nt stmts)) = true.
+      (fst (peephole_fuse_block bfuel caps false sched nonneg lenv guards live_after tracked nt stmts)) = true.
 Proof.
   induction bfuel as [|bfuel' IH];
-    intros caps sched in_utri seen nt [|st rest] Hok;
+    intros caps sched nonneg lenv guards live_after tracked nt [|st rest] Hok;
     cbn [peephole_fuse_block forallb] in *;
     try exact Hok; try reflexivity.
   apply Bool.andb_true_iff in Hok as [Hst Hrest].
   assert (Hpass :
-    forallb tile_stmt_exact_okb
-      (fst (let '(rest', nt') :=
-              peephole_fuse_block bfuel' caps false sched in_utri seen nt rest in
-            (st :: rest', nt'))) = true).
-  { specialize (IH caps sched in_utri seen nt rest Hrest).
-    destruct (peephole_fuse_block bfuel' caps false sched in_utri seen nt rest) as [r' nt'].
+    forall nn le gs tr,
+      forallb tile_stmt_exact_okb
+        (fst (let '(rest', nt') :=
+                peephole_fuse_block bfuel' caps false sched nn le gs live_after tr nt rest in
+              (st :: rest', nt'))) = true).
+  { intros nn le gs tr.
+    specialize (IH caps sched nn le gs live_after tr nt rest Hrest).
+    destruct (peephole_fuse_block bfuel' caps false sched nn le gs live_after tr nt rest) as [r' nt'].
     cbn [fst forallb] in *. rewrite Hst, IH. reflexivity. }
-  destruct st; cbn [tile_stmt_exact_okb] in *; try exact Hpass; try discriminate.
-  - destruct kind; try exact Hpass.
+  destruct st; cbn [tile_stmt_exact_okb] in *; try (apply Hpass); try discriminate.
+  - destruct kind; try (apply Hpass).
     pose proof (peel_leading_frees_exact rest Hrest) as Hpf.
     destruct (peel_leading_frees rest) as [frees rest1].
     destruct Hpf as [Hfs Hrest1].
-    destruct rest1 as [|s1 tail]; [exact Hpass|].
+    destruct rest1 as [|s1 tail]; [apply Hpass|].
     cbn [forallb] in Hrest1. apply Bool.andb_true_iff in Hrest1 as [_ Htail].
-    destruct s1; try exact Hpass.
-    destruct op0; try exact Hpass.
-    destruct op1_opt; try exact Hpass.
-    destruct (tr_id dst) as [|s_tid _| |]; try exact Hpass.
-    destruct (tr_slices dst); try exact Hpass.
-    destruct (_ && _ && _ && _ && _ && _ && _ && _ && _); [|exact Hpass].
-    specialize (IH caps sched in_utri seen nt tail Htail).
-    destruct (peephole_fuse_block bfuel' caps false sched in_utri seen nt tail) as [t' nt'].
+    destruct s1; try (apply Hpass).
+    destruct op0; try (apply Hpass).
+    destruct op1_opt; try (apply Hpass).
+    destruct (tr_id dst) as [|s_tid _| |]; try (apply Hpass).
+    destruct (tr_slices dst); try (apply Hpass).
+    match goal with |- context [if ?b then _ else _] => destruct b end; [|apply Hpass].
+    match goal with
+    | |- context [peephole_fuse_block bfuel' caps false sched nonneg lenv guards live_after ?tr nt tail] =>
+        specialize (IH caps sched nonneg lenv guards live_after tr nt tail Htail);
+        destruct (peephole_fuse_block bfuel' caps false sched nonneg lenv guards live_after tr nt tail)
+          as [t' nt']
+    end.
     cbn [fst forallb tile_stmt_exact_okb] in *.
     rewrite push_scale_into_drains_stmts_exact, Hst.
     cbn. apply forallb_app_true; assumption.
-  - destruct scale_opt as [sc|]; destruct use_se; try exact Hpass.
+  - destruct scale_opt as [sc|]; destruct use_se; try (apply Hpass).
     + pose proof (peel_opt_alloc_exact rest Hrest) as Hpa.
       destruct (peel_opt_alloc rest) as [al1 rest1].
       destruct Hpa as [Hal1 Hrest1].
-      destruct rest1 as [|s1 tail]; [exact Hpass|].
+      destruct rest1 as [|s1 tail]; [apply Hpass|].
       cbn [forallb] in Hrest1. apply Bool.andb_true_iff in Hrest1 as [_ Htail].
-      destruct s1; try exact Hpass.
-      destruct uop; try exact Hpass.
-      destruct to_dt; try exact Hpass.
-      destruct (_ && _ && _ && _ && _); [|exact Hpass].
-      specialize (IH caps sched in_utri seen nt tail Htail).
-      destruct (peephole_fuse_block bfuel' caps false sched in_utri seen nt tail) as [t' nt'].
-      cbn [fst] in *. apply forallb_app_true; [exact Hal1 | cbn; exact IH].
+      destruct s1; try (apply Hpass).
+      destruct uop; try (apply Hpass).
+      destruct to_dt; try (apply Hpass).
+      match goal with |- context [if ?b then _ else _] => destruct b end; [|apply Hpass].
+      match goal with
+      | |- context [peephole_fuse_block bfuel' caps false sched nonneg lenv guards live_after ?tr nt tail] =>
+          specialize (IH caps sched nonneg lenv guards live_after tr nt tail Htail);
+          destruct (peephole_fuse_block bfuel' caps false sched nonneg lenv guards live_after tr nt tail)
+            as [t' nt']
+      end.
+      cbn [fst] in *. rewrite forallb_app. apply Bool.andb_true_iff. split; [|exact IH].
+      apply forallb_app_true; [exact Hal1 | reflexivity].
     + pose proof (peel_opt_alloc_exact rest Hrest) as Hpa.
       destruct (peel_opt_alloc rest) as [al1 rest1].
       destruct Hpa as [Hal1 Hrest1].
-      destruct rest1 as [|s1 tail]; [exact Hpass|].
+      destruct rest1 as [|s1 tail]; [apply Hpass|].
       cbn [forallb] in Hrest1. apply Bool.andb_true_iff in Hrest1 as [_ Htail].
-      destruct s1; try exact Hpass.
-      destruct op0; try exact Hpass.
-      destruct op1_opt; try exact Hpass.
-      destruct (_ && _ && _ && _); [|exact Hpass].
-      specialize (IH caps sched in_utri seen nt tail Htail).
-      destruct (peephole_fuse_block bfuel' caps false sched in_utri seen nt tail) as [t' nt'].
-      cbn [fst] in *. apply forallb_app_true; [exact Hal1 | cbn; exact IH].
+      destruct s1; try (apply Hpass).
+      destruct op0; try (apply Hpass).
+      destruct op1_opt; try (apply Hpass).
+      match goal with |- context [if ?b then _ else _] => destruct b end; [|apply Hpass].
+      match goal with
+      | |- context [peephole_fuse_block bfuel' caps false sched nonneg lenv guards live_after ?tr nt tail] =>
+          specialize (IH caps sched nonneg lenv guards live_after tr nt tail Htail);
+          destruct (peephole_fuse_block bfuel' caps false sched nonneg lenv guards live_after tr nt tail)
+            as [t' nt']
+      end.
+      cbn [fst] in *. rewrite forallb_app. apply Bool.andb_true_iff. split; [|exact IH].
+      apply forallb_app_true; [exact Hal1 | reflexivity].
   - assert (Ha_none :
       (match bop with
        | TileBinMul =>
@@ -7734,7 +8608,7 @@ Proof.
              let '(al1, rest1) := peel_opt_alloc rest in
              match rest1 with
              | TsRowReduce sum sq' TileRedAdd 1%nat _ _ :: tail =>
-                 if tile_ref_eqb lhs rhs && tile_ref_eqb dst sq' && ref_dead_in dst tail then
+                 if tile_ref_eqb lhs rhs && tile_ref_eqb dst sq' && ref_dead_in dst live_after tail then
                    Some (al1, sum, tail)
                  else None
              | _ => None
@@ -7743,12 +8617,9 @@ Proof.
        | _ => None
        end) = None).
     { destruct bop; try reflexivity. rewrite Bool.andb_false_r. reflexivity. }
-    cbn zeta. rewrite Ha_none.
-    destruct (try_fold_bf16_cast_next caps dst rest) as [[[al1 dst_bf] tail]|] eqn:Hf; [|exact Hpass].
-    apply try_fold_bf16_cast_next_exact in Hf as [Hal1 Htail]; [|exact Hrest].
-    specialize (IH caps sched in_utri seen nt tail Htail).
-    destruct (peephole_fuse_block bfuel' caps false sched in_utri seen nt tail) as [t' nt'].
-    cbn [fst] in *. apply forallb_app_true; [exact Hal1 | cbn; exact IH].
+    assert (Hg_none : try_fold_bf16_cast_next caps false live_after dst rest = None).
+    { unfold try_fold_bf16_cast_next. rewrite Bool.andb_false_r. reflexivity. }
+    cbn zeta. rewrite Ha_none, Hg_none. apply Hpass.
   - assert (Hbc_none :
       (match op1_opt with
        | Some _ => None
@@ -7756,18 +8627,113 @@ Proof.
        end : option (list tile_stmt * nat)) = None) by (destruct op1_opt; reflexivity).
     assert (Hh_none :
       (match op1_opt with
-       | None => try_fuse_two_op_scalar caps false (tss_fuse_exp_scale sched) dst op0 c0 rest
+       | None => try_fuse_two_op_scalar caps false (tss_fuse_exp_scale sched) live_after dst op0 c0 rest
        | Some _ => None
        end) = None).
     { destruct op1_opt; [reflexivity|].
       unfold try_fuse_two_op_scalar. rewrite Bool.andb_false_r. reflexivity. }
-    cbn zeta. rewrite Hbc_none, Hh_none.
-    destruct (try_fold_bf16_cast_next caps dst rest) as [[[al1 dst_bf] tail]|] eqn:Hf; [|exact Hpass].
-    apply try_fold_bf16_cast_next_exact in Hf as [Hal1 Htail]; [|exact Hrest].
-    specialize (IH caps sched in_utri seen nt tail Htail).
-    destruct (peephole_fuse_block bfuel' caps false sched in_utri seen nt tail) as [t' nt'].
-    cbn [fst] in *. apply forallb_app_true; [exact Hal1 | cbn; exact IH].
-  - destruct uop; exact Hpass.
+    assert (Hg_none : try_fold_bf16_cast_next caps false live_after dst rest = None).
+    { unfold try_fold_bf16_cast_next. rewrite Bool.andb_false_r. reflexivity. }
+    cbn zeta. rewrite Hbc_none, Hh_none, Hg_none. apply Hpass.
+  - destruct uop; apply Hpass.
+Qed.
+
+Local Lemma peephole_fuse_stmts_fuel_live_exact :
+  forall fuel caps sched nonneg lenv guards live_after nt stmts,
+    forallb tile_stmt_exact_okb stmts = true ->
+    forallb tile_stmt_exact_okb
+      (fst (peephole_fuse_stmts_fuel_live fuel caps false sched nonneg lenv guards live_after nt stmts)) = true.
+Proof.
+  induction fuel as [|fuel' IH];
+    intros caps sched nonneg lenv guards live_after nt stmts Hok;
+    cbn [peephole_fuse_stmts_fuel_live]; [exact Hok|].
+  set (rec_children :=
+    fix rec_children (nn : list string) (le : list (string * tix_expr))
+        (gs : list tile_cond) (nt0 : nat) (xs : list tile_stmt) {struct xs}
+        : list tile_stmt * nat :=
+      match xs with
+      | [] => ([], nt0)
+      | (TsLet v e as st) :: rest =>
+          let nn' := update_nonneg_let nn v e in
+          let le' := update_lenv_let le v e in
+          let gs' := filter (fun c => negb (tile_cond_has_any_var [v] c)) gs in
+          let '(rest', nt') := rec_children nn' le' gs' nt0 rest in
+          (st :: rest', nt')
+      | TsFor iv lo hi s kind body :: rest =>
+          let body_allocs := block_alloc_tids body in
+          let carried_reads :=
+            filter (fun t => negb (nat_in_list t body_allocs)) (tile_stmts_read_tids body) in
+          let child_live := dedup_nat (live_after ++ tile_stmts_read_tids rest ++ carried_reads) in
+          let nn_base := filter (fun u => negb (String.eqb u iv)) nn in
+          let child_nn := if tix_provably_nonneg nn lo then iv :: nn_base else nn_base in
+          let child_le := filter (fun p => negb (String.eqb (fst p) iv)) le in
+          let child_gs := filter (fun c => negb (tile_cond_has_any_var [iv] c)) gs in
+          let '(body', nt1) :=
+            peephole_fuse_stmts_fuel_live fuel' caps false sched
+              child_nn child_le child_gs child_live nt0 body in
+          let '(rest', nt2) := rec_children nn le gs nt1 rest in
+          (TsFor iv lo hi s kind body' :: rest', nt2)
+      | TsIf c tb eb :: rest =>
+          let child_live := dedup_nat (live_after ++ tile_stmts_read_tids rest) in
+          let '(tb', nt1) :=
+            peephole_fuse_stmts_fuel_live fuel' caps false sched
+              nn le (c :: gs) child_live nt0 tb in
+          let '(eb', nt2) :=
+            peephole_fuse_stmts_fuel_live fuel' caps false sched
+              nn le gs child_live nt1 eb in
+          let '(rest', nt3) := rec_children nn le gs nt2 rest in
+          (TsIf c tb' eb' :: rest', nt3)
+      | st :: rest =>
+          let '(rest', nt') := rec_children nn le gs nt0 rest in
+          (st :: rest', nt')
+      end) in *.
+  assert (Hrec : forall xs nn le gs nt0,
+            forallb tile_stmt_exact_okb xs = true ->
+            forallb tile_stmt_exact_okb (fst (rec_children nn le gs nt0 xs)) = true).
+  { induction xs as [|s rest IHr]; intros nn le gs nt0 Hxs; cbn in *; [reflexivity|].
+    apply Bool.andb_true_iff in Hxs as [Hs Hr].
+    destruct s; cbn [rec_children tile_stmt_exact_okb] in *;
+      try discriminate;
+      try (specialize (IHr nn le gs nt0 Hr);
+           destruct (rec_children nn le gs nt0 rest) as [r' nt'];
+           cbn in *; rewrite ?Hs, IHr; reflexivity).
+    - specialize (IHr (update_nonneg_let nn iv expr) (update_lenv_let le iv expr)
+                    (filter (fun c => negb (tile_cond_has_any_var [iv] c)) gs) nt0 Hr).
+      destruct (rec_children _ _ _ nt0 rest) as [r' nt'].
+      cbn in *. exact IHr.
+    - match goal with
+      | |- context [peephole_fuse_stmts_fuel_live fuel' caps false sched ?cnn ?cle ?cgs ?cl nt0 body] =>
+          pose proof (IH caps sched cnn cle cgs cl nt0 body Hs) as Hb;
+          destruct (peephole_fuse_stmts_fuel_live fuel' caps false sched cnn cle cgs cl nt0 body) as [b' nt1]
+      end.
+      specialize (IHr nn le gs nt1 Hr).
+      destruct (rec_children nn le gs nt1 rest) as [r' nt2].
+      cbn in *. rewrite Hb, IHr. reflexivity.
+    - apply Bool.andb_true_iff in Hs as [Ht He].
+      match goal with
+      | |- context [peephole_fuse_stmts_fuel_live fuel' caps false sched nn le (cond :: gs) ?cl nt0 then_b] =>
+          pose proof (IH caps sched nn le (cond :: gs) cl nt0 then_b Ht) as IHt;
+          destruct (peephole_fuse_stmts_fuel_live fuel' caps false sched nn le (cond :: gs) cl nt0 then_b)
+            as [tb' nt1];
+          pose proof (IH caps sched nn le gs cl nt1 else_b He) as IHe;
+          destruct (peephole_fuse_stmts_fuel_live fuel' caps false sched nn le gs cl nt1 else_b)
+            as [eb' nt2]
+      end.
+      specialize (IHr nn le gs nt2 Hr).
+      destruct (rec_children nn le gs nt2 rest) as [r' nt3].
+      cbn in *. rewrite IHt, IHe, IHr. reflexivity. }
+  specialize (Hrec stmts nonneg lenv guards nt Hok).
+  destruct (rec_children nonneg lenv guards nt stmts) as [stmts1 nt1].
+  cbn [fst] in Hrec.
+  cbn [elim_redundant_causal_masks_block].
+  pose proof (peephole_fuse_block_exact (length stmts1) caps sched nonneg lenv guards live_after [] nt1 stmts1 Hrec) as Hbl1.
+  destruct (peephole_fuse_block (length stmts1) caps false sched nonneg lenv guards live_after [] nt1 stmts1)
+    as [stmts2 nt2].
+  cbn [fst] in Hbl1.
+  pose proof (peephole_fuse_block_exact (length stmts2) caps sched nonneg lenv guards live_after [] nt2 stmts2 Hbl1) as Hbl2.
+  destruct (peephole_fuse_block (length stmts2) caps false sched nonneg lenv guards live_after [] nt2 stmts2)
+    as [stmts3 nt3].
+  cbn in *. apply drop_dead_local_allocs_live_exact. exact Hbl2.
 Qed.
 
 Local Lemma peephole_fuse_stmts_fuel_exact :
@@ -7776,48 +8742,8 @@ Local Lemma peephole_fuse_stmts_fuel_exact :
     forallb tile_stmt_exact_okb
       (fst (peephole_fuse_stmts_fuel fuel caps false sched in_utri nt stmts)) = true.
 Proof.
-  induction fuel as [|fuel' IH];
-    intros caps sched in_utri nt stmts Hok; cbn; [exact Hok|].
-  assert (Hrec :
-    forallb tile_stmt_exact_okb
-      (fst (map_state1
-              (fun nt0 st =>
-                match st with
-                | TsFor iv lo hi s kind body =>
-                    let '(body', nt') :=
-                      peephole_fuse_stmts_fuel fuel' caps false sched false nt0 body in
-                    (TsFor iv lo hi s kind body', nt')
-                | TsIf c tb eb =>
-                    let tb_guard := in_utri || cond_is_upper_tri_guard c in
-                    let '(tb', nta) :=
-                      peephole_fuse_stmts_fuel fuel' caps false sched tb_guard nt0 tb in
-                    let '(eb', ntb) :=
-                      peephole_fuse_stmts_fuel fuel' caps false sched in_utri nta eb in
-                    (TsIf c tb' eb', ntb)
-                | _ => (st, nt0)
-                end) nt stmts)) = true).
-  { apply map_state1_exact; [|exact Hok].
-    intros nt0 st Hst.
-    destruct st; cbn in *; try exact Hst.
-    - pose proof (IH caps sched false nt0 body Hst) as Hb.
-      destruct (peephole_fuse_stmts_fuel fuel' caps false sched false nt0 body) as [b' nt'].
-      exact Hb.
-    - apply Bool.andb_true_iff in Hst as [Ht He].
-      pose proof (IH caps sched (in_utri || cond_is_upper_tri_guard cond) nt0 then_b Ht) as IHt.
-      destruct (peephole_fuse_stmts_fuel fuel' caps false sched _ nt0 then_b) as [tb' nta].
-      pose proof (IH caps sched in_utri nta else_b He) as IHe.
-      destruct (peephole_fuse_stmts_fuel fuel' caps false sched in_utri nta else_b) as [eb' ntb].
-      cbn in *. rewrite IHt, IHe. reflexivity. }
-  destruct (map_state1 _ nt stmts) as [stmts1 nt1].
-  cbn in Hrec.
-  pose proof (peephole_fuse_block_exact (length stmts1) caps sched in_utri [] nt1 stmts1 Hrec) as Hbl1.
-  destruct (peephole_fuse_block (length stmts1) caps false sched in_utri [] nt1 stmts1)
-    as [stmts2 nt2].
-  cbn in Hbl1.
-  pose proof (peephole_fuse_block_exact (length stmts2) caps sched in_utri [] nt2 stmts2 Hbl1) as Hbl2.
-  destruct (peephole_fuse_block (length stmts2) caps false sched in_utri [] nt2 stmts2)
-    as [stmts3 nt3].
-  cbn in *. apply drop_dead_local_allocs_exact. exact Hbl2.
+  intros fuel caps sched in_utri nt stmts.
+  apply peephole_fuse_stmts_fuel_live_exact.
 Qed.
 
 (** ** 9. Pass 8 ([pass_sink_allocs]) is defined above Section 5 so Pass 4
@@ -7981,8 +8907,8 @@ Fixpoint list_nat_eqb (xs ys : list nat) : bool :=
   | _, _ => false
   end.
 
-(** Check whether [tid] is dead before its next write/free (or end of block) in [stmts].
-    Returns [(is_dead, is_overwritten_or_freed)]. Conservative on nested control flow. *)
+(** Check whether [tid] is dead before its next full overwrite/free (or end of block) in [stmts].
+    Returns [(is_dead, is_overwritten_or_freed)]. Conservative on partial writes and control flow. *)
 Fixpoint tid_dead_before_write (tid : nat) (stmts : list tile_stmt) : bool * bool :=
   match stmts with
   | [] => (true, false)
@@ -7994,7 +8920,8 @@ Fixpoint tid_dead_before_write (tid : nat) (stmts : list tile_stmt) : bool * boo
           else tid_dead_before_write tid rest
       | _ =>
           if tile_stmt_reads_tid tid s then (false, false)
-          else if tile_stmt_writes_tid tid s || tile_stmt_frees_tid tid s then (true, true)
+          else if stmt_is_full_write_tid tid s || stmt_is_free_tid tid s then (true, true)
+          else if tile_stmt_writes_tid tid s then (false, false)
           else tid_dead_before_write tid rest
       end
   end.
@@ -8012,8 +8939,8 @@ Definition licm_ref_invar_whole_tid (body_vars : list string) (full_body : list 
   end.
 
 Fixpoint licm_pure_binary_try_one (caps : tile_target_caps) (is_bounded : bool)
-    (aenv : tile_alloc_env) (body_vars : list string) (full_body : list tile_stmt)
-    (next_tid : nat) (prefix rest : list tile_stmt) {struct rest}
+    (aenv : tile_alloc_env) (live_after : list nat) (body_vars : list string)
+    (full_body : list tile_stmt) (next_tid : nat) (prefix rest : list tile_stmt) {struct rest}
     : option (list tile_stmt * list tile_stmt * list tile_stmt * nat) :=
   match rest with
   | [] => None
@@ -8059,10 +8986,11 @@ Fixpoint licm_pure_binary_try_one (caps : tile_target_caps) (is_bounded : bool)
                       let fresh_ref := tile_var_ref fresh_tid fresh_nm in
                       match rewrite_reads_until_overwrite tid fresh_ref tail with
                       | Some (tail', ov) =>
-                          if ov || negb (tile_stmts_reads_tid tid prefix) then
+                          if ov || (negb (tile_stmts_reads_tid tid prefix) &&
+                                    negb (nat_in_list tid live_after)) then
                             let pre := [TsAllocTile fresh_tid fresh_nm p fdims dt false;
                                         TsElemBinary fresh_ref lhs rhs bop dims] in
-                            let body' := drop_dead_local_allocs (prefix ++ tail') in
+                            let body' := drop_dead_local_allocs_live live_after (prefix ++ tail') in
                             Some (pre, body', [TsFreeTile fresh_tid], S next_tid)
                           else None
                       | None => None
@@ -8111,7 +9039,8 @@ Fixpoint licm_pure_binary_try_one (caps : tile_target_caps) (is_bounded : bool)
                             tile_ref_eqb d2 dst ||
                             (negb (tile_stmts_reads_tid d1_tid al2) &&
                              let '(dead, ov) := tid_dead_before_write d1_tid tail2 in
-                             dead && (ov || negb (tile_stmts_reads_tid d1_tid prefix))) in
+                             dead && (ov || (negb (tile_stmts_reads_tid d1_tid prefix) &&
+                                             negb (nat_in_list d1_tid live_after)))) in
                           let v1_not_in_al2 :=
                             match tr_id v1 with
                             | TbrTile vt _ => negb (tile_stmts_uses_tid vt al2)
@@ -8119,23 +9048,29 @@ Fixpoint licm_pure_binary_try_one (caps : tile_target_caps) (is_bounded : bool)
                             end in
                           if negb (Nat.eqb inv1_tid d1_tid) && negb (Nat.eqb inv2_tid d1_tid) &&
                              d1_dead_ok && v1_not_in_al2 then
-                            match lookup_alloc_env aenv inv1_tid, lookup_alloc_env aenv inv2_tid with
-                            | Some (tn1, p1, fdims1, dt1, _), Some (_, p2, fdims2, dt2, _) =>
-                                if Nat.eqb p1 p2 && list_nat_eqb fdims1 fdims2 && tile_dtype_eqb dt1 dt2 &&
-                                   (tile_alloc_budget_bytes caps p1 fdims1 dt1 <=? 8192)%Z then
+                            match lookup_alloc_env aenv inv1_tid,
+                                  lookup_alloc_env aenv inv2_tid,
+                                  lookup_alloc_env aenv d1_tid with
+                            | Some (tn1, p1, fdims1, dt1, _),
+                              Some (_, p2, fdims2, dt2, _),
+                              Some (_, pd1, fdimsd1, dt_d1, _) =>
+                                if Nat.eqb p1 p2 && list_nat_eqb fdims1 fdims2 &&
+                                   Nat.eqb p1 pd1 && list_nat_eqb fdims1 fdimsd1 &&
+                                   tile_dtype_eqb dt1 dt2 && tile_dtype_eqb dt1 dt_d1 &&
+                                   (tile_alloc_budget_bytes caps p1 fdims1 dt_d1 <=? 8192)%Z then
                                   let fresh_tid := next_tid in
                                   let fresh_nm := (tn1 ++ "_mul_licm")%string in
                                   let fresh_ref := tile_var_ref fresh_tid fresh_nm in
                                   let pre :=
-                                    [TsAllocTile fresh_tid fresh_nm p1 fdims1 dt1 false;
+                                    [TsAllocTile fresh_tid fresh_nm p1 fdims1 dt_d1 false;
                                      TsElemBinary fresh_ref inv1 inv2 TileBinMul dims] in
                                   let body' :=
-                                    drop_dead_local_allocs
+                                    drop_dead_local_allocs_live live_after
                                       (prefix ++ al2 ++
                                        [TsElemBinary d2 fresh_ref v1 TileBinMul dims2] ++ tail2) in
                                   Some (pre, body', [TsFreeTile fresh_tid], S next_tid)
                                 else None
-                            | _, _ => None
+                            | _, _, _ => None
                             end
                           else None
                       | _, _ => None
@@ -8155,53 +9090,70 @@ Fixpoint licm_pure_binary_try_one (caps : tile_target_caps) (is_bounded : bool)
       match try_here with
       | Some res => Some res
       | None =>
-          licm_pure_binary_try_one caps is_bounded aenv body_vars full_body next_tid
+          licm_pure_binary_try_one caps is_bounded aenv live_after body_vars full_body next_tid
             (prefix ++ [st]) tail
       end
   | st :: tail =>
-      licm_pure_binary_try_one caps is_bounded aenv body_vars full_body next_tid
+      licm_pure_binary_try_one caps is_bounded aenv live_after body_vars full_body next_tid
         (prefix ++ [st]) tail
   end.
 
 Fixpoint licm_pure_binary_iter (iters : nat) (caps : tile_target_caps) (is_bounded : bool)
-    (aenv : tile_alloc_env) (iv : string) (body : list tile_stmt) (next_tid : nat)
+    (aenv : tile_alloc_env) (live_after : list nat) (iv : string)
+    (body : list tile_stmt) (next_tid : nat)
     : list tile_stmt * list tile_stmt * list tile_stmt * nat :=
   match iters with
   | 0%nat => ([], body, [], next_tid)
   | S iters' =>
       let body_vars := collect_dep_vars_stmts [iv] body in
-      match licm_pure_binary_try_one caps is_bounded aenv body_vars body next_tid [] body with
+      match licm_pure_binary_try_one caps is_bounded aenv live_after body_vars body next_tid [] body with
       | None => ([], body, [], next_tid)
       | Some (pre1, body1, post1, nt1) =>
           let '(pre2, body2, post2, nt2) :=
-            licm_pure_binary_iter iters' caps is_bounded aenv iv body1 nt1 in
+            licm_pure_binary_iter iters' caps is_bounded aenv live_after iv body1 nt1 in
           (pre1 ++ pre2, body2, post2 ++ post1, nt2)
       end
   end.
 
 Fixpoint licm_pure_binary_stmts_fuel (fuel : nat) (caps : tile_target_caps) (is_bounded : bool)
-    (aenv : tile_alloc_env) (next_tid : nat) (stmts : list tile_stmt)
+    (aenv : tile_alloc_env) (live_after : list nat) (next_tid : nat) (stmts : list tile_stmt)
     {struct fuel} : list tile_stmt * nat :=
   match fuel with
   | 0%nat => (stmts, next_tid)
   | S fuel' =>
-      flat_map_state1
-        (fun nt st =>
-          match st with
-          | TsFor iv lo hi step kind body =>
-              let '(body1, nt1) := licm_pure_binary_stmts_fuel fuel' caps is_bounded aenv nt body in
+      let fix go (nt : nat) (xs : list tile_stmt) {struct xs} : list tile_stmt * nat :=
+        match xs with
+        | [] => ([], nt)
+        | TsFor iv lo hi step kind body :: rest =>
+            let loop_live := dedup_nat (live_after ++ tile_stmts_read_tids rest) in
+            let body_allocs := block_alloc_tids body in
+            let carried_reads :=
+              filter (fun t => negb (nat_in_list t body_allocs)) (tile_stmts_read_tids body) in
+            let child_live := dedup_nat (loop_live ++ carried_reads) in
+            let '(body1, nt1) :=
+              licm_pure_binary_stmts_fuel fuel' caps is_bounded aenv child_live nt body in
+            let '(em, nt2) :=
               if loop_not_zero_trip lo hi step then
                 let '(pre, body2, post, nt2) :=
-                  licm_pure_binary_iter 4%nat caps is_bounded aenv iv body1 nt1 in
+                  licm_pure_binary_iter 4%nat caps is_bounded aenv loop_live iv body1 nt1 in
                 (pre ++ [TsFor iv lo hi step kind body2] ++ post, nt2)
               else
-                ([TsFor iv lo hi step kind body1], nt1)
-          | TsIf c tb eb =>
-              let '(tb1, nt1) := licm_pure_binary_stmts_fuel fuel' caps is_bounded aenv nt tb in
-              let '(eb1, nt2) := licm_pure_binary_stmts_fuel fuel' caps is_bounded aenv nt1 eb in
-              ([TsIf c tb1 eb1], nt2)
-          | _ => ([st], nt)
-          end) next_tid stmts
+                ([TsFor iv lo hi step kind body1], nt1) in
+            let '(rest', nt3) := go nt2 rest in
+            (em ++ rest', nt3)
+        | TsIf c tb eb :: rest =>
+            let child_live := dedup_nat (live_after ++ tile_stmts_read_tids rest) in
+            let '(tb1, nt1) :=
+              licm_pure_binary_stmts_fuel fuel' caps is_bounded aenv child_live nt tb in
+            let '(eb1, nt2) :=
+              licm_pure_binary_stmts_fuel fuel' caps is_bounded aenv child_live nt1 eb in
+            let '(rest', nt3) := go nt2 rest in
+            (TsIf c tb1 eb1 :: rest', nt3)
+        | st :: rest =>
+            let '(rest', nt') := go nt rest in
+            (st :: rest', nt')
+        end in
+      go next_tid stmts
   end.
 
 Definition licm_pure_binary_body (caps : tile_target_caps) (is_bounded : bool)
@@ -8209,7 +9161,7 @@ Definition licm_pure_binary_body (caps : tile_target_caps) (is_bounded : bool)
   if ttc_allow_scoped_allocs caps then
     let aenv := collect_alloc_env_stmts body in
     let next_tid := S (tile_stmts_max_tid body) in
-    fst (licm_pure_binary_stmts_fuel (S (tile_stmts_depth body)) caps is_bounded aenv next_tid body)
+    fst (licm_pure_binary_stmts_fuel (S (tile_stmts_depth body)) caps is_bounded aenv [] next_tid body)
   else body.
 
 Definition pass_licm_pure_binary (caps : tile_target_caps) (tp : tile_program)
@@ -8253,16 +9205,16 @@ Proof.
 Qed.
 
 Local Lemma licm_pure_binary_try_one_exact :
-  forall caps aenv body_vars full_body next_tid prefix rest pre body' post nt',
+  forall caps aenv live_after body_vars full_body next_tid prefix rest pre body' post nt',
     forallb tile_stmt_exact_okb prefix = true ->
     forallb tile_stmt_exact_okb rest = true ->
-    licm_pure_binary_try_one caps false aenv body_vars full_body next_tid prefix rest =
+    licm_pure_binary_try_one caps false aenv live_after body_vars full_body next_tid prefix rest =
       Some (pre, body', post, nt') ->
     forallb tile_stmt_exact_okb pre = true /\
     forallb tile_stmt_exact_okb body' = true /\
     forallb tile_stmt_exact_okb post = true.
 Proof.
-  intros caps aenv body_vars full_body next_tid prefix rest.
+  intros caps aenv live_after body_vars full_body next_tid prefix rest.
   revert prefix.
   induction rest as [|st tail IH];
     intros prefix pre body' post nt' Hpre Hrest H;
@@ -8294,61 +9246,111 @@ Proof.
       [|exact (IH (prefix ++ [_]) pre body' post nt' Hpref_st Htail H)].
     destruct (rewrite_reads_until_overwrite tid _ tail) as [[tail' ov]|] eqn:Hrw;
       [|exact (IH (prefix ++ [_]) pre body' post nt' Hpref_st Htail H)].
-    destruct (ov || negb (tile_stmts_reads_tid tid prefix));
+    destruct (ov || (negb (tile_stmts_reads_tid tid prefix) && negb (nat_in_list tid live_after)));
       [|exact (IH (prefix ++ [_]) pre body' post nt' Hpref_st Htail H)].
     injection H as <- <- <- <-.
     repeat split; try reflexivity.
-    apply drop_dead_local_allocs_exact.
+    apply drop_dead_local_allocs_live_exact.
     apply forallb_app_true; [exact Hpre|].
     eapply rewrite_reads_until_overwrite_exact; [exact Htail | exact Hrw].
 Qed.
 
-Local Lemma licm_pure_binary_iter_exact : forall iters caps aenv iv body nt,
+Local Lemma licm_pure_binary_iter_exact : forall iters caps aenv live_after iv body nt,
   forallb tile_stmt_exact_okb body = true ->
-  let '(pre, body', post, _) := licm_pure_binary_iter iters caps false aenv iv body nt in
+  let '(pre, body', post, _) := licm_pure_binary_iter iters caps false aenv live_after iv body nt in
   forallb tile_stmt_exact_okb pre = true /\
   forallb tile_stmt_exact_okb body' = true /\
   forallb tile_stmt_exact_okb post = true.
 Proof.
-  induction iters as [|iters' IH]; intros caps aenv iv body nt Hok; cbn;
+  induction iters as [|iters' IH]; intros caps aenv live_after iv body nt Hok; cbn;
     [repeat split; exact Hok || reflexivity|].
-  destruct (licm_pure_binary_try_one caps false aenv (collect_dep_vars_stmts [iv] body) body nt [] body)
+  destruct (licm_pure_binary_try_one caps false aenv live_after (collect_dep_vars_stmts [iv] body) body nt [] body)
     as [[[[pre1 body1] post1] nt1]|] eqn:Hone.
   - apply licm_pure_binary_try_one_exact in Hone; [|reflexivity | exact Hok].
     destruct Hone as [Hp1 [Hb1 Hpt1]].
-    specialize (IH caps aenv iv body1 nt1 Hb1).
-    destruct (licm_pure_binary_iter iters' caps false aenv iv body1 nt1) as [[[pre2 body2] post2] nt2].
+    specialize (IH caps aenv live_after iv body1 nt1 Hb1).
+    destruct (licm_pure_binary_iter iters' caps false aenv live_after iv body1 nt1) as [[[pre2 body2] post2] nt2].
     destruct IH as [Hp2 [Hb2 Hpt2]].
     repeat split; try apply forallb_app_true; assumption.
   - repeat split; exact Hok || reflexivity.
 Qed.
 
-Local Lemma licm_pure_binary_stmts_fuel_exact : forall fuel caps aenv nt stmts,
+Local Lemma licm_pure_binary_stmts_fuel_exact : forall fuel caps aenv live_after nt stmts,
   forallb tile_stmt_exact_okb stmts = true ->
-  forallb tile_stmt_exact_okb (fst (licm_pure_binary_stmts_fuel fuel caps false aenv nt stmts)) = true.
+  forallb tile_stmt_exact_okb (fst (licm_pure_binary_stmts_fuel fuel caps false aenv live_after nt stmts)) = true.
 Proof.
-  induction fuel as [|fuel' IH]; intros caps aenv nt stmts Hok;
+  induction fuel as [|fuel' IH]; intros caps aenv live_after nt stmts Hok;
     cbn [licm_pure_binary_stmts_fuel]; [exact Hok|].
-  apply flat_map_state1_exact; [|exact Hok].
-  intros nt0 st Hst.
-  destruct st; cbn [tile_stmt_exact_okb] in *;
-    try (cbn [fst forallb tile_stmt_exact_okb]; rewrite ?Hst; reflexivity).
-  - pose proof (IH caps aenv nt0 body Hst) as Hb1.
-    destruct (licm_pure_binary_stmts_fuel fuel' caps false aenv nt0 body) as [body1 nt1].
-    cbn [fst] in Hb1.
-    destruct (loop_not_zero_trip lo hi step).
-    + pose proof (licm_pure_binary_iter_exact 4%nat caps aenv iv body1 nt1 Hb1) as Hli.
-      destruct (licm_pure_binary_iter 4%nat caps false aenv iv body1 nt1) as [[[pre body2] post] nt2].
-      destruct Hli as [Hpre [Hb2 Hpost]].
-      cbn [fst]. rewrite !forallb_app. cbn [forallb tile_stmt_exact_okb].
-      rewrite Hpre, Hb2, Hpost. reflexivity.
-    + cbn [fst forallb tile_stmt_exact_okb]. rewrite Hb1. reflexivity.
-  - apply Bool.andb_true_iff in Hst as [Ht He].
-    pose proof (IH caps aenv nt0 then_b Ht) as IHt.
-    destruct (licm_pure_binary_stmts_fuel fuel' caps false aenv nt0 then_b) as [tb1 nt1].
-    pose proof (IH caps aenv nt1 else_b He) as IHe.
-    destruct (licm_pure_binary_stmts_fuel fuel' caps false aenv nt1 else_b) as [eb1 nt2].
-    cbn [fst forallb tile_stmt_exact_okb] in *. rewrite IHt, IHe. reflexivity.
+  set (go :=
+    fix go (nt0 : nat) (xs : list tile_stmt) {struct xs} : list tile_stmt * nat :=
+      match xs with
+      | [] => ([], nt0)
+      | TsFor iv lo hi step kind body :: rest =>
+          let loop_live := dedup_nat (live_after ++ tile_stmts_read_tids rest) in
+          let body_allocs := block_alloc_tids body in
+          let carried_reads :=
+            filter (fun t => negb (nat_in_list t body_allocs)) (tile_stmts_read_tids body) in
+          let child_live := dedup_nat (loop_live ++ carried_reads) in
+          let '(body1, nt1) :=
+            licm_pure_binary_stmts_fuel fuel' caps false aenv child_live nt0 body in
+          let '(em, nt2) :=
+            if loop_not_zero_trip lo hi step then
+              let '(pre, body2, post, nt2) :=
+                licm_pure_binary_iter 4%nat caps false aenv loop_live iv body1 nt1 in
+              (pre ++ [TsFor iv lo hi step kind body2] ++ post, nt2)
+            else
+              ([TsFor iv lo hi step kind body1], nt1) in
+          let '(rest', nt3) := go nt2 rest in
+          (em ++ rest', nt3)
+      | TsIf c tb eb :: rest =>
+          let child_live := dedup_nat (live_after ++ tile_stmts_read_tids rest) in
+          let '(tb1, nt1) :=
+            licm_pure_binary_stmts_fuel fuel' caps false aenv child_live nt0 tb in
+          let '(eb1, nt2) :=
+            licm_pure_binary_stmts_fuel fuel' caps false aenv child_live nt1 eb in
+          let '(rest', nt3) := go nt2 rest in
+          (TsIf c tb1 eb1 :: rest', nt3)
+      | st :: rest =>
+          let '(rest', nt') := go nt0 rest in
+          (st :: rest', nt')
+      end).
+  assert (Hgo : forall xs nt0,
+            forallb tile_stmt_exact_okb xs = true ->
+            forallb tile_stmt_exact_okb (fst (go nt0 xs)) = true).
+  { induction xs as [|st rest IHr]; intros nt0 Hxs; cbn [go fst forallb] in *; [reflexivity|].
+    apply Bool.andb_true_iff in Hxs as [Hst Hrest].
+    destruct st; cbn [go tile_stmt_exact_okb] in *;
+      try discriminate;
+      try (specialize (IHr nt0 Hrest);
+           destruct (go nt0 rest) as [r' nt']; cbn in *; rewrite ?Hst, IHr; reflexivity).
+    - cbn zeta.
+      set (ll := dedup_nat (live_after ++ tile_stmts_read_tids rest)) in *.
+      set (cl := dedup_nat (ll ++ filter (fun t => negb (nat_in_list t (block_alloc_tids body))) (tile_stmts_read_tids body))) in *.
+      pose proof (IH caps aenv cl nt0 body Hst) as Hb1.
+      destruct (licm_pure_binary_stmts_fuel fuel' caps false aenv cl nt0 body) as [body1 nt1].
+      cbn [fst] in Hb1. cbv beta iota.
+      destruct (loop_not_zero_trip lo hi step).
+      + pose proof (licm_pure_binary_iter_exact 4%nat caps aenv ll iv body1 nt1 Hb1) as Hli.
+        destruct (licm_pure_binary_iter 4%nat caps false aenv ll iv body1 nt1) as [[[pre body2] post] nt2].
+        destruct Hli as [Hpre [Hb2 Hpost]]. cbv beta iota.
+        specialize (IHr nt2 Hrest).
+        destruct (go nt2 rest) as [r' nt3].
+        cbv beta iota. cbn [fst] in *. rewrite !forallb_app. cbn [forallb tile_stmt_exact_okb].
+        rewrite Hpre, Hb2, Hpost, IHr. reflexivity.
+      + cbv beta iota. specialize (IHr nt1 Hrest).
+        destruct (go nt1 rest) as [r' nt3].
+        cbv beta iota. cbn [fst] in *. cbn [app forallb tile_stmt_exact_okb]. rewrite Hb1, IHr. reflexivity.
+    - apply Bool.andb_true_iff in Hst as [Ht He]. cbn zeta.
+      set (cl := dedup_nat (live_after ++ tile_stmts_read_tids rest)) in *.
+      pose proof (IH caps aenv cl nt0 then_b Ht) as IHt.
+      destruct (licm_pure_binary_stmts_fuel fuel' caps false aenv cl nt0 then_b) as [tb1 nt1].
+      cbv beta iota.
+      pose proof (IH caps aenv cl nt1 else_b He) as IHe.
+      destruct (licm_pure_binary_stmts_fuel fuel' caps false aenv cl nt1 else_b) as [eb1 nt2].
+      cbv beta iota. specialize (IHr nt2 Hrest).
+      destruct (go nt2 rest) as [r' nt3].
+      cbv beta iota. cbn [fst forallb tile_stmt_exact_okb] in *. rewrite IHt, IHe, IHr. reflexivity. }
+  exact (Hgo stmts nt Hok).
 Qed.
 
 Local Lemma licm_pure_binary_body_exact : forall caps body,
@@ -9078,41 +10080,43 @@ Proof.
 Qed.
 
 Local Lemma peephole_fuse_block_unpin :
-  forall bfuel caps is_b sched in_utri seen nt stmts b1 b2,
-    peephole_fuse_block bfuel caps is_b (sched_with_unpin sched b1) in_utri seen nt stmts =
-    peephole_fuse_block bfuel caps is_b (sched_with_unpin sched b2) in_utri seen nt stmts.
+  forall bfuel caps is_b sched nonneg lenv guards live_after tracked nt stmts b1 b2,
+    peephole_fuse_block bfuel caps is_b (sched_with_unpin sched b1) nonneg lenv guards live_after tracked nt stmts =
+    peephole_fuse_block bfuel caps is_b (sched_with_unpin sched b2) nonneg lenv guards live_after tracked nt stmts.
 Proof.
   induction bfuel as [|bfuel' IH];
-    intros caps is_b sched in_utri seen nt [|st rest] b1 b2;
+    intros caps is_b sched nonneg lenv guards live_after tracked nt [|st rest] b1 b2;
     cbn [peephole_fuse_block]; try reflexivity.
-  destruct st; try (rewrite (IH _ _ _ _ _ _ _ b1 b2); reflexivity).
-  - destruct kind; try (rewrite (IH _ _ _ _ _ _ _ b1 b2); reflexivity).
+  destruct st; try (rewrite (IH _ _ _ _ _ _ _ _ _ _ b1 b2); reflexivity).
+  - destruct kind; try (rewrite (IH _ _ _ _ _ _ _ _ _ _ b1 b2); reflexivity).
     destruct (peel_leading_frees rest) as [frees rest1].
-    destruct rest1 as [|s1 tail]; [rewrite (IH _ _ _ _ _ _ _ b1 b2); reflexivity|].
-    destruct s1; try (rewrite (IH _ _ _ _ _ _ _ b1 b2); reflexivity).
-    destruct op0, op1_opt; try (rewrite (IH _ _ _ _ _ _ _ b1 b2); reflexivity).
-    destruct (tr_id dst), (tr_slices dst); try (rewrite (IH _ _ _ _ _ _ _ b1 b2); reflexivity).
-    destruct (_ && _ && _ && _ && _ && _ && _ && _ && _);
-      rewrite (IH _ _ _ _ _ _ _ b1 b2); reflexivity.
-  - destruct scale_opt as [sc|], use_se; try (rewrite (IH _ _ _ _ _ _ _ b1 b2); reflexivity).
+    destruct rest1 as [|s1 tail]; [rewrite (IH _ _ _ _ _ _ _ _ _ _ b1 b2); reflexivity|].
+    destruct s1; try (rewrite (IH _ _ _ _ _ _ _ _ _ _ b1 b2); reflexivity).
+    destruct op0, op1_opt; try (rewrite (IH _ _ _ _ _ _ _ _ _ _ b1 b2); reflexivity).
+    destruct (tr_id dst), (tr_slices dst); try (rewrite (IH _ _ _ _ _ _ _ _ _ _ b1 b2); reflexivity).
+    match goal with |- (if ?c then _ else _) = _ => destruct c end;
+      rewrite (IH _ _ _ _ _ _ _ _ _ _ b1 b2); reflexivity.
+  - destruct scale_opt as [sc|], use_se; try (rewrite (IH _ _ _ _ _ _ _ _ _ _ b1 b2); reflexivity).
     + destruct (peel_opt_alloc rest) as [al1 rest1].
-      destruct rest1 as [|s1 tail]; [rewrite (IH _ _ _ _ _ _ _ b1 b2); reflexivity|].
-      destruct s1; try (rewrite (IH _ _ _ _ _ _ _ b1 b2); reflexivity).
-      destruct uop; try (rewrite (IH _ _ _ _ _ _ _ b1 b2); reflexivity).
-      destruct to_dt; try (rewrite (IH _ _ _ _ _ _ _ b1 b2); reflexivity).
-      destruct (_ && _ && _ && _ && _); rewrite (IH _ _ _ _ _ _ _ b1 b2); reflexivity.
+      destruct rest1 as [|s1 tail]; [rewrite (IH _ _ _ _ _ _ _ _ _ _ b1 b2); reflexivity|].
+      destruct s1; try (rewrite (IH _ _ _ _ _ _ _ _ _ _ b1 b2); reflexivity).
+      destruct uop; try (rewrite (IH _ _ _ _ _ _ _ _ _ _ b1 b2); reflexivity).
+      destruct to_dt; try (rewrite (IH _ _ _ _ _ _ _ _ _ _ b1 b2); reflexivity).
+      match goal with |- (if ?c then _ else _) = _ => destruct c end;
+        rewrite (IH _ _ _ _ _ _ _ _ _ _ b1 b2); reflexivity.
     + destruct (peel_opt_alloc rest) as [al1 rest1].
-      destruct rest1 as [|s1 tail]; [rewrite (IH _ _ _ _ _ _ _ b1 b2); reflexivity|].
-      destruct s1; try (rewrite (IH _ _ _ _ _ _ _ b1 b2); reflexivity).
-      destruct op0, op1_opt; try (rewrite (IH _ _ _ _ _ _ _ b1 b2); reflexivity).
-      destruct (_ && _ && _ && _); rewrite (IH _ _ _ _ _ _ _ b1 b2); reflexivity.
+      destruct rest1 as [|s1 tail]; [rewrite (IH _ _ _ _ _ _ _ _ _ _ b1 b2); reflexivity|].
+      destruct s1; try (rewrite (IH _ _ _ _ _ _ _ _ _ _ b1 b2); reflexivity).
+      destruct op0, op1_opt; try (rewrite (IH _ _ _ _ _ _ _ _ _ _ b1 b2); reflexivity).
+      match goal with |- (if ?c then _ else _) = _ => destruct c end;
+        rewrite (IH _ _ _ _ _ _ _ _ _ _ b1 b2); reflexivity.
   - destruct (match bop with
               | TileBinMul =>
                   if ttc_has_act_reduce caps && is_b then
                     let '(al1, rest1) := peel_opt_alloc rest in
                     match rest1 with
                     | TsRowReduce sum sq' TileRedAdd 1%nat _ _ :: tail =>
-                        if tile_ref_eqb lhs rhs && tile_ref_eqb dst sq' && ref_dead_in dst tail then
+                        if tile_ref_eqb lhs rhs && tile_ref_eqb dst sq' && ref_dead_in dst live_after tail then
                           Some (al1, sum, tail)
                         else None
                     | _ => None
@@ -9120,9 +10124,9 @@ Proof.
                   else None
               | _ => None
               end) as [[[al1 sum] tail]|].
-    + rewrite (IH _ _ _ _ _ _ _ b1 b2). reflexivity.
-    + destruct (try_fold_bf16_cast_next caps dst rest) as [[[al1 dst_bf] tail]|];
-        rewrite (IH _ _ _ _ _ _ _ b1 b2); reflexivity.
+    + rewrite (IH _ _ _ _ _ _ _ _ _ _ b1 b2). reflexivity.
+    + destruct (try_fold_bf16_cast_next caps is_b live_after dst rest) as [[[al1 dst_bf] tail]|];
+        rewrite (IH _ _ _ _ _ _ _ _ _ _ b1 b2); reflexivity.
   - cbn zeta.
     match goal with
     | |- match ?X with Some _ => _ | None => _ end =
@@ -9150,9 +10154,9 @@ Proof.
         destruct axis; try reflexivity.
         match goal with |- (if ?c then _ else _) = _ => destruct c; [|reflexivity] end.
         match goal with
-        | |- context [find_bf16_cast_of ?a ?b ?c ?d ?e ?f ?g] =>
-            destruct (find_bf16_cast_of a b c d e f g) as [[[[? ?] ?] ?]|]
-        end; rewrite (IH _ _ _ _ _ _ _ b1 b2); reflexivity.
+        | |- context [find_bf16_cast_of ?a ?la ?b ?c ?d ?e ?f ?g] =>
+            destruct (find_bf16_cast_of a la b c d e f g) as [[[[? ?] ?] ?]|]
+        end; rewrite (IH _ _ _ _ _ _ _ _ _ _ b1 b2); reflexivity.
       - cbn [tss_fuse_exp_scale sched_with_unpin].
         destruct (tss_fuse_exp_scale sched); [|reflexivity].
         destruct (peel_opt_alloc rest) as [al1 rest1].
@@ -9160,33 +10164,174 @@ Proof.
         destruct s1; try reflexivity.
         destruct lop, scale_opt; try reflexivity.
         match goal with |- (if ?c then _ else _) = _ => destruct c end;
-          [rewrite (IH _ _ _ _ _ _ _ b1 b2) |]; reflexivity. }
+          [rewrite (IH _ _ _ _ _ _ _ _ _ _ b1 b2) |]; reflexivity. }
     rewrite Hbc.
     match goal with
     | |- match ?X with Some _ => _ | None => _ end = _ => destruct X; [reflexivity|]
     end.
     cbn [tss_fuse_exp_scale sched_with_unpin].
     destruct (match op1_opt with
-              | None => try_fuse_two_op_scalar caps is_b (tss_fuse_exp_scale sched) dst op0 c0 rest
+              | None => try_fuse_two_op_scalar caps is_b (tss_fuse_exp_scale sched) live_after dst op0 c0 rest
               | Some _ => None
               end)
       as [[[[[al1 d] op1] c1] tail]|].
-    + rewrite (IH _ _ _ _ _ _ _ b1 b2). reflexivity.
-    + destruct (try_fold_bf16_cast_next caps dst rest) as [[[al1 dst_bf] tail]|];
-        rewrite (IH _ _ _ _ _ _ _ b1 b2); reflexivity.
-  - destruct (try_fold_bf16_cast_next caps dst rest) as [[[al1 dst_bf] tail]|];
-      rewrite (IH _ _ _ _ _ _ _ b1 b2); reflexivity.
-  - destruct uop; try (rewrite (IH _ _ _ _ _ _ _ b1 b2); reflexivity).
-    destruct is_b; [|rewrite (IH _ _ _ _ _ _ _ b1 b2); reflexivity].
+    + rewrite (IH _ _ _ _ _ _ _ _ _ _ b1 b2). reflexivity.
+    + destruct (try_fold_bf16_cast_next caps is_b live_after dst rest) as [[[al1 dst_bf] tail]|];
+        rewrite (IH _ _ _ _ _ _ _ _ _ _ b1 b2); reflexivity.
+  - destruct (try_fold_bf16_cast_next caps is_b live_after dst rest) as [[[al1 dst_bf] tail]|];
+      rewrite (IH _ _ _ _ _ _ _ _ _ _ b1 b2); reflexivity.
+  - destruct uop; try (rewrite (IH _ _ _ _ _ _ _ _ _ _ b1 b2); reflexivity).
+    destruct is_b; [|rewrite (IH _ _ _ _ _ _ _ _ _ _ b1 b2); reflexivity].
     destruct (peel_opt_alloc rest) as [al1 rest1].
-    destruct rest1 as [|s1 tail]; [rewrite (IH _ _ _ _ _ _ _ b1 b2); reflexivity|].
-    destruct s1; try (rewrite (IH _ _ _ _ _ _ _ b1 b2); reflexivity).
-    destruct lop, scale_opt; try (rewrite (IH _ _ _ _ _ _ _ b1 b2); reflexivity).
+    destruct rest1 as [|s1 tail]; [rewrite (IH _ _ _ _ _ _ _ _ _ _ b1 b2); reflexivity|].
+    destruct s1; try (rewrite (IH _ _ _ _ _ _ _ _ _ _ b1 b2); reflexivity).
+    destruct lop, scale_opt; try (rewrite (IH _ _ _ _ _ _ _ _ _ _ b1 b2); reflexivity).
     match goal with |- (if ?c then _ else _) = _ => destruct c end;
-      rewrite (IH _ _ _ _ _ _ _ b1 b2); reflexivity.
-  - destruct (is_b && is_neginf_mask_val on_false); [rewrite (IH _ _ _ _ _ _ _ b1 b2); reflexivity|].
+      rewrite (IH _ _ _ _ _ _ _ _ _ _ b1 b2); reflexivity.
+  - destruct (is_b && is_neginf_mask_val on_false);
+      [rewrite (IH _ _ _ _ _ _ _ _ _ _ b1 b2); reflexivity|].
     match goal with |- (if ?c then _ else _) = _ => destruct c end;
-      rewrite (IH _ _ _ _ _ _ _ b1 b2); reflexivity.
+      [|rewrite (IH _ _ _ _ _ _ _ _ _ _ b1 b2); reflexivity].
+    destruct (ref_unsliced_tid src) as [s_tid|];
+      [|rewrite (IH _ _ _ _ _ _ _ _ _ _ b1 b2); reflexivity].
+    destruct (tracked_matches s_tid width offset_expr tracked);
+      [|rewrite (IH _ _ _ _ _ _ _ _ _ _ b1 b2); reflexivity].
+    destruct (tile_ref_eqb dst src);
+      [rewrite (IH _ _ _ _ _ _ _ _ _ _ b1 b2); reflexivity|].
+    destruct (ref_unsliced_tid dst) as [d_tid|];
+      rewrite (IH _ _ _ _ _ _ _ _ _ _ b1 b2); reflexivity.
+Qed.
+
+Local Lemma peephole_fuse_stmts_fuel_live_unpin :
+  forall fuel caps is_b sched nonneg lenv guards live_after nt stmts b1 b2,
+    peephole_fuse_stmts_fuel_live fuel caps is_b (sched_with_unpin sched b1) nonneg lenv guards live_after nt stmts =
+    peephole_fuse_stmts_fuel_live fuel caps is_b (sched_with_unpin sched b2) nonneg lenv guards live_after nt stmts.
+Proof.
+  induction fuel as [|fuel' IH];
+    intros caps is_b sched nonneg lenv guards live_after nt stmts b1 b2;
+    cbn [peephole_fuse_stmts_fuel_live]; [reflexivity|].
+  set (rc1 :=
+    fix rec_children (nn : list string) (le : list (string * tix_expr))
+        (gs : list tile_cond) (nt0 : nat) (xs : list tile_stmt) {struct xs}
+        : list tile_stmt * nat :=
+      match xs with
+      | [] => ([], nt0)
+      | (TsLet v e as st) :: rest =>
+          let nn' := update_nonneg_let nn v e in
+          let le' := update_lenv_let le v e in
+          let gs' := filter (fun c => negb (tile_cond_has_any_var [v] c)) gs in
+          let '(rest', nt') := rec_children nn' le' gs' nt0 rest in
+          (st :: rest', nt')
+      | TsFor iv lo hi s kind body :: rest =>
+          let body_allocs := block_alloc_tids body in
+          let carried_reads :=
+            filter (fun t => negb (nat_in_list t body_allocs)) (tile_stmts_read_tids body) in
+          let child_live := dedup_nat (live_after ++ tile_stmts_read_tids rest ++ carried_reads) in
+          let nn_base := filter (fun u => negb (String.eqb u iv)) nn in
+          let child_nn := if tix_provably_nonneg nn lo then iv :: nn_base else nn_base in
+          let child_le := filter (fun p => negb (String.eqb (fst p) iv)) le in
+          let child_gs := filter (fun c => negb (tile_cond_has_any_var [iv] c)) gs in
+          let '(body', nt1) :=
+            peephole_fuse_stmts_fuel_live fuel' caps is_b (sched_with_unpin sched b1)
+              child_nn child_le child_gs child_live nt0 body in
+          let '(rest', nt2) := rec_children nn le gs nt1 rest in
+          (TsFor iv lo hi s kind body' :: rest', nt2)
+      | TsIf c tb eb :: rest =>
+          let child_live := dedup_nat (live_after ++ tile_stmts_read_tids rest) in
+          let '(tb', nt1) :=
+            peephole_fuse_stmts_fuel_live fuel' caps is_b (sched_with_unpin sched b1)
+              nn le (c :: gs) child_live nt0 tb in
+          let '(eb', nt2) :=
+            peephole_fuse_stmts_fuel_live fuel' caps is_b (sched_with_unpin sched b1)
+              nn le gs child_live nt1 eb in
+          let '(rest', nt3) := rec_children nn le gs nt2 rest in
+          (TsIf c tb' eb' :: rest', nt3)
+      | st :: rest =>
+          let '(rest', nt') := rec_children nn le gs nt0 rest in
+          (st :: rest', nt')
+      end).
+  set (rc2 :=
+    fix rec_children (nn : list string) (le : list (string * tix_expr))
+        (gs : list tile_cond) (nt0 : nat) (xs : list tile_stmt) {struct xs}
+        : list tile_stmt * nat :=
+      match xs with
+      | [] => ([], nt0)
+      | (TsLet v e as st) :: rest =>
+          let nn' := update_nonneg_let nn v e in
+          let le' := update_lenv_let le v e in
+          let gs' := filter (fun c => negb (tile_cond_has_any_var [v] c)) gs in
+          let '(rest', nt') := rec_children nn' le' gs' nt0 rest in
+          (st :: rest', nt')
+      | TsFor iv lo hi s kind body :: rest =>
+          let body_allocs := block_alloc_tids body in
+          let carried_reads :=
+            filter (fun t => negb (nat_in_list t body_allocs)) (tile_stmts_read_tids body) in
+          let child_live := dedup_nat (live_after ++ tile_stmts_read_tids rest ++ carried_reads) in
+          let nn_base := filter (fun u => negb (String.eqb u iv)) nn in
+          let child_nn := if tix_provably_nonneg nn lo then iv :: nn_base else nn_base in
+          let child_le := filter (fun p => negb (String.eqb (fst p) iv)) le in
+          let child_gs := filter (fun c => negb (tile_cond_has_any_var [iv] c)) gs in
+          let '(body', nt1) :=
+            peephole_fuse_stmts_fuel_live fuel' caps is_b (sched_with_unpin sched b2)
+              child_nn child_le child_gs child_live nt0 body in
+          let '(rest', nt2) := rec_children nn le gs nt1 rest in
+          (TsFor iv lo hi s kind body' :: rest', nt2)
+      | TsIf c tb eb :: rest =>
+          let child_live := dedup_nat (live_after ++ tile_stmts_read_tids rest) in
+          let '(tb', nt1) :=
+            peephole_fuse_stmts_fuel_live fuel' caps is_b (sched_with_unpin sched b2)
+              nn le (c :: gs) child_live nt0 tb in
+          let '(eb', nt2) :=
+            peephole_fuse_stmts_fuel_live fuel' caps is_b (sched_with_unpin sched b2)
+              nn le gs child_live nt1 eb in
+          let '(rest', nt3) := rec_children nn le gs nt2 rest in
+          (TsIf c tb' eb' :: rest', nt3)
+      | st :: rest =>
+          let '(rest', nt') := rec_children nn le gs nt0 rest in
+          (st :: rest', nt')
+      end).
+  assert (Hrc : forall xs nn le gs nt0, rc1 nn le gs nt0 xs = rc2 nn le gs nt0 xs).
+  { induction xs as [|s rest IHr]; intros nn le gs nt0; [reflexivity|].
+    cbn [rc1 rc2]. destruct s; try (rewrite IHr; reflexivity).
+    - rewrite (IH caps is_b sched _ _ _ _ nt0 body b1 b2).
+      destruct (peephole_fuse_stmts_fuel_live fuel' caps is_b (sched_with_unpin sched b2) _ _ _ _ nt0 body)
+        as [b' nt1].
+      rewrite IHr. reflexivity.
+    - rewrite (IH caps is_b sched nn le (cond :: gs) _ nt0 then_b b1 b2).
+      destruct (peephole_fuse_stmts_fuel_live fuel' caps is_b (sched_with_unpin sched b2) nn le (cond :: gs) _ nt0 then_b)
+        as [tb' nt1].
+      rewrite (IH caps is_b sched nn le gs _ nt1 else_b b1 b2).
+      destruct (peephole_fuse_stmts_fuel_live fuel' caps is_b (sched_with_unpin sched b2) nn le gs _ nt1 else_b)
+        as [eb' nt2].
+      rewrite IHr. reflexivity. }
+  change ((let '(stmts1, nt1) := rc1 nonneg lenv guards nt stmts in
+           let stmts1b := elim_redundant_causal_masks_block is_b nonneg lenv guards [] stmts1 in
+           let '(stmts2, nt2) :=
+             peephole_fuse_block (length stmts1b) caps is_b (sched_with_unpin sched b1)
+               nonneg lenv guards live_after [] nt1 stmts1b in
+           let '(stmts3, nt3) :=
+             peephole_fuse_block (length stmts2) caps is_b (sched_with_unpin sched b1)
+               nonneg lenv guards live_after [] nt2 stmts2 in
+           (drop_dead_local_allocs_live live_after stmts3, nt3)) =
+          (let '(stmts1, nt1) := rc2 nonneg lenv guards nt stmts in
+           let stmts1b := elim_redundant_causal_masks_block is_b nonneg lenv guards [] stmts1 in
+           let '(stmts2, nt2) :=
+             peephole_fuse_block (length stmts1b) caps is_b (sched_with_unpin sched b2)
+               nonneg lenv guards live_after [] nt1 stmts1b in
+           let '(stmts3, nt3) :=
+             peephole_fuse_block (length stmts2) caps is_b (sched_with_unpin sched b2)
+               nonneg lenv guards live_after [] nt2 stmts2 in
+           (drop_dead_local_allocs_live live_after stmts3, nt3))).
+  rewrite Hrc.
+  destruct (rc2 nonneg lenv guards nt stmts) as [stmts1 nt1].
+  cbv beta iota. cbn zeta.
+  set (stmts1b := elim_redundant_causal_masks_block is_b nonneg lenv guards [] stmts1) in *.
+  rewrite (peephole_fuse_block_unpin (length stmts1b) caps is_b sched nonneg lenv guards live_after [] nt1 stmts1b b1 b2).
+  destruct (peephole_fuse_block (length stmts1b) caps is_b (sched_with_unpin sched b2)
+              nonneg lenv guards live_after [] nt1 stmts1b) as [stmts2 nt2].
+  cbv beta iota.
+  rewrite (peephole_fuse_block_unpin (length stmts2) caps is_b sched nonneg lenv guards live_after [] nt2 stmts2 b1 b2).
+  reflexivity.
 Qed.
 
 Local Lemma peephole_fuse_stmts_fuel_unpin :
@@ -9194,52 +10339,8 @@ Local Lemma peephole_fuse_stmts_fuel_unpin :
     peephole_fuse_stmts_fuel fuel caps is_b (sched_with_unpin sched b1) in_utri nt stmts =
     peephole_fuse_stmts_fuel fuel caps is_b (sched_with_unpin sched b2) in_utri nt stmts.
 Proof.
-  induction fuel as [|fuel' IH];
-    intros caps is_b sched in_utri nt stmts b1 b2; cbn [peephole_fuse_stmts_fuel]; [reflexivity|].
-  erewrite (map_state1_ext
-    (fun nt0 st =>
-      match st with
-      | TsFor iv lo hi s kind body =>
-          let '(body', nt') :=
-            peephole_fuse_stmts_fuel fuel' caps is_b (sched_with_unpin sched b1) false nt0 body in
-          (TsFor iv lo hi s kind body', nt')
-      | TsIf c tb eb =>
-          let '(tb', nt1) :=
-            peephole_fuse_stmts_fuel fuel' caps is_b (sched_with_unpin sched b1)
-              (in_utri || cond_is_upper_tri_guard c) nt0 tb in
-          let '(eb', nt2) :=
-            peephole_fuse_stmts_fuel fuel' caps is_b (sched_with_unpin sched b1) in_utri nt1 eb in
-          (TsIf c tb' eb', nt2)
-      | _ => (st, nt0)
-      end)
-    (fun nt0 st =>
-      match st with
-      | TsFor iv lo hi s kind body =>
-          let '(body', nt') :=
-            peephole_fuse_stmts_fuel fuel' caps is_b (sched_with_unpin sched b2) false nt0 body in
-          (TsFor iv lo hi s kind body', nt')
-      | TsIf c tb eb =>
-          let '(tb', nt1) :=
-            peephole_fuse_stmts_fuel fuel' caps is_b (sched_with_unpin sched b2)
-              (in_utri || cond_is_upper_tri_guard c) nt0 tb in
-          let '(eb', nt2) :=
-            peephole_fuse_stmts_fuel fuel' caps is_b (sched_with_unpin sched b2) in_utri nt1 eb in
-          (TsIf c tb' eb', nt2)
-      | _ => (st, nt0)
-      end) nt stmts).
-  - destruct (map_state1 _ nt stmts) as [stmts1 nt1].
-    set (stmts1b := elim_redundant_causal_masks_block is_b in_utri [] stmts1).
-    rewrite (peephole_fuse_block_unpin (length stmts1b) caps is_b sched in_utri [] nt1 stmts1b b1 b2).
-    destruct (peephole_fuse_block (length stmts1b) caps is_b (sched_with_unpin sched b2) in_utri [] nt1 stmts1b)
-      as [stmts2 nt2].
-    rewrite (peephole_fuse_block_unpin (length stmts2) caps is_b sched in_utri [] nt2 stmts2 b1 b2).
-    reflexivity.
-  - intros nt0 st. destruct st; try reflexivity.
-    + rewrite (IH caps is_b sched false nt0 body b1 b2). reflexivity.
-    + rewrite (IH caps is_b sched (in_utri || cond_is_upper_tri_guard cond) nt0 then_b b1 b2).
-      destruct (peephole_fuse_stmts_fuel fuel' caps is_b (sched_with_unpin sched b2) _ nt0 then_b)
-        as [tb' nt1].
-      rewrite (IH caps is_b sched in_utri nt1 else_b b1 b2). reflexivity.
+  intros fuel caps is_b sched in_utri nt stmts b1 b2.
+  apply peephole_fuse_stmts_fuel_live_unpin.
 Qed.
 
 Local Lemma pass_peephole_fuse_unpin : forall caps pol sched tp b1 b2,

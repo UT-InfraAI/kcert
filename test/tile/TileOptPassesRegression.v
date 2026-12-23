@@ -616,7 +616,8 @@ Qed.
 
 Definition reg7_all_fusions : tile_program :=
   mk_tp "nc_v2"%string 1 []
-    [ TsAllocTile 0%nat "x"%string 128%nat [512%nat] TileF32 false;
+    [ TsLet "m0"%string (TixMul (TixProgramId 0%nat) (TixConst 128));
+      TsAllocTile 0%nat "x"%string 128%nat [512%nat] TileF32 false;
       TsAllocTile 1%nat "sq"%string 128%nat [512%nat] TileF32 false;
       TsAllocTile 2%nat "sum_sq"%string 128%nat [1%nat] TileF32 false;
       (* (a) square + row_reduce(add) -> ActReduce(Square) *)
@@ -665,6 +666,8 @@ Definition reg7_all_fusions : tile_program :=
       (* (f) Single-pass causal mask: post-exp zero mask dropped *)
       TsCausalMask (tile_var_ref 13%nat "dr_sc"%string) (tile_var_ref 13%nat "dr_sc"%string)
         512%nat (TixVar "m0"%string) (TscSci (-1) 30);
+      TsElemLut (tile_var_ref 13%nat "dr_sc"%string) (tile_var_ref 13%nat "dr_sc"%string)
+        TileLutExp None None false None;
       TsCausalMask (tile_var_ref 13%nat "dr_sc"%string) (tile_var_ref 13%nat "dr_sc"%string)
         512%nat (TixVar "m0"%string) (TscSci 0 0);
       TsFreeTile 13%nat; TsFreeTile 12%nat; TsFreeTile 11%nat; TsFreeTile 10%nat;
@@ -676,14 +679,21 @@ Definition reg7_causal_multiblock_unguarded : tile_program :=
   mk_tp "nc_v2"%string 1 []
     [ TsCausalMask (tile_var_ref 0%nat "s"%string) (tile_var_ref 0%nat "s"%string)
         512%nat (TixSub (TixVar "m0"%string) (TixVar "kv0"%string)) (TscSci (-1) 30);
+      TsElemLut (tile_var_ref 0%nat "s"%string) (tile_var_ref 0%nat "s"%string)
+        TileLutExp None None false None;
       TsCausalMask (tile_var_ref 0%nat "s"%string) (tile_var_ref 0%nat "s"%string)
         512%nat (TixSub (TixVar "m0"%string) (TixVar "kv0"%string)) (TscSci 0 0) ].
 
 Definition reg7_causal_multiblock_guarded : tile_program :=
   mk_tp "nc_v2"%string 1 []
-    [ TsIf (TcondCmp TcmpLe (TixVar "kv0"%string) (TixVar "q_end"%string))
+    [ TsLet "m0"%string (TixMul (TixProgramId 0%nat) (TixConst 128));
+      TsLet "kv0"%string (TixMul (TixProgramId 1%nat) (TixConst 128));
+      TsLet "q_end"%string (TixAdd (TixVar "m0"%string) (TixConst 127));
+      TsIf (TcondCmp TcmpLe (TixVar "kv0"%string) (TixVar "q_end"%string))
         [ TsCausalMask (tile_var_ref 0%nat "s"%string) (tile_var_ref 0%nat "s"%string)
             512%nat (TixSub (TixVar "m0"%string) (TixVar "kv0"%string)) (TscSci (-1) 30);
+          TsElemLut (tile_var_ref 0%nat "s"%string) (tile_var_ref 0%nat "s"%string)
+            TileLutExp None None false None;
           TsCausalMask (tile_var_ref 0%nat "s"%string) (tile_var_ref 0%nat "s"%string)
             512%nat (TixSub (TixVar "m0"%string) (TixVar "kv0"%string)) (TscSci 0 0) ]
         [] ].
@@ -2433,6 +2443,323 @@ Theorem reg23_trn1_v3_hardware_tweaks_ok :
              (fun s => match s with TsHbmStore _ _ 128%nat 1024%nat => true | _ => false end)
              (tp_body out_lo)) 4%nat = true /\
   is_some_opt (allocate_trn_tile_program TrnNCv2 out_lo) = true.
+Proof.
+  vm_compute. repeat split; reflexivity.
+Qed.
+
+(** ** 18. Regression 24: PR #33 Soundness Guards (Blockers #1-#2, High #5-#6, Medium #11) *)
+
+(** (a1) Strictly upper-triangular guard [m0 + 128 <= k0]: MUST NOT delete post-exp 0.0 mask. *)
+Definition reg24_a_upper_tri : tile_program :=
+  mk_tp "nc_v2"%string 1 []
+    [ TsLet "m0"%string (TixMul (TixProgramId 0%nat) (TixConst 128));
+      TsLet "k0"%string (TixMul (TixProgramId 1%nat) (TixConst 128));
+      TsAllocTile 0%nat "s"%string 128%nat [128%nat] TileF32 false;
+      TsIf (TcondCmp TcmpLe (TixAdd (TixVar "m0"%string) (TixConst 128)) (TixVar "k0"%string))
+        [ TsCausalMask (tile_var_ref 0%nat "s"%string) (tile_var_ref 0%nat "s"%string)
+            128%nat (TixSub (TixVar "m0"%string) (TixVar "k0"%string)) (TscSci (-1) 30);
+          TsElemLut (tile_var_ref 0%nat "s"%string) (tile_var_ref 0%nat "s"%string)
+            TileLutExp None None false None;
+          TsCausalMask (tile_var_ref 0%nat "s"%string) (tile_var_ref 0%nat "s"%string)
+            128%nat (TixSub (TixVar "m0"%string) (TixVar "k0"%string)) (TscSci 0 0) ]
+        [];
+      TsFreeTile 0%nat ].
+
+(** (a2) Dataflow invalidation: post-exp [+ 1] overwrites upper-triangle 0.0 -> MUST NOT delete 0.0 mask. *)
+Definition reg24_a_dataflow_clobber : tile_program :=
+  mk_tp "nc_v2"%string 1 []
+    [ TsAllocTile 0%nat "s"%string 128%nat [128%nat] TileF32 false;
+      TsCausalMask (tile_var_ref 0%nat "s"%string) (tile_var_ref 0%nat "s"%string)
+        128%nat (TixConst 0) (TscSci (-1) 30);
+      TsElemLut (tile_var_ref 0%nat "s"%string) (tile_var_ref 0%nat "s"%string)
+        TileLutExp None None false None;
+      TsElemScalar (tile_var_ref 0%nat "s"%string) (tile_var_ref 0%nat "s"%string)
+        TileBinAdd (TscInt 1) None false None;
+      TsCausalMask (tile_var_ref 0%nat "s"%string) (tile_var_ref 0%nat "s"%string)
+        128%nat (TixConst 0) (TscSci 0 0);
+      TsFreeTile 0%nat ].
+
+(** (a3) Positive control: diagonal-inclusive 128-aligned guard [k0 <= m0 + 127] with max-shift + exp
+    DOES eliminate the redundant post-exp 0.0 mask. *)
+Definition reg24_a_diag_inclusive_pos : tile_program :=
+  mk_tp "nc_v2"%string 1 []
+    [ TsAllocTile 0%nat "s"%string 128%nat [128%nat] TileF32 false;
+      TsAllocTile 1%nat "m_ref"%string 128%nat [1%nat] TileF32 false;
+      TsFor "qi"%string (TixConst 0) (TixConst 4) (TixConst 1) TlkParallel
+        [ TsLet "q0"%string (TixMul (TixVar "qi"%string) (TixConst 128));
+          TsFor "ki"%string (TixConst 0) (TixConst 4) (TixConst 1) TlkSequential
+            [ TsLet "k0"%string (TixMul (TixVar "ki"%string) (TixConst 128));
+              TsIf (TcondCmp TcmpLe (TixVar "k0"%string) (TixAdd (TixVar "q0"%string) (TixConst 127)))
+                [ TsCausalMask (tile_var_ref 0%nat "s"%string) (tile_var_ref 0%nat "s"%string)
+                    128%nat (TixSub (TixVar "q0"%string) (TixVar "k0"%string)) (TscSci (-1) 30);
+                  TsElemScalar (tile_var_ref 0%nat "s"%string) (tile_var_ref 0%nat "s"%string)
+                    TileBinSub (TscRef (tile_var_ref 1%nat "m_ref"%string)) None false None;
+                  TsElemLut (tile_var_ref 0%nat "s"%string) (tile_var_ref 0%nat "s"%string)
+                    TileLutExp None None false None;
+                  TsCausalMask (tile_var_ref 0%nat "s"%string) (tile_var_ref 0%nat "s"%string)
+                    128%nat (TixSub (TixVar "q0"%string) (TixVar "k0"%string)) (TscSci 0 0) ]
+                [] ] ];
+      TsFreeTile 1%nat; TsFreeTile 0%nat ].
+
+(** (b1) Outer-allocated tile written inside [TsIf] and read after [TsIf]: P6 MUST NOT eliminate write. *)
+Definition reg24_b_if_live_p6 : tile_program :=
+  mk_tp "nc_v2"%string 1 []
+    [ TsAllocTile 0%nat "x"%string 128%nat [128%nat] TileF32 false;
+      TsAllocTile 1%nat "y"%string 128%nat [128%nat] TileF32 false;
+      TsAllocTile 2%nat "tmp"%string 128%nat [128%nat] TileF32 false;
+      TsAllocTile 3%nat "dst"%string 128%nat [128%nat] TileF32 false;
+      TsIf (TcondCmp TcmpLe (TixProgramId 0%nat) (TixConst 0))
+        [ TsElemBinary (tile_var_ref 2%nat "tmp"%string)
+            (tile_var_ref 0%nat "x"%string) (tile_var_ref 1%nat "y"%string) TileBinAdd None;
+          TsElemUnaryExact (tile_var_ref 3%nat "dst"%string)
+            (tile_var_ref 2%nat "tmp"%string) TileUnaryCopy false None ]
+        [];
+      TsHbmStore (hbm_var_ref 0%nat "O_tmp"%string) (tile_var_ref 2%nat "tmp"%string) 128%nat 128%nat;
+      TsHbmStore (hbm_var_ref 1%nat "O_dst"%string) (tile_var_ref 3%nat "dst"%string) 128%nat 128%nat;
+      TsFreeTile 3%nat; TsFreeTile 2%nat; TsFreeTile 1%nat; TsFreeTile 0%nat ].
+
+(** (b2) Outer-allocated tile written inside [TsIf] and read after [TsIf]: P7 Rule (g) MUST NOT fold cast. *)
+Definition reg24_b_if_live_p7 : tile_program :=
+  mk_tp "nc_v2"%string 1 []
+    [ TsAllocTile 0%nat "x"%string 128%nat [128%nat] TileF32 false;
+      TsAllocTile 1%nat "y"%string 128%nat [128%nat] TileF32 false;
+      TsAllocTile 2%nat "tmp"%string 128%nat [128%nat] TileF32 false;
+      TsAllocTile 3%nat "dst_bf"%string 128%nat [128%nat] TileBF16 false;
+      TsIf (TcondCmp TcmpLe (TixProgramId 0%nat) (TixConst 0))
+        [ TsElemBinary (tile_var_ref 2%nat "tmp"%string)
+            (tile_var_ref 0%nat "x"%string) (tile_var_ref 1%nat "y"%string) TileBinAdd None;
+          TsElemUnaryExact (tile_var_ref 3%nat "dst_bf"%string)
+            (tile_var_ref 2%nat "tmp"%string) (TileUnaryCast TileBF16) false None ]
+        [];
+      TsHbmStore (hbm_var_ref 0%nat "O_tmp"%string) (tile_var_ref 2%nat "tmp"%string) 128%nat 128%nat;
+      TsHbmStore (hbm_var_ref 1%nat "O_bf"%string) (tile_var_ref 3%nat "dst_bf"%string) 128%nat 128%nat;
+      TsFreeTile 3%nat; TsFreeTile 2%nat; TsFreeTile 1%nat; TsFreeTile 0%nat ].
+
+(** (b3) Outer-allocated tile written inside [TsFor] and read after [TsFor]:
+    [licm_pure_binary] Case 2 MUST NOT drop the write to [out] (tid 2). *)
+Definition reg24_b_loop_live_licm : tile_program :=
+  mk_tp "nc_v2"%string 1 []
+    [ TsAllocTile 0%nat "a"%string 128%nat [128%nat] TileF32 false;
+      TsAllocTile 1%nat "b"%string 128%nat [128%nat] TileF32 false;
+      TsAllocTile 2%nat "out"%string 128%nat [128%nat] TileF32 false;
+      TsAllocTile 3%nat "acc"%string 128%nat [128%nat] TileF32 false;
+      TsFor "ki"%string (TixConst 0) (TixConst 4) (TixConst 1) TlkSequential
+        [ TsElemBinary (tile_var_ref 2%nat "out"%string)
+            (tile_var_ref 0%nat "a"%string) (tile_var_ref 1%nat "b"%string) TileBinMul None;
+          TsElemBinary (tile_var_ref 3%nat "acc"%string)
+            (tile_var_ref 3%nat "acc"%string) (tile_var_ref 2%nat "out"%string) TileBinAdd None ];
+      TsHbmStore (hbm_var_ref 0%nat "O_out"%string) (tile_var_ref 2%nat "out"%string) 128%nat 128%nat;
+      TsHbmStore (hbm_var_ref 1%nat "O_acc"%string) (tile_var_ref 3%nat "acc"%string) 128%nat 128%nat;
+      TsFreeTile 3%nat; TsFreeTile 2%nat; TsFreeTile 1%nat; TsFreeTile 0%nat ].
+
+(** (c1) HBM store-aliasing in P4a: [TsHbmLoad] and [TsHbmStore] touch the SAME HBM buffer 0. *)
+Definition reg24_c_hbm_alias_p4a : tile_program :=
+  mk_tp "nc_v2"%string 1
+    [ mk_tile_hbm_decl 0%nat "BUF"%string [TixConst 128; TixConst 128] [128%nat; 128%nat] TileBF16 true false ]
+    [ TsFor "ni"%string (TixConst 0) (TixConst 4) (TixConst 1) TlkParallel
+        [ TsAllocTile 0%nat "t"%string 128%nat [128%nat] TileBF16 false;
+          TsHbmLoad (tile_var_ref 0%nat "t"%string)
+            (mk_tile_ref (TbrHbm 0%nat "BUF"%string)
+               [TisRange (TixConst 0) (TixConst 128); TisRange (TixConst 0) (TixConst 128)])
+            128%nat 128%nat false;
+          TsHbmStore
+            (mk_tile_ref (TbrHbm 0%nat "BUF"%string)
+               [TisRange (TixConst 0) (TixConst 128); TisRange (TixConst 0) (TixConst 128)])
+            (tile_var_ref 0%nat "t"%string) 128%nat 128%nat;
+          TsFreeTile 0%nat ] ].
+
+(** (c2) HBM store-aliasing in P4b: inner K-loop loads AND stores HBM buffer 0. *)
+Definition reg24_c_hbm_alias_p4b : tile_program :=
+  mk_tp "nc_v2"%string 1
+    [ mk_tile_hbm_decl 0%nat "BUF"%string [TixConst 512; TixConst 128] [512%nat; 128%nat] TileBF16 true false ]
+    [ TsFor "mi"%string (TixConst 0) (TixConst 4) (TixConst 1) TlkParallel
+        [ TsFor "ki"%string (TixConst 0) (TixConst 4) (TixConst 1) TlkReduce
+            [ TsLet "k0"%string (TixMul (TixVar "ki"%string) (TixConst 128));
+              TsAllocTile 0%nat "a"%string 128%nat [128%nat] TileBF16 false;
+              TsHbmLoad (tile_var_ref 0%nat "a"%string)
+                (mk_tile_ref (TbrHbm 0%nat "BUF"%string)
+                   [TisRange (TixVar "k0"%string) (TixAdd (TixVar "k0"%string) (TixConst 128));
+                    TisRange (TixConst 0) (TixConst 128)])
+                128%nat 128%nat false;
+              TsHbmStore
+                (mk_tile_ref (TbrHbm 0%nat "BUF"%string)
+                   [TisRange (TixVar "k0"%string) (TixAdd (TixVar "k0"%string) (TixConst 128));
+                    TisRange (TixConst 0) (TixConst 128)])
+                (tile_var_ref 0%nat "a"%string) 128%nat 128%nat;
+              TsFreeTile 0%nat ] ] ].
+
+(** (c3) HBM store-aliasing in P4c: inner parallel loop loads AND stores HBM buffer 0. *)
+Definition reg24_c_hbm_alias_p4c : tile_program :=
+  mk_tp "nc_v2"%string 1
+    [ mk_tile_hbm_decl 0%nat "BUF"%string [TixConst 128; TixConst 512] [128%nat; 512%nat] TileBF16 true false ]
+    [ TsFor "mi"%string (TixConst 0) (TixConst 4) (TixConst 1) TlkParallel
+        [ TsFor "ni"%string (TixConst 0) (TixConst 4) (TixConst 1) TlkParallel
+            [ TsLet "n0"%string (TixMul (TixVar "ni"%string) (TixConst 128));
+              TsAllocTile 0%nat "b"%string 128%nat [128%nat] TileBF16 false;
+              TsHbmLoad (tile_var_ref 0%nat "b"%string)
+                (mk_tile_ref (TbrHbm 0%nat "BUF"%string)
+                   [TisRange (TixConst 0) (TixConst 128);
+                    TisRange (TixVar "n0"%string) (TixAdd (TixVar "n0"%string) (TixConst 128))])
+                128%nat 128%nat false;
+              TsHbmStore
+                (mk_tile_ref (TbrHbm 0%nat "BUF"%string)
+                   [TisRange (TixConst 0) (TixConst 128);
+                    TisRange (TixVar "n0"%string) (TixAdd (TixVar "n0"%string) (TixConst 128))])
+                (tile_var_ref 0%nat "b"%string) 128%nat 128%nat;
+              TsFreeTile 0%nat ] ] ].
+
+(** (d) Dynamic unknown loop bound [TixVar "N"]: P4a MUST NOT speculatively hoist [TsHbmLoad]. *)
+Definition reg24_d_dyn_loop : tile_program :=
+  mk_tp "nc_v2"%string 1
+    [ mk_tile_hbm_decl 0%nat "A"%string [TixConst 128; TixConst 128] [128%nat; 128%nat] TileBF16 false false;
+      mk_tile_hbm_decl 1%nat "O"%string [TixConst 128; TixConst 128] [128%nat; 128%nat] TileBF16 true false ]
+    [ TsFor "ni"%string (TixConst 0) (TixVar "N"%string) (TixConst 1) TlkParallel
+        [ TsAllocTile 0%nat "a"%string 128%nat [128%nat] TileBF16 false;
+          TsHbmLoad (tile_var_ref 0%nat "a"%string)
+            (mk_tile_ref (TbrHbm 0%nat "A"%string)
+               [TisRange (TixConst 0) (TixConst 128); TisRange (TixConst 0) (TixConst 128)])
+            128%nat 128%nat false;
+          TsHbmStore (hbm_var_ref 1%nat "O"%string) (tile_var_ref 0%nat "a"%string) 128%nat 128%nat;
+          TsFreeTile 0%nat ] ].
+
+(** (e) Under [TilePolicyExact], P7 Rule (g) MUST NOT fold [f32_op -> bf16_cast]. *)
+Definition reg24_e_exact_bf16 : tile_program :=
+  mk_tp "nc_v2"%string 1 []
+    [ TsAllocTile 0%nat "x"%string 128%nat [128%nat] TileF32 false;
+      TsAllocTile 1%nat "y"%string 128%nat [128%nat] TileF32 false;
+      TsAllocTile 2%nat "tmp_f32"%string 128%nat [128%nat] TileF32 false;
+      TsAllocTile 3%nat "out_bf"%string 128%nat [128%nat] TileBF16 false;
+      TsElemBinary (tile_var_ref 2%nat "tmp_f32"%string)
+        (tile_var_ref 0%nat "x"%string) (tile_var_ref 1%nat "y"%string) TileBinAdd None;
+      TsElemUnaryExact (tile_var_ref 3%nat "out_bf"%string)
+        (tile_var_ref 2%nat "tmp_f32"%string) (TileUnaryCast TileBF16) false None;
+      TsHbmStore (hbm_var_ref 0%nat "O"%string) (tile_var_ref 3%nat "out_bf"%string) 128%nat 128%nat;
+      TsFreeTile 3%nat; TsFreeTile 2%nat; TsFreeTile 1%nat; TsFreeTile 0%nat ].
+
+(** (f) [licm_pure_binary] Case 3 MUST NOT demote an FP32 intermediate [d1] to BF16 when
+    [inv1, inv2] are BF16 and [d1] is FP32. *)
+Definition reg24_f_case3_dtype : tile_program :=
+  mk_tp "nc_v2"%string 1 []
+    [ TsAllocTile 0%nat "inv1"%string 128%nat [128%nat] TileBF16 false;
+      TsAllocTile 1%nat "inv2"%string 128%nat [128%nat] TileBF16 false;
+      TsAllocTile 2%nat "v1"%string 128%nat [128%nat] TileF32 false;
+      TsAllocTile 3%nat "d1"%string 128%nat [128%nat] TileF32 false;
+      TsAllocTile 4%nat "d2"%string 128%nat [128%nat] TileF32 false;
+      TsFor "ki"%string (TixConst 0) (TixConst 4) (TixConst 1) TlkSequential
+        [ TsHbmLoad (tile_var_ref 2%nat "v1"%string)
+            (mk_tile_ref (TbrHbm 0%nat "V"%string)
+               [TisIndex (TixVar "ki"%string); TisRange (TixConst 0) (TixConst 128)])
+            128%nat 128%nat false;
+          TsElemBinary (tile_var_ref 3%nat "d1"%string)
+            (tile_var_ref 0%nat "inv1"%string) (tile_var_ref 2%nat "v1"%string) TileBinMul None;
+          TsElemBinary (tile_var_ref 4%nat "d2"%string)
+            (tile_var_ref 3%nat "d1"%string) (tile_var_ref 1%nat "inv2"%string) TileBinMul None;
+          TsHbmStore (hbm_var_ref 1%nat "O"%string) (tile_var_ref 4%nat "d2"%string) 128%nat 128%nat ];
+      TsFreeTile 4%nat; TsFreeTile 3%nat; TsFreeTile 2%nat; TsFreeTile 1%nat; TsFreeTile 0%nat ].
+
+(** (g) Bonus: P4b MUST NOT emit sliced [TsHbmLoad ... true], and P5 Mode B MUST reject
+    outer scratch tile clobbering inside [per_q_kv]. *)
+Definition reg24_g_zp_p4b : tile_program :=
+  mk_tp "nc_v2"%string 1
+    [ mk_tile_hbm_decl 0%nat "A"%string [TixConst 512; TixConst 128] [512%nat; 128%nat] TileBF16 false false ]
+    [ TsFor "mi"%string (TixConst 0) (TixConst 4) (TixConst 1) TlkParallel
+        [ TsFor "ki"%string (TixConst 0) (TixConst 4) (TixConst 1) TlkReduce
+            [ TsLet "k0"%string (TixMul (TixVar "ki"%string) (TixConst 128));
+              TsAllocTile 0%nat "a"%string 128%nat [128%nat] TileBF16 false;
+              TsHbmLoad (tile_var_ref 0%nat "a"%string)
+                (mk_tile_ref (TbrHbm 0%nat "A"%string)
+                   [TisRange (TixVar "k0"%string) (TixAdd (TixVar "k0"%string) (TixConst 128));
+                    TisRange (TixConst 0) (TixConst 128)])
+                128%nat 128%nat true;
+              TsFreeTile 0%nat ] ] ].
+
+Definition reg24_g_mode_b_outer_write : list tile_stmt :=
+  [ TsFor "kvi"%string (TixConst 0) (TixConst 4) (TixConst 1) TlkSequential
+      [ TsAllocTile 1%nat "kv_shared"%string 128%nat [128%nat] TileBF16 false;
+        TsHbmLoad (tile_var_ref 1%nat "kv_shared"%string)
+          (mk_tile_ref (TbrHbm 0%nat "K"%string) [TisIndex (TixVar "kvi"%string)])
+          128%nat 128%nat false;
+        (* Writes outer scratch tile tid 99 not allocated inside q_body! *)
+        TsElemBinary (tile_var_ref 99%nat "outer_scratch"%string)
+          (tile_var_ref 1%nat "kv_shared"%string) (tile_var_ref 1%nat "kv_shared"%string)
+          TileBinAdd None;
+        TsFreeTile 1%nat ] ].
+
+Theorem reg24_pr33_soundness_guards_ok :
+  let out_a1 := pass_peephole_fuse trn1_tile_target_caps TilePolicyBounded default_tile_schedule_spec reg24_a_upper_tri in
+  let out_a2 := pass_peephole_fuse trn1_tile_target_caps TilePolicyBounded default_tile_schedule_spec reg24_a_dataflow_clobber in
+  let out_a3 := pass_peephole_fuse trn1_tile_target_caps TilePolicyBounded default_tile_schedule_spec reg24_a_diag_inclusive_pos in
+  let out_b1 := pass_copy_slice_and_coalesce trn1_tile_target_caps reg24_b_if_live_p6 in
+  let out_b2 := pass_peephole_fuse trn1_tile_target_caps TilePolicyBounded default_tile_schedule_spec reg24_b_if_live_p7 in
+  let out_b3 := pass_licm_pure_binary trn1_tile_target_caps reg24_b_loop_live_licm in
+  let out_c1 := pass_hoist_readonly_and_strips trn1_tile_target_caps default_tile_schedule_spec reg24_c_hbm_alias_p4a in
+  let out_c2 := pass_hoist_readonly_and_strips trn1_tile_target_caps default_tile_schedule_spec reg24_c_hbm_alias_p4b in
+  let out_c3 := pass_hoist_readonly_and_strips trn1_tile_target_caps default_tile_schedule_spec reg24_c_hbm_alias_p4c in
+  let out_d  := pass_hoist_readonly_and_strips trn1_tile_target_caps default_tile_schedule_spec reg24_d_dyn_loop in
+  let out_e_ex := pass_peephole_fuse trn1_tile_target_caps TilePolicyExact default_tile_schedule_spec reg24_e_exact_bf16 in
+  let out_e_bd := pass_peephole_fuse trn1_tile_target_caps TilePolicyBounded default_tile_schedule_spec reg24_e_exact_bf16 in
+  let out_f  := pass_licm_pure_binary_pol trn1_tile_target_caps TilePolicyBounded reg24_f_case3_dtype in
+  let out_g1 := pass_hoist_readonly_and_strips trn1_tile_target_caps default_tile_schedule_spec reg24_g_zp_p4b in
+  (* (a) Causal mask guards & dataflow tracking *)
+  Nat.eqb (count_causal_masks (tp_body out_a1)) 2%nat = true /\
+  Nat.eqb (count_causal_masks (tp_body out_a2)) 2%nat = true /\
+  Nat.eqb (count_causal_masks (tp_body out_a3)) 1%nat = true /\
+  (* (b) Enclosing live_after preserves writes across TsIf (P6/P7) and TsFor (LICM) *)
+  Nat.eqb (count_stmts_matching
+             (fun s => match s with TsElemBinary d _ _ _ _ => tile_ref_uses_tid 2%nat d | _ => false end)
+             (tp_body out_b1)) 1%nat = true /\
+  Nat.eqb (count_stmts_matching
+             (fun s => match s with TsElemUnaryExact d _ TileUnaryCopy _ _ => tile_ref_uses_tid 3%nat d | _ => false end)
+             (tp_body out_b1)) 1%nat = true /\
+  Nat.eqb (count_stmts_matching
+             (fun s => match s with TsElemBinary d _ _ _ _ => tile_ref_uses_tid 2%nat d | _ => false end)
+             (tp_body out_b2)) 1%nat = true /\
+  Nat.eqb (count_stmts_matching
+             (fun s => match s with TsElemUnaryExact _ _ (TileUnaryCast TileBF16) _ _ => true | _ => false end)
+             (tp_body out_b2)) 1%nat = true /\
+  Nat.eqb (count_stmts_matching
+             (fun s => match s with TsElemBinary d _ _ TileBinMul _ => tile_ref_uses_tid 2%nat d | _ => false end)
+             (tp_body out_b3)) 1%nat = true /\
+  (* (c) HBM store-aliasing prevents hoisting in P4a, P4b, and P4c *)
+  Nat.eqb (length (filter (fun s => match s with TsHbmLoad _ _ _ _ _ => true | _ => false end) (tp_body out_c1))) 0%nat = true /\
+  Nat.eqb (count_stmts_matching
+             (fun s => match s with TsAllocTile _ _ 128%nat [4%nat; 128%nat] _ _ => true | _ => false end)
+             (tp_body out_c2)) 0%nat = true /\
+  Nat.eqb (count_stmts_matching
+             (fun s => match s with TsAllocTile _ _ 128%nat [4%nat; 128%nat] _ _ => true | _ => false end)
+             (tp_body out_c3)) 0%nat = true /\
+  (* (d) Dynamic unknown loop bounds fail-closed in loop_not_zero_trip & P4a *)
+  loop_not_zero_trip (TixConst 0) (TixVar "N"%string) (TixConst 1) = false /\
+  loop_not_zero_trip (TixConst 0) (TixConst 4) (TixConst 1) = true /\
+  Nat.eqb (length (filter (fun s => match s with TsHbmLoad _ _ _ _ _ => true | _ => false end) (tp_body out_d))) 0%nat = true /\
+  (* (e) TilePolicyExact prevents P7 Rule (g) BF16 cast fold; Bounded allows it *)
+  tile_program_policy_okb TilePolicyExact out_e_ex = true /\
+  Nat.eqb (count_stmts_matching
+             (fun s => match s with TsElemUnaryExact _ _ (TileUnaryCast TileBF16) _ _ => true | _ => false end)
+             (tp_body out_e_ex)) 1%nat = true /\
+  Nat.eqb (count_stmts_matching
+             (fun s => match s with TsElemUnaryExact _ _ (TileUnaryCast TileBF16) _ _ => true | _ => false end)
+             (tp_body out_e_bd)) 0%nat = true /\
+  (* (f) licm_pure_binary Case 3 does NOT demote FP32 destination to BF16 *)
+  Nat.eqb (count_stmts_matching
+             (fun s => match s with TsAllocTile _ _ _ _ TileBF16 _ => true | _ => false end)
+             (tp_body out_f)) 2%nat = true /\
+  (* (g) No sliced zero_pad=true load in P4b, Mode B rejects outer scratch write,
+         and partial slice write in TlkParallel is NOT a full-tile overwrite *)
+  Nat.eqb (count_stmts_matching
+             (fun s => match s with
+                       | TsHbmLoad dst _ _ _ true =>
+                           match tr_slices dst with _ :: _ => true | [] => false end
+                       | _ => false
+                       end)
+             (tp_body out_g1)) 0%nat = true /\
+  is_some_opt (apply_mode_b_q_unroll 100%nat "qi"%string 2 reg24_g_mode_b_outer_write) = false /\
+  tile_first_use_is_full_write 0%nat
+    [ TsFor "i"%string (TixConst 0) (TixConst 2) (TixConst 1) TlkParallel
+        [ TsHbmLoad
+            (mk_tile_ref (TbrTile 0%nat "t"%string)
+               [TisRange (TixConst 0) (TixConst 64); TisRange (TixConst 0) (TixConst 128)])
+            (hbm_var_ref 0%nat "A"%string) 64%nat 128%nat false ] ] = false.
 Proof.
   vm_compute. repeat split; reflexivity.
 Qed.

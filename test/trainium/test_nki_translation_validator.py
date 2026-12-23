@@ -210,6 +210,22 @@ def _unpinned_sbuf_kernel() -> tuple[str, dict[str, Any]]:
         code.replace(", address=(0, 0))\n    nisa.memset(a_sbuf", ")\n    nisa.memset(a_sbuf")
             .replace(", address=(0, 256))", ")")
             .replace(", address=(0, 512))", ")")
+            .replace("buffer=nl.psum, address=(0, 0))", "buffer=nl.psum)")
+    )
+    unpinned_manifest = copy.deepcopy(manifest)
+    unpinned_manifest["sbuf_ssa_unpin"] = True
+    return unpinned_code, unpinned_manifest
+
+
+def _unpinned_dual_engine_kernel() -> tuple[str, dict[str, Any]]:
+    code, manifest = _dual_engine_drain_kernel()
+    unpinned_code = (
+        code.replace(", address=(0, 0))", ")")
+            .replace(", address=(0, 256))", ")")
+            .replace(", address=(0, 512))", ")")
+            .replace(", address=(0, 1024))", ")")
+            .replace(", address=(0, 1536))", ")")
+            .replace(", address=(0, 2048))", ")")
     )
     unpinned_manifest = copy.deepcopy(manifest)
     unpinned_manifest["sbuf_ssa_unpin"] = True
@@ -444,6 +460,20 @@ def test_positive_unpinned_sbuf_ssa_mode():
     val = validate_nki_source(code, nc_arch="nc_v2", manifest=manifest)
     assert val["manifest_verification"]["verified"] is True
     assert all(a["address"] is None for a in val["sbuf_allocations"])
+    assert all(a["address"] is None and a["bank_id"] is None for a in val["psum_allocations"])
+
+    # Also verify explicit allow_unpinned_sbuf=True with multi-bank unpinned PSUM + dual-engine drain.
+    dual_code, dual_manifest = _unpinned_dual_engine_kernel()
+    dual_res = verify_nki_lifecycle_manifest(dual_code, dual_manifest, nc_arch="nc_v2")
+    assert dual_res["verified"] is True
+    assert dual_res["psum_allocs_checked"] == 2
+    assert dual_res["psum_ops_checked"] == 4
+    dual_val = validate_nki_source(
+        dual_code, nc_arch="nc_v2", allow_unpinned_sbuf=True, manifest=dual_manifest
+    )
+    assert dual_val["manifest_verification"]["verified"] is True
+    assert all(a["address"] is None for a in dual_val["sbuf_allocations"])
+    assert all(a["address"] is None and a["bank_id"] is None for a in dual_val["psum_allocations"])
 
 
 def test_positive_dual_engine_ve_se_drain_and_sim():
@@ -601,3 +631,220 @@ def test_neg_trn2_features_rejected_on_trn1():
     fp8_m_v2["nc_arch"] = "nc_v2"
     with pytest.raises(NkiValidationError):
         verify_nki_lifecycle_manifest(fp8_code, fp8_m_v2, nc_arch="nc_v2")
+
+
+# ---------------------------------------------------------------------------
+# 3. Hardened Unpinned PSUM Validation & Sliced nisa.memset Tests
+# ---------------------------------------------------------------------------
+
+
+def test_neg_allow_unpinned_sbuf_false_conflicts_with_unpinned_manifest():
+    code, manifest = _unpinned_sbuf_kernel()
+    assert manifest["sbuf_ssa_unpin"] is True
+
+    # Explicit allow_unpinned_sbuf=False must NOT be silently overridden by manifest.
+    with pytest.raises(NkiValidationError, match="sbuf_ssa_unpin=True conflicts with.*allow_unpinned_sbuf=False"):
+        validate_nki_source(code, nc_arch="nc_v2", allow_unpinned_sbuf=False, manifest=manifest)
+
+    with pytest.raises(NkiValidationError, match="sbuf_ssa_unpin=True conflicts with.*allow_unpinned_sbuf=False"):
+        compile_nki_source(code, profile="trn1@v0", allow_unpinned_sbuf=False, manifest=manifest)
+
+
+def test_neg_mixed_pinned_and_unpinned_psum_rejected():
+    dual_code, dual_manifest = _unpinned_dual_engine_kernel()
+
+    # Mix one pinned PSUM (p0) with one unpinned PSUM (p1).
+    mixed_code = dual_code.replace(
+        "p0 = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.psum)",
+        "p0 = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.psum, address=(0, 0))",
+    )
+    # Rejected even without a manifest when allow_unpinned_sbuf=True.
+    with pytest.raises(NkiValidationError, match="mixed pinned and unpinned nl.psum"):
+        validate_nki_source(mixed_code, nc_arch="nc_v2", allow_unpinned_sbuf=True)
+
+    # Rejected with manifest as well.
+    with pytest.raises(NkiValidationError):
+        verify_nki_lifecycle_manifest(mixed_code, dual_manifest, nc_arch="nc_v2")
+
+    # Even if ALL PSUM allocs are pinned while manifest requires sbuf_ssa_unpin=True, reject.
+    all_pinned_psum = mixed_code.replace(
+        "p1 = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.psum)",
+        "p1 = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.psum, address=(0, 2048))",
+    )
+    with pytest.raises(NkiValidationError, match="sbuf_ssa_unpin=True"):
+        verify_nki_lifecycle_manifest(all_pinned_psum, dual_manifest, nc_arch="nc_v2")
+
+
+def _build_n_live_unpinned_psum_kernel(n_banks: int) -> tuple[str, dict[str, Any]]:
+    lines = [
+        "import nki",
+        "import nki.language as nl",
+        "import nki.isa as nisa",
+        "",
+        "@nki.jit",
+        f"def k_{n_banks}_psums(a_hbm, b_hbm):",
+        "    c_hbm = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.shared_hbm)",
+        "    a_s = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf)",
+        "    b_s = nl.ndarray((128, 128), dtype=nl.bfloat16, buffer=nl.sbuf)",
+        "    c_s = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf)",
+        "    nisa.dma_copy(a_s, a_hbm)",
+        "    nisa.dma_copy(b_s, b_hbm)",
+    ]
+    for i in range(n_banks):
+        lines.append(f"    p{i} = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.psum)")
+    for i in range(n_banks):
+        lines.append(f"    nisa.nc_matmul(p{i}, a_s, b_s, accumulate=False)")
+    for i in range(n_banks):
+        lines.append(f"    nisa.tensor_copy(c_s, p{i}, engine=nisa.engine.vector)")
+    lines.extend([
+        "    nisa.dma_copy(c_hbm, c_s)",
+        "    return c_hbm",
+        "",
+    ])
+    code = "\n".join(lines)
+    manifest: dict[str, Any] = {
+        "schema": "kcert.nki-lifecycle-manifest/v1",
+        "kernel_name": f"k_{n_banks}_psums",
+        "nc_arch": "nc_v2",
+        "lnc_cores": 1,
+        "sbuf_ssa_unpin": True,
+        "sbuf_allocs": [
+            {"buf_id": 0, "var": "a_s", "shape": [128, 128], "dtype": "bfloat16", "p_start": 0, "p_len": 128, "f_byte_start": 0, "f_byte_len": 256, "zeroed": False},
+            {"buf_id": 1, "var": "b_s", "shape": [128, 128], "dtype": "bfloat16", "p_start": 0, "p_len": 128, "f_byte_start": 256, "f_byte_len": 256, "zeroed": False},
+            {"buf_id": 2, "var": "c_s", "shape": [128, 128], "dtype": "float32", "p_start": 0, "p_len": 128, "f_byte_start": 512, "f_byte_len": 512, "zeroed": False},
+        ],
+        "psum_allocs": [
+            {"bank": i % 8, "var": f"p{i}", "p_len": 128, "f_elems": 128, "address": [0, (i % 8) * 2048]}
+            for i in range(n_banks)
+        ],
+        "psum_ops": (
+            [{"kind": "matmul", "bank": i % 8, "psum_var": f"p{i}", "accumulate": False, "double_row": False} for i in range(n_banks)]
+            + [{"kind": "drain", "bank": i % 8, "psum_var": f"p{i}", "dst_var": "c_s", "engine": "vector", "op": "tensor_copy"} for i in range(n_banks)]
+        ),
+        "engine_ports": (
+            [{"op": "dma_copy", "engine": "dma"}, {"op": "dma_copy", "engine": "dma"}]
+            + [{"op": "nc_matmul", "engine": "tensor"} for _ in range(n_banks)]
+            + [{"op": "tensor_copy", "engine": "vector"} for _ in range(n_banks)]
+            + [{"op": "dma_copy", "engine": "dma"}]
+        ),
+    }
+    return code, manifest
+
+
+def test_neg_nine_simultaneous_unpinned_psum_allocs_rejected():
+    # Positive boundary control: 8 simultaneous unpinned PSUM allocations pass with & without manifest.
+    code8, manifest8 = _build_n_live_unpinned_psum_kernel(8)
+    val8 = validate_nki_source(code8, nc_arch="nc_v2", allow_unpinned_sbuf=True)
+    assert len(val8["psum_allocations"]) == 8
+    assert verify_nki_lifecycle_manifest(code8, manifest8, nc_arch="nc_v2")["verified"] is True
+
+    # 9 simultaneous unpinned PSUM allocations MUST be rejected with manifest=None.
+    code9, manifest9 = _build_n_live_unpinned_psum_kernel(9)
+    with pytest.raises(NkiValidationError, match="8-bank PSUM capacity"):
+        validate_nki_source(code9, nc_arch="nc_v2", allow_unpinned_sbuf=True)
+
+    # 9 simultaneous unpinned PSUM allocations MUST also be rejected with a manifest
+    # (both if manifest assigns bank 8 or reuses bank 0 while p0 is still live).
+    with pytest.raises(NkiValidationError, match="8-bank PSUM capacity|PSUM bank conflict"):
+        verify_nki_lifecycle_manifest(code9, manifest9, nc_arch="nc_v2")
+
+    manifest9_oob = copy.deepcopy(manifest9)
+    manifest9_oob["psum_allocs"][8]["bank"] = 8
+    manifest9_oob["psum_allocs"][8]["address"] = [0, 8 * 2048]
+    with pytest.raises(NkiValidationError):
+        verify_nki_lifecycle_manifest(code9, manifest9_oob, nc_arch="nc_v2")
+
+
+def test_neg_unpinned_psum_op_var_or_bank_mismatch_rejected():
+    dual_code, dual_manifest = _unpinned_dual_engine_kernel()
+
+    # (a) Tamper AST so second matmul targets p0 instead of p1 under sbuf_ssa_unpin=True.
+    tampered_matmul = dual_code.replace(
+        "nisa.nc_matmul(p1, a_sbuf, b1_sbuf, accumulate=False)",
+        "nisa.nc_matmul(p0, a_sbuf, b1_sbuf, accumulate=False)",
+    )
+    with pytest.raises(NkiValidationError, match="PSUM operation sequence mismatch"):
+        verify_nki_lifecycle_manifest(tampered_matmul, dual_manifest, nc_arch="nc_v2")
+
+    # (b) Tamper AST so scalar drain reads p0 instead of p1 under sbuf_ssa_unpin=True.
+    tampered_drain = dual_code.replace(
+        "nisa.activation(c1_sbuf, op=nl.copy, data=p1, scale=1.0, engine=nisa.engine.scalar)",
+        "nisa.activation(c1_sbuf, op=nl.copy, data=p0, scale=1.0, engine=nisa.engine.scalar)",
+    )
+    with pytest.raises(NkiValidationError, match="PSUM operation sequence mismatch"):
+        verify_nki_lifecycle_manifest(tampered_drain, dual_manifest, nc_arch="nc_v2")
+
+    # (c) Tamper manifest so psum_ops bank disagrees with psum_allocs bank for p1.
+    bad_op_bank = copy.deepcopy(dual_manifest)
+    bad_op_bank["psum_ops"][1]["bank"] = 0
+    with pytest.raises(NkiValidationError, match="PSUM operation sequence mismatch"):
+        verify_nki_lifecycle_manifest(dual_code, bad_op_bank, nc_arch="nc_v2")
+
+    # (d) Tamper manifest so simultaneously live p0 and p1 are both assigned bank 0.
+    colliding_manifest = copy.deepcopy(dual_manifest)
+    colliding_manifest["psum_allocs"][1]["bank"] = 0
+    colliding_manifest["psum_allocs"][1]["address"] = [0, 0]
+    colliding_manifest["psum_ops"][1]["bank"] = 0
+    colliding_manifest["psum_ops"][3]["bank"] = 0
+    with pytest.raises(NkiValidationError, match="PSUM bank conflict"):
+        verify_nki_lifecycle_manifest(dual_code, colliding_manifest, nc_arch="nc_v2")
+
+
+def test_sliced_sbuf_memset_validator_and_sim():
+    code = """import nki
+import nki.language as nl
+import nki.isa as nisa
+
+@nki.jit
+def sliced_fill(x_hbm):
+    out_hbm = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.shared_hbm)
+    buf = nl.ndarray((128, 128), dtype=nl.float32, buffer=nl.sbuf, address=(0, 0))
+    nisa.memset(buf[0:128, 0:64], value=0.0)
+    nisa.memset(buf[0:128, 64:128], value=(-8388608 / 4194304))
+    nisa.dma_copy(buf[0:64, 0:64], x_hbm[0:64, 0:64])
+    nisa.dma_copy(out_hbm, buf)
+    return out_hbm
+"""
+    manifest = {
+        "schema": "kcert.nki-lifecycle-manifest/v1",
+        "kernel_name": "sliced_fill",
+        "nc_arch": "nc_v2",
+        "lnc_cores": 1,
+        "sbuf_ssa_unpin": False,
+        "sbuf_allocs": [
+            {
+                "buf_id": 0, "var": "buf", "shape": [128, 128], "dtype": "float32",
+                "p_start": 0, "p_len": 128, "f_byte_start": 0, "f_byte_len": 512,
+                # Sliced memset(buf[0:128, 0:64], value=0.0) must NOT mark buf zeroed=True.
+                "zeroed": False,
+            },
+        ],
+        "psum_allocs": [],
+        "psum_ops": [],
+        "engine_ports": [
+            {"op": "memset", "engine": "vector"},
+            {"op": "memset", "engine": "vector"},
+            {"op": "dma_copy", "engine": "dma"},
+            {"op": "dma_copy", "engine": "dma"},
+        ],
+    }
+    res = verify_nki_lifecycle_manifest(code, manifest, nc_arch="nc_v2")
+    assert res["verified"] is True
+
+    # Execute in NaN-initialized NeuronCoreSim: sliced memset must overwrite NaN cleanly.
+    x_np = np.full((64, 64), 3.25, dtype=np.float32)
+    sim = NeuronCoreSim(nc_arch="nc_v2")
+    with sim.activate():
+        fn = _exec_nki_kernel(code, "sliced_fill")
+        got = to_numpy_fp32(fn(as_hbm_tensor(x_np, FLOAT32)))
+        # Also verify 3D sliced SBUF memset (both int middle index and slice middle range).
+        buf3 = nl.ndarray((128, 2, 64), dtype=nl.float32, buffer=nl.sbuf, address=(0, 1024))
+        nisa.memset(buf3[0:128, 0, 0:64], value=(3 / 2))
+        nisa.memset(buf3[0:128, 1:2, 0:64], value=-4.5)
+        got3 = buf3.read_fp32()
+    assert np.all(np.isfinite(got))
+    np.testing.assert_array_equal(got[0:64, 0:64], 3.25)
+    np.testing.assert_array_equal(got[64:128, 0:64], 0.0)
+    np.testing.assert_array_equal(got[:, 64:128], -2.0)
+    np.testing.assert_array_equal(got3[:, 0, :], 1.5)
+    np.testing.assert_array_equal(got3[:, 1, :], -4.5)

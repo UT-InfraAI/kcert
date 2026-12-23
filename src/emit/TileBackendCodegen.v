@@ -53,8 +53,19 @@ Definition dead_intermediates_okb (inter live_after : list nat) : bool :=
 
 Definition ratio_to_mosaic_float (num den : Z) : mosaic_float :=
   let scale12 : Z := 1000000000000%Z in
-  let scaled : Z := ((num * scale12 + den / 2) / den)%Z in
+  let neg := xorb (num <? 0)%Z (den <? 0)%Z in
+  let anum := Z.abs num in
+  let aden := Z.abs den in
+  let mag : Z := ((anum * scale12 + aden / 2) / aden)%Z in
+  let scaled : Z := if neg then (-mag)%Z else mag in
   MfltSci scaled (-12)%Z.
+
+Lemma ratio_to_mosaic_float_neg_half :
+  ratio_to_mosaic_float (-1)%Z 2%Z = MfltSci (-500000000000)%Z (-12)%Z /\
+  ratio_to_mosaic_float 1%Z (-2)%Z = MfltSci (-500000000000)%Z (-12)%Z /\
+  ratio_to_mosaic_float (-2)%Z 3%Z = MfltSci (-666666666667)%Z (-12)%Z /\
+  render_mosaic_float (ratio_to_mosaic_float (-1)%Z 2%Z) = "-500000000000e-12"%string.
+Proof. vm_compute. repeat split; reflexivity. Qed.
 
 Definition tile_buf_ref_name (b : tile_buf_ref) : string :=
   match b with
@@ -65,6 +76,12 @@ Definition tile_ref_tile_id_name (r : tile_ref) : option (nat * string) :=
   match tr_id r with
   | TbrTile tid v => Some (tid, v)
   | _ => None
+  end.
+
+Definition tile_ref_unsliced_tile_id_name (r : tile_ref) : option (nat * string) :=
+  match tr_id r, tr_slices r with
+  | TbrTile tid v, [] => Some (tid, v)
+  | _, _ => None
   end.
 
 (** ** 2. Policy Gates & Premise Extraction Directly Over Lowered Atomic ASTs *)
@@ -79,15 +96,103 @@ Fixpoint nki_stmt_has_matmul (st : nki_stmt) {struct st} : bool :=
   | _ => false
   end.
 
-Fixpoint nki_stmt_has_fp8_matmul (st : nki_stmt) {struct st} : bool :=
-  let fix go (xs : list nki_stmt) {struct xs} : bool :=
-    match xs with [] => false | s :: r => nki_stmt_has_fp8_matmul s || go r end in
+Definition ratio_is_dyadicb (num den : Z) : bool :=
+  if Z.eqb den 0%Z then false
+  else
+    let g := Z.gcd num den in
+    let d := Z.abs (Z.div den g) in
+    (0 <? d)%Z && (Z.land d (d - 1) =? 0)%Z.
+
+Definition ratio_exact_12_decb (num den : Z) : bool :=
+  ratio_is_dyadicb num den &&
+  (Z.modulo (Z.abs num * 1000000000000%Z) (Z.abs den) =? 0)%Z.
+
+Definition nki_scalar_exact_okb (sv : nki_scalar_val) : bool :=
+  match sv with
+  | NsvRatio num den => ratio_is_dyadicb num den
+  | _ => true
+  end.
+
+Definition tile_scalar_mos_exact_okb (sc : tile_scalar) : bool :=
+  match sc with
+  | TscRatio num den => ratio_exact_12_decb num den
+  | _ => true
+  end.
+
+Fixpoint tile_stmt_mos_exact_okb (st : tile_stmt) {struct st} : bool :=
   match st with
-  | NsMatmul _ _ _ _ _ true | NsMatmulLoopStep _ _ _ _ _ true => true
-  | NsSbufAlloc _ _ _ NkiF8E4M3 _ | NsSbufAllocNd _ _ _ _ NkiF8E4M3 _ => true
-  | NsFor _ _ body => go body
-  | NsIfGuard _ tb eb => go tb || go eb
-  | _ => false
+  | TsFor _ _ _ _ _ body => forallb tile_stmt_mos_exact_okb body
+  | TsIf _ tb eb => forallb tile_stmt_mos_exact_okb tb && forallb tile_stmt_mos_exact_okb eb
+  | TsAccumDrain _ _ _ _ _ sc_opt _ =>
+      match sc_opt with Some sc => tile_scalar_mos_exact_okb sc | None => true end
+  | TsElemScalar _ _ _ c0 op1_opt _ _ =>
+      tile_scalar_mos_exact_okb c0 &&
+      match op1_opt with Some (_, c1) => tile_scalar_mos_exact_okb c1 | None => true end
+  | TsFillScalar _ c0 _ => tile_scalar_mos_exact_okb c0
+  | TsElemLut _ _ _ sc_opt dom_opt _ _ =>
+      match sc_opt with Some sc => tile_scalar_mos_exact_okb sc | None => true end &&
+      match dom_opt with
+      | Some (lo, hi) => tile_scalar_mos_exact_okb lo && tile_scalar_mos_exact_okb hi
+      | None => true
+      end
+  | TsCausalMask _ _ _ _ fv => tile_scalar_mos_exact_okb fv
+  | _ => true
+  end.
+
+Fixpoint nki_lookup_sbuf_dtype (env : list (string * nki_dtype)) (v : string)
+    : option nki_dtype :=
+  match env with
+  | [] => None
+  | (k, dt) :: rest => if String.eqb k v then Some dt else nki_lookup_sbuf_dtype rest v
+  end.
+
+Definition nki_dtype_is_fp8b (dt : nki_dtype) : bool :=
+  match dt with NkiF8E4M3 => true | _ => false end.
+
+Definition nki_ref_is_fp8b (env : list (string * nki_dtype)) (r : nki_tensor_ref) : bool :=
+  match nki_lookup_sbuf_dtype env (ntr_var r) with
+  | Some dt => nki_dtype_is_fp8b dt
+  | None => false
+  end.
+
+Definition nki_matmul_is_fp8b (env : list (string * nki_dtype))
+    (stat mov : nki_tensor_ref) (dr : bool) : bool :=
+  dr || nki_ref_is_fp8b env stat || nki_ref_is_fp8b env mov.
+
+Fixpoint nki_stmt_matmul_kinds (env : list (string * nki_dtype)) (st : nki_stmt)
+    {struct st} : bool * bool * list (string * nki_dtype) :=
+  let fix go (e : list (string * nki_dtype)) (xs : list nki_stmt) {struct xs}
+      : bool * bool * list (string * nki_dtype) :=
+    match xs with
+    | [] => (false, false, e)
+    | s :: r =>
+        let '(bf1, fp1, e1) := nki_stmt_matmul_kinds e s in
+        let '(bf2, fp2, e2) := go e1 r in
+        (bf1 || bf2, fp1 || fp2, e2)
+    end in
+  match st with
+  | NsSbufAlloc _ var _ dt _ | NsSbufAllocNd _ var _ _ dt _ =>
+      (false, false, (var, dt) :: env)
+  | NsMatmul _ _ stat mov _ dr | NsMatmulLoopStep _ _ _ stat mov dr =>
+      let is_fp8 := nki_matmul_is_fp8b env stat mov dr in
+      (negb is_fp8, is_fp8, env)
+  | NsFor _ _ body =>
+      let '(bf, fp, _) := go env body in (bf, fp, env)
+  | NsIfGuard _ tb eb =>
+      let '(bf1, fp1, _) := go env tb in
+      let '(bf2, fp2, _) := go env eb in
+      (bf1 || bf2, fp1 || fp2, env)
+  | _ => (false, false, env)
+  end.
+
+Fixpoint nki_stmts_matmul_kinds (env : list (string * nki_dtype)) (xs : list nki_stmt)
+    : bool * bool * list (string * nki_dtype) :=
+  match xs with
+  | [] => (false, false, env)
+  | s :: r =>
+      let '(bf1, fp1, e1) := nki_stmt_matmul_kinds env s in
+      let '(bf2, fp2, e2) := nki_stmts_matmul_kinds e1 r in
+      (bf1 || bf2, fp1 || fp2, e2)
   end.
 
 Fixpoint nki_stmt_has_lut (st : nki_stmt) {struct st} : bool :=
@@ -115,12 +220,18 @@ Fixpoint nki_stmt_has_non_exact_ops (st : nki_stmt) {struct st} : bool :=
   | NsActivationReduce _ _ _ _ _ _ => true
   | NsReciprocal _ _ _ => true
   | NsAffineSelectCausal _ _ _ _ _ => true
-  | NsActivation _ _ op _ =>
+  | NsActivation _ _ op sc_opt =>
       match op with
-      | NkiActCopy | NkiActSquare => false
+      | NkiActCopy | NkiActSquare =>
+          match sc_opt with Some sc => negb (nki_scalar_exact_okb sc) | None => false end
       | _ => true
       end
-  | NsPsumDrain _ _ _ _ | NsPsumDrainScaled _ _ _ _ => false
+  | NsPsumDrain _ _ _ _ => false
+  | NsPsumDrainScaled _ _ _ sc => negb (nki_scalar_exact_okb sc)
+  | NsTensorScalar _ _ _ c0 op1_opt _ =>
+      negb (nki_scalar_exact_okb c0) ||
+      match op1_opt with Some (_, c1) => negb (nki_scalar_exact_okb c1) | None => false end
+  | NsMemset _ val => negb (nki_scalar_exact_okb val)
   | NsFor _ _ body => go body
   | NsIfGuard _ tb eb => go tb || go eb
   | _ => false
@@ -130,10 +241,10 @@ Definition nki_stmts_has_matmul (xs : list nki_stmt) : bool :=
   existsb nki_stmt_has_matmul xs.
 
 Definition nki_stmts_has_fp8_matmul (xs : list nki_stmt) : bool :=
-  nki_stmts_has_matmul xs && existsb nki_stmt_has_fp8_matmul xs.
+  snd (fst (nki_stmts_matmul_kinds [] xs)).
 
 Definition nki_stmts_has_bf16_matmul (xs : list nki_stmt) : bool :=
-  nki_stmts_has_matmul xs && negb (existsb nki_stmt_has_fp8_matmul xs).
+  fst (fst (nki_stmts_matmul_kinds [] xs)).
 
 Definition nki_stmts_has_lut (xs : list nki_stmt) : bool :=
   existsb nki_stmt_has_lut xs.
@@ -182,7 +293,7 @@ Fixpoint mosaic_stmt_has_non_exact_ops (st : mosaic_stmt) {struct st} : bool :=
     match xs with [] => false | s :: r => mosaic_stmt_has_non_exact_ops s || go r end in
   match st with
   | MsMatmul _ _ _ _ _ _ _ _ _ _ => true
-  | MsVpuReduce _ _ _ _ MredAdd _ _ _ => true
+  | MsVpuReduce _ _ _ _ MredAdd _ _ cols => Nat.ltb 1%nat cols
   | MsVpuUnary _ _ _ _ op _ _ =>
       match op with
       | MunExp | MunTanh | MunRsqrt | MunReciprocal | MunSqrt => true
@@ -432,9 +543,12 @@ Fixpoint lower_stmt_nki (pl : trn_tile_placement) (st : tile_stmt) {struct st}
   | TsTranspose tmp_bank tmp_name dst src _ _ _ bit_exact =>
       Some [NsTranspose tmp_bank tmp_name (lower_ref_nki dst) (lower_ref_nki src)
               (negb bit_exact)]
-  | TsRowReduce dst src rop axis _ _ =>
-      if Nat.eqb axis 1%nat then
-        Some [NsTensorReduce (lower_ref_nki dst) (lower_ref_nki src) (red_nki rop)]
+  | TsRowReduce dst src rop axis _ f =>
+      if Nat.eqb axis 1%nat && Nat.ltb 0%nat f then
+        if Nat.eqb f 1%nat then
+          Some [NsSbufCopy (lower_ref_nki dst) (lower_ref_nki src)]
+        else
+          Some [NsTensorReduce (lower_ref_nki dst) (lower_ref_nki src) (red_nki rop)]
       else None
   | TsBroadcastRow dst src _ f _ =>
       Some [NsStreamShuffleBcastRow
@@ -471,16 +585,16 @@ Fixpoint lower_stmt_nki (pl : trn_tile_placement) (st : tile_stmt) {struct st}
           end
       end
   | TsFillScalar dst c0 _ =>
-      match tr_id dst, tr_slices dst with
-      | TbrTile tid var, [] =>
-          if tile_scalar_is_zero c0 then Some [NsSbufZero tid var]
-          else Some [NsSbufZero tid var;
-                     NsTensorScalar (nki_var_ref var) (nki_var_ref var)
-                       NkiAdd (lower_scalar_nki c0) None false]
-      | _, _ =>
-          let r := lower_ref_nki dst in
-          Some [NsTensorScalar r r NkiMul (NsvInt 0%Z)
-                  (Some (NkiAdd, lower_scalar_nki c0)) false]
+      match c0 with
+      | TscRef _ => None
+      | _ =>
+          match tr_id dst, tr_slices dst with
+          | TbrTile tid var, [] =>
+              if tile_scalar_is_zero c0 then Some [NsSbufZero tid var]
+              else Some [NsMemset (nki_var_ref var) (lower_scalar_nki c0)]
+          | _, _ =>
+              Some [NsMemset (lower_ref_nki dst) (lower_scalar_nki c0)]
+          end
       end
   | TsElemLut dst src lop sc_opt _ use_ve_recip _ =>
       let d := lower_ref_nki dst in
@@ -494,7 +608,11 @@ Fixpoint lower_stmt_nki (pl : trn_tile_placement) (st : tile_stmt) {struct st}
       let s := lower_ref_nki src in
       match uop with
       | TileUnaryCopy | TileUnaryCast _ => Some [NsSbufCopy d s]
-      | TileUnaryNeg => Some [NsTensorScalar d s NkiMul (NsvInt (-1)%Z) None use_se]
+      | TileUnaryNeg =>
+          if use_se then
+            Some [NsActivation d s NkiActCopy (Some (NsvInt (-1)%Z))]
+          else
+            Some [NsTensorScalar d s NkiMul (NsvInt (-1)%Z) None false]
       | TileUnarySqrt => Some [NsActivation d s NkiActSqrt None]
       | TileUnarySquare => Some [NsActivation d s NkiActSquare None]
       | TileUnaryAbs => None
@@ -727,34 +845,34 @@ Fixpoint lower_stmt_mos (pl : tpu_tile_placement) (sem_next : Z) (st : tile_stmt
           end
       end
   | TsContraction _ acc_ref lhs rhs m k n _ acc _ =>
-      match tile_ref_tile_id_name lhs, tile_ref_tile_id_name rhs,
-            tile_ref_tile_id_name acc_ref with
+      match tile_ref_unsliced_tile_id_name lhs, tile_ref_unsliced_tile_id_name rhs,
+            tile_ref_unsliced_tile_id_name acc_ref with
       | Some (lid, lv), Some (rid, rv), Some (aid, av) =>
           (* TsContraction carries (m, k, n); MsMatmul takes (m, n, k). *)
           Some ([MsMatmul lid rid aid lv rv av m n k (acc_mos acc)], sem_next)
       | _, _, _ => None
       end
   | TsTranspose _ _ dst src rows cols _ _ =>
-      match tile_ref_tile_id_name src, tile_ref_tile_id_name dst with
+      match tile_ref_unsliced_tile_id_name src, tile_ref_unsliced_tile_id_name dst with
       | Some (sid, sv), Some (did, dv) =>
           Some ([MsXluTranspose sid did sv dv rows cols], sem_next)
       | _, _ => None
       end
   | TsRowReduce dst src rop axis p f =>
-      match tile_ref_tile_id_name src, tile_ref_tile_id_name dst with
+      match tile_ref_unsliced_tile_id_name src, tile_ref_unsliced_tile_id_name dst with
       | Some (sid, sv), Some (did, dv) =>
           Some ([MsVpuReduce sid did sv dv (red_mos rop) axis p f], sem_next)
       | _, _ => None
       end
   | TsElemBinary dst lhs rhs bop dims_opt =>
-      match tile_ref_tile_id_name lhs, tile_ref_tile_id_name rhs,
-            tile_ref_tile_id_name dst with
+      match tile_ref_unsliced_tile_id_name lhs, tile_ref_unsliced_tile_id_name rhs,
+            tile_ref_unsliced_tile_id_name dst with
       | Some (lid, lv), Some (rid, rv), Some (did, dv) =>
           Some ([MsVpuBinary lid rid did lv rv dv (bin_mos bop) dims_opt], sem_next)
       | _, _, _ => None
       end
   | TsElemScalar dst src op0 c0 op1_opt _ dims_opt =>
-      match tile_ref_tile_id_name src, tile_ref_tile_id_name dst, lower_scalar_mos c0 with
+      match tile_ref_unsliced_tile_id_name src, tile_ref_unsliced_tile_id_name dst, lower_scalar_mos c0 with
       | Some (sid, sv), Some (did, dv), Some mf0 =>
           match op1_opt with
           | None =>
@@ -771,13 +889,13 @@ Fixpoint lower_stmt_mos (pl : tpu_tile_placement) (sem_next : Z) (st : tile_stmt
       | _, _, _ => None
       end
   | TsFillScalar dst c0 dims_opt =>
-      match tile_ref_tile_id_name dst, lower_scalar_mos c0 with
+      match tile_ref_unsliced_tile_id_name dst, lower_scalar_mos c0 with
       | Some (did, dv), Some mf0 =>
           Some ([MsVpuScalar None did dv MscFill mf0 dims_opt], sem_next)
       | _, _ => None
       end
   | TsElemLut dst src lop sc_opt domain_opt _ dims_opt =>
-      match tile_ref_tile_id_name src, tile_ref_tile_id_name dst,
+      match tile_ref_unsliced_tile_id_name src, tile_ref_unsliced_tile_id_name dst,
             lut_mos lop, lower_dom_mos domain_opt with
       | Some (sid, sv), Some (did, dv), Some muop, Some dom' =>
           match sc_opt with
@@ -793,7 +911,7 @@ Fixpoint lower_stmt_mos (pl : tpu_tile_placement) (sem_next : Z) (st : tile_stmt
       | _, _, _, _ => None
       end
   | TsElemUnaryExact dst src uop _ dims_opt =>
-      match tile_ref_tile_id_name src, tile_ref_tile_id_name dst with
+      match tile_ref_unsliced_tile_id_name src, tile_ref_unsliced_tile_id_name dst with
       | Some (sid, sv), Some (did, dv) =>
           match uop with
           | TileUnarySquare =>
@@ -896,12 +1014,19 @@ Definition compile_tile_program_to_artifact
   | None, PlTpu tpu_pl =>
       match mosaic_target_gen target with
       | Some gen =>
-          match lower_tile_program_to_mosaic gen tp tpu_pl with
-          | Some mk =>
-              finalize_mosaic_artifact target pol
-                (tp_discarded_bufs tp) (tp_arg_bufs tp) (tp_written_bufs tp) mk
-          | None => None
-          end
+          let mos_ratio_ok :=
+            match pol with
+            | TilePolicyBounded => true
+            | TilePolicyExact => forallb tile_stmt_mos_exact_okb (tp_body tp)
+            end in
+          if mos_ratio_ok then
+            match lower_tile_program_to_mosaic gen tp tpu_pl with
+            | Some mk =>
+                finalize_mosaic_artifact target pol
+                  (tp_discarded_bufs tp) (tp_arg_bufs tp) (tp_written_bufs tp) mk
+            | None => None
+            end
+          else None
       | None => None
       end
   | _, _ => None
@@ -967,6 +1092,7 @@ Proof.
   - destruct (lower_tile_program_to_nki ngen tp tpl) as [nk|]; [|discriminate].
     apply finalize_nki_artifact_sound in H as [_ [Hpol _]]. exact Hpol.
   - destruct (mosaic_target_gen target) as [mgen|]; [|discriminate].
+    destruct (match pol with TilePolicyBounded => true | TilePolicyExact => forallb tile_stmt_mos_exact_okb (tp_body tp) end); [|discriminate].
     destruct (lower_tile_program_to_mosaic mgen tp mpl) as [mk|]; [|discriminate].
     apply finalize_mosaic_artifact_sound in H as [_ [Hpol _]]. exact Hpol.
 Qed.
@@ -982,6 +1108,7 @@ Proof.
   - destruct (lower_tile_program_to_nki ngen tp tpl) as [nk|]; [|discriminate].
     apply finalize_nki_artifact_sound in H as [_ [_ [Hdisc _]]]. exact Hdisc.
   - destruct (mosaic_target_gen target) as [mgen|]; [|discriminate].
+    destruct (match pol with TilePolicyBounded => true | TilePolicyExact => forallb tile_stmt_mos_exact_okb (tp_body tp) end); [|discriminate].
     destruct (lower_tile_program_to_mosaic mgen tp mpl) as [mk|]; [|discriminate].
     apply finalize_mosaic_artifact_sound in H as [_ [_ [Hdisc _]]]. exact Hdisc.
 Qed.
@@ -997,6 +1124,7 @@ Proof.
   - destruct (lower_tile_program_to_nki ngen tp tpl) as [nk|]; [|discriminate].
     apply finalize_nki_artifact_sound in H as [_ [_ [_ [_ Hex]]]]. exact (Hex eq_refl).
   - destruct (mosaic_target_gen target) as [mgen|]; [|discriminate].
+    destruct (forallb tile_stmt_mos_exact_okb (tp_body tp)); [|discriminate].
     destruct (lower_tile_program_to_mosaic mgen tp mpl) as [mk|]; [|discriminate].
     apply finalize_mosaic_artifact_sound in H as [_ [_ [_ [_ Hex]]]]. exact (Hex eq_refl).
 Qed.
@@ -1025,6 +1153,7 @@ Proof.
     exists nk, gen, st'.
     split; [exact Hemit | split; [reflexivity | split; [exact Hports | split; [exact Hrun | split; [exact Hinv | exact Hempty]]]]].
   - destruct (mosaic_target_gen target) as [mgen|]; [|discriminate].
+    destruct (match pol with TilePolicyBounded => true | TilePolicyExact => forallb tile_stmt_mos_exact_okb (tp_body tp) end); [|discriminate].
     destruct (lower_tile_program_to_mosaic mgen tp mpl) as [mk|]; [|discriminate].
     apply finalize_mosaic_artifact_sound in Hc as [Hmb _].
     rewrite Hmb in Hbe. discriminate.
@@ -1050,6 +1179,7 @@ Proof.
     apply finalize_nki_artifact_sound in Hc as [Hnb _].
     rewrite Hnb in Hbe. discriminate.
   - destruct (mosaic_target_gen target) as [gen|] eqn:Hgen; [|discriminate].
+    destruct (match pol with TilePolicyBounded => true | TilePolicyExact => forallb tile_stmt_mos_exact_okb (tp_body tp) end); [|discriminate].
     destruct (lower_tile_program_to_mosaic gen tp mpl) as [mk|]; [|discriminate].
     apply finalize_mosaic_artifact_sound in Hc as [_ [_ [_ [Hemit _]]]].
     destruct (emit_verified_mosaic_dma_sound _ _ _ _ Hemit) as [gen1 [st' [Hgen1 [Hrun [Hinv Hidle]]]]].

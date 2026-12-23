@@ -290,12 +290,214 @@ def _collect_psum_vars(node: ast.AST) -> set[str]:
     return psum_vars
 
 
+def _eval_const_float(node: ast.AST | None) -> float | None:
+    """Safely evaluate a constant numeric/rational float literal expression."""
+    if node is None:
+        return None
+    if isinstance(node, ast.Constant) and type(node.value) in (int, float):
+        return float(node.value)
+    if isinstance(node, ast.UnaryOp):
+        val = _eval_const_float(node.operand)
+        if val is None:
+            return None
+        if isinstance(node.op, ast.UAdd):
+            return +val
+        if isinstance(node.op, ast.USub):
+            return -val
+        return None
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+        left = _eval_const_float(node.left)
+        right = _eval_const_float(node.right)
+        if left is None or right is None or right == 0.0:
+            return None
+        return left / right
+    return None
+
+
+def _check_fn_psum_capacity_and_uniformity(
+    fn_node: ast.FunctionDef,
+    *,
+    max_banks: int,
+    nc_arch: str,
+) -> None:
+    """Enforce uniform pinned vs. unpinned nl.psum allocations and 8-bank live PSUM capacity.
+
+    Tracks simultaneously live unpinned ``nl.psum`` allocations in lexical/control-flow order
+    so 9+ simultaneous unpinned PSUM allocations are rejected even when ``manifest=None``.
+    """
+    seen_pinned_psum = False
+    seen_unpinned_psum = False
+    declared_unpinned_vars: set[str] = set()
+    anon_counter = 0
+
+    def _handle_call(call: ast.Call, assigned_var: str | None, live: set[str]) -> None:
+        nonlocal seen_pinned_psum, seen_unpinned_psum, anon_counter
+        # Visit nested call expressions in arguments first (rare in NKI subset).
+        for arg in call.args:
+            for sub in ast.walk(arg):
+                if isinstance(sub, ast.Call):
+                    _handle_call(sub, None, live)
+        for kw_arg in call.keywords:
+            for sub in ast.walk(kw_arg.value):
+                if isinstance(sub, ast.Call):
+                    _handle_call(sub, None, live)
+
+        chain = _normalize_chain(_attr_chain(call.func))
+        if chain is None:
+            return
+
+        if chain == "nl.ndarray":
+            kw = {k.arg: k.value for k in call.keywords if k.arg is not None}
+            buf_node = kw["buffer"] if "buffer" in kw else (call.args[2] if len(call.args) >= 3 else None)
+            buf_chain = "nl.sbuf" if buf_node is None else _normalize_chain(_attr_chain(buf_node))
+            if buf_chain != "nl.psum":
+                return
+            if "address" in kw:
+                seen_pinned_psum = True
+            else:
+                seen_unpinned_psum = True
+            if seen_pinned_psum and seen_unpinned_psum:
+                raise NkiValidationError(
+                    f"line {call.lineno}: mixed pinned and unpinned nl.psum allocations are forbidden"
+                )
+            if "address" not in kw:
+                if assigned_var is not None:
+                    key = assigned_var
+                    declared_unpinned_vars.add(assigned_var)
+                else:
+                    key = f"<anon_psum_{anon_counter}>"
+                    anon_counter += 1
+                live.add(key)
+                if len(live) > max_banks:
+                    raise NkiValidationError(
+                        f"line {call.lineno}: simultaneously live unpinned nl.psum allocations "
+                        f"({len(live)}) exceed {max_banks}-bank PSUM capacity on {nc_arch}: "
+                        f"{sorted(live)}"
+                    )
+            return
+
+        if not chain.startswith("nisa."):
+            return
+        op_name = chain.split(".", 1)[1]
+        kw = {k.arg: k.value for k in call.keywords if k.arg is not None}
+
+        if op_name in ("nc_matmul", "nc_transpose"):
+            dst_node = call.args[0] if call.args else kw.get("dst")
+            dst_var = _base_var_name(dst_node)
+            if dst_var in declared_unpinned_vars:
+                live.add(dst_var)
+                if len(live) > max_banks:
+                    raise NkiValidationError(
+                        f"line {call.lineno}: simultaneously live unpinned nl.psum allocations "
+                        f"({len(live)}) exceed {max_banks}-bank PSUM capacity on {nc_arch}: "
+                        f"{sorted(live)}"
+                    )
+        elif op_name == "tensor_copy":
+            dst_node = call.args[0] if call.args else kw.get("dst")
+            src_node = call.args[1] if len(call.args) >= 2 else kw.get("src")
+            dst_var = _base_var_name(dst_node)
+            src_var = _base_var_name(src_node)
+            if src_var in declared_unpinned_vars:
+                live.discard(src_var)
+            if dst_var in declared_unpinned_vars:
+                live.add(dst_var)
+                if len(live) > max_banks:
+                    raise NkiValidationError(
+                        f"line {call.lineno}: simultaneously live unpinned nl.psum allocations "
+                        f"({len(live)}) exceed {max_banks}-bank PSUM capacity on {nc_arch}: "
+                        f"{sorted(live)}"
+                    )
+        elif op_name in ("activation", "activation_reduce"):
+            data_node = call.args[2] if len(call.args) >= 3 else kw.get("data")
+            data_var = _base_var_name(data_node)
+            if data_var in declared_unpinned_vars:
+                live.discard(data_var)
+        elif op_name == "tensor_scalar":
+            dst_node = call.args[0] if call.args else kw.get("dst")
+            data_node = call.args[1] if len(call.args) >= 2 else kw.get("data")
+            dst_var = _base_var_name(dst_node)
+            data_var = _base_var_name(data_node)
+            if data_var in declared_unpinned_vars:
+                live.discard(data_var)
+            if dst_var in declared_unpinned_vars:
+                live.add(dst_var)
+                if len(live) > max_banks:
+                    raise NkiValidationError(
+                        f"line {call.lineno}: simultaneously live unpinned nl.psum allocations "
+                        f"({len(live)}) exceed {max_banks}-bank PSUM capacity on {nc_arch}: "
+                        f"{sorted(live)}"
+                    )
+
+    def _walk_expr_calls(expr: ast.AST, live: set[str]) -> None:
+        if isinstance(expr, ast.Call):
+            _handle_call(expr, None, live)
+            return
+        for child in ast.iter_child_nodes(expr):
+            _walk_expr_calls(child, live)
+
+    def _walk_stmts(stmts: list[ast.stmt], live: set[str]) -> set[str]:
+        cur = set(live)
+        for stmt in stmts:
+            if isinstance(stmt, ast.Assign):
+                if (
+                    len(stmt.targets) == 1
+                    and isinstance(stmt.targets[0], ast.Name)
+                    and isinstance(stmt.value, ast.Call)
+                ):
+                    _handle_call(stmt.value, stmt.targets[0].id, cur)
+                else:
+                    _walk_expr_calls(stmt.value, cur)
+            elif isinstance(stmt, ast.AnnAssign):
+                if stmt.value is not None:
+                    if isinstance(stmt.target, ast.Name) and isinstance(stmt.value, ast.Call):
+                        _handle_call(stmt.value, stmt.target.id, cur)
+                    else:
+                        _walk_expr_calls(stmt.value, cur)
+            elif isinstance(stmt, ast.Expr):
+                _walk_expr_calls(stmt.value, cur)
+            elif isinstance(stmt, ast.If):
+                _walk_expr_calls(stmt.test, cur)
+                live_then = _walk_stmts(stmt.body, set(cur))
+                live_else = _walk_stmts(stmt.orelse, set(cur))
+                cur = live_then | live_else
+                if len(cur) > max_banks:
+                    raise NkiValidationError(
+                        f"line {stmt.lineno}: simultaneously live unpinned nl.psum allocations "
+                        f"({len(cur)}) exceed {max_banks}-bank PSUM capacity on {nc_arch}: "
+                        f"{sorted(cur)}"
+                    )
+            elif isinstance(stmt, (ast.For, ast.While)):
+                if isinstance(stmt, ast.For):
+                    _walk_expr_calls(stmt.iter, cur)
+                else:
+                    _walk_expr_calls(stmt.test, cur)
+                live_iter1 = _walk_stmts(stmt.body, set(cur))
+                if live_iter1 - cur:
+                    live_iter2 = _walk_stmts(stmt.body, cur | live_iter1)
+                    cur = live_iter1 | live_iter2
+                else:
+                    cur = live_iter1
+                if stmt.orelse:
+                    cur = _walk_stmts(stmt.orelse, cur)
+            elif isinstance(stmt, ast.With):
+                for item in stmt.items:
+                    _walk_expr_calls(item.context_expr, cur)
+                cur = _walk_stmts(stmt.body, cur)
+            else:
+                for child in ast.iter_child_nodes(stmt):
+                    if isinstance(child, ast.expr):
+                        _walk_expr_calls(child, cur)
+        return cur
+
+    _walk_stmts(fn_node.body, set())
+
+
 def validate_nki_source(
     code: str,
     *,
     nc_arch: str = "nc_v2",
     allow_non_bit_exact_transpose: bool = False,
-    allow_unpinned_sbuf: bool = False,
+    allow_unpinned_sbuf: bool | None = None,
     manifest: dict[str, Any] | str | None = None,
 ) -> dict[str, Any]:
     """Validate NKI Beta 2 Python source against the strict deterministic subset.
@@ -308,8 +510,18 @@ def validate_nki_source(
     parsed_manifest: dict[str, Any] | None = None
     if manifest is not None:
         parsed_manifest = _load_nki_manifest(manifest)
-        if parsed_manifest.get("sbuf_ssa_unpin") is True:
-            allow_unpinned_sbuf = True
+        if "sbuf_ssa_unpin" in parsed_manifest and type(parsed_manifest["sbuf_ssa_unpin"]) is not bool:
+            raise NkiValidationError(
+                f"sbuf_ssa_unpin must be a bool, got {parsed_manifest['sbuf_ssa_unpin']!r}"
+            )
+        manifest_unpin = bool(parsed_manifest.get("sbuf_ssa_unpin", False))
+        if allow_unpinned_sbuf is False and manifest_unpin is True:
+            raise NkiValidationError(
+                "manifest.sbuf_ssa_unpin=True conflicts with explicit allow_unpinned_sbuf=False"
+            )
+        effective_allow_unpinned = manifest_unpin if allow_unpinned_sbuf is None else bool(allow_unpinned_sbuf)
+    else:
+        effective_allow_unpinned = bool(allow_unpinned_sbuf) if allow_unpinned_sbuf is not None else False
     if not isinstance(code, str) or not code.strip():
         raise NkiValidationError("NKI source must be a non-empty string")
     if nc_arch not in _ARCH_LIMITS:
@@ -395,7 +607,7 @@ def validate_nki_source(
                     )
 
             if buf_chain in ("nl.sbuf", "nl.psum"):
-                unpinned_buf = (allow_unpinned_sbuf and "address" not in kw)
+                unpinned_buf = (effective_allow_unpinned and "address" not in kw)
                 if unpinned_buf:
                     p_off, f_byte_off = 0, 0
                 else:
@@ -509,6 +721,20 @@ def validate_nki_source(
                         "requires nc_v3 (trn2) and is unsupported on nc_v2 (trn1)"
                     )
 
+            if op_name == "memset":
+                dst_node = call.args[0] if call.args else kw.get("dst")
+                dst_var = _base_var_name(dst_node)
+                if "engine" in kw and engine_chain not in _VALID_ENGINES:
+                    raise NkiValidationError(
+                        f"line {call.lineno}: nisa.memset requires a valid literal "
+                        f"engine=nisa.engine.<name> (got {engine_chain!r})"
+                    )
+                if dst_var in psum_vars and engine_chain == "nisa.engine.gpsimd":
+                    raise NkiValidationError(
+                        f"line {call.lineno}: nisa.memset on PSUM buffer {dst_var!r} "
+                        "cannot use nisa.engine.gpsimd"
+                    )
+
             if op_name == "tensor_scalar":
                 dst_node = call.args[0] if call.args else kw.get("dst")
                 data_node = call.args[1] if len(call.args) >= 2 else kw.get("data")
@@ -562,6 +788,11 @@ def validate_nki_source(
             for sub in ast.walk(node):
                 if isinstance(sub, ast.Call):
                     _check_call(sub, fn_consts, fn_psum_vars)
+            _check_fn_psum_capacity_and_uniformity(
+                node,
+                max_banks=limits["psum_banks"],
+                nc_arch=nc_arch,
+            )
         elif not isinstance(node, (ast.Import, ast.ImportFrom)):
             for sub in ast.walk(node):
                 if isinstance(sub, ast.Call):
@@ -615,9 +846,8 @@ def _base_var_name(node: ast.AST | None) -> str | None:
 
 
 def _is_zero_literal(node: ast.AST | None) -> bool:
-    if isinstance(node, ast.Constant) and type(node.value) in (int, float):
-        return float(node.value) == 0.0
-    return False
+    val = _eval_const_float(node)
+    return val is not None and val == 0.0
 
 
 def _is_zero_memset_stmt(stmt: ast.stmt, target_var: str) -> bool:
@@ -629,7 +859,13 @@ def _is_zero_memset_stmt(stmt: ast.stmt, target_var: str) -> bool:
     kw = {k.arg: k.value for k in call.keywords if k.arg is not None}
     dst_node = call.args[0] if call.args else kw.get("dst")
     val_node = call.args[1] if len(call.args) >= 2 else kw.get("value")
-    return _base_var_name(dst_node) == target_var and (val_node is None or _is_zero_literal(val_node))
+    # Only full-buffer unsliced memset(var, value=0.0) marks an allocation zeroed;
+    # sliced fills like nisa.memset(var[0:64, 0:64], value=0.0) are partial fills.
+    return (
+        isinstance(dst_node, ast.Name)
+        and dst_node.id == target_var
+        and (val_node is None or _is_zero_literal(val_node))
+    )
 
 
 def _short_engine_name(kw: dict[str, ast.AST], default: str, lineno: int) -> str:
@@ -694,13 +930,17 @@ def _verify_nki_manifest_on_tree(
     extracted_psum_allocs: list[dict[str, Any]] = []
     extracted_psum_ops: list[dict[str, Any]] = []
     extracted_engine_ports: list[dict[str, str]] = []
-    psum_var_bank: dict[str, int] = {}
+    active_psum_alloc_idx: dict[str, int] = {}
+    active_psum_ast_bank: dict[str, int | None] = {}
+    anon_psum_counter = 0
 
     def _record_ndarray_alloc(
         call: ast.Call,
         var_name: str | None,
         zeroed: bool,
+        events_out: list[Any],
     ) -> None:
+        nonlocal anon_psum_counter
         kw = {k.arg: k.value for k in call.keywords if k.arg is not None}
         buf_node = kw["buffer"] if "buffer" in kw else (call.args[2] if len(call.args) >= 3 else None)
         buf_chain = "nl.sbuf" if buf_node is None else _normalize_chain(_attr_chain(buf_node))
@@ -745,28 +985,21 @@ def _verify_nki_manifest_on_tree(
                 "zeroed": zeroed,
             })
         else:
-            if sbuf_unpin and "address" not in kw:
-                exp_psums_list = manifest["psum_allocs"]
-                p_idx = len(extracted_psum_allocs)
-                if p_idx >= len(exp_psums_list):
+            alloc_idx = len(extracted_psum_allocs)
+            if sbuf_unpin:
+                if "address" in kw:
                     raise NkiValidationError(
-                        f"line {call.lineno}: PSUM allocation count exceeds manifest ({len(exp_psums_list)})"
+                        f"line {call.lineno}: PSUM allocation {var_name!r} specifies pinned address, "
+                        "but manifest requires sbuf_ssa_unpin=True"
                     )
-                bank = exp_psums_list[p_idx].get("bank")
-                if type(bank) is not int or not (0 <= bank < limits["psum_banks"]):
-                    raise NkiValidationError(f"line {call.lineno}: invalid manifest PSUM bank {bank!r}")
-                if var_name is not None:
-                    psum_var_bank[var_name] = bank
-                extracted_psum_allocs.append({
-                    "bank": bank,
-                    "var": var_name,
-                    "p_len": p_len,
-                    "f_elems": f_elems,
-                    "address": None,
-                })
+                ast_bank: int | None = None
+                psum_addr_out: list[int] | None = None
             else:
                 if "address" not in kw:
-                    raise NkiValidationError(f"line {call.lineno}: PSUM allocation missing address")
+                    raise NkiValidationError(
+                        f"line {call.lineno}: PSUM allocation {var_name!r} omits address, "
+                        "but manifest requires pinned PSUM addresses (sbuf_ssa_unpin=False)"
+                    )
                 addr = _eval_int_tuple(kw["address"], const_env)
                 if addr is None or len(addr) != 2:
                     raise NkiValidationError(f"line {call.lineno}: invalid PSUM address")
@@ -776,20 +1009,33 @@ def _verify_nki_manifest_on_tree(
                     raise NkiValidationError(
                         f"line {call.lineno}: PSUM address ({p_off}, {f_byte_off}) must be bank-aligned (0, bank*2048)"
                     )
-                bank = f_byte_off // bank_bytes
-                if not (0 <= bank < limits["psum_banks"]):
-                    raise NkiValidationError(f"line {call.lineno}: PSUM bank {bank} out of range")
-                if var_name is not None:
-                    psum_var_bank[var_name] = bank
-                extracted_psum_allocs.append({
-                    "bank": bank,
-                    "var": var_name,
-                    "p_len": p_len,
-                    "f_elems": f_elems,
-                    "address": [p_off, f_byte_off],
-                })
+                ast_bank = f_byte_off // bank_bytes
+                if not (0 <= ast_bank < limits["psum_banks"]):
+                    raise NkiValidationError(f"line {call.lineno}: PSUM bank {ast_bank} out of range")
+                psum_addr_out = [p_off, f_byte_off]
 
-    def _record_nisa_call(call: ast.Call) -> None:
+            if var_name is not None:
+                live_key = var_name
+                active_psum_alloc_idx[var_name] = alloc_idx
+                active_psum_ast_bank[var_name] = ast_bank
+            else:
+                live_key = f"<anon_psum_{anon_psum_counter}>"
+                anon_psum_counter += 1
+            extracted_psum_allocs.append({
+                "alloc_idx": alloc_idx,
+                "line": call.lineno,
+                "bank": ast_bank,
+                "unpinned": sbuf_unpin,
+                "var": var_name,
+                "shape": list(shape),
+                "dtype": dtype_name,
+                "p_len": p_len,
+                "f_elems": f_elems,
+                "address": psum_addr_out,
+            })
+            events_out.append(("alloc", alloc_idx, live_key, call.lineno))
+
+    def _record_nisa_call(call: ast.Call, events_out: list[Any]) -> None:
         chain = _normalize_chain(_attr_chain(call.func))
         if chain is None or not chain.startswith("nisa."):
             return
@@ -814,7 +1060,7 @@ def _verify_nki_manifest_on_tree(
             extracted_engine_ports.append({"op": "nc_matmul", "engine": eng})
             dst_node = call.args[0] if call.args else kw.get("dst")
             psum_var = _base_var_name(dst_node)
-            if psum_var is None or psum_var not in psum_var_bank:
+            if psum_var is None or psum_var not in active_psum_alloc_idx:
                 raise NkiValidationError(
                     f"line {call.lineno}: nc_matmul destination {psum_var!r} is not a declared PSUM buffer"
                 )
@@ -836,13 +1082,17 @@ def _verify_nki_manifest_on_tree(
                     double_row = True
                 elif pm != "nisa.matmul_perf_mode.none":
                     raise NkiValidationError(f"line {call.lineno}: unsupported perf_mode {pm!r}")
+            alloc_idx = active_psum_alloc_idx[psum_var]
             extracted_psum_ops.append({
                 "kind": "matmul",
-                "bank": psum_var_bank[psum_var],
+                "alloc_idx": alloc_idx,
+                "ast_bank": active_psum_ast_bank[psum_var],
                 "psum_var": psum_var,
                 "accumulate": acc_val,
                 "double_row": double_row,
+                "line": call.lineno,
             })
+            events_out.append(("write", alloc_idx, psum_var, call.lineno))
             return
 
         if op_name == "nc_transpose":
@@ -850,13 +1100,17 @@ def _verify_nki_manifest_on_tree(
             extracted_engine_ports.append({"op": "nc_transpose", "engine": eng})
             dst_node = call.args[0] if call.args else kw.get("dst")
             dst_var = _base_var_name(dst_node)
-            if dst_var in psum_var_bank:
+            if dst_var in active_psum_alloc_idx:
+                alloc_idx = active_psum_alloc_idx[dst_var]
                 extracted_psum_ops.append({
                     "kind": "transpose",
-                    "bank": psum_var_bank[dst_var],
+                    "alloc_idx": alloc_idx,
+                    "ast_bank": active_psum_ast_bank[dst_var],
                     "psum_var": dst_var,
                     "engine": eng,
+                    "line": call.lineno,
                 })
+                events_out.append(("write", alloc_idx, dst_var, call.lineno))
             return
 
         if op_name == "tensor_copy":
@@ -866,15 +1120,21 @@ def _verify_nki_manifest_on_tree(
             src_node = call.args[1] if len(call.args) >= 2 else kw.get("src")
             dst_var = _base_var_name(dst_node)
             src_var = _base_var_name(src_node)
-            if src_var in psum_var_bank:
+            if src_var in active_psum_alloc_idx:
+                alloc_idx = active_psum_alloc_idx[src_var]
                 extracted_psum_ops.append({
                     "kind": "drain",
-                    "bank": psum_var_bank[src_var],
+                    "alloc_idx": alloc_idx,
+                    "ast_bank": active_psum_ast_bank[src_var],
                     "psum_var": src_var,
                     "dst_var": dst_var,
                     "engine": eng,
                     "op": "tensor_copy",
+                    "line": call.lineno,
                 })
+                events_out.append(("drain", alloc_idx, src_var, call.lineno))
+            if dst_var in active_psum_alloc_idx:
+                events_out.append(("write", active_psum_alloc_idx[dst_var], dst_var, call.lineno))
             return
 
         if op_name == "activation":
@@ -886,16 +1146,20 @@ def _verify_nki_manifest_on_tree(
             dst_var = _base_var_name(dst_node)
             data_var = _base_var_name(data_node)
             act_op = _normalize_chain(_attr_chain(op_node)) if op_node is not None else None
-            if data_var in psum_var_bank:
+            if data_var in active_psum_alloc_idx:
+                alloc_idx = active_psum_alloc_idx[data_var]
                 drain_op = "activation_copy" if act_op == "nl.copy" else f"activation:{act_op}"
                 extracted_psum_ops.append({
                     "kind": "drain",
-                    "bank": psum_var_bank[data_var],
+                    "alloc_idx": alloc_idx,
+                    "ast_bank": active_psum_ast_bank[data_var],
                     "psum_var": data_var,
                     "dst_var": dst_var,
                     "engine": eng,
                     "op": drain_op,
+                    "line": call.lineno,
                 })
+                events_out.append(("drain", alloc_idx, data_var, call.lineno))
             return
 
         if op_name == "tensor_scalar":
@@ -904,30 +1168,40 @@ def _verify_nki_manifest_on_tree(
             data_node = call.args[1] if len(call.args) >= 2 else kw.get("data")
             dst_var = _base_var_name(dst_node)
             data_var = _base_var_name(data_node)
-            if data_var in psum_var_bank:
+            if data_var in active_psum_alloc_idx:
                 if eng != "vector":
                     raise NkiValidationError(
                         f"line {call.lineno}: nisa.tensor_scalar reading PSUM buffer {data_var!r} "
                         f"requires engine=nisa.engine.vector, got {eng!r}"
                     )
+                alloc_idx = active_psum_alloc_idx[data_var]
                 extracted_psum_ops.append({
                     "kind": "drain",
-                    "bank": psum_var_bank[data_var],
+                    "alloc_idx": alloc_idx,
+                    "ast_bank": active_psum_ast_bank[data_var],
                     "psum_var": data_var,
                     "dst_var": dst_var,
                     "engine": eng,
                     "op": "tensor_scalar",
+                    "line": call.lineno,
                 })
-            elif dst_var in psum_var_bank and eng != "vector":
-                raise NkiValidationError(
-                    f"line {call.lineno}: nisa.tensor_scalar writing PSUM buffer {dst_var!r} "
-                    f"requires engine=nisa.engine.vector, got {eng!r}"
-                )
+                events_out.append(("drain", alloc_idx, data_var, call.lineno))
+            elif dst_var in active_psum_alloc_idx:
+                if eng != "vector":
+                    raise NkiValidationError(
+                        f"line {call.lineno}: nisa.tensor_scalar writing PSUM buffer {dst_var!r} "
+                        f"requires engine=nisa.engine.vector, got {eng!r}"
+                    )
+                events_out.append(("write", active_psum_alloc_idx[dst_var], dst_var, call.lineno))
             extracted_engine_ports.append({"op": "tensor_scalar", "engine": eng})
             return
 
         if op_name == "activation_reduce":
             eng = _short_engine_name(kw, "scalar", call.lineno)
+            data_node = call.args[2] if len(call.args) >= 3 else kw.get("data")
+            data_var = _base_var_name(data_node)
+            if data_var in active_psum_alloc_idx:
+                events_out.append(("drain", active_psum_alloc_idx[data_var], data_var, call.lineno))
             extracted_engine_ports.append({"op": "activation_reduce", "engine": eng})
             return
 
@@ -939,7 +1213,8 @@ def _verify_nki_manifest_on_tree(
         eng = _short_engine_name(kw, "vector", call.lineno)
         extracted_engine_ports.append({"op": op_name, "engine": eng})
 
-    def _walk_stmts(stmts: list[ast.stmt]) -> None:
+    def _walk_stmts(stmts: list[ast.stmt]) -> list[Any]:
+        events: list[Any] = []
         for idx, stmt in enumerate(stmts):
             if isinstance(stmt, ast.Assign):
                 if (
@@ -950,52 +1225,70 @@ def _verify_nki_manifest_on_tree(
                 ):
                     var_name = stmt.targets[0].id
                     next_zeroed = (idx + 1 < len(stmts)) and _is_zero_memset_stmt(stmts[idx + 1], var_name)
-                    _record_ndarray_alloc(stmt.value, var_name, next_zeroed)
+                    _record_ndarray_alloc(stmt.value, var_name, next_zeroed, events)
                     continue
                 for sub in ast.walk(stmt):
                     if isinstance(sub, ast.Call):
                         ch = _normalize_chain(_attr_chain(sub.func))
                         if ch == "nl.ndarray":
-                            _record_ndarray_alloc(sub, None, False)
+                            _record_ndarray_alloc(sub, None, False, events)
                         elif ch is not None and ch.startswith("nisa."):
-                            _record_nisa_call(sub)
+                            _record_nisa_call(sub, events)
+            elif isinstance(stmt, ast.AnnAssign):
+                if (
+                    isinstance(stmt.target, ast.Name)
+                    and isinstance(stmt.value, ast.Call)
+                    and _normalize_chain(_attr_chain(stmt.value.func)) == "nl.ndarray"
+                ):
+                    var_name = stmt.target.id
+                    next_zeroed = (idx + 1 < len(stmts)) and _is_zero_memset_stmt(stmts[idx + 1], var_name)
+                    _record_ndarray_alloc(stmt.value, var_name, next_zeroed, events)
+                    continue
+                for sub in ast.walk(stmt):
+                    if isinstance(sub, ast.Call):
+                        ch = _normalize_chain(_attr_chain(sub.func))
+                        if ch == "nl.ndarray":
+                            _record_ndarray_alloc(sub, None, False, events)
+                        elif ch is not None and ch.startswith("nisa."):
+                            _record_nisa_call(sub, events)
             elif isinstance(stmt, ast.Expr):
                 if isinstance(stmt.value, ast.Call):
                     ch = _normalize_chain(_attr_chain(stmt.value.func))
                     if ch == "nl.ndarray":
-                        _record_ndarray_alloc(stmt.value, None, False)
+                        _record_ndarray_alloc(stmt.value, None, False, events)
                     elif ch is not None and ch.startswith("nisa."):
-                        _record_nisa_call(stmt.value)
+                        _record_nisa_call(stmt.value, events)
                     else:
                         for sub in ast.walk(stmt):
                             if isinstance(sub, ast.Call):
                                 sc = _normalize_chain(_attr_chain(sub.func))
                                 if sc == "nl.ndarray":
-                                    _record_ndarray_alloc(sub, None, False)
+                                    _record_ndarray_alloc(sub, None, False, events)
                                 elif sc is not None and sc.startswith("nisa."):
-                                    _record_nisa_call(sub)
+                                    _record_nisa_call(sub, events)
             elif isinstance(stmt, ast.For):
-                _walk_stmts(stmt.body)
-                if stmt.orelse:
-                    _walk_stmts(stmt.orelse)
+                body_ev = _walk_stmts(stmt.body)
+                orelse_ev = _walk_stmts(stmt.orelse) if stmt.orelse else []
+                events.append(("for", body_ev, orelse_ev, stmt.lineno))
             elif isinstance(stmt, ast.If):
-                _walk_stmts(stmt.body)
-                if stmt.orelse:
-                    _walk_stmts(stmt.orelse)
-            elif isinstance(stmt, (ast.Return, ast.Pass, ast.Assert, ast.AugAssign, ast.AnnAssign)):
+                then_ev = _walk_stmts(stmt.body)
+                else_ev = _walk_stmts(stmt.orelse) if stmt.orelse else []
+                events.append(("if", then_ev, else_ev, stmt.lineno))
+            elif isinstance(stmt, (ast.Return, ast.Pass, ast.Assert, ast.AugAssign)):
                 for sub in ast.walk(stmt):
                     if isinstance(sub, ast.Call):
                         sc = _normalize_chain(_attr_chain(sub.func))
                         if sc == "nl.ndarray":
-                            _record_ndarray_alloc(sub, None, False)
+                            _record_ndarray_alloc(sub, None, False, events)
                         elif sc is not None and sc.startswith("nisa."):
-                            _record_nisa_call(sub)
+                            _record_nisa_call(sub, events)
             else:
                 raise NkiValidationError(
                     f"line {stmt.lineno}: unsupported statement {type(stmt).__name__} in manifest verification"
                 )
+        return events
 
-    _walk_stmts(kernel_fn.body)
+    psum_events = _walk_stmts(kernel_fn.body)
 
     exp_sbufs = manifest["sbuf_allocs"]
     if len(extracted_sbuf_allocs) != len(exp_sbufs):
@@ -1022,27 +1315,149 @@ def _verify_nki_manifest_on_tree(
             )
 
     exp_psums = manifest["psum_allocs"]
+    if not isinstance(exp_psums, list):
+        raise NkiValidationError("manifest psum_allocs must be a list")
     if len(extracted_psum_allocs) != len(exp_psums):
         raise NkiValidationError(
             f"PSUM allocation count mismatch: AST={len(extracted_psum_allocs)}, manifest={len(exp_psums)}"
         )
+    verified_alloc_bank: dict[int, int] = {}
     for idx, (ext, exp) in enumerate(zip(extracted_psum_allocs, exp_psums)):
-        for field in ("bank", "var", "p_len", "f_elems"):
+        if not isinstance(exp, dict):
+            raise NkiValidationError(f"PSUM allocation #{idx} manifest entry must be a JSON object")
+        for field in ("var", "p_len", "f_elems"):
             if ext[field] != exp.get(field):
                 raise NkiValidationError(
                     f"PSUM allocation mismatch (#{idx} {field}): AST={ext[field]!r}, manifest={exp.get(field)!r}"
                 )
-        if not sbuf_unpin or ext["address"] is not None:
+        exp_shape = exp.get("shape", [exp.get("p_len"), exp.get("f_elems")])
+        if ext["shape"] != exp_shape:
+            raise NkiValidationError(
+                f"PSUM allocation mismatch (#{idx} shape): AST={ext['shape']!r}, manifest={exp_shape!r}"
+            )
+        exp_dtype = exp.get("dtype", "float32")
+        if ext["dtype"] != exp_dtype:
+            raise NkiValidationError(
+                f"PSUM allocation mismatch (#{idx} dtype): AST={ext['dtype']!r}, manifest={exp_dtype!r}"
+            )
+        exp_bank = exp.get("bank")
+        if type(exp_bank) is not int or not (0 <= exp_bank < limits["psum_banks"]):
+            raise NkiValidationError(
+                f"PSUM allocation mismatch (#{idx} bank): invalid manifest bank {exp_bank!r} "
+                f"(must be int in 0..{limits['psum_banks'] - 1})"
+            )
+        expected_bank_addr = [0, exp_bank * limits["psum_bank_bytes"]]
+        if exp.get("address") != expected_bank_addr:
+            raise NkiValidationError(
+                f"PSUM allocation mismatch (#{idx} manifest address): "
+                f"address={exp.get('address')!r} inconsistent with bank={exp_bank}"
+            )
+        if not sbuf_unpin:
+            if ext["unpinned"] or ext["bank"] != exp_bank:
+                raise NkiValidationError(
+                    f"PSUM allocation mismatch (#{idx} bank): AST={ext['bank']!r}, manifest={exp_bank!r}"
+                )
             if ext["address"] != exp.get("address"):
                 raise NkiValidationError(
                     f"PSUM allocation mismatch (#{idx} address): AST={ext['address']!r}, manifest={exp.get('address')!r}"
                 )
+        else:
+            if not ext["unpinned"] or ext["bank"] is not None or ext["address"] is not None:
+                raise NkiValidationError(
+                    f"PSUM allocation #{idx} ({ext['var']}) unexpectedly pinned when sbuf_ssa_unpin=True"
+                )
+        verified_alloc_bank[ext["alloc_idx"]] = exp_bank
+
+    # Verify scope-level PSUM capacity and bank disjointness (injectivity over live PSUM vars).
+    max_banks = limits["psum_banks"]
+
+    def _check_live_bank_assign(live: dict[str, int], var_key: str, alloc_idx: int, lineno: int) -> None:
+        bank = verified_alloc_bank[alloc_idx]
+        for other_var, other_idx in live.items():
+            if other_var != var_key and verified_alloc_bank[other_idx] == bank:
+                raise NkiValidationError(
+                    f"line {lineno}: PSUM bank conflict on bank {bank}: simultaneously live "
+                    f"variables {other_var!r} and {var_key!r} are both assigned to bank {bank}"
+                )
+        live[var_key] = alloc_idx
+        if len(live) > max_banks:
+            raise NkiValidationError(
+                f"line {lineno}: simultaneously live PSUM variables ({len(live)}) "
+                f"exceed {max_banks}-bank PSUM capacity on {nc_arch}"
+            )
+
+    def _replay_psum_events(evs: list[Any], live_in: dict[str, int]) -> dict[str, int]:
+        live = dict(live_in)
+        for ev in evs:
+            tag = ev[0]
+            if tag in ("alloc", "write"):
+                _, alloc_idx, var_key, lineno = ev
+                _check_live_bank_assign(live, var_key, alloc_idx, lineno)
+            elif tag == "drain":
+                _, _alloc_idx, var_key, _lineno = ev
+                live.pop(var_key, None)
+            elif tag == "if":
+                _, then_ev, else_ev, lineno = ev
+                live_then = _replay_psum_events(then_ev, dict(live))
+                live_else = _replay_psum_events(else_ev, dict(live))
+                merged = dict(live_then)
+                for k, v in live_else.items():
+                    if k not in merged:
+                        merged[k] = v
+                live = merged
+                if len(live) > max_banks:
+                    raise NkiValidationError(
+                        f"line {lineno}: simultaneously live PSUM variables ({len(live)}) "
+                        f"exceed {max_banks}-bank PSUM capacity on {nc_arch}"
+                    )
+            elif tag == "for":
+                _, body_ev, orelse_ev, _lineno = ev
+                live_iter1 = _replay_psum_events(body_ev, dict(live))
+                if any(k not in live or live[k] != v for k, v in live_iter1.items()):
+                    live_iter2 = _replay_psum_events(body_ev, dict(live_iter1))
+                    live = live_iter2
+                else:
+                    live = live_iter1
+                if orelse_ev:
+                    live = _replay_psum_events(orelse_ev, live)
+        return live
+
+    _replay_psum_events(psum_events, {})
 
     exp_psum_ops = manifest["psum_ops"]
-    if extracted_psum_ops != exp_psum_ops:
+    if not isinstance(exp_psum_ops, list) or len(extracted_psum_ops) != len(exp_psum_ops):
         raise NkiValidationError(
-            f"PSUM operation sequence mismatch: AST={extracted_psum_ops!r}, manifest={exp_psum_ops!r}"
+            f"PSUM operation sequence mismatch: AST has {len(extracted_psum_ops)} ops, "
+            f"manifest has {len(exp_psum_ops) if isinstance(exp_psum_ops, list) else type(exp_psum_ops).__name__}"
         )
+    for idx, (ext_op, exp_op) in enumerate(zip(extracted_psum_ops, exp_psum_ops)):
+        if not isinstance(exp_op, dict):
+            raise NkiValidationError(f"PSUM operation sequence mismatch at op #{idx}: manifest entry must be a dict")
+        assigned_bank = verified_alloc_bank[ext_op["alloc_idx"]]
+        if not sbuf_unpin and ext_op["ast_bank"] != assigned_bank:
+            raise NkiValidationError(
+                f"PSUM operation sequence mismatch at op #{idx}: AST bank {ext_op['ast_bank']!r} "
+                f"disagrees with allocated bank {assigned_bank}"
+            )
+        reconstructed_op: dict[str, Any] = {
+            "kind": ext_op["kind"],
+            "bank": assigned_bank,
+            "psum_var": ext_op["psum_var"],
+        }
+        if ext_op["kind"] == "matmul":
+            reconstructed_op["accumulate"] = ext_op["accumulate"]
+            reconstructed_op["double_row"] = ext_op["double_row"]
+        elif ext_op["kind"] == "transpose":
+            reconstructed_op["engine"] = ext_op["engine"]
+        elif ext_op["kind"] == "drain":
+            reconstructed_op["dst_var"] = ext_op["dst_var"]
+            reconstructed_op["engine"] = ext_op["engine"]
+            reconstructed_op["op"] = ext_op["op"]
+        if reconstructed_op != exp_op:
+            raise NkiValidationError(
+                f"PSUM operation sequence mismatch at op #{idx}: "
+                f"AST={reconstructed_op!r}, manifest={exp_op!r}"
+            )
 
     exp_ports = manifest["engine_ports"]
     if extracted_engine_ports != exp_ports:
@@ -1167,7 +1582,7 @@ def compile_nki_source(
     *,
     profile: str = "trn1@v0",
     out_dir: Path | None = None,
-    allow_unpinned_sbuf: bool = False,
+    allow_unpinned_sbuf: bool | None = None,
     manifest: dict[str, Any] | str | None = None,
 ) -> dict[str, Any]:
     """Validate and (when neuronx-cc is installed) compile an NKI Beta 2 source file."""

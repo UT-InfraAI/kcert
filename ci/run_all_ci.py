@@ -49,6 +49,7 @@ def main(argv=None):
     if coqc_cmd:
         steps.append(run_step("Build Rocq Proofs", ["make", "proof"]))
         steps.append(run_step("Source Intake Regressions", ["make", "regression"]))
+        steps.append(run_step("Tile Compiler Regressions", ["make", "tile-regressions"]))
         steps.append(run_step("Source API Regressions", ["make", "source-public-regression"]))
         steps.append(run_step("Bytecode Public API Smoke", ["make", "bytecode-public-smoke"]))
         steps.append(run_step("Check Assumptions", [sys.executable, "ci/check_assumptions.py"]))

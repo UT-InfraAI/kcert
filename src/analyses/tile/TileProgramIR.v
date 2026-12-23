@@ -1007,6 +1007,7 @@ Fixpoint tile_stmt_exact_okb (st : tile_stmt) {struct st} : bool :=
   match st with
   | TsContraction _ _ _ _ _ _ _ _ _ _ => false
   | TsElemLut _ _ _ _ _ _ _ => false
+  | TsElemUnaryExact _ _ TileUnarySqrt _ _ => false
   | TsActReduce _ _ _ _ _ _ => false
   | TsCausalMask _ _ _ _ _ => false
   | TsTranspose _ _ _ _ _ _ _ bit_exact => bit_exact
@@ -1048,6 +1049,7 @@ Definition tile_stmt_exact_safe (st : tile_stmt) : Prop :=
   match st with
   | TsContraction _ _ _ _ _ _ _ _ _ _ => False
   | TsElemLut _ _ _ _ _ _ _ => False
+  | TsElemUnaryExact _ _ TileUnarySqrt _ _ => False
   | TsActReduce _ _ _ _ _ _ => False
   | TsCausalMask _ _ _ _ _ => False
   | TsTranspose _ _ _ _ _ _ _ bit_exact => bit_exact = true
@@ -1061,8 +1063,9 @@ Lemma tile_stmt_exact_okb_safe : forall st,
 Proof.
   intros st Hok.
   destruct st; cbn in *; try exact I; try discriminate; try exact Hok.
-  destruct rop; [|exact I].
-  destruct f as [|[|f']]; cbn in Hok; try discriminate; lia.
+  - destruct rop; [|exact I].
+    destruct f as [|[|f']]; cbn in Hok; try discriminate; lia.
+  - destruct uop; cbn in *; try exact I; discriminate.
 Qed.
 
 Theorem tile_stmts_policy_exact_sound : forall stmts st,

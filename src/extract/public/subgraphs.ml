@@ -450,7 +450,17 @@ let make_native_launch_stage
     ?(theorem : string option = None)
     ~(emission : string) ~(discarded : int list) ~(plan_key : string)
     ~(source_identities : string list) ~(params : J.t) () : J.t * K.pipeline_stage_call =
-  let stage_args_json = List.map (stage_arg_of_coq_binding bt) coq_args in
+  let stage_args_json =
+    if List.length coq_args = List.length abi then
+      List.map2 (fun arg abi_ty ->
+        match arg, abi_ty with
+        | K.PipelineArgument slot, "f32" when slot >= bt.Rewrites.bt_num_bufs ->
+          J.Object [("kind", J.String "float"); ("param", J.of_int (slot - bt.Rewrites.bt_num_bufs))]
+        | _, _ -> stage_arg_of_coq_binding bt arg
+      ) coq_args abi
+    else
+      List.map (stage_arg_of_coq_binding bt) coq_args
+  in
   let reads = ref [] in
   let writes = ref [] in
   List.iteri (fun pos arg ->
@@ -2117,8 +2127,56 @@ let check_subgraph_lower (cache : Program.admitted_stage Cache.t) (req : J.t) : 
              "Kcert.Numerics.output.TileNativeRefinement.compile_scratchpad_tile_slice_mosaic_refined"
          in
          register_proved_launch ~label:"proved" code theorem;
-         let coq_args = List.map (fun b -> K.PipelineArgument b) arg_bufs in
-         let abi = List.map (fun _ -> "pointer") arg_bufs in
+         let extract_nki_scalar_param_positions (src : string) (fn_sym : string) : int list =
+           let prefix = "def " ^ fn_sym ^ "(" in
+           let plen = String.length prefix in
+           let lines = String.split_on_char '\n' src in
+           match List.find_opt (fun l ->
+             String.length l >= plen && String.sub l 0 plen = prefix) lines with
+           | None -> []
+           | Some line ->
+             let rest = String.sub line plen (String.length line - plen) in
+             (match String.index_opt rest ')' with
+              | None -> []
+              | Some close_idx ->
+                let raw_params = String.sub rest 0 close_idx in
+                String.split_on_char ',' raw_params
+                |> List.filter_map (fun p ->
+                  let s = String.trim p in
+                  if String.length s > 3 && String.sub s 0 3 = "sp_" then
+                    int_of_string_opt (String.sub s 3 (String.length s - 3))
+                  else None))
+         in
+         let scalar_positions =
+           if backend = "neuron-nki" then extract_nki_scalar_param_positions code sym else []
+         in
+         let scalar_coq_args, scalar_abi =
+           if scalar_positions = [] then ([], [])
+           else
+             match slice_jsons with
+             | [st_json] ->
+               let st_args = Array.of_list (J.array (J.get "args" st_json)) in
+               let resolved = List.map (fun pos ->
+                 if pos < 0 || pos >= Array.length st_args then
+                   Program.fail_diag ~stages:(Some slice_ids) ~code:"template_refused"
+                     ~detail:(Printf.sprintf "tile.compile scalar parameter sp_%d out of range for stage args" pos)
+                     "tile.compile scalar parameter ABI mismatch";
+                 let arg = st_args.(pos) in
+                 if J.field_s "kind" arg <> "float" then
+                   Program.fail_diag ~stages:(Some slice_ids) ~code:"template_refused"
+                     ~detail:(Printf.sprintf "tile.compile scalar parameter sp_%d is not a float stage argument" pos)
+                     "tile.compile scalar parameter ABI mismatch";
+                 let pub_p = J.field_int "param" arg in
+                 (K.PipelineArgument (bt.Rewrites.bt_num_bufs + pub_p), "f32")
+               ) scalar_positions in
+               List.split resolved
+             | _ ->
+               Program.fail_diag ~stages:(Some slice_ids) ~code:"template_refused"
+                 ~detail:"tile.compile scalar float parameters are only supported on single-stage slices"
+                 "tile.compile scalar parameter ABI mismatch"
+         in
+         let coq_args = List.map (fun b -> K.PipelineArgument b) arg_bufs @ scalar_coq_args in
+         let abi = List.map (fun _ -> "pointer") arg_bufs @ scalar_abi in
          let grid_cores = if backend = "neuron-nki" && spmd_lnc2 then 2 else 1 in
          let default_variant = if backend = "neuron-nki" then "nki_beta2" else "mosaic_mlir" in
          let relation = if art_pol = "exact" then "exact" else "numerical-budget" in
