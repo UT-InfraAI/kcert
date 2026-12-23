@@ -612,7 +612,7 @@ def test_trn_sbuf_ssa_unpin_emit_and_manifest(
     if expect_psum:
         psum_lines = [ln for ln in src_unpin.splitlines() if "buffer=nl.psum" in ln]
         assert len(psum_lines) > 0
-        assert all("address=" in ln for ln in psum_lines)
+        assert all("address=" not in ln for ln in psum_lines)
 
     # 2. sbuf_ssa_unpin=False: explicit address=(0, ...) on all buffer=nl.sbuf lines
     src_pin, st_pin = _lower_and_get_source(
@@ -624,6 +624,10 @@ def test_trn_sbuf_ssa_unpin_emit_and_manifest(
     assert len(sbuf_lines_pin) == len(sbuf_lines_unpin)
     for ln in sbuf_lines_pin:
         assert "address=(0, " in ln, f"Expected pinned address in pinned SBUF line: {ln}"
+    if expect_psum:
+        psum_lines_pin = [ln for ln in src_pin.splitlines() if "buffer=nl.psum" in ln]
+        assert len(psum_lines_pin) > 0
+        assert all("address=(0, " in ln for ln in psum_lines_pin)
 
     # 3. Default (omitted schedule) matches sbuf_ssa_unpin=False identically
     src_default, _ = _lower_and_get_source(mlir, contract, stage_id, symbol=case_name)

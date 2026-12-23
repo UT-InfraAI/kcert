@@ -7729,13 +7729,9 @@ Print Assumptions Kcert.Analyses.numerics.AtomicFloatReduction.u_f32.
 Print Assumptions Kcert.Analyses.numerics.AtomicFloatReduction.u_f32_pos.
 Require Kcert.Numerics.output.TileNativeRefinement.
 Print Assumptions Kcert.Numerics.output.TileNativeRefinement.mk_tile_schedule_spec.
-Print Assumptions Kcert.Numerics.output.TileNativeRefinement.resolve_and_fuse_4stage_lora.
-Print Assumptions Kcert.Numerics.output.TileNativeRefinement.resolve_and_fuse_slice_ext.
-Print Assumptions Kcert.Numerics.output.TileNativeRefinement.resolve_and_fuse_slice_ext_sound.
 Print Assumptions Kcert.Numerics.output.TileNativeRefinement.compile_scratchpad_tile_slice_decoded.
 Print Assumptions Kcert.Numerics.output.TileNativeRefinement.compile_scratchpad_tile_slice.
 Print Assumptions Kcert.Numerics.output.TileNativeRefinement.dead_intermediates_okb_sound.
-Print Assumptions Kcert.Numerics.output.TileNativeRefinement.compile_bound_tile_slice_policy_name.
 Print Assumptions Kcert.Numerics.output.TileNativeRefinement.compile_scratchpad_tile_slice_rejects_cuda.
 Print Assumptions Kcert.Numerics.output.TileNativeRefinement.compile_scratchpad_tile_slice_rejects_bad_policy.
 Print Assumptions Kcert.Numerics.output.TileNativeRefinement.compile_scratchpad_tile_slice_trn2_flags_rejected_on_trn1.

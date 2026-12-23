@@ -834,6 +834,16 @@ class NeuronCoreSim:
         b = data2.read_fp32()
         dst.write_fp32(self._apply_binary(op, a, b))
 
+    @staticmethod
+    def _align_partition_operand(val: np.ndarray | np.floating, target_shape: tuple[int, ...]) -> np.ndarray | np.floating:
+        """Broadcast (P, 1) or (P,) per-partition operands cleanly against (P, F, ...)."""
+        if isinstance(val, np.ndarray) and len(target_shape) >= 2:
+            if val.ndim == 2 and val.shape == (target_shape[0], 1) and len(target_shape) > 2:
+                return val.reshape((target_shape[0],) + (1,) * (len(target_shape) - 1))
+            if val.ndim == 1 and val.shape[0] == target_shape[0]:
+                return val.reshape((target_shape[0],) + (1,) * (len(target_shape) - 1))
+        return val
+
     def tensor_scalar(
         self,
         dst: SimTensor,
@@ -851,6 +861,20 @@ class NeuronCoreSim:
         op0_t = operand0 if isinstance(operand0, SimTensor) else None
         op1_t = operand1 if isinstance(operand1, SimTensor) else None
         self._check_gpsimd_psum(engine, dst, data, op0_t, op1_t)
+        if data.buffer == "psum":
+            if engine != "vector":
+                raise TrnHardwareViolation(
+                    f"nisa.tensor_scalar reading PSUM requires engine=nisa.engine.vector, got {engine!r}"
+                )
+            if (op0_t is not None and op0_t.buffer == "psum") or (op1_t is not None and op1_t.buffer == "psum"):
+                raise TrnHardwareViolation("nisa.tensor_scalar cannot read two PSUM operands simultaneously")
+            bank = data.bank_id
+            assert bank is not None
+            if self.psum_state[bank] not in ("OVERWRITTEN", "ACCUM"):
+                raise TrnHardwareViolation(
+                    f"nisa.tensor_scalar cannot drain PSUM bank {bank} in state {self.psum_state[bank]!r} "
+                    "(must be seeded by nc_matmul and not yet drained)"
+                )
         self._check_psum_readable(data)
         if op0_t is not None:
             self._check_psum_readable(op0_t)
@@ -858,12 +882,60 @@ class NeuronCoreSim:
             self._check_psum_readable(op1_t)
 
         x = data.read_fp32()
-        v0 = operand0.read_fp32() if isinstance(operand0, SimTensor) else np.float32(operand0)
+        v0: np.ndarray | np.floating = operand0.read_fp32() if isinstance(operand0, SimTensor) else np.float32(operand0)
+        v0 = self._align_partition_operand(v0, x.shape)
         res = self._apply_binary(op0, v0, x) if reverse0 else self._apply_binary(op0, x, v0)
         if op1 is not None and operand1 is not None:
-            v1 = operand1.read_fp32() if isinstance(operand1, SimTensor) else np.float32(operand1)
+            v1: np.ndarray | np.floating = operand1.read_fp32() if isinstance(operand1, SimTensor) else np.float32(operand1)
+            v1 = self._align_partition_operand(v1, res.shape)
             res = self._apply_binary(op1, v1, res) if reverse1 else self._apply_binary(op1, res, v1)
         dst.write_fp32(res)
+        if data.buffer == "psum" and data.bank_id is not None:
+            self.psum_state[data.bank_id] = "DRAINED"
+
+    def _compute_activation_fp32(
+        self,
+        op: str,
+        data: SimTensor,
+        *,
+        bias: float | SimTensor | None = None,
+        scale: float | SimTensor = 1.0,
+    ) -> np.ndarray:
+        x = data.read_fp32()
+        s: np.ndarray | np.floating = scale.read_fp32() if isinstance(scale, SimTensor) else np.float32(scale)
+        s = self._align_partition_operand(s, x.shape)
+        x = (x * s).astype(np.float32)
+        if bias is not None:
+            b: np.ndarray | np.floating = bias.read_fp32() if isinstance(bias, SimTensor) else np.float32(bias)
+            b = self._align_partition_operand(b, x.shape)
+            x = (x + b).astype(np.float32)
+
+        if self.enforce_lut_domains and op in self.lut_domains:
+            lo, hi = self.lut_domains[op]
+            if np.any(np.isnan(x)) or np.any(x < lo) or np.any(x > hi):
+                raise TrnHardwareViolation(
+                    f"nisa.activation(op={op!r}) input outside Scalar LUT domain [{lo}, {hi}]: "
+                    f"min={float(np.nanmin(x))}, max={float(np.nanmax(x))}"
+                )
+
+        with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
+            if op == "exp":
+                return np.exp(x).astype(np.float32)
+            if op == "tanh":
+                return np.tanh(x).astype(np.float32)
+            if op == "silu":
+                return (x / (np.float32(1.0) + np.exp(-x))).astype(np.float32)
+            if op == "rsqrt":
+                return (np.float32(1.0) / np.sqrt(x)).astype(np.float32)
+            if op == "reciprocal":
+                return (np.float32(1.0) / x).astype(np.float32)
+            if op == "sqrt":
+                return np.sqrt(x).astype(np.float32)
+            if op == "square":
+                return (x * x).astype(np.float32)
+            if op == "copy":
+                return x
+            raise TrnHardwareViolation(f"unsupported activation op: {op!r}")
 
     def activation(
         self,
@@ -880,40 +952,7 @@ class NeuronCoreSim:
         scale_t = scale if isinstance(scale, SimTensor) else None
         self._check_gpsimd_psum(engine, dst, data, bias_t, scale_t)
         self._check_psum_readable(data)
-        x = data.read_fp32()
-        s = scale.read_fp32() if isinstance(scale, SimTensor) else np.float32(scale)
-        x = (x * s).astype(np.float32)
-        if bias is not None:
-            b = bias.read_fp32() if isinstance(bias, SimTensor) else np.float32(bias)
-            x = (x + b).astype(np.float32)
-
-        if self.enforce_lut_domains and op in self.lut_domains:
-            lo, hi = self.lut_domains[op]
-            if np.any(np.isnan(x)) or np.any(x < lo) or np.any(x > hi):
-                raise TrnHardwareViolation(
-                    f"nisa.activation(op={op!r}) input outside Scalar LUT domain [{lo}, {hi}]: "
-                    f"min={float(np.nanmin(x))}, max={float(np.nanmax(x))}"
-                )
-
-        with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
-            if op == "exp":
-                res = np.exp(x).astype(np.float32)
-            elif op == "tanh":
-                res = np.tanh(x).astype(np.float32)
-            elif op == "silu":
-                res = (x / (np.float32(1.0) + np.exp(-x))).astype(np.float32)
-            elif op == "rsqrt":
-                res = (np.float32(1.0) / np.sqrt(x)).astype(np.float32)
-            elif op == "reciprocal":
-                res = (np.float32(1.0) / x).astype(np.float32)
-            elif op == "sqrt":
-                res = np.sqrt(x).astype(np.float32)
-            elif op == "square":
-                res = (x * x).astype(np.float32)
-            elif op == "copy":
-                res = x
-            else:
-                raise TrnHardwareViolation(f"unsupported activation op: {op!r}")
+        res = self._compute_activation_fp32(op, data, bias=bias, scale=scale)
         dst.write_fp32(res)
         if data.buffer == "psum" and dst.buffer == "sbuf" and data.bank_id is not None:
             self.psum_state[data.bank_id] = "DRAINED"
@@ -928,9 +967,34 @@ class NeuronCoreSim:
         *,
         bias: float | SimTensor | None = None,
         scale: float | SimTensor = 1.0,
+        engine: str = "scalar",
     ) -> None:
-        self.activation(dst, op, data, bias=bias, scale=scale, engine="scalar")
-        self.tensor_reduce(reduce_res, reduce_op, dst, axis=1, keepdims=True, engine="scalar")
+        self._bump("activation_reduce")
+        bias_t = bias if isinstance(bias, SimTensor) else None
+        scale_t = scale if isinstance(scale, SimTensor) else None
+        self._check_gpsimd_psum(engine, dst, data, reduce_res, bias_t, scale_t)
+        self._check_psum_readable(data)
+        if bias_t is not None:
+            self._check_psum_readable(bias_t)
+        if scale_t is not None:
+            self._check_psum_readable(scale_t)
+
+        # Compute activation in FP32, reduce pre-cast FP32 values into reduce_res,
+        # and only then cast/write dst (preserving FP32 reduction precision when dst is BF16).
+        res_fp32 = self._compute_activation_fp32(op, data, bias=bias, scale=scale)
+        if reduce_op in ("max", "maximum"):
+            red = np.max(res_fp32, axis=1, keepdims=True).astype(np.float32)
+        elif reduce_op in ("add", "sum"):
+            red = np.sum(res_fp32, axis=1, keepdims=True, dtype=np.float32)
+        elif reduce_op in ("min", "minimum"):
+            red = np.min(res_fp32, axis=1, keepdims=True).astype(np.float32)
+        else:
+            raise TrnHardwareViolation(f"unsupported activation_reduce reduce_op: {reduce_op!r}")
+
+        reduce_res.write_fp32(red)
+        dst.write_fp32(res_fp32)
+        if data.buffer == "psum" and dst.buffer == "sbuf" and data.bank_id is not None:
+            self.psum_state[data.bank_id] = "DRAINED"
 
     def reciprocal(self, dst: SimTensor, data: SimTensor, *, engine: str = "vector") -> None:
         self._bump("reciprocal")
@@ -940,6 +1004,61 @@ class NeuronCoreSim:
         with np.errstate(divide="ignore", invalid="ignore"):
             res = (np.float32(1.0) / x).astype(np.float32)
         dst.write_fp32(res)
+
+    def affine_select(
+        self,
+        dst: SimTensor,
+        pattern: list[list[int]] | tuple[tuple[int, int], ...],
+        channel_multiplier: int,
+        on_true_tile: SimTensor,
+        on_false_value: float,
+        *,
+        cmp_op: str = "equal",
+        offset: int = 0,
+    ) -> None:
+        self._bump("affine_select")
+        self._check_gpsimd_psum("gpsimd", dst, on_true_tile)
+        if dst.buffer != "sbuf" or on_true_tile.buffer != "sbuf":
+            raise TrnHardwareViolation("nisa.affine_select requires SBUF dst and on_true_tile")
+        if dst.shape != on_true_tile.shape or len(dst.shape) < 2:
+            raise TrnHardwareViolation(
+                f"nisa.affine_select shape mismatch: dst={dst.shape}, on_true_tile={on_true_tile.shape}"
+            )
+        pats = [[int(p[0]), int(p[1])] for p in pattern]
+        while len(pats) < 4:
+            pats.insert(0, [0, 1])
+        if len(pats) > 4:
+            raise TrnHardwareViolation(f"nisa.affine_select pattern exceeds 4D: {pats!r}")
+        (sw, nw), (sz, nz), (sy, ny), (sx, nx) = pats
+        p_dim = dst.shape[0]
+        f_elems = int(np.prod(dst.shape[1:]))
+        if nw * nz * ny * nx != f_elems:
+            raise TrnHardwareViolation(
+                f"nisa.affine_select pattern count {nw * nz * ny * nx} != free elems {f_elems}"
+            )
+        ch = (np.arange(p_dim, dtype=np.int64) * int(channel_multiplier)).reshape(p_dim, 1, 1, 1, 1)
+        vw = (np.arange(nw, dtype=np.int64) * sw).reshape(1, nw, 1, 1, 1)
+        vz = (np.arange(nz, dtype=np.int64) * sz).reshape(1, 1, nz, 1, 1)
+        vy = (np.arange(ny, dtype=np.int64) * sy).reshape(1, 1, 1, ny, 1)
+        vx = (np.arange(nx, dtype=np.int64) * sx).reshape(1, 1, 1, 1, nx)
+        aff = (int(offset) + ch + vw + vz + vy + vx).reshape(dst.shape)
+        if cmp_op == "equal":
+            pred = aff == 0
+        elif cmp_op == "not_equal":
+            pred = aff != 0
+        elif cmp_op == "greater":
+            pred = aff > 0
+        elif cmp_op == "greater_equal":
+            pred = aff >= 0
+        elif cmp_op == "less":
+            pred = aff < 0
+        elif cmp_op == "less_equal":
+            pred = aff <= 0
+        else:
+            raise TrnHardwareViolation(f"unsupported affine_select cmp_op: {cmp_op!r}")
+        src_arr = on_true_tile.read_fp32()
+        out = np.where(pred, src_arr, np.float32(on_false_value)).astype(np.float32)
+        dst.write_fp32(out)
 
     def tensor_tensor_scan(
         self,
@@ -1105,6 +1224,12 @@ nl = SimpleNamespace(
     sqrt="sqrt",
     square="square",
     copy="copy",
+    equal="equal",
+    not_equal="not_equal",
+    greater="greater",
+    greater_equal="greater_equal",
+    less="less",
+    less_equal="less_equal",
     # Constructors / loops / SPMD
     ndarray=_ndarray,
     affine_range=_affine_range,
@@ -1157,10 +1282,13 @@ nisa = SimpleNamespace(
     activation=lambda dst, op, data, *, bias=None, scale=1.0, engine="scalar": _get_sim().activation(
         dst, op, data, bias=bias, scale=scale, engine=engine
     ),
-    activation_reduce=lambda dst, op, data, reduce_op, reduce_res, *, bias=None, scale=1.0: _get_sim().activation_reduce(
-        dst, op, data, reduce_op, reduce_res, bias=bias, scale=scale
+    activation_reduce=lambda dst, op, data, reduce_op, reduce_res, *, bias=None, scale=1.0, engine="scalar": _get_sim().activation_reduce(
+        dst, op, data, reduce_op, reduce_res, bias=bias, scale=scale, engine=engine
     ),
     reciprocal=lambda dst, data, *, engine="vector": _get_sim().reciprocal(dst, data, engine=engine),
+    affine_select=lambda dst, pattern, channel_multiplier, on_true_tile, on_false_value, *, cmp_op="equal", offset=0: _get_sim().affine_select(
+        dst, pattern, channel_multiplier, on_true_tile, on_false_value, cmp_op=cmp_op, offset=offset
+    ),
     tensor_tensor_scan=lambda dst, data0, data1, initial, op0, op1, *, reverse0=False, reverse1=False, engine="vector": _get_sim().tensor_tensor_scan(
         dst, data0, data1, initial, op0, op1, reverse0=reverse0, reverse1=reverse1, engine=engine
     ),

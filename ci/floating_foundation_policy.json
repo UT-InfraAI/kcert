@@ -24214,13 +24214,9 @@
       "FunctionalExtensionality.functional_extensionality_dep"
     ],
     "Kcert.Numerics.output.TileNativeRefinement.mk_tile_schedule_spec": [],
-    "Kcert.Numerics.output.TileNativeRefinement.resolve_and_fuse_4stage_lora": [],
-    "Kcert.Numerics.output.TileNativeRefinement.resolve_and_fuse_slice_ext": [],
-    "Kcert.Numerics.output.TileNativeRefinement.resolve_and_fuse_slice_ext_sound": [],
     "Kcert.Numerics.output.TileNativeRefinement.compile_scratchpad_tile_slice_decoded": [],
     "Kcert.Numerics.output.TileNativeRefinement.compile_scratchpad_tile_slice": [],
     "Kcert.Numerics.output.TileNativeRefinement.dead_intermediates_okb_sound": [],
-    "Kcert.Numerics.output.TileNativeRefinement.compile_bound_tile_slice_policy_name": [],
     "Kcert.Numerics.output.TileNativeRefinement.compile_scratchpad_tile_slice_rejects_cuda": [],
     "Kcert.Numerics.output.TileNativeRefinement.compile_scratchpad_tile_slice_rejects_bad_policy": [],
     "Kcert.Numerics.output.TileNativeRefinement.compile_scratchpad_tile_slice_trn2_flags_rejected_on_trn1": [],
@@ -24291,5 +24287,5 @@
     "src/numerics/row_reduce"
   ],
   "schema": "kcert.floating-foundations/v1",
-  "strict_audit_sha256": "12979bc05550a79687a3284ae52ae59d658c7459aa9f39af8b7cb04f27c0042e"
+  "strict_audit_sha256": "d0ffac54589b22a55a4d1d114bb33c568419c65a9b571169a14b5bc1767edb54"
 }

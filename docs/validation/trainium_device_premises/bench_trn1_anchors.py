@@ -178,6 +178,7 @@ def run_benchmark(use_sim: bool = False, iters: int = 3) -> dict[str, Any]:
         sched_gemm = TileSchedule(
             superblock_m=2 if m >= 256 else 1,
             superblock_n=2 if m >= 256 else 1,
+            psum_banks=8,
             sbuf_ssa_unpin=not use_sim,
         )
         bf16_gemm_kernel, st_gemm = _compile_trn1_workload(
@@ -304,7 +305,7 @@ def run_benchmark(use_sim: bool = False, iters: int = 3) -> dict[str, Any]:
             build_root=build_root,
             use_sim=use_sim,
             sim_mod=sim_mod,
-            schedule=TileSchedule(sbuf_ssa_unpin=not use_sim),
+            schedule=TileSchedule(psum_banks=8, sbuf_ssa_unpin=not use_sim),
         )
         q_np = rng.standard_normal((am, ad), dtype=np.float32) * 0.5
         k_np = rng.standard_normal((an, ad), dtype=np.float32) * 0.5

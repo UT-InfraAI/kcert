@@ -103,19 +103,24 @@ Inductive nki_stmt : Type :=
 | NsLetIndex (var : string) (expr : nki_index_expr)
 | NsDmaLoad (sbuf_dst hbm_src : nki_tensor_ref)
 | NsDmaStore (hbm_dst sbuf_src : nki_tensor_ref)
-| NsMatmul (bank : Z) (psum_var stat_var mov_var : string) (accumulate double_row : bool)
-| NsMatmulLoopStep (bank : Z) (ki_var psum_var stat_var mov_var : string) (double_row : bool)
-| NsTranspose (tmp_bank : Z) (psum_tmp sbuf_dst sbuf_src : string) (use_tensor_engine : bool)
-| NsPsumDrain (bank : Z) (sbuf_dst psum_src : string) (use_scalar_engine : bool)
+| NsMatmul (bank : Z) (psum_var : string) (stat_ref mov_ref : nki_tensor_ref) (accumulate double_row : bool)
+| NsMatmulLoopStep (bank : Z) (ki_var psum_var : string) (stat_ref mov_ref : nki_tensor_ref) (double_row : bool)
+| NsTranspose (tmp_bank : Z) (psum_tmp : string) (sbuf_dst sbuf_src : nki_tensor_ref) (use_tensor_engine : bool)
+| NsPsumDrain (bank : Z) (sbuf_dst : nki_tensor_ref) (psum_src : string) (use_scalar_engine : bool)
+| NsPsumDrainScaled (bank : Z) (sbuf_dst : nki_tensor_ref) (psum_src : string) (scale : nki_scalar_val)
 | NsSbufCopy (dst src : nki_tensor_ref)
 | NsTensorBinary (dst src1 src2 : nki_tensor_ref) (op : nki_alu_op)
 | NsTensorScalar (dst src : nki_tensor_ref) (op0 : nki_alu_op) (c0 : nki_scalar_val)
     (op1_opt : option (nki_alu_op * nki_scalar_val)) (use_scalar_engine : bool)
 | NsTensorReduce (dst src : nki_tensor_ref) (op : nki_alu_op)
 | NsActivation (dst src : nki_tensor_ref) (op : nki_act_op) (scale_opt : option nki_scalar_val)
+| NsActivationReduce (dst src : nki_tensor_ref) (op : nki_act_op)
+    (bias_opt : option nki_tensor_ref) (red_op : nki_alu_op) (red_dst : nki_tensor_ref)
 | NsReciprocal (dst src : nki_tensor_ref) (use_vector_engine : bool)
 | NsStreamShuffleBcastRow (dst_var src_var : string) (f_elems : nat)
 | NsTensorScan (dst data0 data1 init : nki_tensor_ref) (op0 op1 : nki_alu_op)
+| NsAffineSelectCausal (dst src : nki_tensor_ref) (kv_w : nat)
+    (offset_expr : nki_index_expr) (on_false : nki_scalar_val)
 | NsCoreBarrier (data_var : option string)
 | NsFor (iv : string) (trip_expr : nki_index_expr) (body : list nki_stmt)
 | NsIfGuard (cond : nki_cond) (then_b else_b : list nki_stmt).
@@ -241,16 +246,18 @@ Fixpoint nki_stmt_ports_legalb (gen : trn_nc_gen) (st : nki_stmt) {struct st} : 
       trn_port_legalb gen TrnVector TrnOpTensorCopy
   | NsPsumDrain _ _ _ false => trn_port_legalb gen TrnVector TrnOpTensorCopy
   | NsPsumDrain _ _ _ true => trn_port_legalb gen TrnScalar (TrnOpActivation TrnPsum TrnSbuf)
+  | NsPsumDrainScaled _ _ _ _ => trn_port_legalb gen TrnVector (TrnOpTensorScalar TrnPsum TrnSbuf)
   | NsSbufCopy _ _ => trn_port_legalb gen TrnVector TrnOpTensorCopy
   | NsTensorBinary _ _ _ _ => trn_port_legalb gen TrnVector (TrnOpTensorTensor TrnSbuf TrnSbuf TrnSbuf)
-  | NsTensorScalar _ _ _ _ _ false => trn_port_legalb gen TrnVector (TrnOpTensorScalar TrnSbuf TrnSbuf)
-  | NsTensorScalar _ _ _ _ _ true => trn_port_legalb gen TrnScalar (TrnOpActivation TrnSbuf TrnSbuf)
+  | NsTensorScalar _ _ _ _ _ _ => trn_port_legalb gen TrnVector (TrnOpTensorScalar TrnSbuf TrnSbuf)
   | NsTensorReduce _ _ _ => trn_port_legalb gen TrnVector (TrnOpTensorReduce TrnSbuf TrnSbuf)
   | NsActivation _ _ _ _ => trn_port_legalb gen TrnScalar (TrnOpActivation TrnSbuf TrnSbuf)
+  | NsActivationReduce _ _ _ _ _ _ => trn_port_legalb gen TrnScalar (TrnOpActivation TrnSbuf TrnSbuf)
   | NsReciprocal _ _ true => trn_port_legalb gen TrnVector (TrnOpTensorScalar TrnSbuf TrnSbuf)
   | NsReciprocal _ _ false => trn_port_legalb gen TrnScalar (TrnOpActivation TrnSbuf TrnSbuf)
   | NsStreamShuffleBcastRow _ _ _ => trn_port_legalb gen TrnVector TrnOpTensorCopy
   | NsTensorScan _ _ _ _ _ _ => trn_port_legalb gen TrnVector (TrnOpTensorTensor TrnSbuf TrnSbuf TrnSbuf)
+  | NsAffineSelectCausal _ _ _ _ _ => trn_port_legalb gen TrnGpSimd (TrnOpTensorScalar TrnSbuf TrnSbuf)
   | NsCoreBarrier _ => nki_gen_is_v3b gen
   | NsFor _ _ body => go body
   | NsIfGuard _ tb eb => go tb && go eb
@@ -288,12 +295,15 @@ Fixpoint nki_stmt_syntax_validb (st : nki_stmt) {struct st} : bool :=
   | NsLetIndex v e => nki_valid_identb v && nki_index_expr_validb e
   | NsDmaLoad d s | NsDmaStore d s | NsSbufCopy d s | NsTensorReduce d s _ | NsReciprocal d s _ =>
       nki_tensor_ref_validb d && nki_tensor_ref_validb s
-  | NsMatmul _ p s m _ _ => nki_valid_identb p && nki_valid_identb s && nki_valid_identb m
+  | NsMatmul _ p s m _ _ =>
+      nki_valid_identb p && nki_tensor_ref_validb s && nki_tensor_ref_validb m
   | NsMatmulLoopStep _ ki p s m _ =>
-      nki_valid_identb ki && nki_valid_identb p && nki_valid_identb s && nki_valid_identb m
+      nki_valid_identb ki && nki_valid_identb p && nki_tensor_ref_validb s && nki_tensor_ref_validb m
   | NsTranspose _ pt dst src _ =>
-      nki_valid_identb pt && nki_valid_identb dst && nki_valid_identb src
-  | NsPsumDrain _ dst src _ => nki_valid_identb dst && nki_valid_identb src
+      nki_valid_identb pt && nki_tensor_ref_validb dst && nki_tensor_ref_validb src
+  | NsPsumDrain _ dst src _ => nki_tensor_ref_validb dst && nki_valid_identb src
+  | NsPsumDrainScaled _ dst src sc =>
+      nki_tensor_ref_validb dst && nki_valid_identb src && nki_scalar_val_validb sc
   | NsTensorBinary d s1 s2 _ =>
       nki_tensor_ref_validb d && nki_tensor_ref_validb s1 && nki_tensor_ref_validb s2
   | NsTensorScalar d s _ c0 op1 _ =>
@@ -302,10 +312,16 @@ Fixpoint nki_stmt_syntax_validb (st : nki_stmt) {struct st} : bool :=
   | NsActivation d s _ sc =>
       nki_tensor_ref_validb d && nki_tensor_ref_validb s &&
       match sc with Some sv => nki_scalar_val_validb sv | None => true end
+  | NsActivationReduce d s _ bo _ rd =>
+      nki_tensor_ref_validb d && nki_tensor_ref_validb s && nki_tensor_ref_validb rd &&
+      match bo with Some br => nki_tensor_ref_validb br | None => true end
   | NsStreamShuffleBcastRow d s fe => nki_valid_identb d && nki_valid_identb s && Nat.ltb 0 fe
   | NsTensorScan d d0 d1 init _ _ =>
       nki_tensor_ref_validb d && nki_tensor_ref_validb d0 &&
       nki_tensor_ref_validb d1 && nki_tensor_ref_validb init
+  | NsAffineSelectCausal d s kvw off fv =>
+      nki_tensor_ref_validb d && nki_tensor_ref_validb s &&
+      Nat.ltb 0 kvw && nki_index_expr_validb off && nki_scalar_val_validb fv
   | NsCoreBarrier dv => match dv with Some v => nki_valid_identb v | None => true end
   | NsFor iv trip body =>
       nki_valid_identb iv && nki_index_expr_validb trip && negb (Nat.eqb (length body) 0) && go body
@@ -384,9 +400,10 @@ Definition render_nki_tuple (xs : list string) : string :=
 
 Definition render_nki_bool (b : bool) : string := if b then "True" else "False".
 
-Definition render_nki_matmul_call (p s m : string) (acc dr : bool) : string :=
+Definition render_nki_matmul_call (p : string) (s m : nki_tensor_ref) (acc dr : bool) : string :=
   let pm := if dr then ", perf_mode=nisa.matmul_perf_mode.double_row" else "" in
-  "nisa.nc_matmul(" ++ p ++ ", " ++ s ++ ", " ++ m ++ ", accumulate=" ++ render_nki_bool acc ++ pm ++ ")".
+  "nisa.nc_matmul(" ++ p ++ ", " ++ render_nki_tensor_ref s ++ ", " ++ render_nki_tensor_ref m ++
+  ", accumulate=" ++ render_nki_bool acc ++ pm ++ ")".
 
 Definition render_nki_sbuf_alloc_line (unpin : bool) (ind var : string)
     (shape_strs : list string) (r : trn_sbuf_rect) (dt : nki_dtype) (zeroed : bool) : string :=
@@ -416,9 +433,11 @@ Fixpoint render_nki_stmt_ind (unpin : bool) (ind : string) (st : nki_stmt) {stru
   | NsSbufZero _ var => ind ++ "nisa.memset(" ++ var ++ ", value=0.0)" ++ nl_s
   | NsSbufFree _ => ""
   | NsPsumAlloc b var p_len f_elems =>
+      let addr :=
+        if unpin then ""
+        else ", address=(0, " ++ normalized_decimal (b * trn_psum_bank_bytes)%Z ++ ")" in
       ind ++ var ++ " = nl.ndarray((" ++ normalized_natural p_len ++ ", " ++
-      normalized_natural f_elems ++ "), dtype=nl.float32, buffer=nl.psum, address=(0, " ++
-      normalized_decimal (b * trn_psum_bank_bytes)%Z ++ "))" ++ nl_s
+      normalized_natural f_elems ++ "), dtype=nl.float32, buffer=nl.psum" ++ addr ++ ")" ++ nl_s
   | NsHbmAlloc var sh dt shared =>
       let buf := if shared then "nl.shared_hbm" else "nl.hbm" in
       ind ++ var ++ " = nl.ndarray(" ++ render_nki_tuple (map render_nki_index_expr sh) ++
@@ -437,26 +456,29 @@ Fixpoint render_nki_stmt_ind (unpin : bool) (ind : string) (st : nki_stmt) {stru
   | NsTranspose _ pt dst src use_te =>
       let eng := if use_te then "nisa.engine.tensor" else "nisa.engine.vector" in
       let note := if use_te then "  # non-bit-exact" else "" in
-      ind ++ "nisa.nc_transpose(dst=" ++ pt ++ ", data=" ++ src ++ ", engine=" ++ eng ++ ")" ++ note ++ nl_s ++
-      ind ++ "nisa.tensor_copy(dst=" ++ dst ++ ", src=" ++ pt ++ ", engine=nisa.engine.vector)" ++ nl_s
+      ind ++ "nisa.nc_transpose(dst=" ++ pt ++ ", data=" ++ render_nki_tensor_ref src ++ ", engine=" ++ eng ++ ")" ++ note ++ nl_s ++
+      ind ++ "nisa.tensor_copy(dst=" ++ render_nki_tensor_ref dst ++ ", src=" ++ pt ++ ", engine=nisa.engine.vector)" ++ nl_s
   | NsPsumDrain _ dst src false =>
-      ind ++ "nisa.tensor_copy(" ++ dst ++ ", " ++ src ++ ", engine=nisa.engine.vector)" ++ nl_s
+      ind ++ "nisa.tensor_copy(" ++ render_nki_tensor_ref dst ++ ", " ++ src ++ ", engine=nisa.engine.vector)" ++ nl_s
   | NsPsumDrain _ dst src true =>
-      ind ++ "nisa.activation(" ++ dst ++ ", op=nl.copy, data=" ++ src ++ ", scale=1.0, engine=nisa.engine.scalar)" ++ nl_s
+      ind ++ "nisa.activation(" ++ render_nki_tensor_ref dst ++ ", op=nl.copy, data=" ++ src ++ ", scale=1.0, engine=nisa.engine.scalar)" ++ nl_s
+  | NsPsumDrainScaled _ dst src sc =>
+      ind ++ "nisa.tensor_scalar(" ++ render_nki_tensor_ref dst ++ ", " ++ src ++
+      ", op0=nl.multiply, operand0=" ++ render_nki_scalar_val sc ++
+      ", engine=nisa.engine.vector)" ++ nl_s
   | NsSbufCopy dst src =>
       ind ++ "nisa.tensor_copy(" ++ render_nki_tensor_ref dst ++ ", " ++ render_nki_tensor_ref src ++
       ", engine=nisa.engine.vector)" ++ nl_s
   | NsTensorBinary dst s1 s2 op =>
       ind ++ "nisa.tensor_tensor(" ++ render_nki_tensor_ref dst ++ ", " ++ render_nki_tensor_ref s1 ++
       ", " ++ render_nki_tensor_ref s2 ++ ", op=" ++ render_nki_alu op ++ ")" ++ nl_s
-  | NsTensorScalar dst src op0 c0 op1_opt use_se =>
+  | NsTensorScalar dst src op0 c0 op1_opt _ =>
       let tail1 := match op1_opt with
         | Some (op1, c1) => ", op1=" ++ render_nki_alu op1 ++ ", operand1=" ++ render_nki_scalar_val c1
         | None => "" end in
-      let eng := if use_se then "nisa.engine.scalar" else "nisa.engine.vector" in
       ind ++ "nisa.tensor_scalar(" ++ render_nki_tensor_ref dst ++ ", " ++ render_nki_tensor_ref src ++
       ", op0=" ++ render_nki_alu op0 ++ ", operand0=" ++ render_nki_scalar_val c0 ++
-      tail1 ++ ", engine=" ++ eng ++ ")" ++ nl_s
+      tail1 ++ ", engine=nisa.engine.vector)" ++ nl_s
   | NsTensorReduce dst src op =>
       ind ++ "nisa.tensor_reduce(" ++ render_nki_tensor_ref dst ++ ", op=" ++ render_nki_alu op ++
       ", data=" ++ render_nki_tensor_ref src ++ ", axis=1, keepdims=True)" ++ nl_s
@@ -464,10 +486,17 @@ Fixpoint render_nki_stmt_ind (unpin : bool) (ind : string) (st : nki_stmt) {stru
       let sc := match sc_opt with Some sv => ", scale=" ++ render_nki_scalar_val sv | None => "" end in
       ind ++ "nisa.activation(" ++ render_nki_tensor_ref dst ++ ", op=" ++ render_nki_act op ++
       ", data=" ++ render_nki_tensor_ref src ++ sc ++ ", engine=nisa.engine.scalar)" ++ nl_s
-  | NsReciprocal dst src use_ve =>
-      let eng := if use_ve then "nisa.engine.vector" else "nisa.engine.scalar" in
-      ind ++ "nisa.reciprocal(" ++ render_nki_tensor_ref dst ++ ", " ++ render_nki_tensor_ref src ++
-      ", engine=" ++ eng ++ ")" ++ nl_s
+  | NsActivationReduce dst src op bo red_op red_dst =>
+      let bs := match bo with Some br => ", bias=" ++ render_nki_tensor_ref br | None => "" end in
+      ind ++ "nisa.activation_reduce(dst=" ++ render_nki_tensor_ref dst ++
+      ", op=" ++ render_nki_act op ++ ", data=" ++ render_nki_tensor_ref src ++ bs ++
+      ", reduce_op=" ++ render_nki_alu red_op ++
+      ", reduce_res=" ++ render_nki_tensor_ref red_dst ++ ")" ++ nl_s
+  | NsReciprocal dst src true =>
+      ind ++ "nisa.reciprocal(" ++ render_nki_tensor_ref dst ++ ", " ++ render_nki_tensor_ref src ++ ")" ++ nl_s
+  | NsReciprocal dst src false =>
+      ind ++ "nisa.activation(" ++ render_nki_tensor_ref dst ++ ", op=nl.reciprocal, data=" ++
+      render_nki_tensor_ref src ++ ", engine=nisa.engine.scalar)" ++ nl_s
   | NsStreamShuffleBcastRow dst src fe =>
       let fs := normalized_natural fe in
       let q (lo hi : string) :=
@@ -479,6 +508,12 @@ Fixpoint render_nki_stmt_ind (unpin : bool) (ind : string) (st : nki_stmt) {stru
       ", data0=" ++ render_nki_tensor_ref d0 ++ ", data1=" ++ render_nki_tensor_ref d1 ++
       ", initial=" ++ render_nki_tensor_ref init ++
       ", op0=" ++ render_nki_alu op0 ++ ", op1=" ++ render_nki_alu op1 ++ ")" ++ nl_s
+  | NsAffineSelectCausal dst src kvw off fv =>
+      ind ++ "nisa.affine_select(" ++ render_nki_tensor_ref dst ++
+      ", pattern=[[-1, " ++ normalized_natural kvw ++ "]], channel_multiplier=1" ++
+      ", on_true_tile=" ++ render_nki_tensor_ref src ++
+      ", on_false_value=" ++ render_nki_scalar_val fv ++
+      ", cmp_op=nl.greater_equal, offset=" ++ render_nki_index_expr off ++ ")" ++ nl_s
   | NsCoreBarrier dv =>
       let darg := match dv with Some v => "data=" ++ v ++ ", " | None => "" end in
       ind ++ "nisa.core_barrier(" ++ darg ++ "cores=(0, 1))" ++ nl_s
@@ -528,13 +563,15 @@ Fixpoint extract_nki_lifecycle_stmt (st : nki_stmt) {struct st} : list trn_lifec
   | NsTranspose b _ _ _ _ => [OpPsumOverwrite b; OpPsumDrain b TrnVector TrnOpTensorCopy]
   | NsPsumDrain b _ _ false => [OpPsumDrain b TrnVector TrnOpTensorCopy]
   | NsPsumDrain b _ _ true => [OpPsumDrain b TrnScalar (TrnOpActivation TrnPsum TrnSbuf)]
+  | NsPsumDrainScaled b _ _ _ => [OpPsumDrain b TrnVector (TrnOpTensorScalar TrnPsum TrnSbuf)]
   | NsFor _ _ body => go body
   | NsIfGuard _ tb eb => app (go tb) (go eb)
   | NsPsumAlloc _ _ _ _ | NsHbmAlloc _ _ _ _ | NsLetIndex _ _
   | NsDmaLoad _ _ | NsDmaStore _ _ | NsSbufCopy _ _
   | NsTensorBinary _ _ _ _ | NsTensorScalar _ _ _ _ _ _
-  | NsTensorReduce _ _ _ | NsActivation _ _ _ _ | NsReciprocal _ _ _
-  | NsStreamShuffleBcastRow _ _ _ | NsTensorScan _ _ _ _ _ _ | NsCoreBarrier _ => []
+  | NsTensorReduce _ _ _ | NsActivation _ _ _ _ | NsActivationReduce _ _ _ _ _ _ | NsReciprocal _ _ _
+  | NsStreamShuffleBcastRow _ _ _ | NsTensorScan _ _ _ _ _ _
+  | NsAffineSelectCausal _ _ _ _ _ | NsCoreBarrier _ => []
   end.
 
 Fixpoint extract_nki_lifecycle (stmts : list nki_stmt) : list trn_lifecycle_op :=
@@ -621,9 +658,10 @@ Fixpoint nki_collect_psum_ops (st : nki_stmt) {struct st} : list string :=
        nki_qstr "bank" ++ ":" ++ normalized_decimal b ++ "," ++
        nki_qstr "psum_var" ++ ":" ++ nki_qstr pt ++ "," ++
        nki_qstr "engine" ++ ":" ++ nki_qstr eng ++ "}";
-       nki_psum_drain_json b pt dst "vector" "tensor_copy"]
-  | NsPsumDrain b dst src false => [nki_psum_drain_json b src dst "vector" "tensor_copy"]
-  | NsPsumDrain b dst src true => [nki_psum_drain_json b src dst "scalar" "activation_copy"]
+       nki_psum_drain_json b pt (ntr_var dst) "vector" "tensor_copy"]
+  | NsPsumDrain b dst src false => [nki_psum_drain_json b src (ntr_var dst) "vector" "tensor_copy"]
+  | NsPsumDrain b dst src true => [nki_psum_drain_json b src (ntr_var dst) "scalar" "activation_copy"]
+  | NsPsumDrainScaled b dst src _ => [nki_psum_drain_json b src (ntr_var dst) "vector" "tensor_scalar"]
   | NsFor _ _ body => go body
   | NsIfGuard _ tb eb => app (go tb) (go eb)
   | _ => []
@@ -648,17 +686,19 @@ Fixpoint nki_collect_ports (st : nki_stmt) {struct st} : list string :=
        nki_port_json "tensor_copy" "vector"]
   | NsPsumDrain _ _ _ false => [nki_port_json "tensor_copy" "vector"]
   | NsPsumDrain _ _ _ true => [nki_port_json "activation" "scalar"]
+  | NsPsumDrainScaled _ _ _ _ => [nki_port_json "tensor_scalar" "vector"]
   | NsSbufCopy _ _ => [nki_port_json "tensor_copy" "vector"]
   | NsTensorBinary _ _ _ _ => [nki_port_json "tensor_tensor" "vector"]
-  | NsTensorScalar _ _ _ _ _ use_se =>
-      [nki_port_json "tensor_scalar" (if use_se then "scalar" else "vector")]
+  | NsTensorScalar _ _ _ _ _ _ => [nki_port_json "tensor_scalar" "vector"]
   | NsTensorReduce _ _ _ => [nki_port_json "tensor_reduce" "vector"]
   | NsActivation _ _ _ _ => [nki_port_json "activation" "scalar"]
-  | NsReciprocal _ _ use_ve =>
-      [nki_port_json "reciprocal" (if use_ve then "vector" else "scalar")]
+  | NsActivationReduce _ _ _ _ _ _ => [nki_port_json "activation_reduce" "scalar"]
+  | NsReciprocal _ _ true => [nki_port_json "reciprocal" "vector"]
+  | NsReciprocal _ _ false => [nki_port_json "activation" "scalar"]
   | NsStreamShuffleBcastRow _ _ _ =>
       let p := nki_port_json "nc_stream_shuffle" "vector" in [p; p; p; p]
   | NsTensorScan _ _ _ _ _ _ => [nki_port_json "tensor_tensor_scan" "vector"]
+  | NsAffineSelectCausal _ _ _ _ _ => [nki_port_json "affine_select" "gpsimd"]
   | NsCoreBarrier _ => [nki_port_json "core_barrier" "collective"]
   | NsFor _ _ body => go body
   | NsIfGuard _ tb eb => app (go tb) (go eb)

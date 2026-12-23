@@ -5,17 +5,16 @@
     zero [Reals] (100% [Closed under the global context]).
 
     Connects the entire unified [scf.for]-to-Tile compiler pipeline into ONE
-    verified entry point [compile_scratchpad_tile_slice]:
+    verified entry point [compile_scratchpad_tile_slice] with ZERO bypass:
     1. Minimal two-state policy parsing ([parse_tile_numerical_policy]:
        ["exact"] or ["bounded"], rejecting all other strings).
-    2. Verified source AST binding ([TileSourceBinders.bind_normalized_pipeline_slice]
+    2. Verified source AST binding ([TileSourceBinders.bind_scf_pipeline_slice]
        over [NormalizedDeclarations.decode_normalized_function] at
        [source_contract_index target]).
-    3. Multi-stage scratchpad fusion & target scratchpad allocation gating
-       ([TileStageFusion.resolve_and_fuse_slice], plus 4-stage shared-accumulator
-       LoRA support matching [TileBackendCodegen.build_nki_fused_lora]).
-    4. Minimal-TCB typed AST codegen & verified atomic emission
-       ([TileBackendCodegen.compile_bound_tile_slice] exclusively through
+    3. Unified Layer 1 lowering, optimization, policy checking, and inductive
+       scratchpad allocation ([TilePipelineCompile.compile_slice_to_verified_tile_program]).
+    4. Pure mechanical 1-to-1 backend translation & verified atomic emission
+       ([TileBackendCodegen.compile_tile_program_to_artifact] exclusively through
        [NkiAtomicPrinter.emit_verified_nki_kernel] and
        [MosaicAtomicPrinter.emit_verified_mosaic_kernel]).
 
@@ -50,14 +49,14 @@ From Kcert.Analyses.trainium Require Import
 From Kcert.Analyses.tpu Require Import
   TpuDmaLifecycleTheory TpuTileAndXluTheory TpuDomainDischargeTheory.
 From Kcert.Analyses.tile Require Import
-  ScratchpadTileIR TileSchedulePasses TileScratchpadAlloc
-  TileScalarDag TileSourceBinders TileStageLowering TileStageFusion.
+  ScratchpadTileIR TileSchedulePasses TileSourceBinders TileStageFusion
+  TileProgramIR TileProgramAlloc TileProgramLowering TilePipelineCompile.
 From Kcert.Emit Require Import
   NkiAtomicPrinter MosaicAtomicPrinter TileBackendCodegen.
 Import ListNotations.
 Local Open Scope Z_scope.
 
-(** ** 1. Schedule Constructor & Extended Fusion Gate *)
+(** ** 1. Schedule Constructor *)
 
 Definition mk_tile_schedule_spec
     (superblock_m superblock_n : nat) (double_buffer : bool)
@@ -78,112 +77,7 @@ Definition mk_tile_schedule_spec
      tss_fp8_double_row := fp8_double_row;
      tss_sbuf_ssa_unpin := sbuf_ssa_unpin |}.
 
-(** Support both 3-stage LoRA ([resolve_and_fuse_slice]) and 4-stage LoRA
-    ([gemm_w; gemm_a; gemm_b; elem_add]) with full schedule legality, policy
-    gating, dead-intermediate checking, and target scratchpad allocation. *)
-Definition resolve_and_fuse_4stage_lora
-    (arch : string) (pol : tile_numerical_policy) (sched : tile_schedule_spec)
-    (stages : list bound_pipeline_stage) (live_after_slice : list nat)
-    : option (fused_slice_plan * tile_stage * list nat) :=
-  if tile_schedule_target_legalb arch sched then
-    match stages with
-    | [s_w; s_a; s_b; s_add] =>
-        match bps_bound s_w, bps_bound s_a, bps_bound s_b, match_elem_add_stage s_add with
-        | BoundContraction wc, BoundContraction ac, BoundContraction bc, Some (e1, e2, _, _) =>
-            if contraction_dims_posb wc && contraction_dims_posb ac && contraction_dims_posb bc &&
-               (bc_batch wc =? bc_batch ac)%Z && (bc_n_q_heads wc =? bc_n_q_heads ac)%Z &&
-               (bc_m wc =? bc_m ac)%Z && (bc_k wc =? bc_k ac)%Z &&
-               (bc_batch wc =? bc_batch bc)%Z && (bc_n_q_heads wc =? bc_n_q_heads bc)%Z &&
-               (bc_m wc =? bc_m bc)%Z && (bc_n wc =? bc_n bc)%Z && (bc_k bc =? bc_n ac)%Z then
-              match stage_param_buf s_w (bc_lhs_buf wc),
-                    stage_param_buf s_a (bc_lhs_buf ac),
-                    stage_param_buf s_w (bc_out_buf wc),
-                    stage_param_buf s_a (bc_out_buf ac),
-                    stage_param_buf s_b (bc_lhs_buf bc),
-                    stage_param_buf s_b (bc_out_buf bc) with
-              | Some xw, Some xa, Some w_out, Some a_out, Some b_lhs, Some b_out =>
-                  let add_ok :=
-                    (Nat.eqb e1 w_out && Nat.eqb e2 b_out) ||
-                    (Nat.eqb e1 b_out && Nat.eqb e2 w_out) in
-                  let disc := [w_out; a_out; b_out] in
-                  if add_ok && Nat.eqb xw xa && Nat.eqb a_out b_lhs &&
-                     discarded_dead_after_sliceb disc live_after_slice then
-                    match lower_fsp_shared_accum_sum arch sched s_w s_a s_b with
-                    | Some ts =>
-                        if tile_stage_policy_okb pol ts &&
-                           verify_tile_arch_allocb arch (tst_body ts) then
-                          Some (FspSharedAccumSum s_w s_a s_b, ts, disc)
-                        else None
-                    | None => None
-                    end
-                  else None
-              | _, _, _, _, _, _ => None
-              end
-            else None
-        | _, _, _, _ => None
-        end
-    | _ => None
-    end
-  else None.
-
-Definition resolve_and_fuse_slice_ext
-    (arch : string) (pol : tile_numerical_policy) (sched : tile_schedule_spec)
-    (stages : list bound_pipeline_stage) (live_after_slice : list nat)
-    : option (fused_slice_plan * tile_stage * list nat) :=
-  match resolve_and_fuse_slice arch pol sched stages live_after_slice with
-  | Some res => Some res
-  | None => resolve_and_fuse_4stage_lora arch pol sched stages live_after_slice
-  end.
-
-Local Lemma resolve_and_fuse_slice_ext_sound :
-  forall arch pol sched stages live_after_slice plan ts discarded,
-    resolve_and_fuse_slice_ext arch pol sched stages live_after_slice =
-      Some (plan, ts, discarded) ->
-    tile_schedule_target_legalb arch sched = true /\
-    tile_stage_policy_okb pol ts = true /\
-    (forall b, In b discarded -> ~ In b live_after_slice) /\
-    verify_tile_arch_allocb arch (tst_body ts) = true /\
-    tile_alloc_sound_prop arch (tst_body ts).
-Proof.
-  intros arch pol sched stages live_after_slice plan ts discarded H.
-  unfold resolve_and_fuse_slice_ext in H.
-  destruct (resolve_and_fuse_slice arch pol sched stages live_after_slice) as [[[p0 t0] d0]|] eqn:Hbase.
-  - injection H as <- <- <-.
-    eapply resolve_and_fuse_slice_sound; exact Hbase.
-  - unfold resolve_and_fuse_4stage_lora in H.
-    destruct (tile_schedule_target_legalb arch sched) eqn:Hleg; [|discriminate].
-    destruct stages as [|s_w [|s_a [|s_b [|s_add [|]]]]]; try discriminate.
-    destruct (bps_bound s_w) as [wc| | |], (bps_bound s_a) as [ac| | |],
-             (bps_bound s_b) as [bc| | |], (match_elem_add_stage s_add)
-      as [[[[ea1 ea2] ea_out] ea_dt]|]; try discriminate.
-    match type of H with
-    | (if ?c then _ else None) = _ => destruct c; [|discriminate]
-    end.
-    destruct (stage_param_buf s_w (bc_lhs_buf wc)), (stage_param_buf s_a (bc_lhs_buf ac)),
-             (stage_param_buf s_w (bc_out_buf wc)), (stage_param_buf s_a (bc_out_buf ac)),
-             (stage_param_buf s_b (bc_lhs_buf bc)), (stage_param_buf s_b (bc_out_buf bc)); try discriminate.
-    match type of H with
-    | (if ?c then _ else None) = _ => destruct c eqn:Hchk; [|discriminate]
-    end.
-    destruct (lower_fsp_shared_accum_sum arch sched s_w s_a s_b) as [ts0|]; [|discriminate].
-    destruct (tile_stage_policy_okb pol ts0 && verify_tile_arch_allocb arch (tst_body ts0))
-      eqn:Hok; [|discriminate].
-    injection H as <- <- <-.
-    apply Bool.andb_true_iff in Hok as [Hpol Halloc].
-    repeat rewrite Bool.andb_true_iff in Hchk.
-    destruct Hchk as [[[_ _] _] Hdead].
-    repeat split; try assumption.
-    + intros b Hb Hlive.
-      unfold discarded_dead_after_sliceb in Hdead.
-      rewrite forallb_forall in Hdead.
-      specialize (Hdead b Hb).
-      apply Bool.negb_true_iff in Hdead.
-      apply (proj2 (nat_inb_spec b live_after_slice)) in Hlive.
-      exact (Bool.diff_true_false (eq_trans (eq_sym Hlive) Hdead)).
-    + apply verify_tile_arch_allocb_sound. exact Halloc.
-Qed.
-
-(** ** 2. Top-Level Verified Scratchpad Tile Compiler *)
+(** ** 2. Top-Level Verified Scratchpad Tile Compiler (Zero Bypass) *)
 
 Definition compile_scratchpad_tile_slice_decoded
     (target : baseline_target) (pol_str : string)
@@ -199,10 +93,10 @@ Definition compile_scratchpad_tile_slice_decoded
         match bind_scf_pipeline_slice prog funcs slice_ids with
         | None => None
         | Some stages =>
-            match resolve_and_fuse_slice_ext arch pol sched stages live_after_slice with
+            match compile_slice_to_verified_tile_program arch pol sched sym stages live_after_slice with
             | None => None
-            | Some _ =>
-                match compile_bound_tile_slice target pol sched sym stages live_after_slice with
+            | Some (_, tp, pl, _) =>
+                match compile_tile_program_to_artifact target pol tp pl with
                 | None => None
                 | Some art =>
                     if dead_intermediates_okb (cta_discarded_bufs art) live_after_slice
@@ -231,10 +125,10 @@ Definition compile_scratchpad_tile_slice
             match bind_scf_pipeline_slice prog decoded slice_ids with
             | None => None
             | Some stages =>
-                match resolve_and_fuse_slice_ext arch pol sched stages live_after_slice with
+                match compile_slice_to_verified_tile_program arch pol sched sym stages live_after_slice with
                 | None => None
-                | Some _ =>
-                    match compile_bound_tile_slice target pol sched sym stages live_after_slice with
+                | Some (_, tp, pl, _) =>
+                    match compile_tile_program_to_artifact target pol tp pl with
                     | None => None
                     | Some art =>
                         if dead_intermediates_okb (cta_discarded_bufs art) live_after_slice
@@ -251,35 +145,8 @@ Local Lemma dead_intermediates_okb_sound : forall inter live,
   dead_intermediates_okb inter live = true ->
   forall b, In b inter -> ~ In b live.
 Proof.
-  intros inter live Hok b Hin Hlive.
-  unfold dead_intermediates_okb in Hok.
-  rewrite forallb_forall in Hok.
-  specialize (Hok b Hin).
-  apply Bool.negb_true_iff in Hok.
-  apply (proj2 (nat_inb_spec b live)) in Hlive.
-  exact (Bool.diff_true_false (eq_trans (eq_sym Hlive) Hok)).
-Qed.
-
-Local Lemma compile_bound_tile_slice_policy_name :
-  forall target pol sched sym stages live art,
-    compile_bound_tile_slice target pol sched sym stages live = Some art ->
-    cta_policy art = tile_numerical_policy_name pol.
-Proof.
-  intros target pol sched sym stages live art H.
-  unfold compile_bound_tile_slice in H.
-  destruct (tile_schedule_target_legalb _ sched); [|discriminate].
-  destruct (nki_target_gen target) as [ngen|].
-  - destruct (build_nki_tile_slice ngen sched sym stages live) as [[[[nk disc] args] writes]|]; [|discriminate].
-    unfold finalize_nki_artifact in H.
-    destruct (nki_policy_okb pol (nk_body nk)); [|discriminate].
-    destruct (emit_verified_nki_kernel target nk) as [[code man]|]; [|discriminate].
-    injection H as <-. reflexivity.
-  - destruct (mosaic_target_gen target) as [mgen|]; [|discriminate].
-    destruct (build_mosaic_tile_slice mgen sched sym stages live) as [[[[mk disc] args] writes]|]; [|discriminate].
-    unfold finalize_mosaic_artifact in H.
-    destruct (mosaic_policy_okb pol (mk_body mk)); [|discriminate].
-    destruct (emit_verified_mosaic_kernel target mk) as [[code man]|]; [|discriminate].
-    injection H as <-. reflexivity.
+  intros inter live Hok.
+  apply TileProgramLowering.dead_intermediates_okb_sound. exact Hok.
 Qed.
 
 (** ** 3. Target Isolation, Policy Gating & Dead-Intermediate Rejection *)
@@ -345,8 +212,9 @@ Proof.
   destruct (parse_tile_numerical_policy pol_str); [|discriminate].
   destruct (map_option _ funcs); [|discriminate].
   destruct (bind_scf_pipeline_slice prog _ slice_ids); [|discriminate].
-  destruct (resolve_and_fuse_slice_ext _ _ sched _ live); [|discriminate].
-  destruct (compile_bound_tile_slice target _ sched sym _ live) as [art0|]; [|discriminate].
+  destruct (compile_slice_to_verified_tile_program _ _ sched sym _ live)
+    as [[[[plan tp] pl] disc]|]; [|discriminate].
+  destruct (compile_tile_program_to_artifact target _ tp pl) as [art0|]; [|discriminate].
   destruct (dead_intermediates_okb (cta_discarded_bufs art0) live) eqn:Hdead; [|discriminate].
   injection H as <-.
   apply dead_intermediates_okb_sound; exact Hdead.
@@ -363,17 +231,19 @@ Theorem compile_scratchpad_tile_slice_exact_policy_sound :
     slice_ids <> [] /\
     tile_schedule_target_legalb (selection_architecture (selected_identity target)) sched = true /\
     (forall b, In b (cta_discarded_bufs art) -> ~ In b live) /\
-    exists decoded stages plan ts disc,
+    exists decoded stages plan tp pl disc,
       map_option (decode_normalized_function (source_contract_index target)) funcs = Some decoded /\
       bind_scf_pipeline_slice prog decoded slice_ids = Some stages /\
       List.length stages = List.length slice_ids /\
       Forall (bound_pipeline_stage_valid prog decoded) stages /\
-      resolve_and_fuse_slice_ext (selection_architecture (selected_identity target))
-        TilePolicyExact sched stages live = Some (plan, ts, disc) /\
-      tile_stage_policy_okb TilePolicyExact ts = true /\
-      (forall op, tile_op_in_ops op (tst_body ts) -> tile_op_exact_safe op) /\
-      collect_tile_lut_obligations (tst_body ts) = [] /\
-      tile_alloc_sound_prop (selection_architecture (selected_identity target)) (tst_body ts).
+      compile_slice_to_verified_tile_program
+        (selection_architecture (selected_identity target))
+        TilePolicyExact sched sym stages live = Some (plan, tp, pl, disc) /\
+      compile_tile_program_to_artifact target TilePolicyExact tp pl = Some art /\
+      tile_program_policy_okb TilePolicyExact tp = true /\
+      (forall st, tile_stmt_in_stmts st (tp_body tp) -> tile_stmt_exact_safe st) /\
+      tile_program_lut_obligations tp = [] /\
+      tile_program_alloc_sound_prop (selection_architecture (selected_identity target)) tp pl.
 Proof.
   intros target sched sym prog funcs slice_ids live art H.
   unfold compile_scratchpad_tile_slice in H.
@@ -383,25 +253,24 @@ Proof.
   destruct (map_option (decode_normalized_function (source_contract_index target)) funcs)
     as [decoded|] eqn:Hdec; [|discriminate].
   destruct (bind_scf_pipeline_slice prog decoded slice_ids) as [stages|] eqn:Hbind; [|discriminate].
-  destruct (resolve_and_fuse_slice_ext _ TilePolicyExact sched stages live)
-    as [[[plan ts] disc]|] eqn:Hfuse; [|discriminate].
-  destruct (compile_bound_tile_slice target TilePolicyExact sched sym stages live)
+  destruct (compile_slice_to_verified_tile_program _ TilePolicyExact sched sym stages live)
+    as [[[[plan tp] pl] disc]|] eqn:Hpipe; [|discriminate].
+  destruct (compile_tile_program_to_artifact target TilePolicyExact tp pl)
     as [art0|] eqn:Hcomp; [|discriminate].
   destruct (dead_intermediates_okb (cta_discarded_bufs art0) live) eqn:Hdead; [|discriminate].
   injection H as <-.
   pose proof (bind_scf_pipeline_slice_sound _ _ _ _ Hbind) as [Hwf [Hne [Hlen Hall]]].
-  pose proof (resolve_and_fuse_slice_ext_sound _ _ _ _ _ _ _ _ Hfuse)
-    as [_ [Hpol [_ [_ Halloc]]]].
-  pose proof (compile_bound_tile_slice_policy_name _ _ _ _ _ _ _ Hcomp) as Hpolname.
-  pose proof (compile_bound_tile_slice_exact_no_premises _ _ _ _ _ _ Hcomp) as Hnoprem.
+  pose proof (compile_slice_to_verified_tile_program_sound
+                _ _ _ _ _ _ _ _ _ _ Hpipe)
+    as [_ [Hpol [_ [_ [_ [Halloc Hex_tp]]]]]].
+  destruct (Hex_tp eq_refl) as [Hsafe Hnolut].
+  pose proof (compile_tile_program_to_artifact_policy_name _ _ _ _ _ Hcomp) as Hpolname.
+  pose proof (compile_tile_program_to_artifact_exact_no_premises _ _ _ _ Hcomp) as Hnoprem.
   cbn [tile_numerical_policy_name] in Hpolname.
   repeat split; try assumption.
   - apply dead_intermediates_okb_sound; exact Hdead.
-  - exists decoded, stages, plan, ts, disc.
-    repeat split; try assumption.
-    + intros op Hin.
-      eapply tile_ops_policy_exact_sound; [exact Hpol | exact Hin].
-    + apply tile_policy_exact_no_lut_obligations; exact Hpol.
+  - exists decoded, stages, plan, tp, pl, disc.
+    repeat split; assumption.
 Qed.
 
 (** ** 5. Chained BF16 Systolic Accumulation Soundness (Trainium & TPU) *)
@@ -517,11 +386,17 @@ Theorem compile_scratchpad_tile_slice_nki_refined :
     slice_ids <> [] /\
     tile_schedule_target_legalb (selection_architecture (selected_identity target)) sched = true /\
     (forall b, In b (cta_discarded_bufs art) -> ~ In b live) /\
-    (exists decoded stages,
+    (exists decoded stages pol plan tp pl disc,
+       parse_tile_numerical_policy pol_str = Some pol /\
        map_option (decode_normalized_function (source_contract_index target)) funcs = Some decoded /\
        bind_scf_pipeline_slice prog decoded slice_ids = Some stages /\
        List.length stages = List.length slice_ids /\
-       Forall (bound_pipeline_stage_valid prog decoded) stages) /\
+       Forall (bound_pipeline_stage_valid prog decoded) stages /\
+       compile_slice_to_verified_tile_program
+         (selection_architecture (selected_identity target))
+         pol sched sym stages live = Some (plan, tp, pl, disc) /\
+       compile_tile_program_to_artifact target pol tp pl = Some art /\
+       tile_program_alloc_sound_prop (selection_architecture (selected_identity target)) tp pl) /\
     (exists nk gen st',
        emit_verified_nki_kernel target nk = Some (cta_code art, cta_manifest_json art) /\
        nki_target_gen target = Some gen /\
@@ -593,17 +468,21 @@ Proof.
   destruct (map_option (decode_normalized_function (source_contract_index target)) funcs)
     as [decoded|] eqn:Hdec; [|discriminate].
   destruct (bind_scf_pipeline_slice prog decoded slice_ids) as [stages|] eqn:Hbind; [|discriminate].
-  destruct (resolve_and_fuse_slice_ext _ pol sched stages live) as [[[plan ts] disc]|] eqn:Hfuse; [|discriminate].
-  destruct (compile_bound_tile_slice target pol sched sym stages live) as [art0|] eqn:Hcomp; [|discriminate].
+  destruct (compile_slice_to_verified_tile_program _ pol sched sym stages live)
+    as [[[[plan tp] pl] disc]|] eqn:Hpipe; [|discriminate].
+  destruct (compile_tile_program_to_artifact target pol tp pl) as [art0|] eqn:Hcomp; [|discriminate].
   destruct (dead_intermediates_okb (cta_discarded_bufs art0) live) eqn:Hdead; [|discriminate].
   injection H as <-.
   pose proof (bind_scf_pipeline_slice_sound _ _ _ _ Hbind) as [Hwf [Hne [Hlen Hall]]].
-  pose proof (compile_bound_tile_slice_nki_lifecycle_sound _ _ _ _ _ _ _ Hcomp Hbe) as Hlife.
+  pose proof (compile_slice_to_verified_tile_program_sound
+                _ _ _ _ _ _ _ _ _ _ Hpipe) as [_ [_ [_ [_ [_ [Halloc _]]]]]].
+  pose proof (compile_tile_program_to_artifact_nki_lifecycle_sound
+                _ _ _ _ _ Hcomp Hbe) as Hlife.
   split; [exact Hwf|].
   split; [exact Hne|].
   split; [reflexivity|].
   split; [apply dead_intermediates_okb_sound; exact Hdead|].
-  split; [exists decoded, stages; repeat split; assumption|].
+  split; [exists decoded, stages, pol, plan, tp, pl, disc; repeat split; assumption|].
   split; [exact Hlife|].
   split; [intros kp A B m n; apply trn_stationary_transpose_dot_eq|].
   split; [intros params nov nacc steps final prods Hc Hch Hp; eapply tile_trn_bf16_matmul_chain_error; eassumption|].
@@ -631,11 +510,17 @@ Theorem compile_scratchpad_tile_slice_mosaic_refined :
     slice_ids <> [] /\
     tile_schedule_target_legalb (selection_architecture (selected_identity target)) sched = true /\
     (forall b, In b (cta_discarded_bufs art) -> ~ In b live) /\
-    (exists decoded stages,
+    (exists decoded stages pol plan tp pl disc,
+       parse_tile_numerical_policy pol_str = Some pol /\
        map_option (decode_normalized_function (source_contract_index target)) funcs = Some decoded /\
        bind_scf_pipeline_slice prog decoded slice_ids = Some stages /\
        List.length stages = List.length slice_ids /\
-       Forall (bound_pipeline_stage_valid prog decoded) stages) /\
+       Forall (bound_pipeline_stage_valid prog decoded) stages /\
+       compile_slice_to_verified_tile_program
+         (selection_architecture (selected_identity target))
+         pol sched sym stages live = Some (plan, tp, pl, disc) /\
+       compile_tile_program_to_artifact target pol tp pl = Some art /\
+       tile_program_alloc_sound_prop (selection_architecture (selected_identity target)) tp pl) /\
     (exists mk gen st',
        emit_verified_mosaic_kernel target mk = Some (cta_code art, cta_manifest_json art) /\
        mosaic_target_gen target = Some gen /\
@@ -699,17 +584,21 @@ Proof.
   destruct (map_option (decode_normalized_function (source_contract_index target)) funcs)
     as [decoded|] eqn:Hdec; [|discriminate].
   destruct (bind_scf_pipeline_slice prog decoded slice_ids) as [stages|] eqn:Hbind; [|discriminate].
-  destruct (resolve_and_fuse_slice_ext _ pol sched stages live) as [[[plan ts] disc]|] eqn:Hfuse; [|discriminate].
-  destruct (compile_bound_tile_slice target pol sched sym stages live) as [art0|] eqn:Hcomp; [|discriminate].
+  destruct (compile_slice_to_verified_tile_program _ pol sched sym stages live)
+    as [[[[plan tp] pl] disc]|] eqn:Hpipe; [|discriminate].
+  destruct (compile_tile_program_to_artifact target pol tp pl) as [art0|] eqn:Hcomp; [|discriminate].
   destruct (dead_intermediates_okb (cta_discarded_bufs art0) live) eqn:Hdead; [|discriminate].
   injection H as <-.
   pose proof (bind_scf_pipeline_slice_sound _ _ _ _ Hbind) as [Hwf [Hne [Hlen Hall]]].
-  pose proof (compile_bound_tile_slice_mosaic_dma_sound _ _ _ _ _ _ _ Hcomp Hbe) as Hdma.
+  pose proof (compile_slice_to_verified_tile_program_sound
+                _ _ _ _ _ _ _ _ _ _ Hpipe) as [_ [_ [_ [_ [_ [Halloc _]]]]]].
+  pose proof (compile_tile_program_to_artifact_mosaic_dma_sound
+                _ _ _ _ _ Hcomp Hbe) as Hdma.
   split; [exact Hwf|].
   split; [exact Hne|].
   split; [reflexivity|].
   split; [apply dead_intermediates_okb_sound; exact Hdead|].
-  split; [exists decoded, stages; repeat split; assumption|].
+  split; [exists decoded, stages, pol, plan, tp, pl, disc; repeat split; assumption|].
   split; [exact Hdma|].
   split; [exact tpu_xlu_transpose_idx_involution|].
   split; [intros dim k_active a b Hle; apply tpu_zero_padded_mxu_dot_eq; exact Hle|].

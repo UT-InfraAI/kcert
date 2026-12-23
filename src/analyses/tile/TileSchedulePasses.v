@@ -252,7 +252,7 @@ Definition elem_scalar_se_eligibleb
     never emits illegal [TrnScalar] [TrnOpTensorCopy]. *)
 Definition elem_unary_se_eligibleb (uop : tile_exact_uop) : bool :=
   match uop with
-  | TileUnaryNeg | TileUnaryAbs | TileUnarySqrt => true
+  | TileUnaryNeg | TileUnaryAbs | TileUnarySqrt | TileUnarySquare => true
   | TileUnaryCopy | TileUnaryCast _ => false
   end.
 
@@ -270,7 +270,7 @@ Definition trn_elem_unary_port
         (TrnScalar, TrnOpTensorCopy)
       else
         (TrnVector, TrnOpTensorCopy)
-  | TileUnaryNeg | TileUnaryAbs | TileUnarySqrt =>
+  | TileUnaryNeg | TileUnaryAbs | TileUnarySqrt | TileUnarySquare =>
       if use_scalar_engine then
         (TrnScalar, TrnOpActivation TrnSbuf TrnSbuf)
       else

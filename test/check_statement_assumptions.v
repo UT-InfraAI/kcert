@@ -25571,3 +25571,66 @@ Print Assumptions Kcert.Numerics.output.TileNativeRefinement.tile_trn_bf16_matmu
 Print Assumptions Kcert.Numerics.output.TileNativeRefinement.tile_tpu_bf16_mxu_chain_error.
 Print Assumptions Kcert.Numerics.output.TileNativeRefinement.compile_scratchpad_tile_slice_nki_refined.
 Print Assumptions Kcert.Numerics.output.TileNativeRefinement.compile_scratchpad_tile_slice_mosaic_refined.
+Require Kcert.Analyses.tile.TileProgramIR.
+Print Assumptions Kcert.Analyses.tile.TileProgramIR.tile_target_caps_limits_exact.
+Print Assumptions Kcert.Analyses.tile.TileProgramIR.tile_target_caps_rejects_cuda.
+Print Assumptions Kcert.Analyses.tile.TileProgramIR.tile_target_caps_of_arch_sound.
+Print Assumptions Kcert.Analyses.tile.TileProgramIR.tile_dims_prod_pos.
+Print Assumptions Kcert.Analyses.tile.TileProgramIR.tix_eqb_refl.
+Print Assumptions Kcert.Analyses.tile.TileProgramIR.tix_eqb_eq.
+Print Assumptions Kcert.Analyses.tile.TileProgramIR.tile_stmts_max_tid_bound.
+Print Assumptions Kcert.Analyses.tile.TileProgramIR.tile_stmt_exact_okb_safe.
+Print Assumptions Kcert.Analyses.tile.TileProgramIR.tile_stmts_policy_exact_sound.
+Print Assumptions Kcert.Analyses.tile.TileProgramIR.tile_program_policy_exact_sound.
+Print Assumptions Kcert.Analyses.tile.TileProgramIR.subst_tix_stmts_preserves_exact.
+Print Assumptions Kcert.Analyses.tile.TileProgramIR.rename_tid_map_stmts_preserves_exact.
+Print Assumptions Kcert.Analyses.tile.TileProgramIR.tile_program_exact_no_lut_obligations.
+Print Assumptions Kcert.Analyses.tile.TileProgramIR.tile_program_exact_no_lut.
+Print Assumptions Kcert.Analyses.tile.TileProgramIR.tile_program_exact_no_contraction.
+Require Kcert.Analyses.tile.TileProgramAlloc.
+Print Assumptions Kcert.Analyses.tile.TileProgramAlloc.align64_z_mod.
+Print Assumptions Kcert.Analyses.tile.TileProgramAlloc.align64_z_ge.
+Print Assumptions Kcert.Analyses.tile.TileProgramAlloc.trn_first_fit_aligned64_spec.
+Print Assumptions Kcert.Analyses.tile.TileProgramAlloc.trn_first_fit_aligned64_mono.
+Print Assumptions Kcert.Analyses.tile.TileProgramAlloc.trn_tile_stmts_ports_legalb_ncv2_to_ncv3.
+Print Assumptions Kcert.Analyses.tile.TileProgramAlloc.allocate_trn_tile_program_sound.
+Print Assumptions Kcert.Analyses.tile.TileProgramAlloc.allocate_trn_tile_program_ncv2_to_ncv3.
+Print Assumptions Kcert.Analyses.tile.TileProgramAlloc.tpu_tile_stmts_validb_v5e_to_v6e.
+Print Assumptions Kcert.Analyses.tile.TileProgramAlloc.allocate_tpu_tile_program_sound.
+Print Assumptions Kcert.Analyses.tile.TileProgramAlloc.allocate_tpu_tile_program_v5e_to_v6e.
+Print Assumptions Kcert.Analyses.tile.TileProgramAlloc.allocate_tile_program_sound.
+Print Assumptions Kcert.Analyses.tile.TileProgramAlloc.allocate_tile_program_rejects_cuda.
+Print Assumptions Kcert.Analyses.tile.TileProgramAlloc.pos_trn_sym_gemm_alloc_ok.
+Print Assumptions Kcert.Analyses.tile.TileProgramAlloc.pos_tpu_sym_gemm_alloc_ok.
+Print Assumptions Kcert.Analyses.tile.TileProgramAlloc.neg_tile_program_alloc_controls.
+Require Kcert.Analyses.tile.TileProgramLowering.
+Print Assumptions Kcert.Analyses.tile.TileProgramLowering.dead_intermediates_okb_sound.
+Print Assumptions Kcert.Analyses.tile.TileProgramLowering.list_nat_eqb_eq.
+Print Assumptions Kcert.Analyses.tile.TileProgramLowering.lower_bound_slice_to_tile_program_discarded_dead.
+Print Assumptions Kcert.Analyses.tile.TileProgramLowering.lower_bound_slice_to_tile_program_arch.
+Print Assumptions Kcert.Analyses.tile.TileProgramLowering.lower_bound_slice_for_arch_sound.
+Print Assumptions Kcert.Analyses.tile.TileProgramLowering.lower_bound_slice_for_arch_rejects_cuda.
+Require Kcert.Analyses.tile.TileOptPasses.
+Print Assumptions Kcert.Analyses.tile.TileOptPasses.pass_unroll_unit_loops_preserves_policy.
+Print Assumptions Kcert.Analyses.tile.TileOptPasses.pass_specialize_aligned_bounds_preserves_policy.
+Print Assumptions Kcert.Analyses.tile.TileOptPasses.pass_select_reuse_loop_order_preserves_policy.
+Print Assumptions Kcert.Analyses.tile.TileOptPasses.pass_sink_allocs_preserves_policy.
+Print Assumptions Kcert.Analyses.tile.TileOptPasses.pass_hoist_readonly_and_strips_preserves_policy.
+Print Assumptions Kcert.Analyses.tile.TileOptPasses.pass_unroll_and_jam_preserves_policy.
+Print Assumptions Kcert.Analyses.tile.TileOptPasses.pass_copy_slice_and_coalesce_preserves_policy.
+Print Assumptions Kcert.Analyses.tile.TileOptPasses.pass_peephole_fuse_preserves_policy.
+Print Assumptions Kcert.Analyses.tile.TileOptPasses.pass_peel_first_iter_preserves_policy.
+Print Assumptions Kcert.Analyses.tile.TileOptPasses.pass_tp_dual_engine_drain_preserves_policy.
+Print Assumptions Kcert.Analyses.tile.TileOptPasses.pass_tp_auto_dual_engine_drain_preserves_policy.
+Print Assumptions Kcert.Analyses.tile.TileOptPasses.pass_tp_offload_ve_to_se_preserves_policy.
+Print Assumptions Kcert.Analyses.tile.TileOptPasses.pass_scope_transpose_accums_preserves_policy.
+Print Assumptions Kcert.Analyses.tile.TileOptPasses.pass_licm_pure_binary_preserves_policy.
+Print Assumptions Kcert.Analyses.tile.TileOptPasses.pass_licm_pure_binary_pol_preserves_policy.
+Print Assumptions Kcert.Analyses.tile.TileOptPasses.run_tile_opt_pipeline_preserves_policy.
+Print Assumptions Kcert.Analyses.tile.TileOptPasses.run_tile_opt_pipeline_unpin_invariant.
+Require Kcert.Analyses.tile.TilePipelineCompile.
+Print Assumptions Kcert.Analyses.tile.TilePipelineCompile.run_tile_opt_pipeline_safe_preserves_policy.
+Print Assumptions Kcert.Analyses.tile.TilePipelineCompile.run_tile_opt_pipeline_preserves_discarded.
+Print Assumptions Kcert.Analyses.tile.TilePipelineCompile.run_tile_opt_pipeline_safe_preserves_discarded.
+Print Assumptions Kcert.Analyses.tile.TilePipelineCompile.compile_slice_to_verified_tile_program_rejects_cuda.
+Print Assumptions Kcert.Analyses.tile.TilePipelineCompile.compile_slice_to_verified_tile_program_sound.

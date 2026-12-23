@@ -111,6 +111,7 @@ Inductive tile_exact_uop : Type :=
 | TileUnaryNeg
 | TileUnaryAbs
 | TileUnarySqrt
+| TileUnarySquare
 | TileUnaryCopy
 | TileUnaryCast (to_dt : tile_dtype).
 
