@@ -69,6 +69,15 @@ jobs:
           --ignore test/local/test_l3_eager_stage_kwargs.py
           --ignore test/local/test_l3_premise_check.py
           --deselect test/local/test_shared_audit_cache.py::SharedCacheTests::test_publish_is_explicit_and_exception_discards
+      - name: Run NKI & Mosaic translation validators and ISA simulator tests
+        env:
+          CUDA_VISIBLE_DEVICES: ""
+        run: >
+          python -B -m pytest -q -p no:cacheprovider
+          test/trainium/test_nki_translation_validator.py
+          test/tpu/test_mosaic_translation_validator.py
+          test/trainium/test_nki_isa_sim.py
+          test/tpu/test_mosaic_sim.py
 
   local-tests-torch:
     name: pytest test/local, torch tests (CPU)
