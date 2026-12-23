@@ -7,6 +7,7 @@ pattern matchers with clean family names:
   - `contraction.strided_leaf`
   - `attention.online_softmax`
   - `reduction.cta_row_reduce`
+  - `tile.compile`
 
 Geometry and default inference here is strictly UNTRUSTED; the sealed Coq
 core (`SubgraphRegistry.v` + `OnlineSoftmaxKernel.v`) is the sole
@@ -591,28 +592,15 @@ def _infer_cta_row_reduce(
     return variant, resolved, "fp32-reassociated-stats/v1"
 
 
-def _make_trn_nki_infer(default_policy: str):
-    def _infer(
-        prog_ir: dict[str, Any],
-        slice_stages: list[dict[str, Any]],
-        params: dict[str, Any],
-    ) -> tuple[str, dict[str, Any], str]:
-        variant = str(params.get("variant", "nki_beta2"))
-        resolved = {k: v for k, v in params.items() if k != "variant"}
-        return variant, resolved, default_policy
-    return _infer
-
-
-def _make_tpu_mosaic_infer(default_policy: str):
-    def _infer(
-        prog_ir: dict[str, Any],
-        slice_stages: list[dict[str, Any]],
-        params: dict[str, Any],
-    ) -> tuple[str, dict[str, Any], str]:
-        variant = str(params.get("variant", "mosaic_mlir"))
-        resolved = {k: v for k, v in params.items() if k != "variant"}
-        return variant, resolved, default_policy
-    return _infer
+def _infer_tile_compile(
+    prog_ir: dict[str, Any],
+    slice_stages: list[dict[str, Any]],
+    params: dict[str, Any],
+) -> tuple[str, dict[str, Any], str]:
+    """Generic untrusted parameter passthrough for ``tile.compile``."""
+    out = dict(params)
+    variant = str(out.pop("variant", None) or "default")
+    return variant, out, "bounded"
 
 
 SUBGRAPH_REGISTRY: dict[str, SubgraphSpec] = {
@@ -690,189 +678,19 @@ SUBGRAPH_REGISTRY: dict[str, SubgraphSpec] = {
         allowed_params=frozenset({"variant", "warps", "vector_width", "rows_per_block", "version"}),
         infer_defaults=_infer_cta_row_reduce,
     ),
-    "trn.bf16_gemm": SubgraphSpec(
-        family="trn.bf16_gemm",
-        variants=("nki_beta2",),
-        stage_arity=(1,),
-        default_policy="trn1-bf16-matmul/v1",
-        allowed_params=frozenset({"variant", "m", "n", "k", "lhs_transposed", "out_dtype", "symbol", "version", "sbuf_ssa_unpin"}),
-        infer_defaults=_make_trn_nki_infer("trn1-bf16-matmul/v1"),
-    ),
-    "trn.rmsnorm": SubgraphSpec(
-        family="trn.rmsnorm",
-        variants=("nki_beta2",),
-        stage_arity=(1,),
-        default_policy="trn1-rmsnorm-lut/v1",
-        allowed_params=frozenset({"variant", "m", "n", "eps_num", "eps_den", "out_dtype", "symbol", "version", "sbuf_ssa_unpin"}),
-        infer_defaults=_make_trn_nki_infer("trn1-rmsnorm-lut/v1"),
-    ),
-    "trn.online_softmax": SubgraphSpec(
-        family="trn.online_softmax",
-        variants=("nki_beta2",),
-        stage_arity=(1,),
-        default_policy="trn1-online-softmax-lut/v1",
-        allowed_params=frozenset({"variant", "m", "n", "out_dtype", "symbol", "version", "sbuf_ssa_unpin"}),
-        infer_defaults=_make_trn_nki_infer("trn1-online-softmax-lut/v1"),
-    ),
-    "trn.fused_online_sdpa": SubgraphSpec(
-        family="trn.fused_online_sdpa",
-        variants=("nki_beta2",),
-        stage_arity=(1,),
-        default_policy="trn1-fused-sdpa/v1",
-        allowed_params=frozenset({"variant", "m", "n", "k", "scale_num", "scale_den", "out_dtype", "symbol", "version", "sbuf_ssa_unpin"}),
-        infer_defaults=_make_trn_nki_infer("trn1-fused-sdpa/v1"),
-    ),
-    "trn.lnc2_bf16_gemm": SubgraphSpec(
-        family="trn.lnc2_bf16_gemm",
-        variants=("nki_beta2",),
-        stage_arity=(1,),
-        default_policy="trn2-lnc2-bf16-matmul/v1",
-        allowed_params=frozenset({"variant", "m", "n", "k", "out_dtype", "symbol", "version", "sbuf_ssa_unpin"}),
-        infer_defaults=_make_trn_nki_infer("trn2-lnc2-bf16-matmul/v1"),
-    ),
-    "trn.fp8_double_row_gemm": SubgraphSpec(
-        family="trn.fp8_double_row_gemm",
-        variants=("nki_beta2",),
-        stage_arity=(1,),
-        default_policy="trn2-fp8-double-row/v1",
-        allowed_params=frozenset({"variant", "m", "n", "k", "out_dtype", "symbol", "version", "sbuf_ssa_unpin"}),
-        infer_defaults=_make_trn_nki_infer("trn2-fp8-double-row/v1"),
-    ),
-    "trn.add_rmsnorm_gemm": SubgraphSpec(
-        family="trn.add_rmsnorm_gemm",
-        variants=("nki_beta2",),
-        stage_arity=(1,),
-        default_policy="trn1-add-rmsnorm-matmul/v1",
-        allowed_params=frozenset({"variant", "m", "n", "k", "eps_num", "eps_den", "has_residual_add", "out_dtype", "symbol", "version", "sbuf_ssa_unpin"}),
-        infer_defaults=_make_trn_nki_infer("trn1-add-rmsnorm-matmul/v1"),
-    ),
-    "trn.bmm_softmax": SubgraphSpec(
-        family="trn.bmm_softmax",
-        variants=("nki_beta2",),
-        stage_arity=(1,),
-        default_policy="trn1-bmm-softmax/v1",
-        allowed_params=frozenset({"variant", "batch", "m", "n", "k", "scale_num", "scale_den", "out_dtype", "symbol", "version", "sbuf_ssa_unpin"}),
-        infer_defaults=_make_trn_nki_infer("trn1-bmm-softmax/v1"),
-    ),
-    "trn.transpose_matmul": SubgraphSpec(
-        family="trn.transpose_matmul",
-        variants=("nki_beta2",),
-        stage_arity=(1,),
-        default_policy="trn1-transpose-matmul/v1",
-        allowed_params=frozenset({"variant", "m", "n", "k", "out_dtype", "symbol", "version", "sbuf_ssa_unpin"}),
-        infer_defaults=_make_trn_nki_infer("trn1-transpose-matmul/v1"),
-    ),
-    "trn.bmm": SubgraphSpec(
-        family="trn.bmm",
-        variants=("nki_beta2",),
-        stage_arity=(1,),
-        default_policy="trn1-bmm/v1",
-        allowed_params=frozenset({"variant", "batch", "m", "n", "k", "out_dtype", "symbol", "version", "sbuf_ssa_unpin"}),
-        infer_defaults=_make_trn_nki_infer("trn1-bmm/v1"),
-    ),
-    "trn.rmsnorm_matmul": SubgraphSpec(
-        family="trn.rmsnorm_matmul",
-        variants=("nki_beta2",),
-        stage_arity=(1,),
-        default_policy="trn1-rmsnorm-matmul/v1",
-        allowed_params=frozenset({"variant", "m", "n", "k", "eps_num", "eps_den", "out_dtype", "symbol", "version", "sbuf_ssa_unpin"}),
-        infer_defaults=_make_trn_nki_infer("trn1-rmsnorm-matmul/v1"),
-    ),
-    "trn.matmul_add_rmsnorm": SubgraphSpec(
-        family="trn.matmul_add_rmsnorm",
-        variants=("nki_beta2",),
-        stage_arity=(1,),
-        default_policy="trn1-matmul-add-rmsnorm/v1",
-        allowed_params=frozenset({"variant", "m", "n", "k", "eps_num", "eps_den", "out_dtype", "symbol", "version", "sbuf_ssa_unpin"}),
-        infer_defaults=_make_trn_nki_infer("trn1-matmul-add-rmsnorm/v1"),
-    ),
-    "trn.swiglu": SubgraphSpec(
-        family="trn.swiglu",
-        variants=("nki_beta2",),
-        stage_arity=(1,),
-        default_policy="trn1-swiglu/v1",
-        allowed_params=frozenset({"variant", "m", "n", "k", "out_dtype", "symbol", "version", "sbuf_ssa_unpin"}),
-        infer_defaults=_make_trn_nki_infer("trn1-swiglu/v1"),
-    ),
-    "trn.lora": SubgraphSpec(
-        family="trn.lora",
-        variants=("nki_beta2",),
-        stage_arity=(1,),
-        default_policy="trn1-lora/v1",
-        allowed_params=frozenset({"variant", "m", "n", "k", "rank", "out_dtype", "symbol", "version", "sbuf_ssa_unpin"}),
-        infer_defaults=_make_trn_nki_infer("trn1-lora/v1"),
-    ),
-    "trn.gqa_causal_sdpa": SubgraphSpec(
-        family="trn.gqa_causal_sdpa",
-        variants=("nki_beta2",),
-        stage_arity=(1,),
-        default_policy="trn1-gqa-causal-sdpa/v1",
-        allowed_params=frozenset({"variant", "batch", "m", "n", "k", "n_q_heads", "n_kv_heads", "kv_w", "causal", "scale_num", "scale_den", "out_dtype", "symbol", "version", "sbuf_ssa_unpin"}),
-        infer_defaults=_make_trn_nki_infer("trn1-gqa-causal-sdpa/v1"),
-    ),
-    "trn.silu": SubgraphSpec(
-        family="trn.silu",
-        variants=("nki_beta2",),
-        stage_arity=(1,),
-        default_policy="trn1-silu/v1",
-        allowed_params=frozenset({"variant", "m", "n", "out_dtype", "symbol", "version", "sbuf_ssa_unpin"}),
-        infer_defaults=_make_trn_nki_infer("trn1-silu/v1"),
-    ),
-    "trn.rope": SubgraphSpec(
-        family="trn.rope",
-        variants=("nki_beta2",),
-        stage_arity=(1,),
-        default_policy="trn1-rope/v1",
-        allowed_params=frozenset({"variant", "m", "n", "out_dtype", "symbol", "version", "sbuf_ssa_unpin"}),
-        infer_defaults=_make_trn_nki_infer("trn1-rope/v1"),
-    ),
-    "trn.adamw": SubgraphSpec(
-        family="trn.adamw",
-        variants=("nki_beta2",),
-        stage_arity=(1,),
-        default_policy="trn1-adamw/v1",
-        allowed_params=frozenset({"variant", "m", "n", "eps_num", "eps_den", "out_dtype", "symbol", "version", "sbuf_ssa_unpin"}),
-        infer_defaults=_make_trn_nki_infer("trn1-adamw/v1"),
-    ),
-    "trn.mamba_scan": SubgraphSpec(
-        family="trn.mamba_scan",
-        variants=("nki_beta2",),
-        stage_arity=(1,),
-        default_policy="trn1-mamba-scan/v1",
-        allowed_params=frozenset({"variant", "m", "n", "k", "out_dtype", "symbol", "version", "sbuf_ssa_unpin"}),
-        infer_defaults=_make_trn_nki_infer("trn1-mamba-scan/v1"),
-    ),
-    "tpu.bf16_gemm": SubgraphSpec(
-        family="tpu.bf16_gemm",
-        variants=("mosaic_mlir",),
-        stage_arity=(1,),
-        default_policy="tpu-bf16-matmul/v1",
-        allowed_params=frozenset({"variant", "m", "n", "k", "symbol", "version"}),
-        infer_defaults=_make_tpu_mosaic_infer("tpu-bf16-matmul/v1"),
-    ),
-    "tpu.rmsnorm": SubgraphSpec(
-        family="tpu.rmsnorm",
-        variants=("mosaic_mlir",),
-        stage_arity=(1,),
-        default_policy="tpu-rmsnorm-vpu/v1",
-        allowed_params=frozenset({"variant", "m", "n", "eps_num", "eps_den", "symbol", "version"}),
-        infer_defaults=_make_tpu_mosaic_infer("tpu-rmsnorm-vpu/v1"),
-    ),
-    "tpu.online_softmax": SubgraphSpec(
-        family="tpu.online_softmax",
-        variants=("mosaic_mlir",),
-        stage_arity=(1,),
-        default_policy="tpu-online-softmax-vpu/v1",
-        allowed_params=frozenset({"variant", "m", "n", "symbol", "version"}),
-        infer_defaults=_make_tpu_mosaic_infer("tpu-online-softmax-vpu/v1"),
-    ),
-    "tpu.fused_online_sdpa": SubgraphSpec(
-        family="tpu.fused_online_sdpa",
-        variants=("mosaic_mlir",),
-        stage_arity=(1,),
-        default_policy="tpu-fused-sdpa/v1",
-        allowed_params=frozenset({"variant", "m", "n", "k", "scale_num", "scale_den", "symbol", "version"}),
-        infer_defaults=_make_tpu_mosaic_infer("tpu-fused-sdpa/v1"),
+    "tile.compile": SubgraphSpec(
+        family="tile.compile",
+        variants=("default",),
+        stage_arity=(1, 2, 3, 4),
+        default_policy="bounded",
+        allowed_params=frozenset({
+            "variant", "symbol", "version",
+            "superblock_m", "superblock_n", "double_buffer", "psum_banks",
+            "hoist_readonly", "dual_engine_split", "offload_ve_to_se",
+            "pack_128", "fuse_exp_scale", "spmd_lnc2", "fp8_double_row",
+            "sbuf_ssa_unpin",
+        }),
+        infer_defaults=_infer_tile_compile,
     ),
 }
 

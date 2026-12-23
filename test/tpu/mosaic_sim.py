@@ -701,7 +701,7 @@ def build_bf16_gemm_mlir(
     tpu_arch: str = "tpu_v5e",
     zero_pad: bool = True,
 ) -> str:
-    """Build deterministic Mosaic MLIR for ``tpu.bf16_gemm`` (M x K @ K x N -> M x N FP32)."""
+    """Build deterministic Mosaic MLIR for BF16 GEMM (M x K @ K x N -> M x N FP32)."""
     tile = _ARCH_SPECS[tpu_arch]["mxu_dim"]
     m_pad = _ceil_div(m, tile) * tile
     n_pad = _ceil_div(n, tile) * tile
@@ -749,7 +749,7 @@ def build_rmsnorm_mlir(
     eps: float = 1e-5,
     tpu_arch: str = "tpu_v5e",
 ) -> str:
-    """Build deterministic Mosaic MLIR for ``tpu.rmsnorm`` (M x D FP32 + weight 1 x D FP32)."""
+    """Build deterministic Mosaic MLIR for RMSNorm (M x D FP32 + weight 1 x D FP32)."""
     tile_m = min(_ARCH_SPECS[tpu_arch]["mxu_dim"], max(8, _ceil_div(rows, 8) * 8))
     if rows > _ARCH_SPECS[tpu_arch]["mxu_dim"]:
         tile_m = _ARCH_SPECS[tpu_arch]["mxu_dim"]
@@ -801,7 +801,7 @@ def build_online_softmax_mlir(
     *,
     tpu_arch: str = "tpu_v5e",
 ) -> str:
-    """Build deterministic Mosaic MLIR for ``tpu.online_softmax`` (M x N FP32) with tiled online pass."""
+    """Build deterministic Mosaic MLIR for Online Softmax (M x N FP32) with tiled online pass."""
     tile = _ARCH_SPECS[tpu_arch]["mxu_dim"]
     tile_m = min(tile, rows)
     tile_n = min(tile, cols)
@@ -890,7 +890,7 @@ def build_fused_online_sdpa_mlir(
     *,
     tpu_arch: str = "tpu_v5e",
 ) -> str:
-    """Build deterministic Mosaic MLIR for ``tpu.fused_online_sdpa`` (FlashAttention-2 style).
+    """Build deterministic Mosaic MLIR for Fused Online SDPA (FlashAttention-2 style).
 
     Exercises MXU (``Q @ K^T`` and ``P @ V``), XLU transpose (``K -> K^T``),
     VPU online softmax reductions, and async DMA semaphores.

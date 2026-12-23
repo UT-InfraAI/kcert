@@ -44,7 +44,7 @@ jobs:
         run: python -B -m unittest discover -s test/session -p 'test_import_isolation.py'
 
   local-tests:
-    name: pytest test/local (CPU, no proof compiler, no torch)
+    name: pytest test/local + tile validators (CPU, no proof compiler, no torch)
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -69,6 +69,15 @@ jobs:
           --ignore test/local/test_l3_eager_stage_kwargs.py
           --ignore test/local/test_l3_premise_check.py
           --deselect test/local/test_shared_audit_cache.py::SharedCacheTests::test_publish_is_explicit_and_exception_discards
+      - name: Run pure-Python tile and accelerator validator tests
+        env:
+          CUDA_VISIBLE_DEVICES: ""
+        run: >
+          python -B -m pytest -q -p no:cacheprovider
+          test/tile/test_scf_workloads_parse.py
+          test/trainium/test_nki_translation_validator.py
+          test/trainium/test_trn_scaled_drain.py
+          test/tpu/test_mosaic_translation_validator.py
 
   local-tests-torch:
     name: pytest test/local, torch tests (CPU)

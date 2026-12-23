@@ -1,4 +1,5 @@
 {
+  "compiler": "kcert.tile.compile/v1",
   "mode": "live_trn1",
   "nc_v2_peak_bf16_tflops_nominal": 91.75,
   "nc_v2_peak_bf16_tflops_max": 105.0,
@@ -12,13 +13,13 @@
         2048,
         2048
       ],
-      "latency_ms": 0.3019,
-      "tflops": 56.9,
-      "pct_peak_nominal": 62.0,
-      "pct_peak_max": 54.2,
-      "eager_latency_ms": 0.3272,
-      "eager_tflops": 52.5,
-      "speedup_vs_eager": 1.08,
+      "latency_ms": 0.3145,
+      "tflops": 54.62,
+      "pct_peak_nominal": 59.5,
+      "pct_peak_max": 52.0,
+      "eager_latency_ms": 0.315,
+      "eager_tflops": 54.53,
+      "speedup_vs_eager": 1.0,
       "max_diff_vs_pt": 0.0
     },
     "bf16_gemm_2048x4096x2048": {
@@ -28,13 +29,13 @@
         4096,
         2048
       ],
-      "latency_ms": 0.5213,
-      "tflops": 65.92,
-      "pct_peak_nominal": 71.8,
-      "pct_peak_max": 62.8,
-      "eager_latency_ms": 0.5408,
-      "eager_tflops": 63.54,
-      "speedup_vs_eager": 1.04,
+      "latency_ms": 0.5736,
+      "tflops": 59.9,
+      "pct_peak_nominal": 65.3,
+      "pct_peak_max": 57.0,
+      "eager_latency_ms": 0.5388,
+      "eager_tflops": 63.77,
+      "speedup_vs_eager": 0.94,
       "max_diff_vs_pt": 0.0
     },
     "bf16_gemm_4096x4096x4096": {
@@ -44,14 +45,28 @@
         4096,
         4096
       ],
-      "latency_ms": 2.0675,
-      "tflops": 66.48,
-      "pct_peak_nominal": 72.5,
-      "pct_peak_max": 63.3,
-      "eager_latency_ms": 1.9543,
-      "eager_tflops": 70.32,
-      "speedup_vs_eager": 0.95,
+      "latency_ms": 2.145,
+      "tflops": 64.07,
+      "pct_peak_nominal": 69.8,
+      "pct_peak_max": 61.0,
+      "eager_latency_ms": 2.1502,
+      "eager_tflops": 63.92,
+      "speedup_vs_eager": 1.0,
       "max_diff_vs_pt": 0.0
+    },
+    "transpose_matmul": {
+      "passed": true,
+      "shape": [
+        2048,
+        4096,
+        2048
+      ],
+      "latency_ms": 0.5187,
+      "tflops": 66.24,
+      "pct_peak_nominal": 72.2,
+      "eager_latency_ms": 0.5243,
+      "speedup_vs_eager": 1.01,
+      "max_diff_vs_pt": 0.001953
     },
     "falcon_bmm": {
       "passed": true,
@@ -61,10 +76,10 @@
         4096,
         64
       ],
-      "latency_ms": 10.9003,
-      "tflops": 3.15,
-      "eager_latency_ms": 10.735,
-      "speedup_vs_eager": 0.98,
+      "latency_ms": 6.7053,
+      "tflops": 5.12,
+      "eager_latency_ms": 6.4478,
+      "speedup_vs_eager": 0.96,
       "max_diff_vs_pt": 0.0
     },
     "rmsnorm_bf16_io": {
@@ -73,11 +88,11 @@
         2048,
         4096
       ],
-      "latency_ms": 0.2772,
-      "hbm_gbps": 121.1,
-      "pct_hbm_peak": 29.5,
-      "eager_latency_ms": 1.6909,
-      "speedup_vs_eager": 6.1,
+      "latency_ms": 0.2737,
+      "hbm_gbps": 122.6,
+      "pct_hbm_peak": 29.9,
+      "eager_latency_ms": 1.6937,
+      "speedup_vs_eager": 6.19,
       "max_diff_vs_pt": 0.03125
     },
     "fused_add_rmsnorm_matmul": {
@@ -87,12 +102,40 @@
         1024,
         2048
       ],
-      "latency_ms": 0.3418,
-      "tflops": 50.26,
-      "pct_peak_nominal": 54.8,
-      "eager_latency_ms": 1.5202,
-      "speedup_vs_eager": 4.45,
+      "latency_ms": 0.3387,
+      "tflops": 50.73,
+      "pct_peak_nominal": 55.3,
+      "eager_latency_ms": 1.5139,
+      "speedup_vs_eager": 4.47,
       "max_diff_vs_pt": 0.0625
+    },
+    "fused_rmsnorm_matmul": {
+      "passed": true,
+      "shape": [
+        4096,
+        1024,
+        2048
+      ],
+      "latency_ms": 0.3231,
+      "tflops": 53.17,
+      "pct_peak_nominal": 57.9,
+      "eager_latency_ms": 1.3684,
+      "speedup_vs_eager": 4.23,
+      "max_diff_vs_pt": 0.0625
+    },
+    "fused_matmul_add_rmsnorm": {
+      "passed": true,
+      "shape": [
+        2048,
+        2048,
+        2048
+      ],
+      "latency_ms": 0.4076,
+      "tflops": 42.15,
+      "pct_peak_nominal": 45.9,
+      "eager_latency_ms": 1.5744,
+      "speedup_vs_eager": 3.86,
+      "max_diff_vs_pt": 0.03125
     },
     "fused_bmm_softmax_4x1024x1024x64": {
       "passed": true,
@@ -102,10 +145,10 @@
         1024,
         64
       ],
-      "latency_ms": 0.1799,
-      "hbm_gbps": 52.5,
-      "eager_latency_ms": 0.5582,
-      "speedup_vs_eager": 3.1,
+      "latency_ms": 0.1652,
+      "hbm_gbps": 57.1,
+      "eager_latency_ms": 0.5439,
+      "speedup_vs_eager": 3.29,
       "max_diff_vs_pt": 3.1e-05
     },
     "fused_bmm_softmax_16x2048x2048x64": {
@@ -116,11 +159,40 @@
         2048,
         64
       ],
-      "latency_ms": 3.1789,
-      "hbm_gbps": 44.9,
-      "eager_latency_ms": 6.568,
-      "speedup_vs_eager": 2.07,
-      "max_diff_vs_pt": 3.1e-05
+      "latency_ms": 2.8776,
+      "hbm_gbps": 49.6,
+      "eager_latency_ms": 6.1919,
+      "speedup_vs_eager": 2.15,
+      "max_diff_vs_pt": 1.5e-05
+    },
+    "fused_swiglu": {
+      "passed": true,
+      "shape": [
+        2048,
+        2048,
+        4608
+      ],
+      "latency_ms": 1.2748,
+      "tflops": 60.64,
+      "pct_peak_nominal": 66.1,
+      "eager_latency_ms": 2.659,
+      "speedup_vs_eager": 2.09,
+      "max_diff_vs_pt": 0.001953
+    },
+    "fused_lora": {
+      "passed": true,
+      "shape": [
+        2048,
+        4096,
+        4096,
+        64
+      ],
+      "latency_ms": 1.0648,
+      "tflops": 66.55,
+      "pct_peak_nominal": 72.5,
+      "eager_latency_ms": 1.5675,
+      "speedup_vs_eager": 1.47,
+      "max_diff_vs_pt": 0.007812
     },
     "sdpa_opt_S1024_D128": {
       "passed": true,
@@ -128,12 +200,12 @@
         1024,
         128
       ],
-      "latency_ms": 0.1672,
-      "tflops": 3.21,
-      "pct_peak_nominal": 3.5,
-      "eager_latency_ms": 0.4528,
-      "speedup_vs_eager": 2.71,
-      "max_diff_vs_pt": 6.9e-05
+      "latency_ms": 0.1154,
+      "tflops": 4.65,
+      "pct_peak_nominal": 5.1,
+      "eager_latency_ms": 0.452,
+      "speedup_vs_eager": 3.92,
+      "max_diff_vs_pt": 0.000122
     },
     "sdpa_opt_S2048_D128": {
       "passed": true,
@@ -141,11 +213,11 @@
         2048,
         128
       ],
-      "latency_ms": 0.1708,
-      "tflops": 12.57,
-      "pct_peak_nominal": 13.7,
-      "eager_latency_ms": 0.7888,
-      "speedup_vs_eager": 4.62,
+      "latency_ms": 0.1726,
+      "tflops": 12.44,
+      "pct_peak_nominal": 13.6,
+      "eager_latency_ms": 0.7866,
+      "speedup_vs_eager": 4.56,
       "max_diff_vs_pt": 6.1e-05
     },
     "sdpa_opt_S4096_D128": {
@@ -154,11 +226,11 @@
         4096,
         128
       ],
-      "latency_ms": 0.5922,
-      "tflops": 14.51,
-      "pct_peak_nominal": 15.8,
-      "eager_latency_ms": 2.3788,
-      "speedup_vs_eager": 4.02,
+      "latency_ms": 0.6302,
+      "tflops": 13.63,
+      "pct_peak_nominal": 14.9,
+      "eager_latency_ms": 2.3441,
+      "speedup_vs_eager": 3.72,
       "max_diff_vs_pt": 6.1e-05
     },
     "qwen3_gqa": {
@@ -169,12 +241,51 @@
         2048,
         128
       ],
-      "latency_ms": 2.2868,
-      "tflops": 15.03,
+      "latency_ms": 2.2819,
+      "tflops": 15.06,
       "pct_peak_nominal": 16.4,
-      "eager_latency_ms": 8.3784,
-      "speedup_vs_eager": 3.66,
-      "max_diff_vs_pt": 6.1e-05
+      "eager_latency_ms": 8.3076,
+      "speedup_vs_eager": 3.64,
+      "max_diff_vs_pt": 0.000122
+    },
+    "gqa_causal_sdpa": {
+      "passed": true,
+      "shape": [
+        16,
+        8,
+        2048,
+        128
+      ],
+      "latency_ms": 2.3861,
+      "tflops": 7.2,
+      "pct_peak_nominal": 7.8,
+      "eager_latency_ms": 12.445,
+      "speedup_vs_eager": 5.22,
+      "max_diff_vs_pt": 0.001953
+    },
+    "silu_streaming": {
+      "passed": true,
+      "shape": [
+        4096,
+        4608
+      ],
+      "latency_ms": 0.6135,
+      "hbm_gbps": 123.1,
+      "eager_latency_ms": 1.6757,
+      "speedup_vs_eager": 2.73,
+      "max_diff_vs_pt": 0.0
+    },
+    "rope_pack128": {
+      "passed": true,
+      "shape": [
+        4096,
+        128
+      ],
+      "latency_ms": 0.1246,
+      "hbm_gbps": 50.5,
+      "eager_latency_ms": 0.4669,
+      "speedup_vs_eager": 3.75,
+      "max_diff_vs_pt": 0.0
     },
     "fused_adamw_fp32": {
       "passed": true,
@@ -182,12 +293,22 @@
         11008,
         2048
       ],
-      "latency_ms": 7.9155,
-      "hbm_gbps": 79.7,
-      "pct_hbm_peak": 19.5,
-      "eager_latency_ms": 16.0151,
-      "speedup_vs_eager": 2.02,
+      "latency_ms": 4.5474,
+      "hbm_gbps": 138.8,
+      "pct_hbm_peak": 33.9,
+      "eager_latency_ms": 13.9406,
+      "speedup_vs_eager": 3.07,
       "max_diff_vs_pt": 0.0
+    },
+    "mamba_selective_scan": {
+      "passed": true,
+      "shape": [
+        256,
+        2048,
+        16
+      ],
+      "latency_ms": 1.0613,
+      "max_abs_err": 0.0
     }
   }
 }

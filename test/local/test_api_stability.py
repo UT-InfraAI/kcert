@@ -36,15 +36,30 @@ EXE = Path(os.environ.get("KCERT_SOURCE_CORE", ROOT / "outputs/public/source_cor
 
 STABLE_EXPORTS = {
     "BuildReceipt",
+    "ExtendedAdmissionResult",
     "InternalError",
     "LaunchShape",
+    "ProvedEmission",
     "Rejected",
     "SUBGRAPH_REGISTRY",
     "Session",
     "StageInfo",
     "SubgraphMatch",
     "SubgraphSpec",
+    "TileSchedule",
+    "TrainingKernelEmission",
+    "admit_extended_mlir",
     "discover_subgraphs",
+    "emit_cross_entropy_backward",
+    "emit_flash_attn_backward",
+    "emit_fused_adamw",
+    "emit_layernorm_backward",
+    "emit_proved",
+    "emit_rmsnorm_backward",
+    "emit_training_backward",
+    "emitters",
+    "lower_tile",
+    "training",
 }
 
 # (name, kind, default) for each parameter; "<core>"/"<pins>" stand for the
@@ -70,6 +85,9 @@ SESSION_METHODS = {
                ("through", K, None), ("params", VK, E)],
     "lower": [("self", P, E), ("target", P, E), ("pass_or_family", P, E), ("at", K, None),
               ("names", K, None), ("policy", K, None), ("params", VK, E)],
+    "lower_subgraph": [("self", P, E), ("family_or_stages", P, E), ("family", P, None),
+                       ("stages", K, None), ("names", K, None), ("policy", K, None), ("params", VK, E)],
+    "emit_proved": [("self", P, E), ("emitter", P, E), ("params", VK, E)],
     "mlir": [("self", P, E), ("stage", P, None)],
     "stages": [("self", P, E)],
     "labels": [("self", P, E), ("stage", P, E)],
@@ -92,7 +110,7 @@ SESSION_METHODS = {
               ("inspection_context", K, "<nullcontext>")],
 }
 SESSION_PROPERTIES = {"target", "problem_identity", "candidate_identity", "compiler_sha256", "pins_sha256",
-                      "generation"}
+                      "generation", "normalization_receipt"}
 DATACLASS_FIELDS = {
     "BuildReceipt": ["out_dir", "problem_identity", "candidate_identity", "stages", "cache_hits",
                      "cache_misses", "manifest_path", "schema_version"],
@@ -108,7 +126,7 @@ STABLE_REGISTRY = {
     "fusion_families": {"same_index", "horizontal"},
     "expand_families": {"split_k", "nhwc_layout", "bn_split_stats", "winograd_f2x2", "space_to_depth"},
     "subgraph_lowerings": {"cta.stable_row", "cta.norm", "contraction.strided_leaf", "contraction.tf32_mma_bmm", "attention.online_softmax",
-                           "attention.fused_online_sdpa", "reduction.cta_row_reduce"},
+                           "attention.fused_online_sdpa", "reduction.cta_row_reduce", "tile.compile"},
 }
 STABLE_PASSES = {
     "loop.parallelize", "loop.vectorize", "loop.map_rectangular", "loop.map_output_folds",
