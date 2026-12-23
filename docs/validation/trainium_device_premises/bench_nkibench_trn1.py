@@ -100,9 +100,10 @@ def _load_backend(use_sim: bool):
 
 def _sync_device(y: Any) -> None:
     """Synchronize NeuronCore execution with a 1-element scalar D2H read (~2-4 bytes)
-    so full output tensor D2H copies (e.g. 537 MB for falcon_bmm) are excluded from timing."""
-    t = y[0] if isinstance(y, (tuple, list)) else y
-    _ = t.reshape(-1)[0].cpu()
+    per output tensor so full D2H copies (e.g. 537 MB for falcon_bmm) are excluded from timing."""
+    tensors = y if isinstance(y, (tuple, list)) else (y,)
+    for t in tensors:
+        _ = t.reshape(-1)[0].cpu()
 
 
 def _bench_device(fn, *args, warmup: int = 10, iters: int = 40):
@@ -277,7 +278,7 @@ def run_benchmarks(
                         "eager_latency_ms": round(ms_pt, 4),
                         "eager_tflops": round(tf_pt, 2),
                         "speedup_vs_eager": round(ms_pt / ms_nki, 2),
-                        "max_diff_vs_pt": round(err, 6),
+                        "max_diff_vs_pt": float(f"{err:.3e}"),
                     }
 
         if only_group in (None, 2):
@@ -332,7 +333,7 @@ def run_benchmarks(
                     "pct_peak_nominal": round(100.0 * tf / NCV2_PEAK_BF16_TFLOPS_NOMINAL, 1),
                     "eager_latency_ms": round(ms_pt, 4),
                     "speedup_vs_eager": round(ms_pt / ms_nki, 2),
-                    "max_diff_vs_pt": round(err, 6),
+                    "max_diff_vs_pt": float(f"{err:.3e}"),
                 }
 
         if only_group in (None, 3):
@@ -379,7 +380,7 @@ def run_benchmarks(
                     "tflops": round(tf, 2),
                     "eager_latency_ms": round(ms_pt, 4),
                     "speedup_vs_eager": round(ms_pt / ms_nki, 2),
-                    "max_diff_vs_pt": round(err, 6),
+                    "max_diff_vs_pt": float(f"{err:.3e}"),
                 }
 
         if only_group in (None, 4):
@@ -431,7 +432,7 @@ def run_benchmarks(
                     "pct_hbm_peak": round(100.0 * gbps / NCV2_PEAK_HBM_GBPS, 1),
                     "eager_latency_ms": round(ms_pt, 4),
                     "speedup_vs_eager": round(ms_pt / ms_nki, 2),
-                    "max_diff_vs_pt": round(err, 6),
+                    "max_diff_vs_pt": float(f"{err:.3e}"),
                 }
 
         if only_group in (None, 5):
@@ -494,7 +495,7 @@ def run_benchmarks(
                     "pct_peak_nominal": round(100.0 * tf / NCV2_PEAK_BF16_TFLOPS_NOMINAL, 1),
                     "eager_latency_ms": round(ms_pt, 4),
                     "speedup_vs_eager": round(ms_pt / ms_nki, 2),
-                    "max_diff_vs_pt": round(err, 6),
+                    "max_diff_vs_pt": float(f"{err:.3e}"),
                 }
 
             # 6. Task 6: Fused RMSNorm + Matmul (no residual)
@@ -543,7 +544,7 @@ def run_benchmarks(
                     "pct_peak_nominal": round(100.0 * tf / NCV2_PEAK_BF16_TFLOPS_NOMINAL, 1),
                     "eager_latency_ms": round(ms_pt, 4),
                     "speedup_vs_eager": round(ms_pt / ms_nki, 2),
-                    "max_diff_vs_pt": round(err, 6),
+                    "max_diff_vs_pt": float(f"{err:.3e}"),
                 }
 
         if only_group in (None, 6):
@@ -612,7 +613,7 @@ def run_benchmarks(
                     "pct_peak_nominal": round(100.0 * tf / NCV2_PEAK_BF16_TFLOPS_NOMINAL, 1),
                     "eager_latency_ms": round(ms_pt, 4),
                     "speedup_vs_eager": round(ms_pt / ms_nki, 2),
-                    "max_diff_vs_pt": round(err, 6),
+                    "max_diff_vs_pt": float(f"{err:.3e}"),
                 }
 
         if only_group in (None, 7):
@@ -669,7 +670,7 @@ def run_benchmarks(
                         "hbm_gbps": round(gbps, 1),
                         "eager_latency_ms": round(ms_pt, 4),
                         "speedup_vs_eager": round(ms_pt / ms_nki, 2),
-                        "max_diff_vs_pt": round(err, 6),
+                        "max_diff_vs_pt": float(f"{err:.3e}"),
                     }
 
         if only_group in (None, 8):
@@ -728,7 +729,7 @@ def run_benchmarks(
                     "pct_peak_nominal": round(100.0 * tf / NCV2_PEAK_BF16_TFLOPS_NOMINAL, 1),
                     "eager_latency_ms": round(ms_pt, 4),
                     "speedup_vs_eager": round(ms_pt / ms_nki, 2),
-                    "max_diff_vs_pt": round(err, 6),
+                    "max_diff_vs_pt": float(f"{err:.3e}"),
                 }
 
         if only_group in (None, 9):
@@ -790,7 +791,7 @@ def run_benchmarks(
                     "pct_peak_nominal": round(100.0 * tf / NCV2_PEAK_BF16_TFLOPS_NOMINAL, 1),
                     "eager_latency_ms": round(ms_pt, 4),
                     "speedup_vs_eager": round(ms_pt / ms_nki, 2),
-                    "max_diff_vs_pt": round(err, 6),
+                    "max_diff_vs_pt": float(f"{err:.3e}"),
                 }
 
         if only_group in (None, 10):
@@ -853,7 +854,7 @@ def run_benchmarks(
                         "pct_peak_nominal": round(100.0 * tf / NCV2_PEAK_BF16_TFLOPS_NOMINAL, 1),
                         "eager_latency_ms": round(ms_pt, 4),
                         "speedup_vs_eager": round(ms_pt / ms_nki, 2),
-                        "max_diff_vs_pt": round(err, 6),
+                        "max_diff_vs_pt": float(f"{err:.3e}"),
                     }
 
         if only_group in (None, 11, 12):
@@ -929,7 +930,7 @@ def run_benchmarks(
                         "pct_peak_nominal": round(100.0 * tf / NCV2_PEAK_BF16_TFLOPS_NOMINAL, 1),
                         "eager_latency_ms": round(ms_pt, 4),
                         "speedup_vs_eager": round(ms_pt / ms_nki, 2),
-                        "max_diff_vs_pt": round(err, 6),
+                        "max_diff_vs_pt": float(f"{err:.3e}"),
                     }
 
         if only_group in (None, 13):
@@ -970,7 +971,7 @@ def run_benchmarks(
                     "hbm_gbps": round(gbps, 1),
                     "eager_latency_ms": round(ms_pt, 4),
                     "speedup_vs_eager": round(ms_pt / ms_nki, 2),
-                    "max_diff_vs_pt": round(err, 6),
+                    "max_diff_vs_pt": float(f"{err:.3e}"),
                 }
 
         if only_group in (None, 14):

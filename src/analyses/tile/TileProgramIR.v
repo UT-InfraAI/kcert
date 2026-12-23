@@ -1003,6 +1003,23 @@ Definition rename_tid_stmts (old_id new_id : nat) (new_name : string)
 
 (** ** 6. Exact-Policy Validator and Soundness *)
 
+Definition tile_bop_exact_okb (bop : tile_bin_op) : bool :=
+  match bop with
+  | TileBinDiv => false
+  | _ => true
+  end.
+
+Definition tile_scalar_val_exact_okb (sv : tile_scalar) : bool :=
+  match sv with
+  | TscRatio num den =>
+      if Z.eqb den 0%Z then false
+      else
+        let g := Z.gcd num den in
+        let d := Z.abs (Z.div den g) in
+        (0 <? d)%Z && Z.eqb (Z.land d (d - 1)) 0%Z
+  | TscInt _ | TscSci _ _ | TscRef _ => true
+  end.
+
 Fixpoint tile_stmt_exact_okb (st : tile_stmt) {struct st} : bool :=
   match st with
   | TsContraction _ _ _ _ _ _ _ _ _ _ => false
@@ -1012,6 +1029,19 @@ Fixpoint tile_stmt_exact_okb (st : tile_stmt) {struct st} : bool :=
   | TsCausalMask _ _ _ _ _ => false
   | TsTranspose _ _ _ _ _ _ _ bit_exact => bit_exact
   | TsRowReduce _ _ TileRedAdd _ _ f => negb (Nat.ltb 1%nat f)
+  | TsElemBinary _ _ _ bop _ => tile_bop_exact_okb bop
+  | TsElemScalar _ _ op0 c0 op1_opt _ _ =>
+      tile_bop_exact_okb op0 && tile_scalar_val_exact_okb c0 &&
+      match op1_opt with
+      | None => true
+      | Some (b1, c1) => tile_bop_exact_okb b1 && tile_scalar_val_exact_okb c1
+      end
+  | TsFillScalar _ c0 _ => tile_scalar_val_exact_okb c0
+  | TsAccumDrain _ _ _ _ _ sc_opt _ =>
+      match sc_opt with
+      | None => true
+      | Some sv => tile_scalar_val_exact_okb sv
+      end
   | TsFor _ _ _ _ _ body => forallb tile_stmt_exact_okb body
   | TsIf _ tb eb => forallb tile_stmt_exact_okb tb && forallb tile_stmt_exact_okb eb
   | _ => true
@@ -1054,6 +1084,20 @@ Definition tile_stmt_exact_safe (st : tile_stmt) : Prop :=
   | TsCausalMask _ _ _ _ _ => False
   | TsTranspose _ _ _ _ _ _ _ bit_exact => bit_exact = true
   | TsRowReduce _ _ TileRedAdd _ _ f => (f <= 1)%nat
+  | TsElemBinary _ _ _ bop _ => tile_bop_exact_okb bop = true
+  | TsElemScalar _ _ op0 c0 op1_opt _ _ =>
+      tile_bop_exact_okb op0 = true /\
+      tile_scalar_val_exact_okb c0 = true /\
+      match op1_opt with
+      | None => True
+      | Some (b1, c1) => tile_bop_exact_okb b1 = true /\ tile_scalar_val_exact_okb c1 = true
+      end
+  | TsFillScalar _ c0 _ => tile_scalar_val_exact_okb c0 = true
+  | TsAccumDrain _ _ _ _ _ sc_opt _ =>
+      match sc_opt with
+      | None => True
+      | Some sv => tile_scalar_val_exact_okb sv = true
+      end
   | _ => True
   end.
 
@@ -1063,8 +1107,14 @@ Lemma tile_stmt_exact_okb_safe : forall st,
 Proof.
   intros st Hok.
   destruct st; cbn in *; try exact I; try discriminate; try exact Hok.
+  - destruct scale_opt as [sv|]; [exact Hok | exact I].
   - destruct rop; [|exact I].
     destruct f as [|[|f']]; cbn in Hok; try discriminate; lia.
+  - apply Bool.andb_true_iff in Hok as [H01 H2].
+    apply Bool.andb_true_iff in H01 as [H0 H1].
+    repeat split; try assumption.
+    destruct op1_opt as [[b1 c1]|]; [|exact I].
+    apply Bool.andb_true_iff in H2. exact H2.
   - destruct uop; cbn in *; try exact I; discriminate.
 Qed.
 
@@ -1114,6 +1164,12 @@ Proof.
   - intros d s ax p f Heq. subst st. exact Hsafe.
 Qed.
 
+Local Lemma subst_tix_scalar_exact_okb : forall v rep sv,
+  tile_scalar_val_exact_okb (subst_tix_scalar v rep sv) = tile_scalar_val_exact_okb sv.
+Proof.
+  intros v rep []; reflexivity.
+Qed.
+
 Local Fixpoint subst_tix_stmt_exact_okb (v : string) (rep : tix_expr) (st : tile_stmt)
     {struct st} :
   tile_stmt_exact_okb (subst_tix_stmt v rep st) = tile_stmt_exact_okb st.
@@ -1130,6 +1186,10 @@ Proof.
     + induction else_b as [|hd tl IH]; cbn; [reflexivity|].
       rewrite subst_tix_stmt_exact_okb.
       destruct (tile_stmt_let_shadows v hd); [reflexivity | rewrite IH; reflexivity].
+  - destruct scale_opt as [sv|]; [apply subst_tix_scalar_exact_okb | reflexivity].
+  - rewrite subst_tix_scalar_exact_okb.
+    destruct op1_opt as [[b1 c1]|]; [cbn; rewrite subst_tix_scalar_exact_okb |]; reflexivity.
+  - apply subst_tix_scalar_exact_okb.
 Qed.
 
 Theorem subst_tix_stmts_preserves_exact : forall v rep stmts,
@@ -1140,6 +1200,12 @@ Proof.
   induction stmts as [|s rest IH]; cbn; [reflexivity|].
   rewrite subst_tix_stmt_exact_okb.
   destruct (tile_stmt_let_shadows v s); [reflexivity | rewrite IH; reflexivity].
+Qed.
+
+Local Lemma rename_tid_map_scalar_exact_okb : forall ren sv,
+  tile_scalar_val_exact_okb (rename_tid_map_scalar ren sv) = tile_scalar_val_exact_okb sv.
+Proof.
+  intros ren []; reflexivity.
 Qed.
 
 Local Fixpoint rename_tid_map_stmt_exact_okb
@@ -1157,6 +1223,10 @@ Proof.
       rewrite rename_tid_map_stmt_exact_okb, IH. reflexivity.
     + induction else_b as [|hd tl IH]; cbn; [reflexivity|].
       rewrite rename_tid_map_stmt_exact_okb, IH. reflexivity.
+  - destruct scale_opt as [sv|]; [apply rename_tid_map_scalar_exact_okb | reflexivity].
+  - rewrite rename_tid_map_scalar_exact_okb.
+    destruct op1_opt as [[b1 c1]|]; [cbn; rewrite rename_tid_map_scalar_exact_okb |]; reflexivity.
+  - apply rename_tid_map_scalar_exact_okb.
   - destruct tid_opt as [[tid name]|]; [|reflexivity].
     destruct (lookup_tid_ren ren tid) as [[nid nname]|]; reflexivity.
 Qed.

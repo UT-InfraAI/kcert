@@ -58,9 +58,10 @@ TILE_POLICIES = ("exact", "bounded")
 
 def _sync_device(y: Any) -> None:
     """Synchronize NeuronCore execution with a 1-element scalar D2H read (~2-4 bytes)
-    so full output tensor D2H copies are excluded from timing."""
-    t = y[0] if isinstance(y, (tuple, list)) else y
-    _ = t.reshape(-1)[0].cpu()
+    per output tensor so full D2H copies are excluded from timing."""
+    tensors = y if isinstance(y, (tuple, list)) else (y,)
+    for t in tensors:
+        _ = t.reshape(-1)[0].cpu()
 
 
 def _bench_device(fn, *args, warmup: int = 5, iters: int = 20):
