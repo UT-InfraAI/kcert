@@ -1504,6 +1504,11 @@ loop-reindex-regression: proof
 	$(COQC) -Q src/analyses Kcert.Analyses -Q src/forms Kcert.Forms -Q src/core Kcert.Core -Q src/emit Kcert.Emit -Q src/numerics Kcert.Numerics -Q src/framework Kcert.Framework -Q src/domains Kcert.Domains -Q src/spec Kcert.Spec test/ir/LoopReindexRegression.v
 regression: loop-reindex-regression
 
+.PHONY: generic-loop-passes-regression
+generic-loop-passes-regression: proof
+	$(COQC) -Q src/analyses Kcert.Analyses -Q src/forms Kcert.Forms -Q src/core Kcert.Core -Q src/emit Kcert.Emit -Q src/numerics Kcert.Numerics -Q src/framework Kcert.Framework -Q src/domains Kcert.Domains -Q src/spec Kcert.Spec test/ir/GenericLoopPassesRegression.v
+regression: generic-loop-passes-regression
+
 .PHONY: floating-sqrt-regression
 floating-sqrt-regression: proof
 	$(COQC) -Q src/analyses Kcert.Analyses -Q src/forms Kcert.Forms -Q src/core Kcert.Core -Q src/emit Kcert.Emit -Q src/numerics Kcert.Numerics -Q src/framework Kcert.Framework -Q src/domains Kcert.Domains -Q src/spec Kcert.Spec test/ir/FloatingSqrtRegression.v

@@ -25477,3 +25477,49 @@ Print Assumptions Kcert.Numerics.output.TrnNativeRefinement.trn1_vec_to_scalar_o
 Print Assumptions Kcert.Numerics.output.TrnNativeRefinement.trn1_partition_pack_128_rope_refined.
 Print Assumptions Kcert.Numerics.output.TrnNativeRefinement.trn1_swiglu_all_weights_sbuf_refined.
 Print Assumptions Kcert.Numerics.output.TrnNativeRefinement.trn1_mamba_fused_exp_scale_refined.
+
+(** Generic proved loop passes (PR 2): loop.specialize_aligned, loop.interchange,
+    loop.hoist_invariant, and loop.unroll_and_jam. *)
+From Kcert.Analyses.reindex Require Import NestedInterchangeFootprint.
+Print Assumptions Kcert.Analyses.reindex.NestedInterchangeFootprint.eval_region_env_ext.
+Print Assumptions Kcert.Analyses.reindex.NestedInterchangeFootprint.region_initialized_extension.
+Print Assumptions Kcert.Analyses.reindex.NestedInterchangeFootprint.equiv_void_loop.
+Print Assumptions Kcert.Analyses.reindex.NestedInterchangeFootprint.certify_nested_equiv_replacement_path.
+Print Assumptions Kcert.Analyses.reindex.NestedInterchangeFootprint.nested_interchange_instruction_joint.
+Print Assumptions Kcert.Analyses.reindex.NestedInterchangeFootprint.nested_iterations_independent.
+Print Assumptions Kcert.Analyses.reindex.NestedInterchangeFootprint.nested_interchange_footprint_law.
+From Kcert.Forms.loop_specialize_aligned Require Import Rewrite Checked Extension.
+Print Assumptions Kcert.Forms.loop_specialize_aligned.Rewrite.decode_specialize_mode_integers.
+Print Assumptions Kcert.Forms.loop_specialize_aligned.Checked.drop_empty_loop_sound.
+Print Assumptions Kcert.Forms.loop_specialize_aligned.Checked.fold_unit_loop_sound.
+Print Assumptions Kcert.Forms.loop_specialize_aligned.Checked.specialize_if_sound.
+Print Assumptions Kcert.Forms.loop_specialize_aligned.Checked.fold_compare_sound.
+Print Assumptions Kcert.Forms.loop_specialize_aligned.Checked.fold_scalar_select_sound.
+Print Assumptions Kcert.Forms.loop_specialize_aligned.Checked.fold_float_select_sound.
+Print Assumptions Kcert.Forms.loop_specialize_aligned.Checked.fold_compare_scalar_select_sound.
+Print Assumptions Kcert.Forms.loop_specialize_aligned.Checked.fold_compare_float_select_sound.
+Print Assumptions Kcert.Forms.loop_specialize_aligned.Checked.certify_specialize_path.
+Print Assumptions Kcert.Forms.loop_specialize_aligned.Extension.specialize_aligned_forward_sound.
+Print Assumptions Kcert.Forms.loop_specialize_aligned.Extension.certify_specialize_aligned_step.
+Print Assumptions Kcert.Forms.loop_specialize_aligned.Extension.specialize_aligned_extension.
+From Kcert.Forms.loop_interchange Require Import Checked Extension.
+Print Assumptions Kcert.Forms.loop_interchange.Checked.checked_loop_interchange_joint.
+Print Assumptions Kcert.Forms.loop_interchange.Checked.loop_interchange_local_checker.
+Print Assumptions Kcert.Forms.loop_interchange.Extension.certify_loop_interchange_step.
+Print Assumptions Kcert.Forms.loop_interchange.Extension.loop_interchange_extension.
+From Kcert.Forms.loop_hoist_invariant Require Import Checked Extension.
+Print Assumptions Kcert.Forms.loop_hoist_invariant.Checked.hoistable_instruction_pure_result.
+Print Assumptions Kcert.Forms.loop_hoist_invariant.Checked.hoistable_instruction_load_result.
+Print Assumptions Kcert.Forms.loop_hoist_invariant.Checked.eval_region_preserves_allocation.
+Print Assumptions Kcert.Forms.loop_hoist_invariant.Checked.hoist_region_joint.
+Print Assumptions Kcert.Forms.loop_hoist_invariant.Checked.certify_hoist_path.
+Print Assumptions Kcert.Forms.loop_hoist_invariant.Extension.certify_loop_hoist_invariant_step.
+Print Assumptions Kcert.Forms.loop_hoist_invariant.Extension.loop_hoist_invariant_extension.
+From Kcert.Forms.loop_unroll_and_jam Require Import Checked Extension.
+Print Assumptions Kcert.Forms.loop_unroll_and_jam.Checked.jammed_run_runtime_for_joint.
+Print Assumptions Kcert.Forms.loop_unroll_and_jam.Checked.checked_unroll_and_jam_tail_joint.
+Print Assumptions Kcert.Forms.loop_unroll_and_jam.Checked.certify_unroll_and_jam_path.
+Print Assumptions Kcert.Forms.loop_unroll_and_jam.Extension.certify_unroll_and_jam_step.
+Print Assumptions Kcert.Forms.loop_unroll_and_jam.Extension.loop_unroll_and_jam_extension.
+Print Assumptions Kcert.Forms.loop_unroll_and_jam.Extension.certify_unroll_and_jam_step_refines.
+Print Assumptions Kcert.Forms.loop_unroll_and_jam.Extension.checked_loop_unroll_and_jam_extension_refines.
