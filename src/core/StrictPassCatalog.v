@@ -69,6 +69,8 @@ From Kcert.Forms.loop_specialize_aligned Require Import Extension.
 From Kcert.Forms.loop_interchange Require Import Extension.
 From Kcert.Forms.loop_hoist_invariant Require Import Extension.
 From Kcert.Forms.loop_unroll_and_jam Require Import Extension.
+From Kcert.Forms.loop_narrow_causal_domain Require Import Extension.
+From Kcert.Forms.pipeline_fuse_stages Require Import Extension.
 From Kcert.Core Require Import OwnedUnrollRule OwnedOperandRule OwnedScheduleRule OwnedHalf2Rule OwnedInt4PairRule OwnedRawInt4Rule OwnedFp16VectorLoadRule OwnedTernaryDotRule OwnedConstantLookupRule OwnedPackedDot4Rule OwnedOrderedSharedTreeRule OwnedReadonlyCacheRule CacheHintEmission.
 Import ListNotations.
 Open Scope string_scope.
@@ -160,7 +162,9 @@ Definition kdsl_strict_base_passes:list kdsl_pass:=[
   exact_pass "loop.specialize_aligned" specialize_aligned_extension None;
   exact_pass "loop.interchange" loop_interchange_extension None;
   exact_pass "loop.hoist_invariant" loop_hoist_invariant_extension None;
-  exact_pass "loop.unroll_and_jam" loop_unroll_and_jam_extension None].
+  exact_pass "loop.unroll_and_jam" loop_unroll_and_jam_extension None;
+  exact_pass "loop.narrow_causal_domain" narrow_causal_domain_extension None;
+  exact_pass "pipeline.fuse_tile_stages" fuse_tile_stages_extension None].
 
 (** A transform sequence composes passes of the base list in one step. *)
 Definition source_extension_base_registry target selector schema:=exact_pass_extensions kdsl_strict_base_passes target selector schema.

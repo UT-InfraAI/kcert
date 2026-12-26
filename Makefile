@@ -1675,3 +1675,7 @@ source-public-regression: direct-winograd-public-regression
 .PHONY: tile-regressions
 tile-regressions: proof
 	$(COQC) $(shell cat $(COQPROJECT)) test/tile/TileAtomicSemanticsRegression.v
+.PHONY: pipeline-fusion-online-attention-regression
+pipeline-fusion-online-attention-regression: proof
+	$(COQC) $(shell cat $(COQPROJECT)) test/ir/PipelineFusionAndOnlineAttentionRegression.v
+regression: pipeline-fusion-online-attention-regression
