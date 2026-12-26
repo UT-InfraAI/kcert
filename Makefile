@@ -1666,3 +1666,8 @@ regression: direct-winograd-regression
 
 direct-winograd-public-regression: public-regression direct-winograd-regression
 source-public-regression: direct-winograd-public-regression
+
+.PHONY: pipeline-fusion-online-attention-regression
+pipeline-fusion-online-attention-regression: proof
+	$(COQC) $(shell cat $(COQPROJECT)) test/ir/PipelineFusionAndOnlineAttentionRegression.v
+regression: pipeline-fusion-online-attention-regression

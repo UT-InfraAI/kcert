@@ -25477,3 +25477,57 @@ Print Assumptions Kcert.Numerics.output.TrnNativeRefinement.trn1_vec_to_scalar_o
 Print Assumptions Kcert.Numerics.output.TrnNativeRefinement.trn1_partition_pack_128_rope_refined.
 Print Assumptions Kcert.Numerics.output.TrnNativeRefinement.trn1_swiglu_all_weights_sbuf_refined.
 Print Assumptions Kcert.Numerics.output.TrnNativeRefinement.trn1_mamba_fused_exp_scale_refined.
+
+(* PR 3: Proved Pipeline Tile Fusion & Causal Domain Narrowing (zero axioms) *)
+From Kcert.Analyses.fusion Require Import TileStageFusion.
+From Kcert.Framework Require Import SourcePipelineTileFusion.
+From Kcert.Core Require Import PipelineTileFusion.
+From Kcert.Forms.loop_narrow_causal_domain Require Import Checked Extension.
+From Kcert.Forms.pipeline_fuse_stages Require Import Checked Extension.
+Print Assumptions Kcert.Analyses.fusion.TileStageFusion.eval_append_yield_region.
+Print Assumptions Kcert.Analyses.fusion.TileStageFusion.eval_append_yield_region_inv.
+Print Assumptions Kcert.Analyses.fusion.TileStageFusion.tile_stage_regions_commute.
+Print Assumptions Kcert.Analyses.fusion.TileStageFusion.tile_byte_slice_disjoint.
+Print Assumptions Kcert.Analyses.fusion.TileStageFusion.resolve_flat_row_major_in_slice.
+Print Assumptions Kcert.Analyses.fusion.TileStageFusion.resolve_direct_1d_in_slice.
+Print Assumptions Kcert.Analyses.fusion.TileStageFusion.resolve_multidim_in_slice.
+Print Assumptions Kcert.Analyses.fusion.TileStageFusion.check_region_tile_footprint_sound.
+Print Assumptions Kcert.Analyses.fusion.TileStageFusion.tile_stage_iterations_commute.
+Print Assumptions Kcert.Analyses.fusion.TileStageFusion.fuse_iter_list_sound.
+Print Assumptions Kcert.Analyses.fusion.TileStageFusion.tile_stage_loop_fusion_sound.
+Print Assumptions Kcert.Analyses.fusion.TileStageFusion.tile_scratchpad_demotion_multi_sound.
+Print Assumptions Kcert.Analyses.fusion.TileStageFusion.tile_scratchpad_demotion_sound.
+Print Assumptions Kcert.Analyses.fusion.TileStageFusion.check_sp_region_sound.
+Print Assumptions Kcert.Analyses.fusion.TileStageFusion.check_scratchpad_body_sound.
+Print Assumptions Kcert.Analyses.fusion.TileStageFusion.tile_scratchpad_checked_demotion_multi_sound.
+Print Assumptions Kcert.Analyses.fusion.TileStageFusion.describe_tile_stage_loop_sound.
+Print Assumptions Kcert.Analyses.fusion.TileStageFusion.tile_stage_kernel_fusion.
+Print Assumptions Kcert.Analyses.fusion.TileStageFusion.tile_scratchpad_demotion_pair_sound.
+Print Assumptions Kcert.Analyses.fusion.TileStageFusion.tile_stage_sibling_loop_fusion_sound.
+Print Assumptions Kcert.Analyses.fusion.TileStageFusion.tile_stage_sibling_kernel_fusion.
+Print Assumptions Kcert.Analyses.fusion.TileStageFusion.tile_scratchpad_kernel_demotion_sound.
+Print Assumptions Kcert.Analyses.fusion.TileStageFusion.tile_scratchpad_checked_demotion_sound.
+Print Assumptions Kcert.Analyses.fusion.TileStageFusion.tile_scratchpad_checked_demotion_pair_sound.
+Print Assumptions Kcert.Framework.SourcePipelineTileFusion.tile_stage_pipeline_fusion_refines.
+Print Assumptions Kcert.Framework.SourcePipelineTileFusion.tile_stage_pipeline_fusion_candidate_refines.
+Print Assumptions Kcert.Framework.SourcePipelineTileFusion.tile_stage_scratchpad_pipeline_fusion_refines.
+Print Assumptions Kcert.Framework.SourcePipelineTileFusion.tile_stage_sibling_pipeline_fusion_refines.
+Print Assumptions Kcert.Framework.SourcePipelineTileFusion.tile_stage_sibling_pipeline_fusion_candidate_refines.
+Print Assumptions Kcert.Framework.SourcePipelineTileFusion.tile_stage_sibling_scratchpad_pipeline_fusion_refines.
+Print Assumptions Kcert.Core.PipelineTileFusion.pipeline_tile_stage_check_sound.
+Print Assumptions Kcert.Core.PipelineTileFusion.pipeline_tile_stage_check_candidate_sound.
+Print Assumptions Kcert.Core.PipelineTileFusion.pipeline_tile_stage_scratchpad_check_dead.
+Print Assumptions Kcert.Core.PipelineTileFusion.pipeline_tile_stage_scratchpad_check_sound.
+Print Assumptions Kcert.Core.PipelineTileFusion.pipeline_tile_sibling_check_sound.
+Print Assumptions Kcert.Core.PipelineTileFusion.pipeline_tile_sibling_scratchpad_check_dead.
+Print Assumptions Kcert.Core.PipelineTileFusion.pipeline_tile_sibling_scratchpad_check_sound.
+Print Assumptions Kcert.Forms.loop_narrow_causal_domain.Checked.eval_region_initialized_extension.
+Print Assumptions Kcert.Forms.loop_narrow_causal_domain.Checked.eval_region_env_agree.
+Print Assumptions Kcert.Forms.loop_narrow_causal_domain.Checked.run_typed_for_narrow_upper_joint.
+Print Assumptions Kcert.Forms.loop_narrow_causal_domain.Checked.certify_narrow_causal_domain.
+Print Assumptions Kcert.Forms.loop_narrow_causal_domain.Extension.certify_narrow_causal_domain_step.
+Print Assumptions Kcert.Forms.loop_narrow_causal_domain.Extension.narrow_causal_domain_extension.
+Print Assumptions Kcert.Forms.pipeline_fuse_stages.Checked.certify_fuse_tile_stages_path.
+Print Assumptions Kcert.Forms.pipeline_fuse_stages.Extension.equiv_forward_serial_stages_refine.
+Print Assumptions Kcert.Forms.pipeline_fuse_stages.Extension.certify_fuse_tile_stages_step.
+Print Assumptions Kcert.Forms.pipeline_fuse_stages.Extension.fuse_tile_stages_extension.
