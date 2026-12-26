@@ -23,7 +23,7 @@ Thus, "checked by CI" identifies a check that the local gate runs, though GitHub
 ## Summary
 
 The development declares no axioms.
-The strict audit closes `21,429` listed statements (`21,419` in `test/check_statement_assumptions.v` and `10` in `test/check_division_assumptions.v`) under the global context.
+The strict audit closes `22,133` listed statements (`22,123` in `test/check_statement_assumptions.v` and `10` in `test/check_division_assumptions.v`) under the global context.
 Numerical results use at most four standard library axioms from the Rocq real numbers and Flocq 4.2.2 (including `src/spec/profiles/h100_v0/Tanh.v`, which imports classical `Stdlib.Reals.Reals` within this same set of four axioms):
 
 - `ClassicalDedekindReals.sig_forall_dec`
@@ -736,6 +736,50 @@ the runtime as rank-5 im2col maps (`runtime/launch/tensor_map.py`). Its guarante
 (`source_api_tf32_wgmma_conv_volume_refinement_views_at`, `wc_mixed_stage_sound`) has the same input-range
 precondition and the same scope as the 2D guard-free kernel (`wcv_initial_run_outputs_related_at`,
 analyses/numerics/WgmmaConvVolumeNumerics.v).
+
+## Verified Trainium NKI and TPU Mosaic tile compiler
+
+The verified Trainium NKI (`trn1@v0` / `nc_v2`, `trn2@v0` / `nc_v3`) and Google TPU Mosaic (`tpu_v5e@v0`, `tpu_v6e@v0`) tile compiler in [TileNativeRefinement.v](../src/numerics/output/TileNativeRefinement.v) composes KCert's Tier 1 `SourceGuarantee` stack with the Tier 2A–2D tile pipeline (`compile_verified_tile_decoded`, `compile_verified_tile_function`, `compile_verified_tile_stage`) under zero axioms, zero `Reals`, and zero `Admitted` proofs (`Closed under the global context`).
+
+### What Rocq proves end-to-end
+
+- **Master refinement theorems**:
+  - `source_api_tile_nki_refinement` and `source_api_tile_nki_exact_refinement` (AWS Trainium NKI, `cta_backend = "neuron-nki"`).
+  - `source_api_tile_mosaic_refinement` and `source_api_tile_mosaic_exact_refinement` (Google TPU Mosaic, `cta_backend = "mosaic-tpu"`).
+  - `source_pipeline_fused_tile_refinement` and `source_pipeline_sibling_fused_tile_refinement` (composing PR 3's `PipelineTileFusion.v` 2-stage and 3-stage sibling fusion checkers with exact-mode NKI or Mosaic tile compilation back to the original un-fused `source_pipeline_outcome`).
+- **Tier 1 source preservation**: Any serial `source_handle` produced by an arbitrary sequence of Tier 1 passes (`StrictPassCatalog`, `PipelineTileFusion`) refines `SourceGuarantee.source_outcome` of `session_original` (`final_mem`).
+- **Tier 2A–2D compositional pipeline**:
+  - **2A (`TileScalarDag.v`, `TileCompositionalLowering.v`)**: Affine index normalization, canonical straight-line scalar DAG extraction, and compositional lowering across 4 leaf families (`Elemwise`, BF16/FP8 `Contraction` with pre-transposed `A^T @ B` transpose elision, `RowReduce` `RmsNorm` & `OnlineSoftmax`, and `AffineScan`), with exact-mode big-step refinement (`lower_normalized_to_tile_exact_refines`) and bounded-mode operational HBM step soundness (`lower_normalized_to_tile_bounded_sound`, `lower_normalized_to_tile_bounded_mem_bridge`, `cert_bounded_hbm_step`).
+  - **2B (`TileTargetPasses.v`)**: Target-local ISA passes T1–T5 (first-iteration PSUM peel, PSUM/transpose bank rotation & scoping, dual-engine VE/SE drain split, VE-to-SE offload, and local ISA fusion) preserving big-step HBM semantics (`run_tile_target_passes_sound`), policy legality, and port legality.
+  - **2C (`TileProgramAlloc.v`)**: Path-sound 2D SBUF + 8-bank PSUM allocation on Trainium (`allocate_trn_tile_program_sound`, `allocate_trn_disjoint_live_tiles`) and monotonic 4096B-aligned VMEM + 8-semaphore DMA allocation on TPU (`allocate_tpu_tile_program_sound`, `allocate_tpu_disjoint_live_tiles`).
+  - **2D (`TileBackendCodegen.v`, `NkiAtomicPrinter.v`, `MosaicAtomicPrinter.v`)**: Atomic lowering to verified NKI / Mosaic ASTs with universal all-paths lifecycle & DMA safety, port/MXU geometry checks, target isolation (CUDA `a100@v0` / `h100@v0` unconditionally rejected, TRN2-only schedule flags rejected on `trn1@v0`), and big-step AST-to-TileIR refinement (`compile_tile_program_to_artifact_sound`).
+
+### Exact (`"exact"`) vs. Bounded (`"bounded"`) mode separation
+
+- **Exact mode (`pol_str = "exact"`)**:
+  - Proves bit-for-bit IEEE-754 binary32 **operational safety refinement** end-to-end from `eval_nki_stmts` / `eval_mosaic_stmts` (under `tile_hw_exact_ieee`) back to `SourceGuarantee.source_outcome` of the original admitted source module (`source_api_tile_nki_exact_refinement`, `source_api_tile_mosaic_exact_refinement`, `source_pipeline_fused_tile_refinement`, `source_pipeline_sibling_fused_tile_refinement`), with **zero hardware approximation premises** (`cta_premises art = []`, `compile_verified_tile_function_exact_no_premises`), under the caller buffer non-aliasing precondition (`hmsr_non_aliasing` inside `hbm_mem_state_rel`).
+  - **Safety-only**: this is a safety refinement over completed tile runs (`eval_nki_stmts` / `eval_mosaic_stmts`); termination of the emitted tile AST is not separately proved.
+  - Exact hardware laws (`tile_nki_hw_laws_exact_ieee`, `tile_mosaic_hw_laws_exact_ieee`, `tile_target_pass_hw_laws_exact_ieee`) are proved purely from integer IEEE-754 binary32 arithmetic with zero axioms.
+  - **Negation asymmetry**: NKI exact mode fails closed on `TileUnaryNeg` (because NKI Beta 2 lowers negation via `x * (-1.0)`, which canonicalizes non-canonical NaN payloads), whereas TPU Mosaic exact mode supports native `MunNeg`.
+- **Bounded mode (`pol_str = "bounded"`)**:
+  - Proves:
+    1. **Tier 1 `SourceGuarantee` refinement** from `session_original` to the candidate `NormalizedStructured` stage `final_mem`;
+    2. **Tier 2D + 2B operational equivalence** from any completed `eval_nki_stmts` / `eval_mosaic_stmts` execution back to `eval_tile_stmts hw tst0 (tp_body tp0) st_tile` with identical `tes_hbm` (`forall nm r c, tes_hbm tst1 nm r c = tes_hbm st_tile nm r c`);
+    3. **Tier 2C all-paths lifecycle safety** for SBUF/PSUM on Trainium (`nki_all_paths_stmts`, `trn_tile_program_sound_prop`) and VMEM/DMA on TPU (`mosaic_all_paths_stmts`, `tpu_tile_program_sound_prop`);
+    4. **Tier 2A compositional operational HBM semantics** (`cert_bounded_hbm_step caps hw cert (tes_hbm tst0) (tes_hbm st_tile)`) directly tying the actual executed `tp_body tp0` and initial caller HBM state (`hbm_mem_state_rel` / `Forall2 (hbm_buf_corresponds ...)`) to per-leaf elementwise, contraction (BF16 chained `MmaEnvelope` & FP8 `fp8_mma_output_envelope`), row-reduction (`RmsNorm` / `OnlineSoftmax` + `TrnDomainDischargeTheory` / `TpuDomainDischargeTheory` LUT domain discharge), and affine-scan recurrence specifications.
+  - **Bounded-mode boundary (disclosed)**: in bounded mode, the correspondence between the scalar `StructuredIR` leaf loop (`eval_region_in_context`) and the recognized leaf descriptor (`contraction_leaf_desc` / `row_reduce_leaf_desc` / `affine_scan_leaf_desc`) is established by the structural leaf recognizer (`recognize_*_leaf`) rather than a bit-exact `eval_region_in_context` equivalence proof, and numerical accuracy is conditional on the explicit hardware conformance hypotheses (`tile_hw_trn_conforms`, `tile_hw_tpu_conforms`, `MmaFp8Numerics`, `TrnVectorActivation`, `TpuVpuApprox`, `nki_hw_laws`, `mosaic_hw_laws`, `tile_target_pass_hw_laws`, plus recorded `cta_premises`).
+
+### Target coverage
+
+- **AWS Trainium NKI (`trn1@v0`, `trn2@v0`)**: compiles all 4 leaf families (`Elemwise`, BF16/FP8 `Contraction`, `RowReduce` `RmsNorm` & `OnlineSoftmax`, and `AffineScan`) end-to-end.
+- **Google TPU Mosaic (`tpu_v5e@v0`, `tpu_v6e@v0`)**: compiles `Elemwise`, BF16 `Contraction`, and `AffineScan` end-to-end; currently fails closed (`None`) at Mosaic codegen for `RowReduce` (`RmsNorm` and `OnlineSoftmax`) due to `TscRef` broadcast operand gating in `MsVpuScalar` (and fails closed on FP8 MXU contractions).
+
+### What remains outside Rocq's TCB
+
+1. **Printed text-to-AST correspondence**: `NkiAtomicPrinter.v` prints NKI Python and `MosaicAtomicPrinter.v` prints Mosaic MLIR from the verified ASTs; the printed text string itself is not parsed back inside Rocq. It is independently translation-validated at runtime by the AST-to-manifest checkers and ISA simulators in `runtime/backend/neuron_nki.py` and `runtime/backend/mosaic_tpu.py`.
+2. **Hardware instruction conformance premises**: Hardware behavioral assumptions — including `tile_hw_trn_conforms`, `tile_hw_tpu_conforms`, `trn_nc_matmul_bf16_conformance`, `tpu_mxu_bf16_conformance`, `MmaFp8Numerics` (`trn2_nc_matmul_fp8_conformance`), `TrnVectorActivation` (`trn_activation_conformance`), `TpuVpuApprox` (`tpu_vpu_conformance`), `nki_hw_laws`, `mosaic_hw_laws`, and `tile_target_pass_hw_laws` — are stated strictly as explicit theorem hypotheses, never as `Axiom` or `Parameter` declarations.
+3. **External downstream toolchains and runtimes**: The AWS Neuron Compiler (`neuronx-cc`), Google XLA / Pallas / Mosaic lowering, device drivers, and physical hardware execution remain outside Rocq's proof boundary.
+4. **Receipt rule**: `assurance_label = "proved"` is valid only when the composed `source_api_tile_*_refinement` certificate is constructed through the verified zero-bypass pipeline; legacy unproved tile emitters remain outside this guarantee until deletion in PR 5.
 
 ## The acceptance statement
 
