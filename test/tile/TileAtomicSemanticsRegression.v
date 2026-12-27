@@ -468,6 +468,8 @@ Proof.
   - intro H. discriminate.
   - intro H. discriminate.
   - intro x. reflexivity.
+  - intro H. discriminate.
+  - intro H. discriminate.
 Qed.
 
 (** ** 2. Inhabited Bounded Hardware Law Witnesses ([witness_hw_ops]) *)
@@ -589,6 +591,8 @@ Proof.
     rewrite Hneg. reflexivity.
   - intros _ lop sc x y H. injection H as <-. destruct lop; reflexivity.
   - intro x. reflexivity.
+  - intros _ z0 x H. injection H as <-. reflexivity.
+  - intros _ p f g r c _ _. reflexivity.
 Qed.
 
 (** ** 3. End-to-End Concrete Programs: Trainium NKI & Google TPU Mosaic *)
@@ -860,7 +864,7 @@ Theorem e2e_mos_elemwise_exact_refinement_witness :
     mosaic_target_gen (tpu_v5e_default_target "dev") = Some gen /\
     mosaic_dma_run_stmts (tpu_vmem_bytes_limit gen) (mk_body mk) tpu_dma_init = Some st_s /\
     (forall st st',
-       eval_mosaic_stmts (mosaic_vmem_vars (mk_body mk)) tile_hw_exact_ieee st (mk_body mk) st' ->
+       eval_mosaic_stmts (mosaic_vmem_vars (mk_body mk)) (mosaic_vmem_shapes (mk_body mk)) tile_hw_exact_ieee st (mk_body mk) st' ->
        exists st_t,
          eval_tile_stmts tile_hw_exact_ieee st (tp_body tp_mos_elemwise_exact) st_t /\
          tile_state_equiv st' st_t).
@@ -884,7 +888,7 @@ Qed.
 (** Fix M-4 symbolic regression: 1D Mosaic DMA ([cols = 0]) copies column 0 across [rows]. *)
 Theorem mos_dma_load_1d_copies_col0 : forall hw st rows,
   exists st',
-    eval_mosaic_stmt (fun nm => String.eqb nm "x_vmem") hw st
+    eval_mosaic_stmt (fun nm => String.eqb nm "x_vmem") (fun _ => None) hw st
       (MsEnqueueDma 0%Z 0%nat 512%Z "X" [MidxConst 0%Z] "x_vmem" [MidxConst 0%Z] rows 0%nat) st' /\
     forall r, (r < rows)%nat -> tes_sbuf st' "x_vmem" r 0%nat = tes_hbm st "X" r 0%nat.
 Proof.
@@ -1260,6 +1264,88 @@ Theorem h6_m1_m2_l1_l2_and_target_controls :
        compile_tile_program_to_artifact (h100_default_target "dev") TilePolicyExact tp_mos_elemwise_exact pl
    | None => None
    end) = None.
+Proof.
+  vm_compute. repeat split; reflexivity.
+Qed.
+
+(** ** 7. TPU Mosaic Broadcast Support Regressions ([TscRef] Row-Vector & [TsBroadcastRow]) *)
+
+Definition tp_mos_row_vec_bcast : tile_program :=
+  mk_tile_program "mos_row_vec_bcast" "tpu_v5e"
+    [ hbm_decl_in 0%nat "X" 128%nat 64%nat TileF32;
+      hbm_decl_in 1%nat "S" 128%nat 1%nat TileF32;
+      hbm_decl_out 2%nat "Y" 128%nat 64%nat TileF32 ]
+    ["X"; "S"] ["Y"] [0%nat; 1%nat; 2%nat] [2%nat] [] 1%Z false
+    [ TsAllocTile 0%nat "x_v" 128%nat [64%nat] TileF32 false;
+      TsAllocTile 1%nat "s_v" 128%nat [1%nat] TileF32 false;
+      TsAllocTile 2%nat "y_v" 128%nat [64%nat] TileF32 false;
+      TsHbmLoad (tile_var_ref 0%nat "x_v")
+        (ref_hbm_slice_2d 0%nat "X" (TixConst 0%Z) (TixConst 128%Z) (TixConst 0%Z) (TixConst 64%Z))
+        128%nat 64%nat false;
+      TsHbmLoad (tile_var_ref 1%nat "s_v")
+        (ref_hbm_slice_2d 1%nat "S" (TixConst 0%Z) (TixConst 128%Z) (TixConst 0%Z) (TixConst 1%Z))
+        128%nat 1%nat false;
+      TsElemScalar (tile_var_ref 2%nat "y_v") (tile_var_ref 0%nat "x_v")
+        TileBinMul (TscRef (tile_var_ref 1%nat "s_v")) None false (Some (128%nat, 64%nat));
+      TsHbmStore
+        (ref_hbm_slice_2d 2%nat "Y" (TixConst 0%Z) (TixConst 128%Z) (TixConst 0%Z) (TixConst 64%Z))
+        (tile_var_ref 2%nat "y_v") 128%nat 64%nat;
+      TsFreeTile 2%nat; TsFreeTile 1%nat; TsFreeTile 0%nat ].
+
+Definition tp_mos_bcast_row : tile_program :=
+  mk_tile_program "mos_bcast_row" "tpu_v5e"
+    [ hbm_decl_in 0%nat "W" 1%nat 64%nat TileF32;
+      hbm_decl_out 1%nat "Y" 128%nat 64%nat TileF32 ]
+    ["W"] ["Y"] [0%nat; 1%nat] [1%nat] [] 1%Z false
+    [ TsAllocTile 0%nat "w_v" 1%nat [64%nat] TileF32 false;
+      TsAllocTile 1%nat "y_v" 128%nat [64%nat] TileF32 false;
+      TsHbmLoad (tile_var_ref 0%nat "w_v")
+        (ref_hbm_slice_2d 0%nat "W" (TixConst 0%Z) (TixConst 1%Z) (TixConst 0%Z) (TixConst 64%Z))
+        1%nat 64%nat false;
+      TsBroadcastRow (tile_var_ref 1%nat "y_v") (tile_var_ref 0%nat "w_v") 128%nat 64%nat TileF32;
+      TsHbmStore
+        (ref_hbm_slice_2d 1%nat "Y" (TixConst 0%Z) (TixConst 128%Z) (TixConst 0%Z) (TixConst 64%Z))
+        (tile_var_ref 1%nat "y_v") 128%nat 64%nat;
+      TsFreeTile 1%nat; TsFreeTile 0%nat ].
+
+Definition tp_mos_row_vec_bcast_bad_shape : tile_program :=
+  mk_tile_program "mos_row_vec_bad" "tpu_v5e"
+    [ hbm_decl_in 0%nat "X" 128%nat 64%nat TileF32;
+      hbm_decl_in 1%nat "S" 1%nat 64%nat TileF32;
+      hbm_decl_out 2%nat "Y" 128%nat 64%nat TileF32 ]
+    ["X"; "S"] ["Y"] [0%nat; 1%nat; 2%nat] [2%nat] [] 1%Z false
+    [ TsAllocTile 0%nat "x_v" 128%nat [64%nat] TileF32 false;
+      TsAllocTile 1%nat "s_v" 1%nat [64%nat] TileF32 false;
+      TsAllocTile 2%nat "y_v" 128%nat [64%nat] TileF32 false;
+      TsHbmLoad (tile_var_ref 0%nat "x_v")
+        (ref_hbm_slice_2d 0%nat "X" (TixConst 0%Z) (TixConst 128%Z) (TixConst 0%Z) (TixConst 64%Z))
+        128%nat 64%nat false;
+      TsHbmLoad (tile_var_ref 1%nat "s_v")
+        (ref_hbm_slice_2d 1%nat "S" (TixConst 0%Z) (TixConst 1%Z) (TixConst 0%Z) (TixConst 64%Z))
+        1%nat 64%nat false;
+      TsElemScalar (tile_var_ref 2%nat "y_v") (tile_var_ref 0%nat "x_v")
+        TileBinMul (TscRef (tile_var_ref 1%nat "s_v")) None false (Some (128%nat, 64%nat));
+      TsHbmStore
+        (ref_hbm_slice_2d 2%nat "Y" (TixConst 0%Z) (TixConst 128%Z) (TixConst 0%Z) (TixConst 64%Z))
+        (tile_var_ref 2%nat "y_v") 128%nat 64%nat;
+      TsFreeTile 2%nat; TsFreeTile 1%nat; TsFreeTile 0%nat ].
+
+Theorem mos_broadcast_regressions :
+  (* [TscRef] column-vector [p, 1] broadcast compiles in exact & bounded modes on v5e & v6e *)
+  artifact_summary (alloc_and_compile "tpu_v5e" (tpu_v5e_default_target "dev") TilePolicyExact tp_mos_row_vec_bcast)
+    = Some ("mosaic-tpu", "exact", 1%Z, []) /\
+  artifact_summary (alloc_and_compile "tpu_v6e" (tpu_v6e_default_target "dev") TilePolicyExact tp_mos_row_vec_bcast)
+    = Some ("mosaic-tpu", "exact", 1%Z, []) /\
+  artifact_summary (alloc_and_compile "tpu_v5e" (tpu_v5e_default_target "dev") TilePolicyBounded tp_mos_row_vec_bcast)
+    = Some ("mosaic-tpu", "bounded", 1%Z, []) /\
+  (* [TsBroadcastRow] [1, f] -> [p, f] compiles in bounded mode on v5e & v6e, rejected in exact mode *)
+  artifact_summary (alloc_and_compile "tpu_v5e" (tpu_v5e_default_target "dev") TilePolicyBounded tp_mos_bcast_row)
+    = Some ("mosaic-tpu", "bounded", 1%Z, []) /\
+  artifact_summary (alloc_and_compile "tpu_v6e" (tpu_v6e_default_target "dev") TilePolicyBounded tp_mos_bcast_row)
+    = Some ("mosaic-tpu", "bounded", 1%Z, []) /\
+  alloc_and_compile "tpu_v5e" (tpu_v5e_default_target "dev") TilePolicyExact tp_mos_bcast_row = None /\
+  (* Shape-mismatch negative control: [1, 64] tile rejected as [TscRef] row-vector operand *)
+  alloc_and_compile "tpu_v5e" (tpu_v5e_default_target "dev") TilePolicyBounded tp_mos_row_vec_bcast_bad_shape = None.
 Proof.
   vm_compute. repeat split; reflexivity.
 Qed.

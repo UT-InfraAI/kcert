@@ -191,6 +191,7 @@ class SubgraphRegistryTests(unittest.TestCase):
             "attention.online_softmax": ("row", "attention"),
             "attention.fused_online_sdpa": ("strict", "tf32_qk", "tf32_mma", "strict_warp", "tf32_mma_pruned"),
             "reduction.cta_row_reduce": ("single", "fused"),
+            "tile.compile": ("default",),
         }
         self.assertEqual(set(SUBGRAPH_REGISTRY), set(expected_variants))
 

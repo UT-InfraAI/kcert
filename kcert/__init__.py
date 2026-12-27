@@ -16,6 +16,13 @@ from kcert.extended import ExtendedAdmissionResult, admit_extended_mlir
 from kcert.program import LaunchShape, StageInfo
 from kcert.session import Session
 from kcert.subgraphs import SUBGRAPH_REGISTRY, SubgraphMatch, SubgraphSpec, discover_subgraphs
+from kcert.tile import (
+    TILE_SUBGRAPH_FAMILY,
+    VALID_TILE_POLICIES,
+    TileSchedule,
+    lower_tile,
+    validate_tile_policy,
+)
 from kcert.training import (
     TrainingKernelEmission,
     emit_cross_entropy_backward,
@@ -38,7 +45,10 @@ __all__ = [
     "StageInfo",
     "SubgraphMatch",
     "SubgraphSpec",
+    "TILE_SUBGRAPH_FAMILY",
+    "TileSchedule",
     "TrainingKernelEmission",
+    "VALID_TILE_POLICIES",
     "admit_extended_mlir",
     "discover_subgraphs",
     "emit_cross_entropy_backward",
@@ -49,5 +59,7 @@ __all__ = [
     "emit_rmsnorm_backward",
     "emit_training_backward",
     "emitters",
+    "lower_tile",
     "training",
+    "validate_tile_policy",
 ]

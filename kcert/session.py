@@ -2020,10 +2020,11 @@ class Session:
         policy: str | None = None,
         **params: Any,
     ) -> Session:
-        """Lower a stage or contiguous slice via a registered subgraph family (e.g. `trn.bf16_gemm`).
+        """Lower a stage or contiguous slice via a registered subgraph family (e.g. ``tile.compile``).
 
-        Accepts either ``lower_subgraph("trn.bf16_gemm", stages=..., m=...)`` (defaulting to the
-        sole stage when the session has 1 stage) or ``lower_subgraph(stage_id, "trn.bf16_gemm", ...)``.
+        Accepts either ``lower_subgraph("tile.compile", stages=..., ...)`` (defaulting to the
+        sole stage when the session has 1 stage) or ``lower_subgraph(stage_id, "tile.compile", ...)``.
+        For Trainium and TPU tile lowering, prefer the typed helper :func:`kcert.lower_tile`.
         """
         if family is not None:
             target_list = [family_or_stages] if isinstance(family_or_stages, str) else list(family_or_stages)

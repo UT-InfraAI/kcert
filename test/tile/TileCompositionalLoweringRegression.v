@@ -399,6 +399,42 @@ Definition reg_fn_rmsnorm_div_cols : decoded_function :=
        (RegionEnd YieldExit []))))))))))))
     (RegionEnd ReturnExit [])))))).
 
+(** (3a'') Leaf 3 — RowReduce [RmsNorm] ([128 x 64]) without 1D weight (pure [TscRef] row-vector
+    broadcast on both Trainium NKI and TPU Mosaic). *)
+Definition reg_fn_rmsnorm_noweight : decoded_function :=
+  reg_mk_fn "reg_rmsnorm_noweight_128x64"%string
+    [(0%nat, reg_1d_buf_ty Binary32 8192);
+     (1%nat, reg_1d_buf_ty Binary32 8192)]
+    (RegionDo (ScalarInstruction 10%nat (reg_idx_const 0) [])
+    (RegionDo (ScalarInstruction 11%nat (reg_idx_const 64) [])
+    (RegionDo (ScalarInstruction 12%nat (reg_idx_const 1) [])
+    (RegionDo (ScalarInstruction 13%nat (reg_idx_const 128) [])
+    (RegionDo (ForInstruction 10%nat 13%nat 12%nat 20%nat [] [] [] []
+       (RegionDo (FloatingInstruction 21%nat (FloatConstant Binary32 fp32_pos_zero) [])
+       (RegionDo (ForInstruction 10%nat 11%nat 12%nat 22%nat [23%nat] [21%nat] [24%nat] [FloatingType Binary32]
+          (RegionDo (ScalarInstruction 25%nat (reg_idx_bin Mul) [20%nat; 11%nat])
+          (RegionDo (ScalarInstruction 26%nat (reg_idx_bin Add) [25%nat; 22%nat])
+          (RegionDo (LoadInstruction 27%nat 0%nat [26%nat])
+          (RegionDo (FloatingInstruction 28%nat (FloatBinary Binary32 NearestEven ComputeMultiply) [27%nat; 27%nat])
+          (RegionDo (FloatingInstruction 29%nat (FloatBinary Binary32 NearestEven ComputeAdd) [23%nat; 28%nat])
+          (RegionEnd YieldExit [29%nat])))))))
+       (RegionDo (FloatingInstruction 30%nat (FloatConstant Binary32 reg_fp32_inv_64) [])
+       (RegionDo (FloatingInstruction 31%nat (FloatBinary Binary32 NearestEven ComputeMultiply) [24%nat; 30%nat])
+       (RegionDo (FloatingInstruction 32%nat (FloatConstant Binary32 reg_fp32_1em5) [])
+       (RegionDo (FloatingInstruction 33%nat (FloatBinary Binary32 NearestEven ComputeAdd) [31%nat; 32%nat])
+       (RegionDo (FloatingInstruction 34%nat (FloatUnary Binary32 NearestEven ComputeSqrt) [33%nat])
+       (RegionDo (FloatingInstruction 35%nat (FloatConstant Binary32 fp32_pos_one) [])
+       (RegionDo (FloatingInstruction 36%nat (FloatBinary Binary32 NearestEven ComputeDivide) [35%nat; 34%nat])
+       (RegionDo (ForInstruction 10%nat 11%nat 12%nat 37%nat [] [] [] []
+          (RegionDo (ScalarInstruction 38%nat (reg_idx_bin Mul) [20%nat; 11%nat])
+          (RegionDo (ScalarInstruction 39%nat (reg_idx_bin Add) [38%nat; 37%nat])
+          (RegionDo (LoadInstruction 40%nat 0%nat [39%nat])
+          (RegionDo (FloatingInstruction 42%nat (FloatBinary Binary32 NearestEven ComputeMultiply) [40%nat; 36%nat])
+          (RegionDo (StoreInstruction 1%nat 42%nat [39%nat])
+          (RegionEnd YieldExit [])))))))
+       (RegionEnd YieldExit []))))))))))))
+    (RegionEnd ReturnExit [])))))).
+
 (** (3b) Leaf 3 — RowReduce [OnlineSoftmax] ([64 x 64]). *)
 Definition reg_fn_online_softmax : decoded_function :=
   reg_mk_fn "reg_softmax_64x64"%string
@@ -664,28 +700,38 @@ Proof.
 Qed.
 
 Theorem reg_leaf3_row_reduce_all_targets :
-  (* RMSNorm (128x64) compiles end-to-end on Trainium NKI (trn1@v0 & trn2@v0) *)
+  (* RMSNorm (128x64, with 1D weight) compiles end-to-end across all 4 targets *)
   reg_art_ok (compile_verified_tile_decoded reg_trn1 "bounded"%string default_tile_schedule_spec reg_fn_rmsnorm)
     "neuron-nki"%string "bounded"%string 1 false = true /\
   reg_art_ok (compile_verified_tile_decoded reg_trn2 "bounded"%string default_tile_schedule_spec reg_fn_rmsnorm)
     "neuron-nki"%string "bounded"%string 1 false = true /\
-  (* OnlineSoftmax (64x64) compiles end-to-end on Trainium NKI (trn1@v0 & trn2@v0) *)
+  reg_art_ok (compile_verified_tile_decoded reg_v5e "bounded"%string default_tile_schedule_spec reg_fn_rmsnorm)
+    "mosaic-tpu"%string "bounded"%string 1 false = true /\
+  reg_art_ok (compile_verified_tile_decoded reg_v6e "bounded"%string default_tile_schedule_spec reg_fn_rmsnorm)
+    "mosaic-tpu"%string "bounded"%string 1 false = true /\
+  (* RMSNorm (128x64, without weight) compiles end-to-end across all 4 targets *)
+  reg_art_ok (compile_verified_tile_decoded reg_trn1 "bounded"%string default_tile_schedule_spec reg_fn_rmsnorm_noweight)
+    "neuron-nki"%string "bounded"%string 1 false = true /\
+  reg_art_ok (compile_verified_tile_decoded reg_trn2 "bounded"%string default_tile_schedule_spec reg_fn_rmsnorm_noweight)
+    "neuron-nki"%string "bounded"%string 1 false = true /\
+  reg_art_ok (compile_verified_tile_decoded reg_v5e "bounded"%string default_tile_schedule_spec reg_fn_rmsnorm_noweight)
+    "mosaic-tpu"%string "bounded"%string 1 false = true /\
+  reg_art_ok (compile_verified_tile_decoded reg_v6e "bounded"%string default_tile_schedule_spec reg_fn_rmsnorm_noweight)
+    "mosaic-tpu"%string "bounded"%string 1 false = true /\
+  (* RMSNorm (128x64, ss / 64.0 form) compiles end-to-end on TPU v5e & v6e *)
+  reg_art_ok (compile_verified_tile_decoded reg_v5e "bounded"%string default_tile_schedule_spec reg_fn_rmsnorm_div_cols)
+    "mosaic-tpu"%string "bounded"%string 1 false = true /\
+  reg_art_ok (compile_verified_tile_decoded reg_v6e "bounded"%string default_tile_schedule_spec reg_fn_rmsnorm_div_cols)
+    "mosaic-tpu"%string "bounded"%string 1 false = true /\
+  (* OnlineSoftmax (64x64) compiles end-to-end across all 4 targets *)
   reg_art_ok (compile_verified_tile_decoded reg_trn1 "bounded"%string default_tile_schedule_spec reg_fn_online_softmax)
     "neuron-nki"%string "bounded"%string 1 false = true /\
   reg_art_ok (compile_verified_tile_decoded reg_trn2 "bounded"%string default_tile_schedule_spec reg_fn_online_softmax)
     "neuron-nki"%string "bounded"%string 1 false = true /\
-  (* On TPU v5e/v6e, RMSNorm & OnlineSoftmax lower & allocate cleanly through Tier 2A-2C;
-     Mosaic codegen honestly fails closed on TscRef broadcast operands in MsVpuScalar. *)
-  (match lower_normalized_to_tile "tpu_v5e"%string TilePolicyBounded reg_fn_rmsnorm with
-   | Some tp => match allocate_tile_program "tpu_v5e"%string tp with Some _ => true | None => false end
-   | None => false
-   end) = true /\
-  (match lower_normalized_to_tile "tpu_v6e"%string TilePolicyBounded reg_fn_online_softmax with
-   | Some tp => match allocate_tile_program "tpu_v6e"%string tp with Some _ => true | None => false end
-   | None => false
-   end) = true /\
-  compile_verified_tile_decoded reg_v5e "bounded"%string default_tile_schedule_spec reg_fn_rmsnorm = None /\
-  compile_verified_tile_decoded reg_v5e "bounded"%string default_tile_schedule_spec reg_fn_online_softmax = None.
+  reg_art_ok (compile_verified_tile_decoded reg_v5e "bounded"%string default_tile_schedule_spec reg_fn_online_softmax)
+    "mosaic-tpu"%string "bounded"%string 1 false = true /\
+  reg_art_ok (compile_verified_tile_decoded reg_v6e "bounded"%string default_tile_schedule_spec reg_fn_online_softmax)
+    "mosaic-tpu"%string "bounded"%string 1 false = true.
 Proof.
   vm_compute. repeat split; reflexivity.
 Qed.

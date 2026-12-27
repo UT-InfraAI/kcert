@@ -13,7 +13,8 @@
     3. Mosaic big-step operational semantics ([eval_mosaic_idx],
        [eval_mosaic_float], [eval_mosaic_stmt], [eval_mosaic_stmts],
        [eval_mosaic_for_iter]) parameterized by VMEM address-space membership
-       ([mosaic_vmem_vars]).
+       ([mosaic_vmem_vars]) and VMEM buffer shapes ([mosaic_vmem_shapes] /
+       [mosaic_bcast_read]).
     4. Composition and rewrite soundness theorems:
        - [eval_nki_stmts_app]
        - [eval_mosaic_stmts_app]
@@ -1469,6 +1470,48 @@ Definition mosaic_vmem_vars (stmts : list mosaic_stmt) : string -> bool :=
   let vs := flat_map mosaic_collect_vmem_var_stmt stmts in
   fun v => existsb (String.eqb v) vs.
 
+Definition mosaic_vmem_shape_env : Type := string -> option (nat * nat).
+
+Definition mosaic_shape_to_2d (sh : list nat) : option (nat * nat) :=
+  match sh with
+  | [p; f] => Some (p, f)
+  | [n] => Some (n, 1%nat)
+  | _ => None
+  end.
+
+Fixpoint mosaic_collect_vmem_shapes_stmt (st : mosaic_stmt) {struct st}
+    : list (string * (nat * nat)) :=
+  let fix go (xs : list mosaic_stmt) {struct xs} : list (string * (nat * nat)) :=
+    match xs with [] => [] | s :: r => mosaic_collect_vmem_shapes_stmt s ++ go r end in
+  match st with
+  | MsVmemAlloc _ var sh _ _ _ =>
+      match mosaic_shape_to_2d sh with
+      | Some d => [(var, d)]
+      | None => []
+      end
+  | MsFor _ _ _ _ body => go body
+  | _ => []
+  end.
+
+Fixpoint mosaic_lookup_shape (xs : list (string * (nat * nat))) (v : string)
+    : option (nat * nat) :=
+  match xs with
+  | [] => None
+  | (k, d) :: rest => if String.eqb k v then Some d else mosaic_lookup_shape rest v
+  end.
+
+Definition mosaic_vmem_shapes (stmts : list mosaic_stmt) : mosaic_vmem_shape_env :=
+  let xs := flat_map mosaic_collect_vmem_shapes_stmt stmts in
+  mosaic_lookup_shape xs.
+
+Definition mosaic_bcast_read (sh_opt : option (nat * nat)) (g : tile_grid) (r c : nat) : Z :=
+  match sh_opt with
+  | Some (rp, rf) =>
+      g (if Nat.eqb rp 1%nat then 0%nat else r)
+        (if Nat.eqb rf 1%nat then 0%nat else c)
+  | None => g r c
+  end.
+
 Definition mosaic_bin_to_tile (op : mosaic_binary_op) : tile_bin_op :=
   match op with
   | MbinAdd => TileBinAdd
@@ -1570,20 +1613,21 @@ Definition mosaic_write_window (old src : tile_grid) (r0 c0 : nat)
                 match dims_opt with Some (_, f) => (j <? c0 + f)%nat | None => true end in
     if in_r && in_c then src (i - r0)%nat (j - c0)%nat else old i j.
 
-Inductive eval_mosaic_stmt (is_vmem : string -> bool) (hw : tile_hw_ops)
+Inductive eval_mosaic_stmt (is_vmem : string -> bool) (shapes : mosaic_vmem_shape_env)
+    (hw : tile_hw_ops)
     : tile_exec_state -> mosaic_stmt -> tile_exec_state -> Prop :=
 | EvalMosVmemAllocFalse : forall st bid var sh dt buf,
-    eval_mosaic_stmt is_vmem hw st (MsVmemAlloc bid var sh dt buf false) st
+    eval_mosaic_stmt is_vmem shapes hw st (MsVmemAlloc bid var sh dt buf false) st
 | EvalMosVmemAllocTrue : forall st bid var sh dt buf,
-    eval_mosaic_stmt is_vmem hw st (MsVmemAlloc bid var sh dt buf true)
+    eval_mosaic_stmt is_vmem shapes hw st (MsVmemAlloc bid var sh dt buf true)
       (sbuf_set st var tile_grid_zero)
 | EvalMosVmemZero : forall st bid var,
-    eval_mosaic_stmt is_vmem hw st (MsVmemZero bid var)
+    eval_mosaic_stmt is_vmem shapes hw st (MsVmemZero bid var)
       (sbuf_set st var tile_grid_zero)
 | EvalMosVmemUse : forall st bid req,
-    eval_mosaic_stmt is_vmem hw st (MsVmemUse bid req) st
+    eval_mosaic_stmt is_vmem shapes hw st (MsVmemUse bid req) st
 | EvalMosVmemFree : forall st bid,
-    eval_mosaic_stmt is_vmem hw st (MsVmemFree bid) st
+    eval_mosaic_stmt is_vmem shapes hw st (MsVmemFree bid) st
 | EvalMosDmaLoad : forall st sem bid bytes src_var src_idx dst_var dst_idx rows cols
                           s_offs d_offs sr0 sc0 dr0 dc0,
     is_vmem src_var = false ->
@@ -1592,7 +1636,7 @@ Inductive eval_mosaic_stmt (is_vmem : string -> bool) (hw : tile_hw_ops)
     eval_mosaic_idx_list (tes_env st) dst_idx = Some d_offs ->
     mosaic_idx_2d_offset s_offs = (sr0, sc0) ->
     mosaic_idx_2d_offset d_offs = (dr0, dc0) ->
-    eval_mosaic_stmt is_vmem hw st
+    eval_mosaic_stmt is_vmem shapes hw st
       (MsEnqueueDma sem bid bytes src_var src_idx dst_var dst_idx rows cols)
       (sbuf_set st dst_var
          (mosaic_write_window (tes_sbuf st dst_var)
@@ -1606,51 +1650,52 @@ Inductive eval_mosaic_stmt (is_vmem : string -> bool) (hw : tile_hw_ops)
     eval_mosaic_idx_list (tes_env st) dst_idx = Some d_offs ->
     mosaic_idx_2d_offset s_offs = (sr0, sc0) ->
     mosaic_idx_2d_offset d_offs = (dr0, dc0) ->
-    eval_mosaic_stmt is_vmem hw st
+    eval_mosaic_stmt is_vmem shapes hw st
       (MsEnqueueDma sem bid bytes src_var src_idx dst_var dst_idx rows cols)
       (hbm_set st dst_var
          (mosaic_write_window (tes_hbm st dst_var)
             (fun i j => tes_sbuf st src_var (sr0 + i)%nat (sc0 + j)%nat)
             dr0 dc0 (Some (rows, Nat.max 1%nat cols))))
 | EvalMosWaitDma : forall st sem,
-    eval_mosaic_stmt is_vmem hw st (MsWaitDma sem) st
+    eval_mosaic_stmt is_vmem shapes hw st (MsWaitDma sem) st
 | EvalMosMatmul : forall st lid rid aid lv rv av m n k am is_acc g_out,
     eval_mosaic_accum (tes_env st) am = Some is_acc ->
     thw_matmul hw TileBF16 false m k n
       (tes_sbuf st lv) (tes_sbuf st rv) (tes_sbuf st av) is_acc = Some g_out ->
-    eval_mosaic_stmt is_vmem hw st (MsMatmul lid rid aid lv rv av m n k am)
+    eval_mosaic_stmt is_vmem shapes hw st (MsMatmul lid rid aid lv rv av m n k am)
       (sbuf_set st av
          (mosaic_write_window (tes_sbuf st av) g_out 0%nat 0%nat (Some (m, n))))
 | EvalMosXluTranspose : forall st sid did sv dv rows cols g_out,
     thw_transpose hw true TileF32 rows cols (tes_sbuf st sv) = Some g_out ->
-    eval_mosaic_stmt is_vmem hw st (MsXluTranspose sid did sv dv rows cols)
+    eval_mosaic_stmt is_vmem shapes hw st (MsXluTranspose sid did sv dv rows cols)
       (sbuf_set st dv
          (mosaic_write_window (tes_sbuf st dv) g_out 0%nat 0%nat (Some (cols, rows))))
 | EvalMosVpuReduceAxis1 : forall st sid did sv dv op rows cols g_out,
     grid_pointwise_ok (Some (rows, 1%nat))
       (fun r _ => eval_reduce_list (thw_red_step hw (mosaic_red_to_tile op))
                     (map (fun j => tes_sbuf st sv r j) (seq 0 cols))) g_out ->
-    eval_mosaic_stmt is_vmem hw st (MsVpuReduce sid did sv dv op 1%nat rows cols)
+    eval_mosaic_stmt is_vmem shapes hw st (MsVpuReduce sid did sv dv op 1%nat rows cols)
       (sbuf_set st dv
          (mosaic_write_window (tes_sbuf st dv) g_out 0%nat 0%nat (Some (rows, 1%nat))))
 | EvalMosVpuReduceAxis0 : forall st sid did sv dv op rows cols g_out,
     grid_pointwise_ok (Some (1%nat, cols))
       (fun _ c => eval_reduce_list (thw_red_step hw (mosaic_red_to_tile op))
                     (map (fun i => tes_sbuf st sv i c) (seq 0 rows))) g_out ->
-    eval_mosaic_stmt is_vmem hw st (MsVpuReduce sid did sv dv op 0%nat rows cols)
+    eval_mosaic_stmt is_vmem shapes hw st (MsVpuReduce sid did sv dv op 0%nat rows cols)
       (sbuf_set st dv
          (mosaic_write_window (tes_sbuf st dv) g_out 0%nat 0%nat (Some (1%nat, cols))))
 | EvalMosVpuUnary : forall st sid did sv dv op dom_opt dims_opt g_out,
     grid_pointwise_ok dims_opt
       (fun r c => eval_mosaic_unary_op hw op (tes_sbuf st sv r c)) g_out ->
-    eval_mosaic_stmt is_vmem hw st (MsVpuUnary sid did sv dv op dom_opt dims_opt)
+    eval_mosaic_stmt is_vmem shapes hw st (MsVpuUnary sid did sv dv op dom_opt dims_opt)
       (sbuf_set st dv
          (mosaic_write_window (tes_sbuf st dv) g_out 0%nat 0%nat dims_opt))
 | EvalMosVpuBinary : forall st lid rid did lv rv dv op dims_opt g_out,
     grid_pointwise_ok dims_opt
       (fun r c => thw_bin_op hw (mosaic_bin_to_tile op)
-                    (tes_sbuf st lv r c) (tes_sbuf st rv r c)) g_out ->
-    eval_mosaic_stmt is_vmem hw st (MsVpuBinary lid rid did lv rv dv op dims_opt)
+                    (mosaic_bcast_read (shapes lv) (tes_sbuf st lv) r c)
+                    (mosaic_bcast_read (shapes rv) (tes_sbuf st rv) r c)) g_out ->
+    eval_mosaic_stmt is_vmem shapes hw st (MsVpuBinary lid rid did lv rv dv op dims_opt)
       (sbuf_set st dv
          (mosaic_write_window (tes_sbuf st dv) g_out 0%nat 0%nat dims_opt))
 | EvalMosVpuScalarOp : forall st sid sv did dv op bop val dims_opt v g_out,
@@ -1658,44 +1703,47 @@ Inductive eval_mosaic_stmt (is_vmem : string -> bool) (hw : tile_hw_ops)
     eval_mosaic_float hw val = Some v ->
     grid_pointwise_ok dims_opt
       (fun r c => thw_bin_op hw bop (tes_sbuf st sv r c) v) g_out ->
-    eval_mosaic_stmt is_vmem hw st (MsVpuScalar (Some (sid, sv)) did dv op val dims_opt)
+    eval_mosaic_stmt is_vmem shapes hw st (MsVpuScalar (Some (sid, sv)) did dv op val dims_opt)
       (sbuf_set st dv
          (mosaic_write_window (tes_sbuf st dv) g_out 0%nat 0%nat dims_opt))
 | EvalMosVpuScalarFill : forall st did dv val dims_opt v,
     eval_mosaic_float hw val = Some v ->
-    eval_mosaic_stmt is_vmem hw st (MsVpuScalar None did dv MscFill val dims_opt)
+    eval_mosaic_stmt is_vmem shapes hw st (MsVpuScalar None did dv MscFill val dims_opt)
       (sbuf_set st dv
          (mosaic_write_window (tes_sbuf st dv) (fun _ _ => v) 0%nat 0%nat dims_opt))
 | EvalMosFor : forall st iv start stop step body st',
     (0 < step)%Z ->
-    eval_mosaic_for_iter is_vmem hw iv start step 0%nat
+    eval_mosaic_for_iter is_vmem shapes hw iv start step 0%nat
       (tile_for_trip_count start stop step) body st st' ->
-    eval_mosaic_stmt is_vmem hw st (MsFor iv start stop step body) st'
+    eval_mosaic_stmt is_vmem shapes hw st (MsFor iv start stop step body) st'
 
-with eval_mosaic_stmts (is_vmem : string -> bool) (hw : tile_hw_ops)
+with eval_mosaic_stmts (is_vmem : string -> bool) (shapes : mosaic_vmem_shape_env)
+    (hw : tile_hw_ops)
     : tile_exec_state -> list mosaic_stmt -> tile_exec_state -> Prop :=
 | EvalMosStmtsNil : forall st,
-    eval_mosaic_stmts is_vmem hw st [] st
+    eval_mosaic_stmts is_vmem shapes hw st [] st
 | EvalMosStmtsCons : forall st s rest st1 st2,
-    eval_mosaic_stmt is_vmem hw st s st1 ->
-    eval_mosaic_stmts is_vmem hw st1 rest st2 ->
-    eval_mosaic_stmts is_vmem hw st (s :: rest) st2
+    eval_mosaic_stmt is_vmem shapes hw st s st1 ->
+    eval_mosaic_stmts is_vmem shapes hw st1 rest st2 ->
+    eval_mosaic_stmts is_vmem shapes hw st (s :: rest) st2
 
-with eval_mosaic_for_iter (is_vmem : string -> bool) (hw : tile_hw_ops)
+with eval_mosaic_for_iter (is_vmem : string -> bool) (shapes : mosaic_vmem_shape_env)
+    (hw : tile_hw_ops)
     : string -> Z -> Z -> nat -> nat -> list mosaic_stmt ->
       tile_exec_state -> tile_exec_state -> Prop :=
 | EvalMosForDone : forall iv l s k body st,
-    eval_mosaic_for_iter is_vmem hw iv l s k 0%nat body st st
+    eval_mosaic_for_iter is_vmem shapes hw iv l s k 0%nat body st st
 | EvalMosForStep : forall iv l s k rem body st st1 st2,
-    eval_mosaic_stmts is_vmem hw (state_env_set st iv (l + Z.of_nat k * s)%Z) body st1 ->
-    eval_mosaic_for_iter is_vmem hw iv l s (S k) rem body st1 st2 ->
-    eval_mosaic_for_iter is_vmem hw iv l s k (S rem) body st st2.
+    eval_mosaic_stmts is_vmem shapes hw (state_env_set st iv (l + Z.of_nat k * s)%Z) body st1 ->
+    eval_mosaic_for_iter is_vmem shapes hw iv l s (S k) rem body st1 st2 ->
+    eval_mosaic_for_iter is_vmem shapes hw iv l s k (S rem) body st st2.
 
-Theorem eval_mosaic_stmts_app : forall is_vmem hw st s1 s2 st'',
-  eval_mosaic_stmts is_vmem hw st (s1 ++ s2) st'' <->
-  exists st', eval_mosaic_stmts is_vmem hw st s1 st' /\ eval_mosaic_stmts is_vmem hw st' s2 st''.
+Theorem eval_mosaic_stmts_app : forall is_vmem shapes hw st s1 s2 st'',
+  eval_mosaic_stmts is_vmem shapes hw st (s1 ++ s2) st'' <->
+  exists st', eval_mosaic_stmts is_vmem shapes hw st s1 st' /\
+              eval_mosaic_stmts is_vmem shapes hw st' s2 st''.
 Proof.
-  intros is_vmem hw st s1 s2 st''. split.
+  intros is_vmem shapes hw st s1 s2 st''. split.
   - revert st. induction s1 as [|a rest IH]; intros st Hev; cbn in Hev.
     + exists st. split; [constructor | exact Hev].
     + inversion Hev; subst.

@@ -63,9 +63,27 @@ The names in `kcert.__all__` are stable:
 | `LaunchShape` | Frozen dataclass: `grid`, `block`, `dynamic_smem` |
 | `StageInfo` | Frozen dataclass: `id`, `symbol`, `state`, `policy`, `reads`, `writes`, `dead`, `launch`, `stage_identity` |
 | `SUBGRAPH_REGISTRY` | Mapping from family name to `SubgraphSpec` (do not change it) |
-| `SubgraphSpec` | Frozen dataclass: `family`, `variants`, `stage_arity`, `default_policy`, `allowed_params`, `infer_defaults` |
+| `SubgraphSpec` | Frozen dataclass: `family`, `variants`, `stage_arity`, `default_policy`, `allowed_params`, `infer_defaults`, `retired_variants` |
 | `SubgraphMatch` | Frozen dataclass: `stages`, `family`, `variant`, `inferred_params` |
 | `discover_subgraphs` | Function: `discover_subgraphs(session) -> list[SubgraphMatch]` (untrusted placement hints) |
+| `ExtendedAdmissionResult` | Frozen dataclass returned by `admit_extended_mlir()` |
+| `admit_extended_mlir` | Function: `admit_extended_mlir(mlir_src, *, target="a100@v0", ...) -> ExtendedAdmissionResult` (ExtendedSourceIR admission and proved GPU MLIR emission) |
+| `TILE_SUBGRAPH_FAMILY` | Constant string (`"tile.compile"`) naming the unified Trainium/TPU tile lowering family |
+| `TileSchedule` | Frozen 12-field dataclass specifying scratchpad tiling, buffering, banking, engine split/offload, and target-gated hardware extensions |
+| `VALID_TILE_POLICIES` | Constant tuple `("exact", "bounded")` of accepted `tile.compile` numerical policies |
+| `lower_tile` | Function: `lower_tile(session, stages, *, schedule=None, policy="bounded", symbol=None) -> Session` (generic Trainium/TPU lowering via `tile.compile`) |
+| `validate_tile_policy` | Function: `validate_tile_policy(policy) -> str` (validates a `tile.compile` policy against `VALID_TILE_POLICIES`) |
+| `ProvedEmission` | Frozen dataclass returned by `emit_proved()` |
+| `emit_proved` | Function: `emit_proved(emitter, *, target="a100@v0", ...) -> ProvedEmission` (invokes a proved Rocq emitter) |
+| `emitters` | Submodule providing typed wrappers over `emit_proved()` |
+| `TrainingKernelEmission` | Frozen dataclass returned by training backward and optimizer emitters |
+| `emit_training_backward` | Function: `emit_training_backward(kind, *, m, n=1, d=1, ...) -> TrainingKernelEmission` (proved training backward / optimizer emitter dispatch) |
+| `emit_rmsnorm_backward` | Function: emits a proved `rmsnorm_bwd` kernel (`TrainingKernelEmission`) |
+| `emit_layernorm_backward` | Function: emits a proved `layernorm_bwd` kernel (`TrainingKernelEmission`) |
+| `emit_cross_entropy_backward` | Function: emits a proved `cross_entropy_bwd` kernel (`TrainingKernelEmission`) |
+| `emit_flash_attn_backward` | Function: emits a proved `flash_attn_bwd` kernel (`TrainingKernelEmission`) |
+| `emit_fused_adamw` | Function: emits a proved `fused_adamw` kernel (`TrainingKernelEmission`) |
+| `training` | Submodule providing verified LLM training backward and fused AdamW emitters |
 
 The module attributes `kcert.__version__` and `kcert.SESSION_API` are also stable.
 
@@ -102,10 +120,11 @@ Transforms. Each returns a new `Session` and leaves the parent unchanged:
 - `fuse(stages, *, via="same_index", name=None, mode=None, candidate=None, **params)`
 - `expand(stage, *, via, names=None, policy=None, through=None, **params)` (`through`: the downstream stage a two-stage expansion such as `collapse_conv_transpose_mean` replaces too)
 - `lower(target, pass_or_family, *, at=None, names=None, policy=None, **params)`
+- `lower_subgraph(family_or_stages, family=None, *, stages=None, names=None, policy=None, **params)`
 
 Read-only views:
 
-- Properties: `target`, `problem_identity`, `candidate_identity`, `compiler_sha256`, `pins_sha256`, `generation`
+- Properties: `target`, `problem_identity`, `candidate_identity`, `compiler_sha256`, `pins_sha256`, `generation`, `normalization_receipt`
 - `mlir(stage=None) -> str`, `stages() -> tuple[StageInfo, ...]`, `labels(stage) -> dict[str, list[int]]`
 - `summary() -> dict` (`kcert.session-summary/v1`), `registry() -> dict`, `recipe() -> dict` (`kcert.recipe/v1`)
 - `stage_description(stage) -> dict`
@@ -118,6 +137,7 @@ Validation and execution:
 
 Emission and build:
 
+- `emit_proved(emitter, **params) -> ProvedEmission`
 - `emit_one(stage, *, argument_metadata="contract-facts", min_blocks_per_sm=None) -> bytes`
 - `emit(*, argument_metadata="contract-facts", min_blocks_per_sm=None) -> dict[str, bytes]`
 - `stage0_assurance(stage, *, argument_metadata="contract-facts", min_blocks_per_sm=None) -> str | None`
@@ -140,8 +160,8 @@ The names below are stable at `kcert.session/v1`.
 | `graph_rewrites` | `reorder`, `prune_dead`, `fuse`, `expand` |
 | `fusion_families` (`fuse(via=...)`) | `same_index`, `horizontal` |
 | `expand_families` (`expand(via=...)`) | `split_k`, `nhwc_layout`, `bn_split_stats`, `winograd_f2x2`, `space_to_depth` |
-| `subgraph_lowerings` (`lower(stages, family)`) | `cta.stable_row`, `cta.norm`, `contraction.strided_leaf`, `contraction.tf32_mma_bmm`, `attention.online_softmax`, `attention.fused_online_sdpa`, `reduction.cta_row_reduce` |
-| `profiles` (`Session(target=...)`) | `a100@v0`, `h100@v0` |
+| `subgraph_lowerings` (`lower(stages, family)` / `lower_subgraph(...)`) | `cta.stable_row`, `cta.norm`, `contraction.strided_leaf`, `contraction.tf32_mma_bmm`, `attention.online_softmax`, `attention.fused_online_sdpa`, `reduction.cta_row_reduce`, `tile.compile` |
+| `profiles` (`Session(target=...)`) | `a100@v0`, `h100@v0` (plus Trainium/TPU tile profiles `trn1@v0`, `trn2@v0`, `tpu_v5e@v0`, `tpu_v6e@v0` for `tile.compile`) |
 
 The `expand` strategy `round_tf32_rna` works but is not in `registry()["expand_families"]`; it is experimental.
 
@@ -176,6 +196,7 @@ Each subgraph family has stable variants. `SUBGRAPH_REGISTRY[family].variants` g
 | `attention.online_softmax` | `row` (`attention` returns `unsupported_variant`) | `fp32-online-softmax/v1` |
 | `attention.fused_online_sdpa` | `strict`, `tf32_qk`, `tf32_mma`, `strict_warp`, `tf32_mma_pruned` | `fp32-fused-online-sdpa/v1` |
 | `reduction.cta_row_reduce` | `single`, `fused` | `fp32-reassociated-stats/v1` |
+| `tile.compile` | `default` | `bounded` |
 
 The variant can change the policy. `SubgraphSpec.allowed_params` gives the stable keyword parameters of each family.
 
@@ -206,6 +227,7 @@ These policy names are stable:
 | Policy | Meaning |
 | --- | --- |
 | `exact` | Bitwise equal to the source program |
+| `bounded` | Bounded numerical policy for `tile.compile` (Trainium NKI and TPU Mosaic; hardware premises recorded in receipt) |
 | `a100-tf32-mma/v1` | A100 TF32 MMA contraction budget |
 | `tf32-rne/v1` | TF32 round-to-nearest-even operand budget |
 | `tf32-rna/v1` | TF32 round-to-nearest-away operand budget (chains with a later lowering) |
