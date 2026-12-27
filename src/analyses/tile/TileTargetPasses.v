@@ -3180,8 +3180,9 @@ Definition policy_is_boundedb (pol : tile_numerical_policy) : bool :=
     of statements that may read any eliminated temporary SBUF.
     Returns [Some (fused_stmt, opt_eliminated_sbuf_name)]. *)
 Definition try_fuse_pair
-    (pol : tile_numerical_policy) (allow_trn : bool) (dead_ctx : list tile_stmt)
-    (s1 s2 : tile_stmt) : option (tile_stmt * option string) :=
+    (pol : tile_numerical_policy) (allow_trn allow_exp_scale : bool)
+    (dead_ctx : list tile_stmt) (s1 s2 : tile_stmt)
+    : option (tile_stmt * option string) :=
   match s1, s2 with
   (* (a) Scaled PSUM drain:
          TsAccumDrain tmp bank acc m n None false ;
@@ -3196,13 +3197,13 @@ Definition try_fuse_pair
          negb (tile_stmts_mentions_sbuf tmp dead_ctx) then
         Some (TsAccumDrain dst bank acc m n (Some sc) false, Some tmp)
       else None
-  (* (b) Fused exp(x * const_sc) (bounded mode only):
+  (* (b) Fused exp(x * const_sc) (bounded mode + [allow_exp_scale] only):
          TsElemScalar tmp src TileBinMul sc None _ dims ;
          TsElemLut dst tmp TileLutExp None dom ve dims'
        -> TsElemLut dst src TileLutExp (Some sc) dom ve dims *)
   | TsElemScalar (mk_tile_ref (TbrTile _ tmp) []) src TileBinMul sc None _ dims,
     TsElemLut dst (mk_tile_ref (TbrTile _ tmp') []) TileLutExp None dom ve dims' =>
-      if allow_trn && policy_is_boundedb pol &&
+      if allow_trn && allow_exp_scale && policy_is_boundedb pol &&
          String.eqb tmp tmp' && opt_dims_eqb dims dims' &&
          tile_scalar_is_constb sc &&
          negb (tile_ref_mentions_sbuf tmp src) &&
@@ -3264,7 +3265,7 @@ Definition try_fuse_pair
   end.
 
 Fixpoint local_isa_fusion_stmt
-    (pol : tile_numerical_policy) (allow_trn : bool)
+    (pol : tile_numerical_policy) (allow_trn allow_exp_scale : bool)
     (in_loop : bool) (live_ctx : list tile_stmt) (st : tile_stmt) {struct st}
     : tile_stmt * list string :=
   let fix go (il : bool) (pfx ctx xs : list tile_stmt) {struct xs}
@@ -3276,7 +3277,7 @@ Fixpoint local_isa_fusion_stmt
         match rest with
         | s2 :: tail =>
             let ctx_tail := (if il then pfx else []) ++ tail ++ ctx in
-            match try_fuse_pair pol allow_trn ctx_tail s1 s2 with
+            match try_fuse_pair pol allow_trn allow_exp_scale ctx_tail s1 s2 with
             | Some (fused, Some tmp) =>
                 let '(tail', elims) := go il (s1 :: s2 :: pfx) ctx tail in
                 (fused :: tail', tmp :: elims)
@@ -3284,12 +3285,12 @@ Fixpoint local_isa_fusion_stmt
                 let '(tail', elims) := go il (s1 :: s2 :: pfx) ctx tail in
                 (fused :: tail', elims)
             | None =>
-                let '(s1', e1) := local_isa_fusion_stmt pol allow_trn il ctx_rest s1 in
+                let '(s1', e1) := local_isa_fusion_stmt pol allow_trn allow_exp_scale il ctx_rest s1 in
                 let '(rest', e2) := go il (s1 :: pfx) ctx rest in
                 (s1' :: rest', e1 ++ e2)
             end
         | [] =>
-            let '(s1', e1) := local_isa_fusion_stmt pol allow_trn il ctx_rest s1 in
+            let '(s1', e1) := local_isa_fusion_stmt pol allow_trn allow_exp_scale il ctx_rest s1 in
             ([s1'], e1)
         end
     end in
@@ -3307,7 +3308,7 @@ Fixpoint local_isa_fusion_stmt
   end.
 
 Fixpoint local_isa_fusion_stmts_aux
-    (pol : tile_numerical_policy) (allow_trn : bool)
+    (pol : tile_numerical_policy) (allow_trn allow_exp_scale : bool)
     (in_loop : bool) (pfx ctx xs : list tile_stmt) {struct xs}
     : list tile_stmt * list string :=
   match xs with
@@ -3317,33 +3318,38 @@ Fixpoint local_isa_fusion_stmts_aux
       match rest with
       | s2 :: tail =>
           let ctx_tail := (if in_loop then pfx else []) ++ tail ++ ctx in
-          match try_fuse_pair pol allow_trn ctx_tail s1 s2 with
+          match try_fuse_pair pol allow_trn allow_exp_scale ctx_tail s1 s2 with
           | Some (fused, Some tmp) =>
               let '(tail', elims) :=
-                local_isa_fusion_stmts_aux pol allow_trn in_loop (s1 :: s2 :: pfx) ctx tail in
+                local_isa_fusion_stmts_aux pol allow_trn allow_exp_scale in_loop (s1 :: s2 :: pfx) ctx tail in
               (fused :: tail', tmp :: elims)
           | Some (fused, None) =>
               let '(tail', elims) :=
-                local_isa_fusion_stmts_aux pol allow_trn in_loop (s1 :: s2 :: pfx) ctx tail in
+                local_isa_fusion_stmts_aux pol allow_trn allow_exp_scale in_loop (s1 :: s2 :: pfx) ctx tail in
               (fused :: tail', elims)
           | None =>
-              let '(s1', e1) := local_isa_fusion_stmt pol allow_trn in_loop ctx_rest s1 in
+              let '(s1', e1) := local_isa_fusion_stmt pol allow_trn allow_exp_scale in_loop ctx_rest s1 in
               let '(rest', e2) :=
-                local_isa_fusion_stmts_aux pol allow_trn in_loop (s1 :: pfx) ctx rest in
+                local_isa_fusion_stmts_aux pol allow_trn allow_exp_scale in_loop (s1 :: pfx) ctx rest in
               (s1' :: rest', e1 ++ e2)
           end
       | [] =>
-          let '(s1', e1) := local_isa_fusion_stmt pol allow_trn in_loop ctx_rest s1 in
+          let '(s1', e1) := local_isa_fusion_stmt pol allow_trn allow_exp_scale in_loop ctx_rest s1 in
           ([s1'], e1)
       end
   end.
 
+Definition pass_local_isa_fusion_stmts_cfg
+    (pol : tile_numerical_policy) (allow_trn allow_exp_scale : bool)
+    (stmts : list tile_stmt) : list tile_stmt :=
+  fst (local_isa_fusion_stmts_aux pol allow_trn allow_exp_scale false [] [] stmts).
+
 Definition pass_local_isa_fusion_stmts
     (pol : tile_numerical_policy) (allow_trn : bool) (stmts : list tile_stmt)
     : list tile_stmt :=
-  fst (local_isa_fusion_stmts_aux pol allow_trn false [] [] stmts).
+  pass_local_isa_fusion_stmts_cfg pol allow_trn true stmts.
 
-Local Lemma local_isa_fusion_go_eq : forall pol allow_trn il pfx ctx xs,
+Local Lemma local_isa_fusion_go_eq : forall pol allow_trn allow_exp_scale il pfx ctx xs,
   (fix go (il0 : bool) (pfx0 ctx0 l : list tile_stmt) : list tile_stmt * list string :=
      match l with
      | [] => ([], [])
@@ -3352,7 +3358,7 @@ Local Lemma local_isa_fusion_go_eq : forall pol allow_trn il pfx ctx xs,
          match rest with
          | s2 :: tail =>
              let ctx_tail := (if il0 then pfx0 else []) ++ tail ++ ctx0 in
-             match try_fuse_pair pol allow_trn ctx_tail s1 s2 with
+             match try_fuse_pair pol allow_trn allow_exp_scale ctx_tail s1 s2 with
              | Some (fused, Some tmp) =>
                  let '(tail', elims) := go il0 (s1 :: s2 :: pfx0) ctx0 tail in
                  (fused :: tail', tmp :: elims)
@@ -3360,18 +3366,18 @@ Local Lemma local_isa_fusion_go_eq : forall pol allow_trn il pfx ctx xs,
                  let '(tail', elims) := go il0 (s1 :: s2 :: pfx0) ctx0 tail in
                  (fused :: tail', elims)
              | None =>
-                 let '(s1', e1) := local_isa_fusion_stmt pol allow_trn il0 ctx_rest s1 in
+                 let '(s1', e1) := local_isa_fusion_stmt pol allow_trn allow_exp_scale il0 ctx_rest s1 in
                  let '(rest', e2) := go il0 (s1 :: pfx0) ctx0 rest in
                  (s1' :: rest', e1 ++ e2)
              end
          | [] =>
-             let '(s1', e1) := local_isa_fusion_stmt pol allow_trn il0 ctx_rest s1 in
+             let '(s1', e1) := local_isa_fusion_stmt pol allow_trn allow_exp_scale il0 ctx_rest s1 in
              ([s1'], e1)
          end
      end) il pfx ctx xs =
-  local_isa_fusion_stmts_aux pol allow_trn il pfx ctx xs.
+  local_isa_fusion_stmts_aux pol allow_trn allow_exp_scale il pfx ctx xs.
 Proof.
-  intros pol allow_trn il pfx ctx xs.
+  intros pol allow_trn allow_exp_scale il pfx ctx xs.
   set (go := fix go (il0 : bool) (pfx1 ctx0 l : list tile_stmt) : list tile_stmt * list string :=
                match l with
                | [] => ([], [])
@@ -3380,7 +3386,7 @@ Proof.
                    match rest with
                    | s2 :: tail =>
                        let ctx_tail := (if il0 then pfx1 else []) ++ tail ++ ctx0 in
-                       match try_fuse_pair pol allow_trn ctx_tail s1 s2 with
+                       match try_fuse_pair pol allow_trn allow_exp_scale ctx_tail s1 s2 with
                        | Some (fused, Some tmp) =>
                            let '(tail', elims) := go il0 (s1 :: s2 :: pfx1) ctx0 tail in
                            (fused :: tail', tmp :: elims)
@@ -3388,27 +3394,27 @@ Proof.
                            let '(tail', elims) := go il0 (s1 :: s2 :: pfx1) ctx0 tail in
                            (fused :: tail', elims)
                        | None =>
-                           let '(s1', e1) := local_isa_fusion_stmt pol allow_trn il0 ctx_rest s1 in
+                           let '(s1', e1) := local_isa_fusion_stmt pol allow_trn allow_exp_scale il0 ctx_rest s1 in
                            let '(rest', e2) := go il0 (s1 :: pfx1) ctx0 rest in
                            (s1' :: rest', e1 ++ e2)
                        end
                    | [] =>
-                       let '(s1', e1) := local_isa_fusion_stmt pol allow_trn il0 ctx_rest s1 in
+                       let '(s1', e1) := local_isa_fusion_stmt pol allow_trn allow_exp_scale il0 ctx_rest s1 in
                        ([s1'], e1)
                    end
                end).
   assert (Hlen : forall n xs0 pfx0,
             (length xs0 <= n)%nat ->
-            go il pfx0 ctx xs0 = local_isa_fusion_stmts_aux pol allow_trn il pfx0 ctx xs0).
+            go il pfx0 ctx xs0 = local_isa_fusion_stmts_aux pol allow_trn allow_exp_scale il pfx0 ctx xs0).
   { induction n as [|n IH]; intros [|s1 rest] pfx0 Hle;
       [reflexivity | cbn in Hle; lia | reflexivity |].
     assert (Hgo_s : go il pfx0 ctx (s1 :: rest) =
       let ctx_rest := (if il then pfx0 else []) ++ rest ++ ctx in
       match rest with
-      | [] => let '(s1', e1) := local_isa_fusion_stmt pol allow_trn il ctx_rest s1 in ([s1'], e1)
+      | [] => let '(s1', e1) := local_isa_fusion_stmt pol allow_trn allow_exp_scale il ctx_rest s1 in ([s1'], e1)
       | s2 :: tail =>
           let ctx_tail := (if il then pfx0 else []) ++ tail ++ ctx in
-          match try_fuse_pair pol allow_trn ctx_tail s1 s2 with
+          match try_fuse_pair pol allow_trn allow_exp_scale ctx_tail s1 s2 with
           | Some (fused, Some tmp) =>
               let '(tail', elims) := go il (s1 :: s2 :: pfx0) ctx tail in
               (fused :: tail', tmp :: elims)
@@ -3416,30 +3422,30 @@ Proof.
               let '(tail', elims) := go il (s1 :: s2 :: pfx0) ctx tail in
               (fused :: tail', elims)
           | None =>
-              let '(s1', e1) := local_isa_fusion_stmt pol allow_trn il ctx_rest s1 in
+              let '(s1', e1) := local_isa_fusion_stmt pol allow_trn allow_exp_scale il ctx_rest s1 in
               let '(rest', e2) := go il (s1 :: pfx0) ctx rest in
               (s1' :: rest', e1 ++ e2)
           end
       end) by reflexivity.
-    assert (Haux_s : local_isa_fusion_stmts_aux pol allow_trn il pfx0 ctx (s1 :: rest) =
+    assert (Haux_s : local_isa_fusion_stmts_aux pol allow_trn allow_exp_scale il pfx0 ctx (s1 :: rest) =
       let ctx_rest := (if il then pfx0 else []) ++ rest ++ ctx in
       match rest with
-      | [] => let '(s1', e1) := local_isa_fusion_stmt pol allow_trn il ctx_rest s1 in ([s1'], e1)
+      | [] => let '(s1', e1) := local_isa_fusion_stmt pol allow_trn allow_exp_scale il ctx_rest s1 in ([s1'], e1)
       | s2 :: tail =>
           let ctx_tail := (if il then pfx0 else []) ++ tail ++ ctx in
-          match try_fuse_pair pol allow_trn ctx_tail s1 s2 with
+          match try_fuse_pair pol allow_trn allow_exp_scale ctx_tail s1 s2 with
           | Some (fused, Some tmp) =>
               let '(tail', elims) :=
-                local_isa_fusion_stmts_aux pol allow_trn il (s1 :: s2 :: pfx0) ctx tail in
+                local_isa_fusion_stmts_aux pol allow_trn allow_exp_scale il (s1 :: s2 :: pfx0) ctx tail in
               (fused :: tail', tmp :: elims)
           | Some (fused, None) =>
               let '(tail', elims) :=
-                local_isa_fusion_stmts_aux pol allow_trn il (s1 :: s2 :: pfx0) ctx tail in
+                local_isa_fusion_stmts_aux pol allow_trn allow_exp_scale il (s1 :: s2 :: pfx0) ctx tail in
               (fused :: tail', elims)
           | None =>
-              let '(s1', e1) := local_isa_fusion_stmt pol allow_trn il ctx_rest s1 in
+              let '(s1', e1) := local_isa_fusion_stmt pol allow_trn allow_exp_scale il ctx_rest s1 in
               let '(rest', e2) :=
-                local_isa_fusion_stmts_aux pol allow_trn il (s1 :: pfx0) ctx rest in
+                local_isa_fusion_stmts_aux pol allow_trn allow_exp_scale il (s1 :: pfx0) ctx rest in
               (s1' :: rest', e1 ++ e2)
           end
       end) by reflexivity.
@@ -3452,34 +3458,34 @@ Proof.
 Qed.
 
 Local Lemma local_isa_fusion_stmts_aux_cons2 :
-  forall pol allow_trn il pfx ctx s1 s2 tail,
-    local_isa_fusion_stmts_aux pol allow_trn il pfx ctx (s1 :: s2 :: tail) =
+  forall pol allow_trn allow_exp_scale il pfx ctx s1 s2 tail,
+    local_isa_fusion_stmts_aux pol allow_trn allow_exp_scale il pfx ctx (s1 :: s2 :: tail) =
     let ctx_rest := (if il then pfx else []) ++ (s2 :: tail) ++ ctx in
     let ctx_tail := (if il then pfx else []) ++ tail ++ ctx in
-    match try_fuse_pair pol allow_trn ctx_tail s1 s2 with
+    match try_fuse_pair pol allow_trn allow_exp_scale ctx_tail s1 s2 with
     | Some (fused, Some tmp) =>
         let '(tail', elims) :=
-          local_isa_fusion_stmts_aux pol allow_trn il (s1 :: s2 :: pfx) ctx tail in
+          local_isa_fusion_stmts_aux pol allow_trn allow_exp_scale il (s1 :: s2 :: pfx) ctx tail in
         (fused :: tail', tmp :: elims)
     | Some (fused, None) =>
         let '(tail', elims) :=
-          local_isa_fusion_stmts_aux pol allow_trn il (s1 :: s2 :: pfx) ctx tail in
+          local_isa_fusion_stmts_aux pol allow_trn allow_exp_scale il (s1 :: s2 :: pfx) ctx tail in
         (fused :: tail', elims)
     | None =>
-        let '(s1', e1) := local_isa_fusion_stmt pol allow_trn il ctx_rest s1 in
+        let '(s1', e1) := local_isa_fusion_stmt pol allow_trn allow_exp_scale il ctx_rest s1 in
         let '(rest', e2) :=
-          local_isa_fusion_stmts_aux pol allow_trn il (s1 :: pfx) ctx (s2 :: tail) in
+          local_isa_fusion_stmts_aux pol allow_trn allow_exp_scale il (s1 :: pfx) ctx (s2 :: tail) in
         (s1' :: rest', e1 ++ e2)
     end.
 Proof. reflexivity. Qed.
 
 (** *** 5.4 Disjointness of Eliminated SBUF Temporaries from Context *)
 
-Local Lemma try_fuse_pair_elim_disjoint : forall pol allow_trn ctx s1 s2 fused tmp,
-  try_fuse_pair pol allow_trn ctx s1 s2 = Some (fused, Some tmp) ->
+Local Lemma try_fuse_pair_elim_disjoint : forall pol allow_trn allow_exp_scale ctx s1 s2 fused tmp,
+  try_fuse_pair pol allow_trn allow_exp_scale ctx s1 s2 = Some (fused, Some tmp) ->
   tile_stmts_mentions_sbuf tmp ctx = false.
 Proof.
-  intros pol allow_trn ctx s1 s2 fused tmp H.
+  intros pol allow_trn allow_exp_scale ctx s1 s2 fused tmp H.
   destruct s1; cbn in H; try discriminate.
   - (* TsAccumDrain *)
     destruct dst as [[|tid tmp0| |] [|]]; try discriminate.
@@ -3546,39 +3552,39 @@ Proof.
 Qed.
 
 Local Lemma local_isa_fusion_stmt_elims_disjoint :
-  forall pol allow_trn st il ctx nm,
-    In nm (snd (local_isa_fusion_stmt pol allow_trn il ctx st)) ->
+  forall pol allow_trn allow_exp_scale st il ctx nm,
+    In nm (snd (local_isa_fusion_stmt pol allow_trn allow_exp_scale il ctx st)) ->
     tile_stmts_mentions_sbuf nm ctx = false.
 Proof.
-  intros pol allow_trn st.
+  intros pol allow_trn allow_exp_scale st.
   assert (Hlist : forall xs,
             (forall s, In s xs -> forall il ctx nm,
-               In nm (snd (local_isa_fusion_stmt pol allow_trn il ctx s)) ->
+               In nm (snd (local_isa_fusion_stmt pol allow_trn allow_exp_scale il ctx s)) ->
                tile_stmts_mentions_sbuf nm ctx = false) ->
             forall il pfx ctx nm,
-              In nm (snd (local_isa_fusion_stmts_aux pol allow_trn il pfx ctx xs)) ->
+              In nm (snd (local_isa_fusion_stmts_aux pol allow_trn allow_exp_scale il pfx ctx xs)) ->
               tile_stmts_mentions_sbuf nm ((if il then pfx else []) ++ ctx) = false).
   { intro xs.
     assert (Hlen : forall n xs0,
               (length xs0 <= n)%nat ->
               (forall s, In s xs0 -> forall il ctx nm,
-                 In nm (snd (local_isa_fusion_stmt pol allow_trn il ctx s)) ->
+                 In nm (snd (local_isa_fusion_stmt pol allow_trn allow_exp_scale il ctx s)) ->
                  tile_stmts_mentions_sbuf nm ctx = false) ->
               forall il pfx ctx nm,
-                In nm (snd (local_isa_fusion_stmts_aux pol allow_trn il pfx ctx xs0)) ->
+                In nm (snd (local_isa_fusion_stmts_aux pol allow_trn allow_exp_scale il pfx ctx xs0)) ->
                 tile_stmts_mentions_sbuf nm ((if il then pfx else []) ++ ctx) = false).
     { induction n as [|n IH]; intros [|s1 [|s2 tail]] Hle Hall il pfx ctx nm Hin;
         [cbn in Hin; contradiction | cbn in Hle; lia | cbn in Hle; lia | cbn in Hin; contradiction | |].
       - cbn in Hle, Hin.
-        destruct (local_isa_fusion_stmt pol allow_trn il _ s1) as [s1' e1] eqn:Es1.
+        destruct (local_isa_fusion_stmt pol allow_trn allow_exp_scale il _ s1) as [s1' e1] eqn:Es1.
         cbn in Hin.
         assert (H1 : tile_stmts_mentions_sbuf nm ((if il then pfx else []) ++ ctx) = false).
         { apply (Hall s1 (or_introl eq_refl) il _ nm). rewrite Es1. exact Hin. }
         exact H1.
       - cbn in Hle. rewrite local_isa_fusion_stmts_aux_cons2 in Hin. cbv zeta in Hin.
-        destruct (try_fuse_pair pol allow_trn ((if il then pfx else []) ++ tail ++ ctx) s1 s2)
+        destruct (try_fuse_pair pol allow_trn allow_exp_scale ((if il then pfx else []) ++ tail ++ ctx) s1 s2)
           as [[fused [tmp|]]|] eqn:Ef.
-        + destruct (local_isa_fusion_stmts_aux pol allow_trn il (s1 :: s2 :: pfx) ctx tail)
+        + destruct (local_isa_fusion_stmts_aux pol allow_trn allow_exp_scale il (s1 :: s2 :: pfx) ctx tail)
             as [tail' elims] eqn:Et.
           cbn in Hin. destruct Hin as [<- | Hin'].
           * apply try_fuse_pair_elim_disjoint in Ef.
@@ -3590,7 +3596,7 @@ Proof.
             destruct il; cbn in Ht |- *; [|exact Ht].
             repeat rewrite Bool.orb_false_iff in Ht.
             destruct Ht as [_ [_ Hrest]]. exact Hrest.
-        + destruct (local_isa_fusion_stmts_aux pol allow_trn il (s1 :: s2 :: pfx) ctx tail)
+        + destruct (local_isa_fusion_stmts_aux pol allow_trn allow_exp_scale il (s1 :: s2 :: pfx) ctx tail)
             as [tail' elims] eqn:Et.
           cbn in Hin.
           assert (Ht : tile_stmts_mentions_sbuf nm ((if il then s1 :: s2 :: pfx else []) ++ ctx) = false).
@@ -3599,8 +3605,8 @@ Proof.
           destruct il; cbn in Ht |- *; [|exact Ht].
           repeat rewrite Bool.orb_false_iff in Ht.
           destruct Ht as [_ [_ Hrest]]. exact Hrest.
-        + destruct (local_isa_fusion_stmt pol allow_trn il _ s1) as [s1' e1] eqn:Es1.
-          destruct (local_isa_fusion_stmts_aux pol allow_trn il (s1 :: pfx) ctx (s2 :: tail))
+        + destruct (local_isa_fusion_stmt pol allow_trn allow_exp_scale il _ s1) as [s1' e1] eqn:Es1.
+          destruct (local_isa_fusion_stmts_aux pol allow_trn allow_exp_scale il (s1 :: pfx) ctx (s2 :: tail))
             as [rest' e2] eqn:Er.
           cbn in Hin. apply in_app_iff in Hin as [Hin1 | Hin2].
           * assert (H1 : tile_stmts_mentions_sbuf nm ((if il then pfx else []) ++ (s2 :: tail) ++ ctx) = false).
@@ -3617,16 +3623,16 @@ Proof.
   destruct st; intros il ctx nm Hin; cbn [local_isa_fusion_stmt] in Hin;
     try (cbn in Hin; contradiction).
   - rewrite local_isa_fusion_go_eq in Hin.
-    destruct (local_isa_fusion_stmts_aux pol allow_trn true [] ctx body) as [b' e] eqn:Eb.
+    destruct (local_isa_fusion_stmts_aux pol allow_trn allow_exp_scale true [] ctx body) as [b' e] eqn:Eb.
     cbn in Hin.
     assert (Hres : tile_stmts_mentions_sbuf nm ([] ++ ctx) = false).
     { apply (Hlist body (fun s Hs => IH_st s (tile_stmt_size_in_for _ _ _ _ _ _ s Hs)) true [] ctx nm).
       rewrite Eb. exact Hin. }
     exact Hres.
   - rewrite !local_isa_fusion_go_eq in Hin.
-    destruct (local_isa_fusion_stmts_aux pol allow_trn il []
+    destruct (local_isa_fusion_stmts_aux pol allow_trn allow_exp_scale il []
                 (if il then else_b ++ ctx else ctx) then_b) as [tb' et] eqn:Et.
-    destruct (local_isa_fusion_stmts_aux pol allow_trn il []
+    destruct (local_isa_fusion_stmts_aux pol allow_trn allow_exp_scale il []
                 (if il then then_b ++ ctx else ctx) else_b) as [eb' ee] eqn:Ee.
     cbn in Hin. apply in_app_iff in Hin as [Hint | Hine].
     + assert (Ht : tile_stmts_mentions_sbuf nm
@@ -3646,27 +3652,27 @@ Proof.
 Qed.
 
 Local Lemma local_isa_fusion_stmts_elims_disjoint :
-  forall pol allow_trn il pfx ctx xs nm,
-    In nm (snd (local_isa_fusion_stmts_aux pol allow_trn il pfx ctx xs)) ->
+  forall pol allow_trn allow_exp_scale il pfx ctx xs nm,
+    In nm (snd (local_isa_fusion_stmts_aux pol allow_trn allow_exp_scale il pfx ctx xs)) ->
     tile_stmts_mentions_sbuf nm ((if il then pfx else []) ++ ctx) = false.
 Proof.
-  intros pol allow_trn il pfx ctx xs.
+  intros pol allow_trn allow_exp_scale il pfx ctx xs.
   assert (Hlen : forall n xs0 pfx0,
             (length xs0 <= n)%nat ->
             forall nm,
-              In nm (snd (local_isa_fusion_stmts_aux pol allow_trn il pfx0 ctx xs0)) ->
+              In nm (snd (local_isa_fusion_stmts_aux pol allow_trn allow_exp_scale il pfx0 ctx xs0)) ->
               tile_stmts_mentions_sbuf nm ((if il then pfx0 else []) ++ ctx) = false).
   { induction n as [|n IH]; intros [|s1 [|s2 tail]] pfx0 Hle nm Hin;
       [cbn in Hin; contradiction | cbn in Hle; lia | cbn in Hle; lia | cbn in Hin; contradiction | |].
     - cbn in Hle, Hin.
-      destruct (local_isa_fusion_stmt pol allow_trn il _ s1) as [s1' e1] eqn:Es1.
+      destruct (local_isa_fusion_stmt pol allow_trn allow_exp_scale il _ s1) as [s1' e1] eqn:Es1.
       cbn in Hin.
-      pose proof (local_isa_fusion_stmt_elims_disjoint pol allow_trn s1 il ((if il then pfx0 else []) ++ ctx) nm) as H1.
+      pose proof (local_isa_fusion_stmt_elims_disjoint pol allow_trn allow_exp_scale s1 il ((if il then pfx0 else []) ++ ctx) nm) as H1.
       rewrite Es1 in H1. specialize (H1 Hin). exact H1.
     - cbn in Hle. rewrite local_isa_fusion_stmts_aux_cons2 in Hin. cbv zeta in Hin.
-      destruct (try_fuse_pair pol allow_trn ((if il then pfx0 else []) ++ tail ++ ctx) s1 s2)
+      destruct (try_fuse_pair pol allow_trn allow_exp_scale ((if il then pfx0 else []) ++ tail ++ ctx) s1 s2)
         as [[fused [tmp|]]|] eqn:Ef.
-      + destruct (local_isa_fusion_stmts_aux pol allow_trn il (s1 :: s2 :: pfx0) ctx tail)
+      + destruct (local_isa_fusion_stmts_aux pol allow_trn allow_exp_scale il (s1 :: s2 :: pfx0) ctx tail)
           as [tail' elims] eqn:Et.
         cbn in Hin. destruct Hin as [<- | Hin'].
         * apply try_fuse_pair_elim_disjoint in Ef.
@@ -3677,7 +3683,7 @@ Proof.
           destruct il; cbn in IH |- *; [|exact IH].
           repeat rewrite Bool.orb_false_iff in IH.
           destruct IH as [_ [_ Hrest]]. exact Hrest.
-      + destruct (local_isa_fusion_stmts_aux pol allow_trn il (s1 :: s2 :: pfx0) ctx tail)
+      + destruct (local_isa_fusion_stmts_aux pol allow_trn allow_exp_scale il (s1 :: s2 :: pfx0) ctx tail)
           as [tail' elims] eqn:Et.
         cbn in Hin.
         specialize (IH tail (s1 :: s2 :: pfx0) ltac:(lia) nm).
@@ -3685,11 +3691,11 @@ Proof.
         destruct il; cbn in IH |- *; [|exact IH].
         repeat rewrite Bool.orb_false_iff in IH.
         destruct IH as [_ [_ Hrest]]. exact Hrest.
-      + destruct (local_isa_fusion_stmt pol allow_trn il _ s1) as [s1' e1] eqn:Es1.
-        destruct (local_isa_fusion_stmts_aux pol allow_trn il (s1 :: pfx0) ctx (s2 :: tail))
+      + destruct (local_isa_fusion_stmt pol allow_trn allow_exp_scale il _ s1) as [s1' e1] eqn:Es1.
+        destruct (local_isa_fusion_stmts_aux pol allow_trn allow_exp_scale il (s1 :: pfx0) ctx (s2 :: tail))
           as [rest' e2] eqn:Er.
         cbn in Hin. apply in_app_iff in Hin as [Hin1 | Hin2].
-        * pose proof (local_isa_fusion_stmt_elims_disjoint pol allow_trn s1 il ((if il then pfx0 else []) ++ (s2 :: tail) ++ ctx) nm) as H1.
+        * pose proof (local_isa_fusion_stmt_elims_disjoint pol allow_trn allow_exp_scale s1 il ((if il then pfx0 else []) ++ (s2 :: tail) ++ ctx) nm) as H1.
           rewrite Es1 in H1. specialize (H1 Hin1).
           rewrite !tile_stmts_mentions_sbuf_app in H1. rewrite !tile_stmts_mentions_sbuf_app.
           repeat rewrite Bool.orb_false_iff in H1. repeat rewrite Bool.orb_false_iff. tauto.
@@ -3973,9 +3979,9 @@ Qed.
 
 (** Unified soundness lemma for [try_fuse_pair]. *)
 Local Lemma try_fuse_pair_sound :
-  forall hw pol allow_trn ctx P s1 s2 fused opt_elim st_f st_o st_f',
+  forall hw pol allow_trn allow_exp_scale ctx P s1 s2 fused opt_elim st_f st_o st_f',
     tile_target_pass_hw_laws pol hw ->
-    try_fuse_pair pol allow_trn ctx s1 s2 = Some (fused, opt_elim) ->
+    try_fuse_pair pol allow_trn allow_exp_scale ctx s1 s2 = Some (fused, opt_elim) ->
     (match opt_elim with Some tmp => ~ P tmp | None => True end) ->
     (forall nm,
        (tile_stmt_mentions_sbuf nm s1 = true \/ tile_stmt_mentions_sbuf nm s2 = true) ->
@@ -3987,7 +3993,7 @@ Local Lemma try_fuse_pair_sound :
       eval_tile_stmts hw st_o [s1; s2] st_o' /\
       tile_state_agree_on_sbufs P st_f' st_o'.
 Proof.
-  intros hw pol allow_trn ctx P s1 s2 fused opt_elim st_f st_o st_f'
+  intros hw pol allow_trn allow_exp_scale ctx P s1 s2 fused opt_elim st_f st_o st_f'
          Hlaws Hf Helim Hcov Hag Hev.
   destruct s1; cbn in Hf; try discriminate.
   - (* Rule (a): TsAccumDrain + TsElemScalar *)
@@ -4183,10 +4189,10 @@ Qed.
 (** Soundness of [local_isa_fusion_stmt] in loop-invariant mode ([in_loop = true])
     and straight-line mode ([in_loop = false]). *)
 Local Lemma local_isa_fusion_stmt_sound_both :
-  forall (hw : tile_hw_ops) (pol : tile_numerical_policy) (allow_trn : bool) (st : tile_stmt),
+  forall (hw : tile_hw_ops) (pol : tile_numerical_policy) (allow_trn allow_exp_scale : bool) (st : tile_stmt),
     tile_target_pass_hw_laws pol hw ->
     (forall ctx P st_f st_o st_f',
-       let '(st', E) := local_isa_fusion_stmt pol allow_trn true ctx st in
+       let '(st', E) := local_isa_fusion_stmt pol allow_trn allow_exp_scale true ctx st in
        (forall nm, In nm E -> ~ P nm) ->
        (forall nm, tile_stmt_mentions_sbuf nm st = true -> ~ In nm E -> P nm) ->
        tile_state_agree_on_sbufs P st_f st_o ->
@@ -4194,23 +4200,23 @@ Local Lemma local_isa_fusion_stmt_sound_both :
        exists st_o', eval_tile_stmt hw st_o st st_o' /\ tile_state_agree_on_sbufs P st_f' st_o') /\
     (forall ctx st_f st_o st_f',
        tile_state_agree_on_sbufs (fun nm => tile_stmt_mentions_sbuf nm st = true \/ tile_stmts_mentions_sbuf nm ctx = true) st_f st_o ->
-       eval_tile_stmt hw st_f (fst (local_isa_fusion_stmt pol allow_trn false ctx st)) st_f' ->
+       eval_tile_stmt hw st_f (fst (local_isa_fusion_stmt pol allow_trn allow_exp_scale false ctx st)) st_f' ->
        exists st_o', eval_tile_stmt hw st_o st st_o' /\
          tile_state_agree_on_sbufs (fun nm => tile_stmts_mentions_sbuf nm ctx = true) st_f' st_o').
 Proof.
-  intros hw pol allow_trn st Hlaws.
+  intros hw pol allow_trn allow_exp_scale st Hlaws.
   assert (Hext : tile_hw_extensional hw) by (destruct Hlaws as [_ [_ [_ H]]]; exact H).
   assert (Hlist_loop : forall xs,
             (forall s, In s xs ->
                forall ctx P st_f st_o st_f',
-                 let '(s', E) := local_isa_fusion_stmt pol allow_trn true ctx s in
+                 let '(s', E) := local_isa_fusion_stmt pol allow_trn allow_exp_scale true ctx s in
                  (forall nm, In nm E -> ~ P nm) ->
                  (forall nm, tile_stmt_mentions_sbuf nm s = true -> ~ In nm E -> P nm) ->
                  tile_state_agree_on_sbufs P st_f st_o ->
                  eval_tile_stmt hw st_f s' st_f' ->
                  exists st_o', eval_tile_stmt hw st_o s st_o' /\ tile_state_agree_on_sbufs P st_f' st_o') ->
             forall pfx ctx P st_f st_o st_f',
-              let '(xs', E) := local_isa_fusion_stmts_aux pol allow_trn true pfx ctx xs in
+              let '(xs', E) := local_isa_fusion_stmts_aux pol allow_trn allow_exp_scale true pfx ctx xs in
               (forall nm, In nm E -> ~ P nm) ->
               (forall nm, tile_stmts_mentions_sbuf nm xs = true -> ~ In nm E -> P nm) ->
               tile_state_agree_on_sbufs P st_f st_o ->
@@ -4221,14 +4227,14 @@ Proof.
               (length xs0 <= n)%nat ->
               (forall s, In s xs0 ->
                  forall ctx P st_f st_o st_f',
-                   let '(s', E) := local_isa_fusion_stmt pol allow_trn true ctx s in
+                   let '(s', E) := local_isa_fusion_stmt pol allow_trn allow_exp_scale true ctx s in
                    (forall nm, In nm E -> ~ P nm) ->
                    (forall nm, tile_stmt_mentions_sbuf nm s = true -> ~ In nm E -> P nm) ->
                    tile_state_agree_on_sbufs P st_f st_o ->
                    eval_tile_stmt hw st_f s' st_f' ->
                    exists st_o', eval_tile_stmt hw st_o s st_o' /\ tile_state_agree_on_sbufs P st_f' st_o') ->
               forall pfx ctx P st_f st_o st_f',
-                let '(xs', E) := local_isa_fusion_stmts_aux pol allow_trn true pfx ctx xs0 in
+                let '(xs', E) := local_isa_fusion_stmts_aux pol allow_trn allow_exp_scale true pfx ctx xs0 in
                 (forall nm, In nm E -> ~ P nm) ->
                 (forall nm, tile_stmts_mentions_sbuf nm xs0 = true -> ~ In nm E -> P nm) ->
                 tile_state_agree_on_sbufs P st_f st_o ->
@@ -4239,7 +4245,7 @@ Proof.
         |cbn in Hle; lia | cbn in Hle; lia | | |].
       - cbn. intros _ _ Hag Hev. inversion Hev; subst. exists st_o; split; [constructor | exact Hag].
       - cbn in Hle |- *.
-        destruct (local_isa_fusion_stmt pol allow_trn true (pfx ++ ctx) s1) as [s1' e1] eqn:Es1.
+        destruct (local_isa_fusion_stmt pol allow_trn allow_exp_scale true (pfx ++ ctx) s1) as [s1' e1] eqn:Es1.
         intros Hne Hcov Hag Hev.
         inversion Hev as [|? ? ? st_f1 ? H1 Hnil]; subst. inversion Hnil; subst.
         pose proof (Hall s1 (or_introl eq_refl) (pfx ++ ctx) P st_f st_o st_f' ) as Hs1.
@@ -4248,9 +4254,9 @@ Proof.
           as [st_o1 [Ho1 Hag1]].
         exists st_o1. split; [econstructor; [exact Ho1 | constructor] | exact Hag1].
       - cbn in Hle. rewrite local_isa_fusion_stmts_aux_cons2. cbv zeta.
-        destruct (try_fuse_pair pol allow_trn (pfx ++ tail ++ ctx) s1 s2)
+        destruct (try_fuse_pair pol allow_trn allow_exp_scale (pfx ++ tail ++ ctx) s1 s2)
           as [[fused [tmp|]]|] eqn:Ef.
-        + destruct (local_isa_fusion_stmts_aux pol allow_trn true (s1 :: s2 :: pfx) ctx tail)
+        + destruct (local_isa_fusion_stmts_aux pol allow_trn allow_exp_scale true (s1 :: s2 :: pfx) ctx tail)
             as [tail' elims] eqn:Et.
           intros Hne Hcov Hag Hev.
           inversion Hev as [|? ? ? st_f1 ? H1 H2]; subst.
@@ -4261,11 +4267,11 @@ Proof.
           { intros nm Hms Hnt. apply Hcov.
             - cbn. destruct Hms as [H | H]; rewrite H; [reflexivity | rewrite Bool.orb_true_r; reflexivity].
             - intros [Heq | Hin_t]; [congruence|].
-              pose proof (local_isa_fusion_stmts_elims_disjoint pol allow_trn true (s1 :: s2 :: pfx) ctx tail nm) as Hdisj.
+              pose proof (local_isa_fusion_stmts_elims_disjoint pol allow_trn allow_exp_scale true (s1 :: s2 :: pfx) ctx tail nm) as Hdisj.
               rewrite Et in Hdisj. specialize (Hdisj Hin_t).
               cbn in Hdisj. destruct Hms as [H | H]; rewrite H in Hdisj;
                 [discriminate | rewrite Bool.orb_true_r in Hdisj; discriminate]. }
-          destruct (try_fuse_pair_sound hw pol allow_trn (pfx ++ tail ++ ctx) P s1 s2 fused (Some tmp)
+          destruct (try_fuse_pair_sound hw pol allow_trn allow_exp_scale (pfx ++ tail ++ ctx) P s1 s2 fused (Some tmp)
                       st_f st_o st_f1 Hlaws Ef Hnpt Hpair_cov Hag H1) as [st_o1 [Ho12 Hag1]].
           assert (Htail_cov : forall nm, tile_stmts_mentions_sbuf nm tail = true -> ~ In nm elims -> P nm).
           { intros nm Hmt Hnin. apply Hcov.
@@ -4283,7 +4289,7 @@ Proof.
           inversion Hr1 as [|? ? ? st_m2 ? Hs2_o Hnil]; subst.
           inversion Hnil; subst.
           econstructor; [exact Hs1_o | econstructor; [exact Hs2_o | exact Ho_t]].
-        + destruct (local_isa_fusion_stmts_aux pol allow_trn true (s1 :: s2 :: pfx) ctx tail)
+        + destruct (local_isa_fusion_stmts_aux pol allow_trn allow_exp_scale true (s1 :: s2 :: pfx) ctx tail)
             as [tail' elims] eqn:Et.
           intros Hne Hcov Hag Hev.
           inversion Hev as [|? ? ? st_f1 ? H1 H2]; subst.
@@ -4293,11 +4299,11 @@ Proof.
           { intros nm Hms _. apply Hcov.
             - cbn. destruct Hms as [H | H]; rewrite H; [reflexivity | rewrite Bool.orb_true_r; reflexivity].
             - intro Hin_t.
-              pose proof (local_isa_fusion_stmts_elims_disjoint pol allow_trn true (s1 :: s2 :: pfx) ctx tail nm) as Hdisj.
+              pose proof (local_isa_fusion_stmts_elims_disjoint pol allow_trn allow_exp_scale true (s1 :: s2 :: pfx) ctx tail nm) as Hdisj.
               rewrite Et in Hdisj. specialize (Hdisj Hin_t).
               cbn in Hdisj. destruct Hms as [H | H]; rewrite H in Hdisj;
                 [discriminate | rewrite Bool.orb_true_r in Hdisj; discriminate]. }
-          destruct (try_fuse_pair_sound hw pol allow_trn (pfx ++ tail ++ ctx) P s1 s2 fused None
+          destruct (try_fuse_pair_sound hw pol allow_trn allow_exp_scale (pfx ++ tail ++ ctx) P s1 s2 fused None
                       st_f st_o st_f1 Hlaws Ef I Hpair_cov Hag H1) as [st_o1 [Ho12 Hag1]].
           assert (Htail_cov : forall nm, tile_stmts_mentions_sbuf nm tail = true -> ~ In nm elims -> P nm).
           { intros nm Hmt Hnin. apply Hcov; [unfold tile_stmts_mentions_sbuf in Hmt |- *; cbn; rewrite Hmt, !Bool.orb_true_r; reflexivity | exact Hnin]. }
@@ -4310,9 +4316,9 @@ Proof.
           inversion Hr1 as [|? ? ? st_m2 ? Hs2_o Hnil]; subst.
           inversion Hnil; subst.
           econstructor; [exact Hs1_o | econstructor; [exact Hs2_o | exact Ho_t]].
-        + destruct (local_isa_fusion_stmt pol allow_trn true (pfx ++ (s2 :: tail) ++ ctx) s1)
+        + destruct (local_isa_fusion_stmt pol allow_trn allow_exp_scale true (pfx ++ (s2 :: tail) ++ ctx) s1)
             as [s1' e1] eqn:Es1.
-          destruct (local_isa_fusion_stmts_aux pol allow_trn true (s1 :: pfx) ctx (s2 :: tail))
+          destruct (local_isa_fusion_stmts_aux pol allow_trn allow_exp_scale true (s1 :: pfx) ctx (s2 :: tail))
             as [rest' e2] eqn:Er.
           intros Hne Hcov Hag Hev.
           inversion Hev as [|? ? ? st_f1 ? H1 H2]; subst.
@@ -4320,7 +4326,7 @@ Proof.
           { intros nm Hms Hnin1. apply Hcov.
             - cbn. rewrite Hms. reflexivity.
             - rewrite in_app_iff. intros [Hin1 | Hin2]; [exact (Hnin1 Hin1)|].
-              pose proof (local_isa_fusion_stmts_elims_disjoint pol allow_trn true (s1 :: pfx) ctx (s2 :: tail) nm) as Hdisj.
+              pose proof (local_isa_fusion_stmts_elims_disjoint pol allow_trn allow_exp_scale true (s1 :: pfx) ctx (s2 :: tail) nm) as Hdisj.
               rewrite Er in Hdisj. specialize (Hdisj Hin2).
               cbn in Hdisj. rewrite Hms in Hdisj. discriminate. }
           pose proof (Hall s1 (or_introl eq_refl) (pfx ++ (s2 :: tail) ++ ctx) P st_f st_o st_f1) as Hs1.
@@ -4331,7 +4337,7 @@ Proof.
           { intros nm Hmr Hnin2. apply Hcov.
             - unfold tile_stmts_mentions_sbuf in Hmr |- *. cbn in Hmr |- *. rewrite Hmr, Bool.orb_true_r. reflexivity.
             - rewrite in_app_iff. intros [Hin1 | Hin2]; [|exact (Hnin2 Hin2)].
-              pose proof (local_isa_fusion_stmt_elims_disjoint pol allow_trn s1 true (pfx ++ (s2 :: tail) ++ ctx) nm) as Hdisj.
+              pose proof (local_isa_fusion_stmt_elims_disjoint pol allow_trn allow_exp_scale s1 true (pfx ++ (s2 :: tail) ++ ctx) nm) as Hdisj.
               rewrite Es1 in Hdisj. specialize (Hdisj Hin1).
               rewrite !tile_stmts_mentions_sbuf_app in Hdisj.
               rewrite Hmr, Bool.orb_true_r in Hdisj. discriminate. }
@@ -4345,13 +4351,13 @@ Proof.
   assert (Hlist_straight : forall xs,
             (forall s, In s xs ->
                forall ctx st_f st_o st_f',
-                 let s' := fst (local_isa_fusion_stmt pol allow_trn false ctx s) in
+                 let s' := fst (local_isa_fusion_stmt pol allow_trn allow_exp_scale false ctx s) in
                  tile_state_agree_on_sbufs (fun nm => tile_stmt_mentions_sbuf nm s = true \/ tile_stmts_mentions_sbuf nm ctx = true) st_f st_o ->
                  eval_tile_stmt hw st_f s' st_f' ->
                  exists st_o', eval_tile_stmt hw st_o s st_o' /\
                    tile_state_agree_on_sbufs (fun nm => tile_stmts_mentions_sbuf nm ctx = true) st_f' st_o') ->
             forall pfx ctx st_f st_o st_f',
-              let xs' := fst (local_isa_fusion_stmts_aux pol allow_trn false pfx ctx xs) in
+              let xs' := fst (local_isa_fusion_stmts_aux pol allow_trn allow_exp_scale false pfx ctx xs) in
               tile_state_agree_on_sbufs (fun nm => tile_stmts_mentions_sbuf nm (xs ++ ctx) = true) st_f st_o ->
               eval_tile_stmts hw st_f xs' st_f' ->
               exists st_o', eval_tile_stmts hw st_o xs st_o' /\
@@ -4361,13 +4367,13 @@ Proof.
               (length xs0 <= n)%nat ->
               (forall s, In s xs0 ->
                  forall ctx st_f st_o st_f',
-                   let s' := fst (local_isa_fusion_stmt pol allow_trn false ctx s) in
+                   let s' := fst (local_isa_fusion_stmt pol allow_trn allow_exp_scale false ctx s) in
                    tile_state_agree_on_sbufs (fun nm => tile_stmt_mentions_sbuf nm s = true \/ tile_stmts_mentions_sbuf nm ctx = true) st_f st_o ->
                    eval_tile_stmt hw st_f s' st_f' ->
                    exists st_o', eval_tile_stmt hw st_o s st_o' /\
                      tile_state_agree_on_sbufs (fun nm => tile_stmts_mentions_sbuf nm ctx = true) st_f' st_o') ->
               forall pfx ctx st_f st_o st_f',
-                let xs' := fst (local_isa_fusion_stmts_aux pol allow_trn false pfx ctx xs0) in
+                let xs' := fst (local_isa_fusion_stmts_aux pol allow_trn allow_exp_scale false pfx ctx xs0) in
                 tile_state_agree_on_sbufs (fun nm => tile_stmts_mentions_sbuf nm (xs0 ++ ctx) = true) st_f st_o ->
                 eval_tile_stmts hw st_f xs' st_f' ->
                 exists st_o', eval_tile_stmts hw st_o xs0 st_o' /\
@@ -4377,7 +4383,7 @@ Proof.
         |cbn in Hle; lia | cbn in Hle; lia | | |].
       - cbn. intros Hag Hev. inversion Hev; subst. exists st_o; split; [constructor | exact Hag].
       - cbn in Hle |- *.
-        destruct (local_isa_fusion_stmt pol allow_trn false ctx s1) as [s1' e1] eqn:Es1.
+        destruct (local_isa_fusion_stmt pol allow_trn allow_exp_scale false ctx s1) as [s1' e1] eqn:Es1.
         cbn [fst]. intros Hag Hev.
         inversion Hev as [|? ? ? st_f1 ? H1 Hnil]; subst. inversion Hnil; subst.
         pose proof (Hall s1 (or_introl eq_refl) ctx st_f st_o st_f') as Hs1.
@@ -4388,9 +4394,9 @@ Proof.
         destruct (Hs1 Hag' H1) as [st_o1 [Ho1 Hag1]].
         exists st_o1. split; [econstructor; [exact Ho1 | constructor] | exact Hag1].
       - cbn in Hle. rewrite local_isa_fusion_stmts_aux_cons2. cbv zeta. rewrite !app_nil_l.
-        destruct (try_fuse_pair pol allow_trn (tail ++ ctx) s1 s2)
+        destruct (try_fuse_pair pol allow_trn allow_exp_scale (tail ++ ctx) s1 s2)
           as [[fused [tmp|]]|] eqn:Ef.
-        + destruct (local_isa_fusion_stmts_aux pol allow_trn false (s1 :: s2 :: pfx) ctx tail)
+        + destruct (local_isa_fusion_stmts_aux pol allow_trn allow_exp_scale false (s1 :: s2 :: pfx) ctx tail)
             as [tail' elims] eqn:Et.
           cbn [fst]. intros Hag Hev.
           inversion Hev as [|? ? ? st_f1 ? H1 H2]; subst.
@@ -4401,7 +4407,7 @@ Proof.
           assert (Hcov : forall nm, (tile_stmt_mentions_sbuf nm s1 = true \/ tile_stmt_mentions_sbuf nm s2 = true) -> nm <> tmp -> Pstep nm).
           { intros nm Hms Hnt. split; [exact Hnt|].
             cbn. destruct Hms as [H|H]; rewrite H; [reflexivity | rewrite Bool.orb_true_r; reflexivity]. }
-          destruct (try_fuse_pair_sound hw pol allow_trn (tail ++ ctx) Pstep s1 s2 fused (Some tmp)
+          destruct (try_fuse_pair_sound hw pol allow_trn allow_exp_scale (tail ++ ctx) Pstep s1 s2 fused (Some tmp)
                       st_f st_o st_f1 Hlaws Ef Hnpt Hcov Hag_step H1) as [st_o1 [Ho12 Hag1]].
           assert (Hag1_t : tile_state_agree_on_sbufs (fun nm => tile_stmts_mentions_sbuf nm (tail ++ ctx) = true) st_f1 st_o1).
           { eapply tile_state_agree_on_sbufs_weaken; [|exact Hag1].
@@ -4417,7 +4423,7 @@ Proof.
           inversion Hr1 as [|? ? ? st_m2 ? Hs2_o Hnil]; subst.
           inversion Hnil; subst.
           econstructor; [exact Hs1_o | econstructor; [exact Hs2_o | exact Ho_t]].
-        + destruct (local_isa_fusion_stmts_aux pol allow_trn false (s1 :: s2 :: pfx) ctx tail)
+        + destruct (local_isa_fusion_stmts_aux pol allow_trn allow_exp_scale false (s1 :: s2 :: pfx) ctx tail)
             as [tail' elims] eqn:Et.
           cbn [fst]. intros Hag Hev.
           inversion Hev as [|? ? ? st_f1 ? H1 H2]; subst.
@@ -4425,7 +4431,7 @@ Proof.
           assert (Hcov : forall nm, (tile_stmt_mentions_sbuf nm s1 = true \/ tile_stmt_mentions_sbuf nm s2 = true) -> True -> Pstep nm).
           { intros nm Hms _. unfold Pstep. cbn.
             destruct Hms as [H|H]; rewrite H; [reflexivity | rewrite Bool.orb_true_r; reflexivity]. }
-          destruct (try_fuse_pair_sound hw pol allow_trn (tail ++ ctx) Pstep s1 s2 fused None
+          destruct (try_fuse_pair_sound hw pol allow_trn allow_exp_scale (tail ++ ctx) Pstep s1 s2 fused None
                       st_f st_o st_f1 Hlaws Ef I Hcov Hag H1) as [st_o1 [Ho12 Hag1]].
           assert (Hag1_t : tile_state_agree_on_sbufs (fun nm => tile_stmts_mentions_sbuf nm (tail ++ ctx) = true) st_f1 st_o1).
           { eapply tile_state_agree_on_sbufs_weaken; [|exact Hag1].
@@ -4439,9 +4445,9 @@ Proof.
           inversion Hr1 as [|? ? ? st_m2 ? Hs2_o Hnil]; subst.
           inversion Hnil; subst.
           econstructor; [exact Hs1_o | econstructor; [exact Hs2_o | exact Ho_t]].
-        + destruct (local_isa_fusion_stmt pol allow_trn false ((s2 :: tail) ++ ctx) s1)
+        + destruct (local_isa_fusion_stmt pol allow_trn allow_exp_scale false ((s2 :: tail) ++ ctx) s1)
             as [s1' e1] eqn:Es1.
-          destruct (local_isa_fusion_stmts_aux pol allow_trn false (s1 :: pfx) ctx (s2 :: tail))
+          destruct (local_isa_fusion_stmts_aux pol allow_trn allow_exp_scale false (s1 :: pfx) ctx (s2 :: tail))
             as [rest' e2] eqn:Er.
           cbn [fst]. intros Hag Hev.
           inversion Hev as [|? ? ? st_f1 ? H1 H2]; subst.
@@ -4458,9 +4464,9 @@ Proof.
           exists st_o2. split; [econstructor; eassumption | exact Hag2]. }
     exact (Hlen (length xs) xs (Nat.le_refl _)). }
   assert (Hatomic : forall s,
-            (forall il ctx, local_isa_fusion_stmt pol allow_trn il ctx s = (s, [])) ->
+            (forall il ctx, local_isa_fusion_stmt pol allow_trn allow_exp_scale il ctx s = (s, [])) ->
             (forall ctx P st_f st_o st_f',
-               let '(st', E) := local_isa_fusion_stmt pol allow_trn true ctx s in
+               let '(st', E) := local_isa_fusion_stmt pol allow_trn allow_exp_scale true ctx s in
                (forall nm, In nm E -> ~ P nm) ->
                (forall nm, tile_stmt_mentions_sbuf nm s = true -> ~ In nm E -> P nm) ->
                tile_state_agree_on_sbufs P st_f st_o ->
@@ -4468,7 +4474,7 @@ Proof.
                exists st_o', eval_tile_stmt hw st_o s st_o' /\ tile_state_agree_on_sbufs P st_f' st_o') /\
             (forall ctx st_f st_o st_f',
                tile_state_agree_on_sbufs (fun nm => tile_stmt_mentions_sbuf nm s = true \/ tile_stmts_mentions_sbuf nm ctx = true) st_f st_o ->
-               eval_tile_stmt hw st_f (fst (local_isa_fusion_stmt pol allow_trn false ctx s)) st_f' ->
+               eval_tile_stmt hw st_f (fst (local_isa_fusion_stmt pol allow_trn allow_exp_scale false ctx s)) st_f' ->
                exists st_o', eval_tile_stmt hw st_o s st_o' /\
                  tile_state_agree_on_sbufs (fun nm => tile_stmts_mentions_sbuf nm ctx = true) st_f' st_o')).
   { intros s Hs. split.
@@ -4489,7 +4495,7 @@ Proof.
     split.
     + intros ctx P st_f st_o st_f'. cbn [local_isa_fusion_stmt].
       rewrite local_isa_fusion_go_eq.
-      destruct (local_isa_fusion_stmts_aux pol allow_trn true [] ctx body) as [b' e] eqn:Eb.
+      destruct (local_isa_fusion_stmts_aux pol allow_trn allow_exp_scale true [] ctx body) as [b' e] eqn:Eb.
       intros Hne Hcov Hag Hev.
       inversion Hev as [| | | | | | ? ? ? ? ? ? ? l h s ? Hlo Hhi Hstep Hs Hiter | | | | | | | | | | | | | | | | | | | | | |]; subst.
       assert (Hbcov : forall nm, tile_stmts_mentions_sbuf nm body = true -> ~ In nm e -> P nm).
@@ -4512,7 +4518,7 @@ Proof.
         |exact Hs | exact Hiter_o].
     + intros ctx st_f st_o st_f'. cbn [local_isa_fusion_stmt].
       rewrite local_isa_fusion_go_eq.
-      destruct (local_isa_fusion_stmts_aux pol allow_trn true [] ctx body) as [b' e] eqn:Eb.
+      destruct (local_isa_fusion_stmts_aux pol allow_trn allow_exp_scale true [] ctx body) as [b' e] eqn:Eb.
       cbn [fst]. intros Hag Hev.
       inversion Hev as [| | | | | | ? ? ? ? ? ? ? l h s ? Hlo Hhi Hstep Hs Hiter | | | | | | | | | | | | | | | | | | | | | |]; subst.
       set (Ploop := fun nm => ~ In nm e /\ (tile_stmts_mentions_sbuf nm body = true \/ tile_stmts_mentions_sbuf nm ctx = true)).
@@ -4543,14 +4549,14 @@ Proof.
       * eapply tile_state_agree_on_sbufs_weaken; [|exact Hag'].
         intros nm Hc. split; [|right; exact Hc].
         intro Hin.
-        pose proof (local_isa_fusion_stmts_elims_disjoint pol allow_trn true [] ctx body nm) as Hdisj.
+        pose proof (local_isa_fusion_stmts_elims_disjoint pol allow_trn allow_exp_scale true [] ctx body nm) as Hdisj.
         rewrite Eb in Hdisj. specialize (Hdisj Hin). cbn [app] in Hdisj. congruence.
   - (* TsIf *)
     split.
     + intros ctx P st_f st_o st_f'. cbn [local_isa_fusion_stmt].
       rewrite !local_isa_fusion_go_eq. cbv zeta.
-      destruct (local_isa_fusion_stmts_aux pol allow_trn true [] (else_b ++ ctx) then_b) as [tb' et] eqn:Et.
-      destruct (local_isa_fusion_stmts_aux pol allow_trn true [] (then_b ++ ctx) else_b) as [eb' ee] eqn:Ee.
+      destruct (local_isa_fusion_stmts_aux pol allow_trn allow_exp_scale true [] (else_b ++ ctx) then_b) as [tb' et] eqn:Et.
+      destruct (local_isa_fusion_stmts_aux pol allow_trn allow_exp_scale true [] (then_b ++ ctx) else_b) as [eb' ee] eqn:Ee.
       intros Hne Hcov Hag Hev.
       inversion Hev as [| | | | | | | ? ? ? ? ? Hc Htb | ? ? ? ? ? Hc Heb | | | | | | | | | | | | | | | | | | | |]; subst.
       * pose proof (Hlist_loop then_b (fun x Hx => proj1 (IH_st x (tile_stmt_size_in_if_then _ _ _ x Hx)))
@@ -4560,7 +4566,7 @@ Proof.
         { intros nm Hnm Hnin. apply Hcov.
           - cbn. rewrite !tile_stmt_mentions_sbuf_go_eq, Hnm. reflexivity.
           - rewrite in_app_iff. intros [Hint | Hine]; [exact (Hnin Hint)|].
-            pose proof (local_isa_fusion_stmts_elims_disjoint pol allow_trn true [] (then_b ++ ctx) else_b nm) as Hdisj.
+            pose proof (local_isa_fusion_stmts_elims_disjoint pol allow_trn allow_exp_scale true [] (then_b ++ ctx) else_b nm) as Hdisj.
             rewrite Ee in Hdisj. specialize (Hdisj Hine).
             cbn [app] in Hdisj. rewrite tile_stmts_mentions_sbuf_app, Hnm in Hdisj. discriminate. }
         destruct (Hlt (fun nm H => Hne nm (in_or_app et ee nm (or_introl H))) Ht_cov Hag Htb)
@@ -4573,7 +4579,7 @@ Proof.
         { intros nm Hnm Hnin. apply Hcov.
           - cbn. rewrite !tile_stmt_mentions_sbuf_go_eq, Hnm, Bool.orb_true_r. reflexivity.
           - rewrite in_app_iff. intros [Hint | Hine]; [|exact (Hnin Hine)].
-            pose proof (local_isa_fusion_stmts_elims_disjoint pol allow_trn true [] (else_b ++ ctx) then_b nm) as Hdisj.
+            pose proof (local_isa_fusion_stmts_elims_disjoint pol allow_trn allow_exp_scale true [] (else_b ++ ctx) then_b nm) as Hdisj.
             rewrite Et in Hdisj. specialize (Hdisj Hint).
             cbn [app] in Hdisj. rewrite tile_stmts_mentions_sbuf_app, Hnm in Hdisj. discriminate. }
         destruct (Hle (fun nm H => Hne nm (in_or_app et ee nm (or_intror H))) He_cov Hag Heb)
@@ -4581,8 +4587,8 @@ Proof.
         exists st_o'. split; [apply EvalIfFalse; [rewrite <- (eval_tcond_agree_sbufs P st_f st_o cond Hag); exact Hc | exact Ho'] | exact Hag'].
     + intros ctx st_f st_o st_f'. cbn [local_isa_fusion_stmt].
       rewrite !local_isa_fusion_go_eq. cbv zeta.
-      destruct (local_isa_fusion_stmts_aux pol allow_trn false [] ctx then_b) as [tb' et] eqn:Et.
-      destruct (local_isa_fusion_stmts_aux pol allow_trn false [] ctx else_b) as [eb' ee] eqn:Ee.
+      destruct (local_isa_fusion_stmts_aux pol allow_trn allow_exp_scale false [] ctx then_b) as [tb' et] eqn:Et.
+      destruct (local_isa_fusion_stmts_aux pol allow_trn allow_exp_scale false [] ctx else_b) as [eb' ee] eqn:Ee.
       cbn [fst]. intros Hag Hev.
       inversion Hev as [| | | | | | | ? ? ? ? ? Hc Htb | ? ? ? ? ? Hc Heb | | | | | | | | | | | | | | | | | | | |]; subst.
       * pose proof (Hlist_straight then_b (fun x Hx => proj2 (IH_st x (tile_stmt_size_in_if_then _ _ _ x Hx)))
@@ -4607,10 +4613,10 @@ Proof.
         exists st_o'. split; [apply EvalIfFalse; [rewrite <- (eval_tcond_agree_sbufs _ st_f st_o cond Hag); exact Hc | exact Ho'] | exact Hag'].
 Qed.
 
-Theorem pass_local_isa_fusion_stmts_sound :
-  forall hw pol allow_trn st stmts st',
+Theorem pass_local_isa_fusion_stmts_cfg_sound :
+  forall hw pol allow_trn allow_exp_scale st stmts st',
     tile_target_pass_hw_laws pol hw ->
-    eval_tile_stmts hw st (pass_local_isa_fusion_stmts pol allow_trn stmts) st' ->
+    eval_tile_stmts hw st (pass_local_isa_fusion_stmts_cfg pol allow_trn allow_exp_scale stmts) st' ->
     exists st_orig,
       eval_tile_stmts hw st stmts st_orig /\
       (forall v, tes_env st' v = tes_env st_orig v) /\
@@ -4618,11 +4624,11 @@ Theorem pass_local_isa_fusion_stmts_sound :
       (forall nm r c, tes_hbm st' nm r c = tes_hbm st_orig nm r c) /\
       (forall nm r c, tes_psum st' nm r c = tes_psum st_orig nm r c).
 Proof.
-  intros hw pol allow_trn st stmts st' Hlaws Hev.
+  intros hw pol allow_trn allow_exp_scale st stmts st' Hlaws Hev.
   assert (Hlen : forall n xs pfx ctx st_f st_o st_f',
             (length xs <= n)%nat ->
             tile_state_agree_on_sbufs (fun nm => tile_stmts_mentions_sbuf nm (xs ++ ctx) = true) st_f st_o ->
-            eval_tile_stmts hw st_f (fst (local_isa_fusion_stmts_aux pol allow_trn false pfx ctx xs)) st_f' ->
+            eval_tile_stmts hw st_f (fst (local_isa_fusion_stmts_aux pol allow_trn allow_exp_scale false pfx ctx xs)) st_f' ->
             exists st_o',
               eval_tile_stmts hw st_o xs st_o' /\
               tile_state_agree_on_sbufs (fun nm => tile_stmts_mentions_sbuf nm ctx = true) st_f' st_o').
@@ -4631,10 +4637,10 @@ Proof.
       |cbn in Hle; lia | cbn in Hle; lia | | |].
     - cbn in Hev0. inversion Hev0; subst. exists st_o; split; [constructor | exact Hag].
     - cbn in Hle, Hev0.
-      destruct (local_isa_fusion_stmt pol allow_trn false ctx s1) as [s1' e1] eqn:Es1.
+      destruct (local_isa_fusion_stmt pol allow_trn allow_exp_scale false ctx s1) as [s1' e1] eqn:Es1.
       cbn [fst] in Hev0.
       inversion Hev0 as [|? ? ? st_f1 ? H1 Hnil]; subst. inversion Hnil; subst.
-      pose proof (proj2 (local_isa_fusion_stmt_sound_both hw pol allow_trn s1 Hlaws) ctx st_f st_o st_f') as Hs1.
+      pose proof (proj2 (local_isa_fusion_stmt_sound_both hw pol allow_trn allow_exp_scale s1 Hlaws) ctx st_f st_o st_f') as Hs1.
       rewrite Es1 in Hs1. cbn [fst] in Hs1.
       assert (Hag' : tile_state_agree_on_sbufs (fun nm => tile_stmt_mentions_sbuf nm s1 = true \/ tile_stmts_mentions_sbuf nm ctx = true) st_f st_o).
       { eapply tile_state_agree_on_sbufs_weaken; [|exact Hag].
@@ -4642,9 +4648,9 @@ Proof.
       destruct (Hs1 Hag' H1) as [st_o1 [Ho1 Hag1]].
       exists st_o1. split; [econstructor; [exact Ho1 | constructor] | exact Hag1].
     - cbn in Hle. rewrite local_isa_fusion_stmts_aux_cons2 in Hev0. cbv zeta in Hev0. rewrite !app_nil_l in Hev0.
-      destruct (try_fuse_pair pol allow_trn (tail ++ ctx) s1 s2)
+      destruct (try_fuse_pair pol allow_trn allow_exp_scale (tail ++ ctx) s1 s2)
         as [[fused [tmp|]]|] eqn:Ef.
-      + destruct (local_isa_fusion_stmts_aux pol allow_trn false (s1 :: s2 :: pfx) ctx tail)
+      + destruct (local_isa_fusion_stmts_aux pol allow_trn allow_exp_scale false (s1 :: s2 :: pfx) ctx tail)
           as [tail' elims] eqn:Et.
         cbn [fst] in Hev0.
         inversion Hev0 as [|? ? ? st_f1 ? H1 H2]; subst.
@@ -4655,7 +4661,7 @@ Proof.
         assert (Hcov : forall nm, (tile_stmt_mentions_sbuf nm s1 = true \/ tile_stmt_mentions_sbuf nm s2 = true) -> nm <> tmp -> Pstep nm).
         { intros nm Hms Hnt. split; [exact Hnt|].
           cbn. destruct Hms as [H|H]; rewrite H; [reflexivity | rewrite Bool.orb_true_r; reflexivity]. }
-        destruct (try_fuse_pair_sound hw pol allow_trn (tail ++ ctx) Pstep s1 s2 fused (Some tmp)
+        destruct (try_fuse_pair_sound hw pol allow_trn allow_exp_scale (tail ++ ctx) Pstep s1 s2 fused (Some tmp)
                     st_f st_o st_f1 Hlaws Ef Hnpt Hcov Hag_step H1) as [st_o1 [Ho12 Hag1]].
         assert (Hag1_t : tile_state_agree_on_sbufs (fun nm => tile_stmts_mentions_sbuf nm (tail ++ ctx) = true) st_f1 st_o1).
         { eapply tile_state_agree_on_sbufs_weaken; [|exact Hag1].
@@ -4669,7 +4675,7 @@ Proof.
         inversion Hr1 as [|? ? ? st_m2 ? Hs2_o Hnil]; subst.
         inversion Hnil; subst.
         econstructor; [exact Hs1_o | econstructor; [exact Hs2_o | exact Ho_t]].
-      + destruct (local_isa_fusion_stmts_aux pol allow_trn false (s1 :: s2 :: pfx) ctx tail)
+      + destruct (local_isa_fusion_stmts_aux pol allow_trn allow_exp_scale false (s1 :: s2 :: pfx) ctx tail)
           as [tail' elims] eqn:Et.
         cbn [fst] in Hev0.
         inversion Hev0 as [|? ? ? st_f1 ? H1 H2]; subst.
@@ -4677,7 +4683,7 @@ Proof.
         assert (Hcov : forall nm, (tile_stmt_mentions_sbuf nm s1 = true \/ tile_stmt_mentions_sbuf nm s2 = true) -> True -> Pstep nm).
         { intros nm Hms _. unfold Pstep. cbn.
           destruct Hms as [H|H]; rewrite H; [reflexivity | rewrite Bool.orb_true_r; reflexivity]. }
-        destruct (try_fuse_pair_sound hw pol allow_trn (tail ++ ctx) Pstep s1 s2 fused None
+        destruct (try_fuse_pair_sound hw pol allow_trn allow_exp_scale (tail ++ ctx) Pstep s1 s2 fused None
                     st_f st_o st_f1 Hlaws Ef I Hcov Hag H1) as [st_o1 [Ho12 Hag1]].
         assert (Hag1_t : tile_state_agree_on_sbufs (fun nm => tile_stmts_mentions_sbuf nm (tail ++ ctx) = true) st_f1 st_o1).
         { eapply tile_state_agree_on_sbufs_weaken; [|exact Hag1].
@@ -4689,13 +4695,13 @@ Proof.
         inversion Hr1 as [|? ? ? st_m2 ? Hs2_o Hnil]; subst.
         inversion Hnil; subst.
         econstructor; [exact Hs1_o | econstructor; [exact Hs2_o | exact Ho_t]].
-      + destruct (local_isa_fusion_stmt pol allow_trn false ((s2 :: tail) ++ ctx) s1)
+      + destruct (local_isa_fusion_stmt pol allow_trn allow_exp_scale false ((s2 :: tail) ++ ctx) s1)
           as [s1' e1] eqn:Es1.
-        destruct (local_isa_fusion_stmts_aux pol allow_trn false (s1 :: pfx) ctx (s2 :: tail))
+        destruct (local_isa_fusion_stmts_aux pol allow_trn allow_exp_scale false (s1 :: pfx) ctx (s2 :: tail))
           as [rest' e2] eqn:Er.
         cbn [fst] in Hev0.
         inversion Hev0 as [|? ? ? st_f1 ? H1 H2]; subst.
-        pose proof (proj2 (local_isa_fusion_stmt_sound_both hw pol allow_trn s1 Hlaws) ((s2 :: tail) ++ ctx) st_f st_o st_f1) as Hs1.
+        pose proof (proj2 (local_isa_fusion_stmt_sound_both hw pol allow_trn allow_exp_scale s1 Hlaws) ((s2 :: tail) ++ ctx) st_f st_o st_f1) as Hs1.
         rewrite Es1 in Hs1. cbn [fst] in Hs1.
         assert (Hag' : tile_state_agree_on_sbufs (fun nm => tile_stmt_mentions_sbuf nm s1 = true \/ tile_stmts_mentions_sbuf nm ((s2 :: tail) ++ ctx) = true) st_f st_o).
         { eapply tile_state_agree_on_sbufs_weaken; [|exact Hag].
@@ -4710,13 +4716,28 @@ Proof.
   exists st_orig. repeat split; assumption.
 Qed.
 
-Local Lemma try_fuse_pair_exact_okb : forall allow_trn ctx s1 s2 fused opt_e,
-  try_fuse_pair TilePolicyExact allow_trn ctx s1 s2 = Some (fused, opt_e) ->
+Theorem pass_local_isa_fusion_stmts_sound :
+  forall hw pol allow_trn st stmts st',
+    tile_target_pass_hw_laws pol hw ->
+    eval_tile_stmts hw st (pass_local_isa_fusion_stmts pol allow_trn stmts) st' ->
+    exists st_orig,
+      eval_tile_stmts hw st stmts st_orig /\
+      (forall v, tes_env st' v = tes_env st_orig v) /\
+      (forall ax, tes_pid st' ax = tes_pid st_orig ax) /\
+      (forall nm r c, tes_hbm st' nm r c = tes_hbm st_orig nm r c) /\
+      (forall nm r c, tes_psum st' nm r c = tes_psum st_orig nm r c).
+Proof.
+  intros hw pol allow_trn st stmts st' Hlaws Hev.
+  exact (pass_local_isa_fusion_stmts_cfg_sound hw pol allow_trn true st stmts st' Hlaws Hev).
+Qed.
+
+Local Lemma try_fuse_pair_exact_okb : forall allow_trn allow_exp_scale ctx s1 s2 fused opt_e,
+  try_fuse_pair TilePolicyExact allow_trn allow_exp_scale ctx s1 s2 = Some (fused, opt_e) ->
   tile_stmt_exact_okb s1 = true ->
   tile_stmt_exact_okb s2 = true ->
   tile_stmt_exact_okb fused = true.
 Proof.
-  intros allow_trn ctx s1 s2 fused opt_e Hf H1 H2.
+  intros allow_trn allow_exp_scale ctx s1 s2 fused opt_e Hf H1 H2.
   destruct s1; cbn in Hf; try discriminate.
   - (* TsAccumDrain *)
     destruct dst as [[|tid tmp| |] [|]]; try discriminate.
@@ -4762,61 +4783,61 @@ Proof.
         end.
 Qed.
 
-Local Lemma local_isa_fusion_stmt_exact_okb : forall allow_trn st il ctx,
+Local Lemma local_isa_fusion_stmt_exact_okb : forall allow_trn allow_exp_scale st il ctx,
   tile_stmt_exact_okb st = true ->
-  tile_stmt_exact_okb (fst (local_isa_fusion_stmt TilePolicyExact allow_trn il ctx st)) = true.
+  tile_stmt_exact_okb (fst (local_isa_fusion_stmt TilePolicyExact allow_trn allow_exp_scale il ctx st)) = true.
 Proof.
-  intros allow_trn st.
+  intros allow_trn allow_exp_scale st.
   assert (Hlist : forall xs,
             (forall s, In s xs -> forall il ctx,
                tile_stmt_exact_okb s = true ->
-               tile_stmt_exact_okb (fst (local_isa_fusion_stmt TilePolicyExact allow_trn il ctx s)) = true) ->
+               tile_stmt_exact_okb (fst (local_isa_fusion_stmt TilePolicyExact allow_trn allow_exp_scale il ctx s)) = true) ->
             forall il pfx ctx,
               forallb tile_stmt_exact_okb xs = true ->
-              forallb tile_stmt_exact_okb (fst (local_isa_fusion_stmts_aux TilePolicyExact allow_trn il pfx ctx xs)) = true).
+              forallb tile_stmt_exact_okb (fst (local_isa_fusion_stmts_aux TilePolicyExact allow_trn allow_exp_scale il pfx ctx xs)) = true).
   { intro xs.
     assert (Hlen : forall n xs0,
               (length xs0 <= n)%nat ->
               (forall s, In s xs0 -> forall il ctx,
                  tile_stmt_exact_okb s = true ->
-                 tile_stmt_exact_okb (fst (local_isa_fusion_stmt TilePolicyExact allow_trn il ctx s)) = true) ->
+                 tile_stmt_exact_okb (fst (local_isa_fusion_stmt TilePolicyExact allow_trn allow_exp_scale il ctx s)) = true) ->
               forall il pfx ctx,
                 forallb tile_stmt_exact_okb xs0 = true ->
-                forallb tile_stmt_exact_okb (fst (local_isa_fusion_stmts_aux TilePolicyExact allow_trn il pfx ctx xs0)) = true).
+                forallb tile_stmt_exact_okb (fst (local_isa_fusion_stmts_aux TilePolicyExact allow_trn allow_exp_scale il pfx ctx xs0)) = true).
     { induction n as [|n IH]; intros [|s1 [|s2 tail]] Hle Hall il pfx ctx H;
         [reflexivity | cbn in Hle; lia | cbn in Hle; lia | reflexivity | |].
       - cbn in Hle, H |- *. apply Bool.andb_true_iff in H as [H1 _].
-        destruct (local_isa_fusion_stmt TilePolicyExact allow_trn il _ s1) as [s1' e1] eqn:Es1.
+        destruct (local_isa_fusion_stmt TilePolicyExact allow_trn allow_exp_scale il _ s1) as [s1' e1] eqn:Es1.
         cbn. rewrite Bool.andb_true_r.
-        replace s1' with (fst (local_isa_fusion_stmt TilePolicyExact allow_trn il ((if il then pfx else []) ++ ctx) s1))
+        replace s1' with (fst (local_isa_fusion_stmt TilePolicyExact allow_trn allow_exp_scale il ((if il then pfx else []) ++ ctx) s1))
           by (rewrite Es1; reflexivity).
         apply Hall; [left; reflexivity | exact H1].
       - cbn in Hle, H. rewrite local_isa_fusion_stmts_aux_cons2. cbv zeta.
         apply Bool.andb_true_iff in H as [H1 H23].
         apply Bool.andb_true_iff in H23 as [H2 H3].
-        destruct (try_fuse_pair TilePolicyExact allow_trn _ s1 s2) as [[fused [tmp|]]|] eqn:Ef.
-        + destruct (local_isa_fusion_stmts_aux TilePolicyExact allow_trn il (s1 :: s2 :: pfx) ctx tail)
+        destruct (try_fuse_pair TilePolicyExact allow_trn allow_exp_scale _ s1 s2) as [[fused [tmp|]]|] eqn:Ef.
+        + destruct (local_isa_fusion_stmts_aux TilePolicyExact allow_trn allow_exp_scale il (s1 :: s2 :: pfx) ctx tail)
             as [t' e'] eqn:Et.
           cbn. apply Bool.andb_true_iff. split;
             [eapply try_fuse_pair_exact_okb; eassumption|].
-          replace t' with (fst (local_isa_fusion_stmts_aux TilePolicyExact allow_trn il (s1 :: s2 :: pfx) ctx tail))
+          replace t' with (fst (local_isa_fusion_stmts_aux TilePolicyExact allow_trn allow_exp_scale il (s1 :: s2 :: pfx) ctx tail))
             by (rewrite Et; reflexivity).
           apply (IH tail ltac:(lia) (fun x Hx => Hall x (or_intror (or_intror Hx))) il (s1 :: s2 :: pfx) ctx H3).
-        + destruct (local_isa_fusion_stmts_aux TilePolicyExact allow_trn il (s1 :: s2 :: pfx) ctx tail)
+        + destruct (local_isa_fusion_stmts_aux TilePolicyExact allow_trn allow_exp_scale il (s1 :: s2 :: pfx) ctx tail)
             as [t' e'] eqn:Et.
           cbn. apply Bool.andb_true_iff. split;
             [eapply try_fuse_pair_exact_okb; eassumption|].
-          replace t' with (fst (local_isa_fusion_stmts_aux TilePolicyExact allow_trn il (s1 :: s2 :: pfx) ctx tail))
+          replace t' with (fst (local_isa_fusion_stmts_aux TilePolicyExact allow_trn allow_exp_scale il (s1 :: s2 :: pfx) ctx tail))
             by (rewrite Et; reflexivity).
           apply (IH tail ltac:(lia) (fun x Hx => Hall x (or_intror (or_intror Hx))) il (s1 :: s2 :: pfx) ctx H3).
-        + destruct (local_isa_fusion_stmt TilePolicyExact allow_trn il _ s1) as [s1' e1] eqn:Es1.
-          destruct (local_isa_fusion_stmts_aux TilePolicyExact allow_trn il (s1 :: pfx) ctx (s2 :: tail))
+        + destruct (local_isa_fusion_stmt TilePolicyExact allow_trn allow_exp_scale il _ s1) as [s1' e1] eqn:Es1.
+          destruct (local_isa_fusion_stmts_aux TilePolicyExact allow_trn allow_exp_scale il (s1 :: pfx) ctx (s2 :: tail))
             as [r' e2] eqn:Er.
           cbn. apply Bool.andb_true_iff. split.
-          * replace s1' with (fst (local_isa_fusion_stmt TilePolicyExact allow_trn il ((if il then pfx else []) ++ (s2 :: tail) ++ ctx) s1))
+          * replace s1' with (fst (local_isa_fusion_stmt TilePolicyExact allow_trn allow_exp_scale il ((if il then pfx else []) ++ (s2 :: tail) ++ ctx) s1))
               by (rewrite Es1; reflexivity).
             apply Hall; [left; reflexivity | exact H1].
-          * replace r' with (fst (local_isa_fusion_stmts_aux TilePolicyExact allow_trn il (s1 :: pfx) ctx (s2 :: tail)))
+          * replace r' with (fst (local_isa_fusion_stmts_aux TilePolicyExact allow_trn allow_exp_scale il (s1 :: pfx) ctx (s2 :: tail)))
               by (rewrite Er; reflexivity).
             apply (IH (s2 :: tail) ltac:(cbn; lia) (fun x Hx => Hall x (or_intror Hx)) il (s1 :: pfx) ctx).
             cbn. rewrite H2, H3. reflexivity. }
@@ -4824,72 +4845,80 @@ Proof.
   induction st as [st IH_st] using tile_stmt_ind_strong.
   destruct st; intros il ctx H; cbn [local_isa_fusion_stmt]; try exact H.
   - rewrite local_isa_fusion_go_eq.
-    destruct (local_isa_fusion_stmts_aux TilePolicyExact allow_trn true [] ctx body) as [b' e] eqn:Eb.
+    destruct (local_isa_fusion_stmts_aux TilePolicyExact allow_trn allow_exp_scale true [] ctx body) as [b' e] eqn:Eb.
     cbn in H |- *.
-    replace b' with (fst (local_isa_fusion_stmts_aux TilePolicyExact allow_trn true [] ctx body))
+    replace b' with (fst (local_isa_fusion_stmts_aux TilePolicyExact allow_trn allow_exp_scale true [] ctx body))
       by (rewrite Eb; reflexivity).
     apply Hlist; [intros s Hs; apply IH_st; eapply tile_stmt_size_in_for; exact Hs | exact H].
   - rewrite !local_isa_fusion_go_eq. cbv zeta.
-    destruct (local_isa_fusion_stmts_aux TilePolicyExact allow_trn il [] _ then_b) as [tb' et] eqn:Et.
-    destruct (local_isa_fusion_stmts_aux TilePolicyExact allow_trn il [] _ else_b) as [eb' ee] eqn:Ee.
+    destruct (local_isa_fusion_stmts_aux TilePolicyExact allow_trn allow_exp_scale il [] _ then_b) as [tb' et] eqn:Et.
+    destruct (local_isa_fusion_stmts_aux TilePolicyExact allow_trn allow_exp_scale il [] _ else_b) as [eb' ee] eqn:Ee.
     cbn in H |- *. apply Bool.andb_true_iff in H as [Ht He].
     apply Bool.andb_true_iff. split.
-    + replace tb' with (fst (local_isa_fusion_stmts_aux TilePolicyExact allow_trn il [] (if il then else_b ++ ctx else ctx) then_b))
+    + replace tb' with (fst (local_isa_fusion_stmts_aux TilePolicyExact allow_trn allow_exp_scale il [] (if il then else_b ++ ctx else ctx) then_b))
         by (rewrite Et; reflexivity).
       apply Hlist; [intros s Hs; apply IH_st; eapply tile_stmt_size_in_if_then; exact Hs | exact Ht].
-    + replace eb' with (fst (local_isa_fusion_stmts_aux TilePolicyExact allow_trn il [] (if il then then_b ++ ctx else ctx) else_b))
+    + replace eb' with (fst (local_isa_fusion_stmts_aux TilePolicyExact allow_trn allow_exp_scale il [] (if il then then_b ++ ctx else ctx) else_b))
         by (rewrite Ee; reflexivity).
       apply Hlist; [intros s Hs; apply IH_st; eapply tile_stmt_size_in_if_else; exact Hs | exact He].
+Qed.
+
+Theorem pass_local_isa_fusion_stmts_cfg_policy : forall pol allow_trn allow_exp_scale stmts,
+  tile_stmts_policy_okb pol stmts = true ->
+  tile_stmts_policy_okb pol (pass_local_isa_fusion_stmts_cfg pol allow_trn allow_exp_scale stmts) = true.
+Proof.
+  intros [] allow_trn allow_exp_scale stmts H; [|reflexivity].
+  cbn in H |- *. unfold pass_local_isa_fusion_stmts_cfg.
+  assert (Hlen : forall n xs pfx ctx,
+            (length xs <= n)%nat ->
+            forallb tile_stmt_exact_okb xs = true ->
+            forallb tile_stmt_exact_okb (fst (local_isa_fusion_stmts_aux TilePolicyExact allow_trn allow_exp_scale false pfx ctx xs)) = true).
+  { induction n as [|n IH]; intros [|s1 [|s2 tail]] pfx ctx Hle Hxs;
+      [reflexivity | cbn in Hle; lia | cbn in Hle; lia | reflexivity | |].
+    - cbn in Hle, Hxs |- *. apply Bool.andb_true_iff in Hxs as [H1 _].
+      destruct (local_isa_fusion_stmt TilePolicyExact allow_trn allow_exp_scale false ctx s1) as [s1' e1] eqn:Es1.
+      cbn. rewrite Bool.andb_true_r.
+      replace s1' with (fst (local_isa_fusion_stmt TilePolicyExact allow_trn allow_exp_scale false ctx s1))
+        by (rewrite Es1; reflexivity).
+      apply local_isa_fusion_stmt_exact_okb. exact H1.
+    - cbn in Hle, Hxs. rewrite local_isa_fusion_stmts_aux_cons2. cbv zeta. rewrite !app_nil_l.
+      apply Bool.andb_true_iff in Hxs as [H1 H23].
+      apply Bool.andb_true_iff in H23 as [H2 H3].
+      destruct (try_fuse_pair TilePolicyExact allow_trn allow_exp_scale _ s1 s2) as [[fused [tmp|]]|] eqn:Ef.
+      + destruct (local_isa_fusion_stmts_aux TilePolicyExact allow_trn allow_exp_scale false (s1 :: s2 :: pfx) ctx tail)
+          as [t' e'] eqn:Et.
+        cbn. apply Bool.andb_true_iff. split;
+          [eapply try_fuse_pair_exact_okb; eassumption|].
+        replace t' with (fst (local_isa_fusion_stmts_aux TilePolicyExact allow_trn allow_exp_scale false (s1 :: s2 :: pfx) ctx tail))
+          by (rewrite Et; reflexivity).
+        apply IH; [lia | exact H3].
+      + destruct (local_isa_fusion_stmts_aux TilePolicyExact allow_trn allow_exp_scale false (s1 :: s2 :: pfx) ctx tail)
+          as [t' e'] eqn:Et.
+        cbn. apply Bool.andb_true_iff. split;
+          [eapply try_fuse_pair_exact_okb; eassumption|].
+        replace t' with (fst (local_isa_fusion_stmts_aux TilePolicyExact allow_trn allow_exp_scale false (s1 :: s2 :: pfx) ctx tail))
+          by (rewrite Et; reflexivity).
+        apply IH; [lia | exact H3].
+      + destruct (local_isa_fusion_stmt TilePolicyExact allow_trn allow_exp_scale false ((s2 :: tail) ++ ctx) s1)
+          as [s1' e1] eqn:Es1.
+        destruct (local_isa_fusion_stmts_aux TilePolicyExact allow_trn allow_exp_scale false (s1 :: pfx) ctx (s2 :: tail))
+          as [r' e2] eqn:Er.
+        cbn. apply Bool.andb_true_iff. split.
+        * replace s1' with (fst (local_isa_fusion_stmt TilePolicyExact allow_trn allow_exp_scale false ((s2 :: tail) ++ ctx) s1))
+            by (rewrite Es1; reflexivity).
+          apply local_isa_fusion_stmt_exact_okb. exact H1.
+        * replace r' with (fst (local_isa_fusion_stmts_aux TilePolicyExact allow_trn allow_exp_scale false (s1 :: pfx) ctx (s2 :: tail)))
+            by (rewrite Er; reflexivity).
+          apply IH; [cbn; lia | cbn; rewrite H2, H3; reflexivity]. }
+  apply (Hlen (length stmts)); [lia | exact H].
 Qed.
 
 Theorem pass_local_isa_fusion_stmts_policy : forall pol allow_trn stmts,
   tile_stmts_policy_okb pol stmts = true ->
   tile_stmts_policy_okb pol (pass_local_isa_fusion_stmts pol allow_trn stmts) = true.
 Proof.
-  intros [] allow_trn stmts H; [|reflexivity].
-  cbn in H |- *. unfold pass_local_isa_fusion_stmts.
-  assert (Hlen : forall n xs pfx ctx,
-            (length xs <= n)%nat ->
-            forallb tile_stmt_exact_okb xs = true ->
-            forallb tile_stmt_exact_okb (fst (local_isa_fusion_stmts_aux TilePolicyExact allow_trn false pfx ctx xs)) = true).
-  { induction n as [|n IH]; intros [|s1 [|s2 tail]] pfx ctx Hle Hxs;
-      [reflexivity | cbn in Hle; lia | cbn in Hle; lia | reflexivity | |].
-    - cbn in Hle, Hxs |- *. apply Bool.andb_true_iff in Hxs as [H1 _].
-      destruct (local_isa_fusion_stmt TilePolicyExact allow_trn false ctx s1) as [s1' e1] eqn:Es1.
-      cbn. rewrite Bool.andb_true_r.
-      replace s1' with (fst (local_isa_fusion_stmt TilePolicyExact allow_trn false ctx s1))
-        by (rewrite Es1; reflexivity).
-      apply local_isa_fusion_stmt_exact_okb. exact H1.
-    - cbn in Hle, Hxs. rewrite local_isa_fusion_stmts_aux_cons2. cbv zeta. rewrite !app_nil_l.
-      apply Bool.andb_true_iff in Hxs as [H1 H23].
-      apply Bool.andb_true_iff in H23 as [H2 H3].
-      destruct (try_fuse_pair TilePolicyExact allow_trn _ s1 s2) as [[fused [tmp|]]|] eqn:Ef.
-      + destruct (local_isa_fusion_stmts_aux TilePolicyExact allow_trn false (s1 :: s2 :: pfx) ctx tail)
-          as [t' e'] eqn:Et.
-        cbn. apply Bool.andb_true_iff. split;
-          [eapply try_fuse_pair_exact_okb; eassumption|].
-        replace t' with (fst (local_isa_fusion_stmts_aux TilePolicyExact allow_trn false (s1 :: s2 :: pfx) ctx tail))
-          by (rewrite Et; reflexivity).
-        apply IH; [lia | exact H3].
-      + destruct (local_isa_fusion_stmts_aux TilePolicyExact allow_trn false (s1 :: s2 :: pfx) ctx tail)
-          as [t' e'] eqn:Et.
-        cbn. apply Bool.andb_true_iff. split;
-          [eapply try_fuse_pair_exact_okb; eassumption|].
-        replace t' with (fst (local_isa_fusion_stmts_aux TilePolicyExact allow_trn false (s1 :: s2 :: pfx) ctx tail))
-          by (rewrite Et; reflexivity).
-        apply IH; [lia | exact H3].
-      + destruct (local_isa_fusion_stmt TilePolicyExact allow_trn false ((s2 :: tail) ++ ctx) s1)
-          as [s1' e1] eqn:Es1.
-        destruct (local_isa_fusion_stmts_aux TilePolicyExact allow_trn false (s1 :: pfx) ctx (s2 :: tail))
-          as [r' e2] eqn:Er.
-        cbn. apply Bool.andb_true_iff. split.
-        * replace s1' with (fst (local_isa_fusion_stmt TilePolicyExact allow_trn false ((s2 :: tail) ++ ctx) s1))
-            by (rewrite Es1; reflexivity).
-          apply local_isa_fusion_stmt_exact_okb. exact H1.
-        * replace r' with (fst (local_isa_fusion_stmts_aux TilePolicyExact allow_trn false (s1 :: pfx) ctx (s2 :: tail)))
-            by (rewrite Er; reflexivity).
-          apply IH; [cbn; lia | cbn; rewrite H2, H3; reflexivity]. }
-  apply (Hlen (length stmts)); [lia | exact H].
+  intros pol allow_trn stmts H.
+  exact (pass_local_isa_fusion_stmts_cfg_policy pol allow_trn true stmts H).
 Qed.
 
 (** ** 6. Master Target-Pass Pipeline & End-to-End Soundness *)
@@ -4916,12 +4945,9 @@ Definition run_tile_target_passes_body
       pass_offload_ve_to_se_stmts s3
     else s3 in
   if is_trn then
-    if tss_fuse_exp_scale sched then
-      pass_local_isa_fusion_stmts pol true s4
-    else
-      pass_local_isa_fusion_stmts TilePolicyExact true s4
+    pass_local_isa_fusion_stmts_cfg pol true (tss_fuse_exp_scale sched) s4
   else
-    pass_local_isa_fusion_stmts TilePolicyExact false s4.
+    pass_local_isa_fusion_stmts_cfg TilePolicyExact false false s4.
 
 Definition run_tile_target_passes
     (sched : tile_schedule_spec) (pol : tile_numerical_policy) (tp : tile_program)
@@ -4987,8 +5013,8 @@ Proof.
       [rewrite pass_offload_ve_to_se_stmts_policy |]; exact H3. }
   destruct pol; [|reflexivity].
   destruct is_trn.
-  - destruct (tss_fuse_exp_scale sched); apply pass_local_isa_fusion_stmts_policy; exact H4.
-  - apply pass_local_isa_fusion_stmts_policy; exact H4.
+  - apply pass_local_isa_fusion_stmts_cfg_policy; exact H4.
+  - apply pass_local_isa_fusion_stmts_cfg_policy; exact H4.
 Qed.
 
 Theorem run_tile_target_passes_sound :
@@ -5017,15 +5043,10 @@ Proof.
             eval_tile_stmts hw st s4 st_orig /\
             (forall nm r c, tes_hbm st' nm r c = tes_hbm st_orig nm r c)).
   { destruct is_trn.
-    - destruct (tss_fuse_exp_scale sched).
-      + destruct (pass_local_isa_fusion_stmts_sound hw pol true st s4 st' Hlaws Hev)
-          as [st_o [Ho [_ [_ [Hhbm _]]]]].
-        exists st_o; split; [exact Ho | exact Hhbm].
-      + destruct (pass_local_isa_fusion_stmts_sound hw TilePolicyExact true st s4 st'
-                    (tile_target_pass_hw_laws_to_exact pol hw Hlaws) Hev)
-          as [st_o [Ho [_ [_ [Hhbm _]]]]].
-        exists st_o; split; [exact Ho | exact Hhbm].
-    - destruct (pass_local_isa_fusion_stmts_sound hw TilePolicyExact false st s4 st'
+    - destruct (pass_local_isa_fusion_stmts_cfg_sound hw pol true (tss_fuse_exp_scale sched) st s4 st' Hlaws Hev)
+        as [st_o [Ho [_ [_ [Hhbm _]]]]].
+      exists st_o; split; [exact Ho | exact Hhbm].
+    - destruct (pass_local_isa_fusion_stmts_cfg_sound hw TilePolicyExact false false st s4 st'
                   (tile_target_pass_hw_laws_to_exact pol hw Hlaws) Hev)
         as [st_o [Ho [_ [_ [Hhbm _]]]]].
       exists st_o; split; [exact Ho | exact Hhbm]. }
@@ -5273,7 +5294,14 @@ Theorem t5_fusion_negative_controls :
   pass_local_isa_fusion_stmts TilePolicyBounded true t5b_neg_live = t5b_neg_live /\
   pass_local_isa_fusion_stmts TilePolicyBounded true t5d_neg_live = t5d_neg_live /\
   pass_local_isa_fusion_stmts TilePolicyExact true t5b_pos = t5b_pos /\
-  pass_local_isa_fusion_stmts TilePolicyExact true t5c_pos = t5c_pos.
+  pass_local_isa_fusion_stmts TilePolicyExact true t5c_pos = t5c_pos /\
+  pass_local_isa_fusion_stmts_cfg TilePolicyBounded true false t5b_pos = t5b_pos /\
+  pass_local_isa_fusion_stmts_cfg TilePolicyBounded true false t5c_pos =
+    [ TsActReduce r_tmp r_lhs TactSquare None TileRedAdd r_red 128%nat 512%nat ] /\
+  run_tile_target_passes_body "nc_v2"%string default_tile_schedule_spec TilePolicyBounded t5c_pos =
+    [ TsActReduce r_tmp r_lhs TactSquare None TileRedAdd r_red 128%nat 512%nat ] /\
+  run_tile_target_passes_body "nc_v2"%string default_tile_schedule_spec TilePolicyBounded t5b_pos =
+    t5b_pos.
 Proof. vm_compute. repeat split; reflexivity. Qed.
 
 End TileTargetPassControls.

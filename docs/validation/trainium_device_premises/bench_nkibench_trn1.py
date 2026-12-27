@@ -187,6 +187,8 @@ def _compile_nki_workload(
     use_sim: bool,
     sim_mod: Any,
     schedule: TileSchedule | None = None,
+    assert_activation_reduce: bool = False,
+    assert_activation_scale: bool = False,
 ):
     s0 = Session(
         mlir,
@@ -209,6 +211,18 @@ def _compile_nki_workload(
         allow_unpinned_sbuf=bool(st["lifecycle_manifest"].get("sbuf_ssa_unpin", False)),
         manifest=st["lifecycle_manifest"],
     )
+    if use_sim:
+        if assert_activation_reduce:
+            assert "activation_reduce" in code, (
+                f"Expected fused nisa.activation_reduce in emitted NKI source for {symbol}"
+            )
+        if assert_activation_scale:
+            assert any(
+                "nisa.activation(" in line and "scale=" in line
+                for line in code.splitlines()
+            ), (
+                f"Expected nisa.activation(..., scale=...) in emitted NKI source for {symbol}"
+            )
     return _load_compiled_nki_fn(Path(st["artifact"]), symbol, use_sim=use_sim, sim_mod=sim_mod)
 
 
@@ -251,7 +265,12 @@ def run_benchmarks(
                     build_root=build_root,
                     use_sim=use_sim,
                     sim_mod=sim_mod,
-                    schedule=TileSchedule(psum_banks=8, sbuf_ssa_unpin=unpin),
+                    schedule=TileSchedule(
+                        psum_banks=8,
+                        hoist_readonly=True,
+                        dual_engine_split=(2 if use_sim else 4),
+                        sbuf_ssa_unpin=unpin,
+                    ),
                 )
                 a_np = (rng.standard_normal((M, K)) * 0.05).astype(np.float32)
                 b_np = (rng.standard_normal((K, N)) * 0.05).astype(np.float32)
@@ -308,7 +327,12 @@ def run_benchmarks(
                 build_root=build_root,
                 use_sim=use_sim,
                 sim_mod=sim_mod,
-                schedule=TileSchedule(psum_banks=8, sbuf_ssa_unpin=unpin),
+                schedule=TileSchedule(
+                    psum_banks=8,
+                    hoist_readonly=True,
+                    dual_engine_split=(2 if use_sim else 4),
+                    sbuf_ssa_unpin=unpin,
+                ),
             )
             at_np = (rng.standard_normal((K_tm, M_tm)) * 0.05).astype(np.float32)
             bt_np = (rng.standard_normal((K_tm, N_tm)) * 0.05).astype(np.float32)
@@ -363,7 +387,12 @@ def run_benchmarks(
                 build_root=build_root,
                 use_sim=use_sim,
                 sim_mod=sim_mod,
-                schedule=TileSchedule(psum_banks=8, sbuf_ssa_unpin=unpin),
+                schedule=TileSchedule(
+                    psum_banks=8,
+                    hoist_readonly=True,
+                    dual_engine_split=(None if use_sim else 4),
+                    sbuf_ssa_unpin=unpin,
+                ),
             )
             ab_np = (rng.standard_normal((B_b, M_b, K_b)) * 0.05).astype(np.float32)
             bb_np = (rng.standard_normal((B_b, K_b, N_b)) * 0.05).astype(np.float32)
@@ -411,6 +440,7 @@ def run_benchmarks(
                 use_sim=use_sim,
                 sim_mod=sim_mod,
                 schedule=TileSchedule(offload_ve_to_se=True, sbuf_ssa_unpin=unpin),
+                assert_activation_reduce=True,
             )
             x_np = rng.standard_normal((R_rms, D_rms)).astype(np.float32)
             w_np = rng.uniform(0.5, 1.5, (1, D_rms)).astype(np.float32)
@@ -462,7 +492,14 @@ def run_benchmarks(
                 build_root=build_root,
                 use_sim=use_sim,
                 sim_mod=sim_mod,
-                schedule=TileSchedule(psum_banks=8, offload_ve_to_se=True, sbuf_ssa_unpin=unpin),
+                schedule=TileSchedule(
+                    psum_banks=8,
+                    hoist_readonly=True,
+                    dual_engine_split=(None if use_sim else 4),
+                    offload_ve_to_se=True,
+                    sbuf_ssa_unpin=unpin,
+                ),
+                assert_activation_reduce=True,
             )
             a_f = (rng.standard_normal((M_f, K_f)) * 0.2).astype(np.float32)
             b_f = (rng.standard_normal((M_f, K_f)) * 0.2).astype(np.float32)
@@ -522,7 +559,14 @@ def run_benchmarks(
                 build_root=build_root,
                 use_sim=use_sim,
                 sim_mod=sim_mod,
-                schedule=TileSchedule(psum_banks=8, offload_ve_to_se=True, sbuf_ssa_unpin=unpin),
+                schedule=TileSchedule(
+                    psum_banks=8,
+                    hoist_readonly=True,
+                    dual_engine_split=(None if use_sim else 4),
+                    offload_ve_to_se=True,
+                    sbuf_ssa_unpin=unpin,
+                ),
+                assert_activation_reduce=True,
             )
             if use_sim:
                 sim = sim_mod.NeuronCoreSim(nc_arch="nc_v2")
@@ -574,7 +618,14 @@ def run_benchmarks(
                 build_root=build_root,
                 use_sim=use_sim,
                 sim_mod=sim_mod,
-                schedule=TileSchedule(psum_banks=8, offload_ve_to_se=True, sbuf_ssa_unpin=unpin),
+                schedule=TileSchedule(
+                    psum_banks=8,
+                    hoist_readonly=True,
+                    dual_engine_split=(None if use_sim else 2),
+                    offload_ve_to_se=True,
+                    sbuf_ssa_unpin=unpin,
+                ),
+                assert_activation_reduce=True,
             )
             a_m = (rng.standard_normal((M_mar, K_mar)) * 0.05).astype(np.float32)
             b_m = (rng.standard_normal((K_mar, N_mar)) * 0.05).astype(np.float32)
@@ -645,7 +696,13 @@ def run_benchmarks(
                     build_root=build_root,
                     use_sim=use_sim,
                     sim_mod=sim_mod,
-                    schedule=TileSchedule(psum_banks=8, sbuf_ssa_unpin=unpin),
+                    schedule=TileSchedule(
+                        psum_banks=8,
+                        hoist_readonly=True,
+                        dual_engine_split=(None if use_sim else 2),
+                        sbuf_ssa_unpin=unpin,
+                    ),
+                    assert_activation_reduce=True,
                 )
                 qb_np = (rng.standard_normal((B_s, M_s, K_s)) * 0.2).astype(np.float32)
                 kb_np = (rng.standard_normal((B_s, K_s, N_s)) * 0.2).astype(np.float32)
@@ -700,7 +757,12 @@ def run_benchmarks(
                 build_root=build_root,
                 use_sim=use_sim,
                 sim_mod=sim_mod,
-                schedule=TileSchedule(psum_banks=8, sbuf_ssa_unpin=unpin),
+                schedule=TileSchedule(
+                    psum_banks=8,
+                    hoist_readonly=True,
+                    dual_engine_split=(1 if use_sim else 2),
+                    sbuf_ssa_unpin=unpin,
+                ),
             )
             x_sw = (rng.standard_normal((M_sw, K_sw)) * 0.1).astype(np.float32)
             wg_sw = (rng.standard_normal((K_sw, N_sw)) * 0.05).astype(np.float32)
@@ -759,7 +821,12 @@ def run_benchmarks(
                 build_root=build_root,
                 use_sim=use_sim,
                 sim_mod=sim_mod,
-                schedule=TileSchedule(psum_banks=8, sbuf_ssa_unpin=unpin),
+                schedule=TileSchedule(
+                    psum_banks=8,
+                    hoist_readonly=True,
+                    dual_engine_split=(None if use_sim else 2),
+                    sbuf_ssa_unpin=unpin,
+                ),
             )
             x_lr = (rng.standard_normal((M_lr, K_lr)) * 0.1).astype(np.float32)
             w_lr = (rng.standard_normal((K_lr, N_lr)) * 0.05).astype(np.float32)
@@ -824,7 +891,8 @@ def run_benchmarks(
                     build_root=build_root,
                     use_sim=use_sim,
                     sim_mod=sim_mod,
-                    schedule=TileSchedule(psum_banks=8, hoist_readonly=(S <= 4096), sbuf_ssa_unpin=unpin),
+                    schedule=TileSchedule(psum_banks=8, hoist_readonly=True, sbuf_ssa_unpin=unpin),
+                    assert_activation_reduce=True,
                 )
                 q_np = (rng.standard_normal((S, D)) * 0.2).astype(np.float32)
                 k_np = (rng.standard_normal((S, D)) * 0.2).astype(np.float32)
@@ -887,7 +955,8 @@ def run_benchmarks(
                     build_root=build_root,
                     use_sim=use_sim,
                     sim_mod=sim_mod,
-                    schedule=TileSchedule(psum_banks=8, hoist_readonly=(Sg <= 2048), sbuf_ssa_unpin=unpin),
+                    schedule=TileSchedule(psum_banks=8, hoist_readonly=True, sbuf_ssa_unpin=unpin),
+                    assert_activation_reduce=True,
                 )
                 qg_np = (rng.standard_normal((Hq, Sg, Dg)) * 0.2).astype(np.float32)
                 kg_np = (rng.standard_normal((Hkv, Sg, Dg)) * 0.2).astype(np.float32)
@@ -1139,6 +1208,7 @@ def run_benchmarks(
                 use_sim=use_sim,
                 sim_mod=sim_mod,
                 schedule=TileSchedule(fuse_exp_scale=True, sbuf_ssa_unpin=unpin),
+                assert_activation_scale=True,
             )
             delta_mb = rng.uniform(0.01, 0.2, size=(D_mb, L_mb)).astype(np.float32)
             u_mb = (rng.standard_normal((D_mb, L_mb)) * 0.5).astype(np.float32)
