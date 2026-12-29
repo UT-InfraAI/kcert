@@ -252,7 +252,12 @@ def run_benchmarks(
             gemm_shapes = (
                 [(256, 1024, 256)]
                 if use_sim
-                else [(2048, 2048, 2048), (2048, 4096, 2048), (4096, 4096, 4096)]
+                else [
+                    (2048, 2048, 2048),
+                    (2048, 4096, 2048),
+                    (4096, 4096, 4096),
+                    (4096, 12288, 5120),
+                ]
             )
             for M, N, K in gemm_shapes:
                 sym = f"nki_bf16_gemm_{M}x{N}x{K}"
@@ -315,7 +320,7 @@ def run_benchmarks(
         if only_group in (None, 2):
             rng = np.random.default_rng(2026 + 2)
             # 2. Task 2: Pre-Transposed Matmul (A_T^T @ B, 2x2 superblock, 0 nc_transpose ops)
-            M_tm, N_tm, K_tm = (256, 1024, 256) if use_sim else (2048, 4096, 2048)
+            M_tm, N_tm, K_tm = (512, 1216, 256) if use_sim else (4096, 10944, 2048)
             mlir_tm, contract_tm = sw.make_gemm_program(
                 M_tm, N_tm, K_tm, in_dtype="bf16", out_dtype="bf16", lhs_transposed=True
             )
@@ -330,7 +335,7 @@ def run_benchmarks(
                 schedule=TileSchedule(
                     psum_banks=8,
                     hoist_readonly=True,
-                    dual_engine_split=(2 if use_sim else 4),
+                    dual_engine_split=4,
                     sbuf_ssa_unpin=unpin,
                 ),
             )
@@ -606,7 +611,7 @@ def run_benchmarks(
         if only_group in (None, 6):
             rng = np.random.default_rng(2026 + 6)
             # 7. Task 7: Fused Matmul + Add + RMSNorm
-            M_mar, N_mar, K_mar = (128, 512, 256) if use_sim else (2048, 2048, 2048)
+            M_mar, N_mar, K_mar = (128, 512, 256) if use_sim else (4096, 2048, 2048)
             mlir_mar, contract_mar = sw.make_matmul_add_rmsnorm_pipeline(
                 M_mar, K_mar, N_mar, eps=1e-6, in_dtype="bf16", out_dtype="bf16"
             )
@@ -682,7 +687,11 @@ def run_benchmarks(
         if only_group in (None, 7):
             rng = np.random.default_rng(2026 + 7)
             # 8. Task 4: Fused BatchMatmul + Softmax
-            bs_shapes = [(2, 128, 512, 64)] if use_sim else [(4, 1024, 1024, 64), (16, 2048, 2048, 64)]
+            bs_shapes = (
+                [(2, 128, 512, 64)]
+                if use_sim
+                else [(4, 1024, 1024, 64), (16, 2048, 2048, 64), (16, 4096, 4096, 64)]
+            )
             for B_s, M_s, N_s, K_s in bs_shapes:
                 sym = f"nki_bmm_softmax_{B_s}x{M_s}x{N_s}x{K_s}"
                 mlir_bs, contract_bs = sw.make_bmm_softmax_pipeline(
@@ -744,15 +753,15 @@ def run_benchmarks(
 
         if only_group in (None, 8):
             rng = np.random.default_rng(2026 + 8)
-            # 9. Task 8: Fused SwiGLU ([gate_proj, up_proj, silu_mul])
-            M_sw, K_sw, N_sw = (128, 256, 512) if use_sim else (2048, 2048, 4608)
+            # 9. Task 8: Fused SwiGLU ([gemm_gate, gemm_up, silu_mul, gemm_down])
+            M_sw, K_sw, N_sw = (128, 256, 512) if use_sim else (4096, 1024, 3072)
             mlir_sw, contract_sw = sw.make_swiglu_pipeline(
-                M_sw, K_sw, N_sw, with_down_proj=False, in_dtype="bf16", out_dtype="bf16"
+                M_sw, K_sw, N_sw, with_down_proj=True, in_dtype="bf16", out_dtype="bf16"
             )
             k_sw = _compile_nki_workload(
                 mlir_sw,
                 contract_sw,
-                ["gemm_gate", "gemm_up", "silu_mul"],
+                ["gemm_gate", "gemm_up", "silu_mul", "gemm_down"],
                 symbol="nki_fused_swiglu",
                 build_root=build_root,
                 use_sim=use_sim,
@@ -760,13 +769,14 @@ def run_benchmarks(
                 schedule=TileSchedule(
                     psum_banks=8,
                     hoist_readonly=True,
-                    dual_engine_split=(1 if use_sim else 2),
+                    dual_engine_split=(None if use_sim else 1),
                     sbuf_ssa_unpin=unpin,
                 ),
             )
             x_sw = (rng.standard_normal((M_sw, K_sw)) * 0.1).astype(np.float32)
             wg_sw = (rng.standard_normal((K_sw, N_sw)) * 0.05).astype(np.float32)
             wu_sw = (rng.standard_normal((K_sw, N_sw)) * 0.05).astype(np.float32)
+            wd_sw = (rng.standard_normal((N_sw, K_sw)) * 0.05).astype(np.float32)
             if use_sim:
                 sim = sim_mod.NeuronCoreSim(nc_arch="nc_v2")
                 with sim.activate():
@@ -774,26 +784,31 @@ def run_benchmarks(
                         sim_mod.as_hbm_tensor(x_sw, nl.bfloat16),
                         sim_mod.as_hbm_tensor(wg_sw, nl.bfloat16),
                         sim_mod.as_hbm_tensor(wu_sw, nl.bfloat16),
+                        sim_mod.as_hbm_tensor(wd_sw, nl.bfloat16),
                     )
                 got = sim_mod.to_numpy_fp32(out_t).astype(np.float64)
                 xq = sim_mod.round_to_bf16_fp32(x_sw).astype(np.float64)
                 g_ref = xq @ sim_mod.round_to_bf16_fp32(wg_sw).astype(np.float64)
                 u_ref = xq @ sim_mod.round_to_bf16_fp32(wu_sw).astype(np.float64)
-                ref = (g_ref / (1.0 + np.exp(-g_ref))) * u_ref
+                act_ref = (g_ref / (1.0 + np.exp(-g_ref))) * u_ref
+                act_q = sim_mod.round_to_bf16_fp32(act_ref.astype(np.float32)).astype(np.float64)
+                ref = act_q @ sim_mod.round_to_bf16_fp32(wd_sw).astype(np.float64)
                 err = float(np.max(np.abs(got - ref)))
                 benches["fused_swiglu"] = {"passed": bool(err < 2e-2), "shape": [M_sw, K_sw, N_sw], "max_abs_err": err}
             else:
                 Xsw = torch.tensor(x_sw, dtype=torch.bfloat16, device=dev)
                 WGsw = torch.tensor(wg_sw, dtype=torch.bfloat16, device=dev)
                 WUsw = torch.tensor(wu_sw, dtype=torch.bfloat16, device=dev)
+                WDsw = torch.tensor(wd_sw, dtype=torch.bfloat16, device=dev)
 
-                def pt_sw(x, wg, wu):
-                    return (F.silu(torch.matmul(x, wg).float()) * torch.matmul(x, wu).float()).to(torch.bfloat16)
+                def pt_sw(x, wg, wu, wd):
+                    act = (F.silu(torch.matmul(x, wg).float()) * torch.matmul(x, wu).float()).to(torch.bfloat16)
+                    return torch.matmul(act, wd)
 
-                y_nki, ms_nki = _bench_device(k_sw, Xsw, WGsw, WUsw)
-                y_pt, ms_pt = _bench_device(pt_sw, Xsw, WGsw, WUsw)
+                y_nki, ms_nki = _bench_device(k_sw, Xsw, WGsw, WUsw, WDsw)
+                y_pt, ms_pt = _bench_device(pt_sw, Xsw, WGsw, WUsw, WDsw)
                 err = float((y_nki.float() - y_pt.float()).abs().max())
-                flops = 4.0 * M_sw * K_sw * N_sw
+                flops = 6.0 * M_sw * K_sw * N_sw
                 tf = flops / (ms_nki * 1e-3) / 1e12
                 benches["fused_swiglu"] = {
                     "passed": bool((not torch.isnan(y_nki).any()) and err < 0.05),
@@ -809,7 +824,7 @@ def run_benchmarks(
         if only_group in (None, 9):
             rng = np.random.default_rng(2026 + 9)
             # 10. Task 9: Fused Low-Rank LoRA (Y = X@W + (X@A)@B)
-            M_lr, K_lr, N_lr, R_lr = (128, 256, 512, 64) if use_sim else (2048, 4096, 4096, 64)
+            M_lr, K_lr, N_lr, R_lr = (128, 256, 512, 64) if use_sim else (4096, 5120, 12288, 128)
             mlir_lr, contract_lr = sw.make_lora_pipeline(
                 M_lr, K_lr, N_lr, rank=R_lr, in_dtype="bf16", out_dtype="bf16"
             )
@@ -939,11 +954,20 @@ def run_benchmarks(
 
         if only_group in (None, 11, 12):
             rng = np.random.default_rng(2026 + (only_group or 11))
-            # 12. Task 10: Qwen3 GQA (full + causal)
-            Hq, Hkv, Sg, Dg = (2, 1, 256, 128) if use_sim else (16, 8, 2048, 128)
+            # 12. Task 10: Qwen3 GQA (full S=4096 + causal S=2048)
+            Hq, Hkv, Dg = (2, 1, 128) if use_sim else (16, 8, 128)
             Gg = Hq // Hkv
-            _gqa_pairs = ((False, "qwen3_gqa"),) if only_group == 11 else (((True, "gqa_causal_sdpa"),) if only_group == 12 else ((False, "qwen3_gqa"), (True, "gqa_causal_sdpa")))
-            for is_causal, bench_key in _gqa_pairs:
+            _gqa_specs = (
+                ((False, "qwen3_gqa", 4096),)
+                if only_group == 11
+                else (
+                    ((True, "gqa_causal_sdpa", 2048),)
+                    if only_group == 12
+                    else ((False, "qwen3_gqa", 4096), (True, "gqa_causal_sdpa", 2048))
+                )
+            )
+            for is_causal, bench_key, live_seq in _gqa_specs:
+                Sg = 256 if use_sim else live_seq
                 mlir_gqa, contract_gqa = sw.make_sdpa_pipeline(
                     1, Hq, Hkv, Sg, Sg, Dg, causal=is_causal, in_dtype="bf16", out_dtype="bf16"
                 )
@@ -988,12 +1012,12 @@ def run_benchmarks(
                     Kg = torch.tensor(kg_np, dtype=torch.bfloat16, device=dev)
                     Vg = torch.tensor(vg_np, dtype=torch.bfloat16, device=dev)
 
-                    def pt_gqa(q, k, v, _causal=is_causal):
+                    def pt_gqa(q, k, v, _causal=is_causal, _sg=Sg):
                         k_r = k.repeat_interleave(Gg, dim=0)
                         v_r = v.repeat_interleave(Gg, dim=0)
                         s = torch.bmm(q, k_r.transpose(1, 2)).float() * (1.0 / math.sqrt(Dg))
                         if _causal:
-                            cm = torch.triu(torch.ones((Sg, Sg), device=q.device, dtype=torch.bool), diagonal=1)
+                            cm = torch.triu(torch.ones((_sg, _sg), device=q.device, dtype=torch.bool), diagonal=1)
                             s = s.masked_fill(cm, -1e30)
                         p = torch.softmax(s, dim=-1).to(torch.bfloat16)
                         return torch.bmm(p, v_r)
@@ -1017,7 +1041,7 @@ def run_benchmarks(
         if only_group in (None, 13):
             rng = np.random.default_rng(2026 + 13)
             # 13. Task 11: SiLU Streaming
-            M_si, N_si = (128, 512) if use_sim else (4096, 4608)
+            M_si, N_si = (128, 512) if use_sim else (4096, 7168)
             mlir_si, contract_si = sw.make_silu_program(M_si, N_si, dtype="bf16")
             k_si = _compile_nki_workload(
                 mlir_si,
@@ -1058,7 +1082,7 @@ def run_benchmarks(
         if only_group in (None, 14):
             rng = np.random.default_rng(2026 + 14)
             # 14. Task 12: RoPE (pack_128 2x64 -> 128 partition packing)
-            M_rp, D_rp = (128, 128) if use_sim else (4096, 128)
+            M_rp, D_rp = (128, 128) if use_sim else (64 * 4096, 128)
             mlir_rp, contract_rp = sw.make_rope_program(M_rp, D_rp, dtype="f32")
             k_rp = _compile_nki_workload(
                 mlir_rp,
@@ -1111,8 +1135,8 @@ def run_benchmarks(
 
         if only_group in (None, 15):
             rng = np.random.default_rng(2026 + 15)
-            # 15. Task 13: Fused 3-Output AdamW (DeepSeek-MoE-16B 11008x2048 FP32)
-            R_aw, C_aw = (128, 512) if use_sim else (11008, 2048)
+            # 15. Task 13: Fused 3-Output AdamW (DeepSeek-MoE-16B 10944x2048 FP32)
+            R_aw, C_aw = (128, 512) if use_sim else (10944, 2048)
             bc1_aw = 1.0 - (0.9 ** 10)
             bc2_aw = 1.0 - (0.999 ** 10)
             mlir_aw, contract_aw = sw.make_adamw_program(
@@ -1195,7 +1219,7 @@ def run_benchmarks(
         if only_group in (None, 16):
             rng = np.random.default_rng(2026 + 16)
             # 16. Task 14: Mamba Selective Scan (nisa.tensor_tensor_scan)
-            D_mb, L_mb, S_mb = (128, 512, 4) if use_sim else (256, 2048, 16)
+            D_mb, L_mb, S_mb = (128, 512, 4) if use_sim else (256, 7168, 16)
             mlir_mb, contract_mb = sw.make_mamba_scan_program(
                 D_mb, L_mb, S_mb, dtype="f32", out_dtype="f32"
             )

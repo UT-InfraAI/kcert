@@ -3148,6 +3148,8 @@ Definition lower_trn_contraction (arch : string) (caps : tile_target_caps)
   let emit_4x2_n_outer_2d (m_start : tix_expr) (m_len : Z) : list tile_stmt :=
     let m_sb := m_len / 512 in
     let n_sb := n / 1024 in
+    let n_rem_z := Z.modulo n 1024 in
+    let n_rem := Z.to_nat n_rem_z in
     let k_tiles := k / 128 in
     let k_tiles_n := Z.to_nat k_tiles in
     let b0 := tpb_empty in
@@ -3219,28 +3221,29 @@ Definition lower_trn_contraction (arch : string) (caps : tile_target_caps)
           if Z.eqb k_tiles 1 then tp_step (TixConst 0)
           else [TsFor "kt"%string (TixConst 0) (TixConst k_tiles) (TixConst 1) TlkParallel (tp_step (TixVar "kt"%string))]
       end in
-    let emit_k_step (ki_e : tix_expr) (am : tile_acc_mode) : list tile_stmt :=
+    let mk_a_k (ki_e : tix_expr) :=
       let km := tix_simplify (TixMul ki_e (TixConst 128)) in
+      match a_alloc_info with
+      | inl (_, r_ab) =>
+          ([ TsHbmLoad r_ab (hbm_ref2 lb (buf_var lb) km r_base 128%nat 512%nat) 128%nat 512%nat false ],
+           tile_slice2 r_ab (TixConst 0) 128%nat (TixConst 0) 128%nat,
+           tile_slice2 r_ab (TixConst 0) 128%nat (TixConst 128) 128%nat,
+           tile_slice2 r_ab (TixConst 0) 128%nat (TixConst 256) 128%nat,
+           tile_slice2 r_ab (TixConst 0) 128%nat (TixConst 384) 128%nat)
+      | inr (_, r_at, _, _) =>
+          let ao := tix_simplify (TixMul ki_e (TixConst 512)) in
+          ([],
+           tile_slice2 r_at (TixConst 0) 128%nat ao 128%nat,
+           tile_slice2 r_at (TixConst 0) 128%nat (tix_simplify (TixAdd ao (TixConst 128))) 128%nat,
+           tile_slice2 r_at (TixConst 0) 128%nat (tix_simplify (TixAdd ao (TixConst 256))) 128%nat,
+           tile_slice2 r_at (TixConst 0) 128%nat (tix_simplify (TixAdd ao (TixConst 384))) 128%nat)
+      end in
+    let emit_k_step (ki_e : tix_expr) (am : tile_acc_mode) : list tile_stmt :=
       let b_off0 := tix_simplify (TixMul ki_e (TixConst 1024)) in
       let b_off1 := tix_simplify (TixAdd b_off0 (TixConst 512)) in
       let rb0 := tile_slice2 r_bs (TixConst 0) 128%nat b_off0 512%nat in
       let rb1 := tile_slice2 r_bs (TixConst 0) 128%nat b_off1 512%nat in
-      let '(load_a, la0, la1, la2, la3) :=
-        match a_alloc_info with
-        | inl (_, r_ab) =>
-            ([ TsHbmLoad r_ab (hbm_ref2 lb (buf_var lb) km r_base 128%nat 512%nat) 128%nat 512%nat false ],
-             tile_slice2 r_ab (TixConst 0) 128%nat (TixConst 0) 128%nat,
-             tile_slice2 r_ab (TixConst 0) 128%nat (TixConst 128) 128%nat,
-             tile_slice2 r_ab (TixConst 0) 128%nat (TixConst 256) 128%nat,
-             tile_slice2 r_ab (TixConst 0) 128%nat (TixConst 384) 128%nat)
-        | inr (_, r_at, _, _) =>
-            let ao := tix_simplify (TixMul ki_e (TixConst 512)) in
-            ([],
-             tile_slice2 r_at (TixConst 0) 128%nat ao 128%nat,
-             tile_slice2 r_at (TixConst 0) 128%nat (tix_simplify (TixAdd ao (TixConst 128))) 128%nat,
-             tile_slice2 r_at (TixConst 0) 128%nat (tix_simplify (TixAdd ao (TixConst 256))) 128%nat,
-             tile_slice2 r_at (TixConst 0) 128%nat (tix_simplify (TixAdd ao (TixConst 384))) 128%nat)
-        end in
+      let '(load_a, la0, la1, la2, la3) := mk_a_k ki_e in
       load_a ++
       [ TsContraction 0 p0 la0 rb0 128%nat 128%nat 512%nat in_dt am false;
         TsContraction 1 p1 la0 rb1 128%nat 128%nat 512%nat in_dt am false;
@@ -3282,8 +3285,114 @@ Definition lower_trn_contraction (arch : string) (caps : tile_target_caps)
       | inl (t_ab, _) => [t_ab]
       | inr (t_at, _, t_ar, _) => [t_ar; t_at]
       end in
-    let b6 := tpb_frees b5 ([t_ose; t_ove] ++ a_frees ++ [t_bs]) in
-    tpb_finish b6 in
+    if Nat.eqb n_rem 0%nat then
+      let b6 := tpb_frees b5 ([t_ose; t_ove] ++ a_frees ++ [t_bs]) in
+      tpb_finish b6
+    else
+      (* N-remainder pass (n mod 1024 > 0): hoisted b_strip_rem with 8-bank (c1_w > 0)
+         or 4-bank dual-engine (c1_w = 0) PSUM superblock! *)
+      let b5_free := tpb_frees b5 [t_ose; t_ove; t_bs] in
+      let c0_w := Nat.min 512%nat n_rem in
+      let c1_w := (n_rem - c0_w)%nat in
+      let c_rem_base := TixConst (n_sb * 1024) in
+      let '(b6, t_bs_r, r_bs_r) := tpb_alloc b5_free "b_strip_rem"%string 128%nat [(k_tiles_n * n_rem)%nat] in_dt false in
+      let '(b7, t_ove_r, r_ove_r) := tpb_alloc b6 "out_ve_rem"%string 128%nat [n_rem] out_dt false in
+      let '(b8, t_ose_r, r_ose_r) := tpb_alloc b7 "out_se_rem"%string 128%nat [n_rem] out_dt false in
+      let load_b_strip_rem :=
+        if Z.eqb k_tiles 1 then
+          [ TsHbmLoad r_bs_r (hbm_ref2 rb (buf_var rb) (TixConst 0) c_rem_base 128%nat n_rem) 128%nat n_rem false ]
+        else
+          let kb_e := TixVar "kb"%string in
+          [ TsFor "kb"%string (TixConst 0) (TixConst k_tiles) (TixConst 1) TlkParallel
+              [ TsHbmLoad
+                  (tile_slice2 r_bs_r (TixConst 0) 128%nat (TixMul kb_e (TixConst n_rem_z)) n_rem)
+                  (hbm_ref2 rb (buf_var rb) (TixMul kb_e (TixConst 128)) c_rem_base 128%nat n_rem)
+                  128%nat n_rem false ] ] in
+      let pr0 := accum_var_ref 0 "psum_rem_0"%string in
+      let pr1 := accum_var_ref 1 "psum_rem_1"%string in
+      let pr2 := accum_var_ref 2 "psum_rem_2"%string in
+      let pr3 := accum_var_ref 3 "psum_rem_3"%string in
+      let pr4 := accum_var_ref 4 "psum_rem_4"%string in
+      let pr5 := accum_var_ref 5 "psum_rem_5"%string in
+      let pr6 := accum_var_ref 6 "psum_rem_6"%string in
+      let pr7 := accum_var_ref 7 "psum_rem_7"%string in
+      let '(psum_allocs_rem, emit_k_step_rem, drain_stmts_rem) :=
+        if Nat.ltb 0%nat c1_w then
+          let allocs :=
+            [ TsAllocAccum 0 "psum_rem_0"%string 128%nat c0_w;
+              TsAllocAccum 1 "psum_rem_1"%string 128%nat c1_w;
+              TsAllocAccum 2 "psum_rem_2"%string 128%nat c0_w;
+              TsAllocAccum 3 "psum_rem_3"%string 128%nat c1_w;
+              TsAllocAccum 4 "psum_rem_4"%string 128%nat c0_w;
+              TsAllocAccum 5 "psum_rem_5"%string 128%nat c1_w;
+              TsAllocAccum 6 "psum_rem_6"%string 128%nat c0_w;
+              TsAllocAccum 7 "psum_rem_7"%string 128%nat c1_w ] in
+          let k_step (ki_e : tix_expr) (am : tile_acc_mode) : list tile_stmt :=
+            let b_off0 := tix_simplify (TixMul ki_e (TixConst n_rem_z)) in
+            let b_off1 := tix_simplify (TixAdd b_off0 (TixConst (Z.of_nat c0_w))) in
+            let rb0 := tile_slice2 r_bs_r (TixConst 0) 128%nat b_off0 c0_w in
+            let rb1 := tile_slice2 r_bs_r (TixConst 0) 128%nat b_off1 c1_w in
+            let '(load_a, la0, la1, la2, la3) := mk_a_k ki_e in
+            load_a ++
+            [ TsContraction 0 pr0 la0 rb0 128%nat 128%nat c0_w in_dt am false;
+              TsContraction 1 pr1 la0 rb1 128%nat 128%nat c1_w in_dt am false;
+              TsContraction 2 pr2 la1 rb0 128%nat 128%nat c0_w in_dt am false;
+              TsContraction 3 pr3 la1 rb1 128%nat 128%nat c1_w in_dt am false;
+              TsContraction 4 pr4 la2 rb0 128%nat 128%nat c0_w in_dt am false;
+              TsContraction 5 pr5 la2 rb1 128%nat 128%nat c1_w in_dt am false;
+              TsContraction 6 pr6 la3 rb0 128%nat 128%nat c0_w in_dt am false;
+              TsContraction 7 pr7 la3 rb1 128%nat 128%nat c1_w in_dt am false ] in
+          let drains :=
+            [ TsAccumDrain (tile_slice2 r_ove_r (TixConst 0) 128%nat (TixConst 0) c0_w) 0 "psum_rem_0"%string 128%nat c0_w None false;
+              TsAccumDrain (tile_slice2 r_ove_r (TixConst 0) 128%nat (TixConst (Z.of_nat c0_w)) c1_w) 1 "psum_rem_1"%string 128%nat c1_w None false;
+              TsHbmStore (hbm_ref2 ob out_nm r0_0 c_rem_base 128%nat n_rem) r_ove_r 128%nat n_rem;
+              TsAccumDrain (tile_slice2 r_ove_r (TixConst 0) 128%nat (TixConst 0) c0_w) 2 "psum_rem_2"%string 128%nat c0_w None false;
+              TsAccumDrain (tile_slice2 r_ove_r (TixConst 0) 128%nat (TixConst (Z.of_nat c0_w)) c1_w) 3 "psum_rem_3"%string 128%nat c1_w None false;
+              TsHbmStore (hbm_ref2 ob out_nm r0_1 c_rem_base 128%nat n_rem) r_ove_r 128%nat n_rem;
+              TsAccumDrain (tile_slice2 r_ose_r (TixConst 0) 128%nat (TixConst 0) c0_w) 4 "psum_rem_4"%string 128%nat c0_w None false;
+              TsAccumDrain (tile_slice2 r_ose_r (TixConst 0) 128%nat (TixConst (Z.of_nat c0_w)) c1_w) 5 "psum_rem_5"%string 128%nat c1_w None false;
+              TsHbmStore (hbm_ref2 ob out_nm r0_2 c_rem_base 128%nat n_rem) r_ose_r 128%nat n_rem;
+              TsAccumDrain (tile_slice2 r_ose_r (TixConst 0) 128%nat (TixConst 0) c0_w) 6 "psum_rem_6"%string 128%nat c0_w None false;
+              TsAccumDrain (tile_slice2 r_ose_r (TixConst 0) 128%nat (TixConst (Z.of_nat c0_w)) c1_w) 7 "psum_rem_7"%string 128%nat c1_w None false;
+              TsHbmStore (hbm_ref2 ob out_nm r0_3 c_rem_base 128%nat n_rem) r_ose_r 128%nat n_rem ] in
+          (allocs, k_step, drains)
+        else
+          let allocs :=
+            [ TsAllocAccum 0 "psum_rem_0"%string 128%nat c0_w;
+              TsAllocAccum 1 "psum_rem_1"%string 128%nat c0_w;
+              TsAllocAccum 4 "psum_rem_4"%string 128%nat c0_w;
+              TsAllocAccum 5 "psum_rem_5"%string 128%nat c0_w ] in
+          let k_step (ki_e : tix_expr) (am : tile_acc_mode) : list tile_stmt :=
+            let b_off0 := tix_simplify (TixMul ki_e (TixConst n_rem_z)) in
+            let rb0 := tile_slice2 r_bs_r (TixConst 0) 128%nat b_off0 c0_w in
+            let '(load_a, la0, la1, la2, la3) := mk_a_k ki_e in
+            load_a ++
+            [ TsContraction 0 pr0 la0 rb0 128%nat 128%nat c0_w in_dt am false;
+              TsContraction 1 pr1 la1 rb0 128%nat 128%nat c0_w in_dt am false;
+              TsContraction 4 pr4 la2 rb0 128%nat 128%nat c0_w in_dt am false;
+              TsContraction 5 pr5 la3 rb0 128%nat 128%nat c0_w in_dt am false ] in
+          let drains :=
+            [ TsAccumDrain r_ove_r 0 "psum_rem_0"%string 128%nat c0_w None false;
+              TsHbmStore (hbm_ref2 ob out_nm r0_0 c_rem_base 128%nat n_rem) r_ove_r 128%nat n_rem;
+              TsAccumDrain r_ove_r 1 "psum_rem_1"%string 128%nat c0_w None false;
+              TsHbmStore (hbm_ref2 ob out_nm r0_1 c_rem_base 128%nat n_rem) r_ove_r 128%nat n_rem;
+              TsAccumDrain r_ose_r 4 "psum_rem_4"%string 128%nat c0_w None false;
+              TsHbmStore (hbm_ref2 ob out_nm r0_2 c_rem_base 128%nat n_rem) r_ose_r 128%nat n_rem;
+              TsAccumDrain r_ose_r 5 "psum_rem_5"%string 128%nat c0_w None false;
+              TsHbmStore (hbm_ref2 ob out_nm r0_3 c_rem_base 128%nat n_rem) r_ose_r 128%nat n_rem ] in
+          (allocs, k_step, drains) in
+      let k_stmts_rem :=
+        if Z.eqb k_tiles 1 then emit_k_step_rem (TixConst 0) TamOverwrite
+        else
+          [ TsFor "ki"%string (TixConst 0) (TixConst k_tiles) (TixConst 1) TlkReduce
+              (emit_k_step_rem (TixVar "ki"%string) (TamOnLoopIv "ki"%string)) ] in
+      let mg_body_rem := pre_tp_stmts ++ psum_allocs_rem ++ k_stmts_rem ++ drain_stmts_rem in
+      let mg_wrapped_rem :=
+        if Z.eqb m_sb 1 then mg_body_rem
+        else [TsFor "mg"%string (TixConst 0) (TixConst m_sb) (TixConst 1) TlkParallel mg_body_rem] in
+      let b9 := tpb_emits b8 (load_b_strip_rem ++ mg_wrapped_rem) in
+      let b10 := tpb_frees b9 ([t_ose_r; t_ove_r; t_bs_r] ++ a_frees) in
+      tpb_finish b10 in
   let emit_2x2_sb (m_start : tix_expr) (m_len : Z) : list tile_stmt :=
     let tk_z := Z.min 128 k in
     let tk := Z.to_nat tk_z in
@@ -3444,7 +3553,7 @@ Definition lower_trn_contraction (arch : string) (caps : tile_target_caps)
   let fits_4x2_sb (m_len : Z) : bool :=
     Nat.leb 8%nat (tss_psum_banks sched) && negb is_fp8 && negb is_4d && negb is_3d &&
     negb rhs_t && trivial_epi &&
-    Z.eqb (Z.modulo m_len 512) 0 && Z.eqb (Z.modulo n 1024) 0 && Z.eqb (Z.modulo k 128) 0 &&
+    Z.eqb (Z.modulo m_len 512) 0 && Z.leb 1024 n && Z.eqb (Z.modulo k 128) 0 &&
     let kt := k / 128 in
     Z.leb (kt * 1024 * elem_b + (if lhs_t then 0 else kt * 512 * elem_b)) 140000 in
   (* Fast path 2a: 8-Bank 4x2 N-outer B-strip PSUM Superblock (512x1024, both lhs_t=true/false!) *)
@@ -5750,6 +5859,25 @@ Definition lower_trn_fused_swiglu
       let ti := Nat.min 128%nat (Z.to_nat inter_n) in
       let i_full := (Z.to_nat inter_n / ti)%nat in
       let i_rem := Nat.modulo (Z.to_nat inter_n) ti in
+      let elem_b := tile_dtype_bytes in_dt in
+      let k_tiles_4 := (Z.to_nat k / 128)%nat in
+      let inter_n_nat := Z.to_nat inter_n in
+      let inter_chunks := (inter_n_nat / 512)%nat in
+      let inter_128 := (inter_n_nat / 128)%nat in
+      let down_n_nat := Z.to_nat down_n in
+      let n_out_tiles := (down_n_nat / 512)%nat in
+      let fast_swiglu_4 :=
+        Z.eqb (Z.modulo m 128) 0 &&
+        Z.eqb (Z.modulo k 128) 0 && Nat.leb 1%nat k_tiles_4 &&
+        Z.eqb (Z.modulo inter_n 512) 0 && Nat.leb 1%nat inter_chunks &&
+        Z.eqb (Z.modulo down_n 512) 0 &&
+        Nat.leb 1%nat n_out_tiles && Nat.leb n_out_tiles 4%nat &&
+        Nat.leb 8%nat (tss_psum_banks sched) &&
+        Z.leb (Z.of_nat k_tiles_4 * 128 * elem_b) 32768 in
+      let hoist_all_w :=
+        tss_hoist_readonly sched &&
+        Z.leb (Z.of_nat k_tiles_4 * inter_n * elem_b * 2 +
+               Z.of_nat inter_128 * down_n * elem_b) 152000 in
       let hoist_all3 :=
         tss_hoist_readonly sched && Nat.ltb 1%nat m_full &&
         Nat.eqb k_full 1%nat && Nat.eqb k_rem 0%nat &&
@@ -5810,6 +5938,189 @@ Definition lower_trn_fused_swiglu
           else emit_m_hoisted bh5 m_rem (TixConst (Z.of_nat (m_full * tm))) in
         let bh7 := tpb_frees bh6 [t_wd_h; t_bu_h; t_bg_h] in
         Some (trn_finalize_program sym arch sched decls arg_bufs wr_bufs disc 1 (tpb_finish bh7))
+      else if fast_swiglu_4 then
+        (* Roofline 4-stage SwiGLU + DownProj:
+           - Single-pass inter_n in 512-wide chunks (computes SiLU(X@W_gate)*(X@W_up) ONCE
+             and feeds all n_out_tiles PSUM banks 0..n_out_tiles-1 simultaneously!)
+           - Pre-transposes X[mi, :] ONCE per M-tile into x_t_all (128, k_tiles*128)
+           - Hoists W_gate, W_up, W_down ONCE across all M-tiles when total <= 152 KB/p!
+           - Zero allocs inside ic/ki loops so T1 peels both ki=0 and ic=0! *)
+        let '(b_pre_4, w_hoist_opt) :=
+          if hoist_all_w then
+            let '(bh1, t_wga, r_wga) := tpb_alloc tpb_empty "w_gate_all"%string 128%nat [(k_tiles_4 * inter_n_nat)%nat] in_dt false in
+            let '(bh2, t_wua, r_wua) := tpb_alloc bh1 "w_up_all"%string 128%nat [(k_tiles_4 * inter_n_nat)%nat] in_dt false in
+            let '(bh3, t_wda, r_wda) := tpb_alloc bh2 "w_down_all"%string 128%nat [(inter_128 * down_n_nat)%nat] in_dt false in
+            let bh4 :=
+              if Nat.eqb k_tiles_4 1%nat then
+                tpb_emits bh3
+                  [ TsHbmLoad r_wga (hbm_ref2 wg (buf_var wg) (TixConst 0) (TixConst 0) 128%nat inter_n_nat) 128%nat inter_n_nat false;
+                    TsHbmLoad r_wua (hbm_ref2 wu (buf_var wu) (TixConst 0) (TixConst 0) 128%nat inter_n_nat) 128%nat inter_n_nat false ]
+              else
+                let kh_r := TixMul (TixVar "kh"%string) (TixConst 128) in
+                let kh_c := TixMul (TixVar "kh"%string) (TixConst inter_n) in
+                tpb_emit bh3
+                  (TsFor "kh"%string (TixConst 0) (TixConst (Z.of_nat k_tiles_4)) (TixConst 1) TlkParallel
+                     [ TsHbmLoad (tile_slice2 r_wga (TixConst 0) 128%nat kh_c inter_n_nat)
+                         (hbm_ref2 wg (buf_var wg) kh_r (TixConst 0) 128%nat inter_n_nat) 128%nat inter_n_nat false;
+                       TsHbmLoad (tile_slice2 r_wua (TixConst 0) 128%nat kh_c inter_n_nat)
+                         (hbm_ref2 wu (buf_var wu) kh_r (TixConst 0) 128%nat inter_n_nat) 128%nat inter_n_nat false ]) in
+            let ih_r := TixMul (TixVar "ih"%string) (TixConst 128) in
+            let ih_c := TixMul (TixVar "ih"%string) (TixConst down_n) in
+            let bh5 := tpb_emit bh4
+              (TsFor "ih"%string (TixConst 0) (TixConst (Z.of_nat inter_128)) (TixConst 1) TlkParallel
+                 [ TsHbmLoad (tile_slice2 r_wda (TixConst 0) 128%nat ih_c down_n_nat)
+                     (hbm_ref2 wd (buf_var wd) ih_r (TixConst 0) 128%nat down_n_nat) 128%nat down_n_nat false ]) in
+            (bh5, Some (t_wga, r_wga, t_wua, r_wua, t_wda, r_wda))
+          else (tpb_empty, None) in
+        let emit_mi_4 (bm_in : tp_builder) (r0 : tix_expr) : tp_builder :=
+          let dims_512 := Some (128%nat, 512%nat) in
+          let dims_128 := Some (128%nat, 128%nat) in
+          (* Pre-load and pre-transpose X[r0, :] ONCE into x_t_all (128, k_tiles_4 * 128) *)
+          let '(ba1, t_xta, r_xta) := tpb_alloc bm_in "x_t_all"%string 128%nat [(k_tiles_4 * 128)%nat] in_dt false in
+          let '(ba2, t_xr, r_xr) := tpb_alloc ba1 "x_raw"%string 128%nat [128%nat] in_dt false in
+          let ba3 :=
+            if Nat.eqb k_tiles_4 1%nat then
+              tpb_emits ba2
+                [ TsHbmLoad r_xr (hbm_ref2 xb (buf_var xb) r0 (TixConst 0) 128%nat 128%nat) 128%nat 128%nat false;
+                  TsTranspose 7 "tp_x4"%string r_xta r_xr 128%nat 128%nat in_dt false ]
+            else
+              let kx_off := TixMul (TixVar "kx"%string) (TixConst 128) in
+              tpb_emit ba2
+                (TsFor "kx"%string (TixConst 0) (TixConst (Z.of_nat k_tiles_4)) (TixConst 1) TlkParallel
+                   [ TsHbmLoad r_xr (hbm_ref2 xb (buf_var xb) r0 kx_off 128%nat 128%nat) 128%nat 128%nat false;
+                     TsTranspose 7 "tp_x4"%string (tile_slice2 r_xta (TixConst 0) 128%nat kx_off 128%nat)
+                       r_xr 128%nat 128%nat in_dt false ]) in
+          let ba4 := tpb_free ba3 t_xr in
+          (* Allocate down accumulators on banks 0..n_out_tiles-1, gate on bank 4, up on bank 5 *)
+          let fix alloc_down_accs (idx rem : nat) (b : tp_builder)
+              : tp_builder * list (nat * Z * tile_ref) :=
+            match rem with
+            | O => (b, [])
+            | S r' =>
+                let bk := Z.of_nat idx in
+                let '(b', ar) := tpb_alloc_accum b bk (String.append "p_down_" (nat_to_string idx)) 128%nat 512%nat in
+                let '(b_end, rest) := alloc_down_accs (S idx) r' b' in
+                (b_end, (idx, bk, ar) :: rest)
+            end in
+          let '(ba5, down_accs) := alloc_down_accs 0%nat n_out_tiles ba4 in
+          let '(ba6, gate_p) := tpb_alloc_accum ba5 4 "p_gate"%string 128%nat 512%nat in
+          let '(ba7, up_p) := tpb_alloc_accum ba6 5 "p_up"%string 128%nat 512%nat in
+          (* Allocate ic-loop working SBUF tiles outside ic so T1 peels both ki=0 and ic=0 *)
+          let '(ba8, t_gf, r_gf) := tpb_alloc ba7 "gate_f"%string 128%nat [512%nat] TileF32 false in
+          let '(ba9, t_uf, r_uf) := tpb_alloc ba8 "up_f"%string 128%nat [512%nat] TileF32 false in
+          let '(ba10, r_hid, t_hid_l) :=
+            if tile_dtype_eqb in_dt TileF32 then (ba9, r_gf, [])
+            else
+              let '(bx, th, rh) := tpb_alloc ba9 "hid_bf"%string 128%nat [512%nat] in_dt false in
+              (bx, rh, [th]) in
+          let '(ba11, t_hsub, r_hsub) := tpb_alloc ba10 "hid_sub"%string 128%nat [128%nat] in_dt false in
+          let '(ba12, t_ht, r_ht) := tpb_alloc ba11 "hid_t"%string 128%nat [128%nat] in_dt false in
+          let '(ba13, w_tmp_opt) :=
+            match w_hoist_opt with
+            | Some _ => (ba12, None)
+            | None =>
+                let '(bw1, t_wgt, r_wgt) := tpb_alloc ba12 "wg_t"%string 128%nat [512%nat] in_dt false in
+                let '(bw2, t_wut, r_wut) := tpb_alloc bw1 "wu_t"%string 128%nat [512%nat] in_dt false in
+                let '(bw3, t_wdt, r_wdt) := tpb_alloc bw2 "wd_t"%string 128%nat [512%nat] in_dt false in
+                (bw3, Some (t_wgt, r_wgt, t_wut, r_wut, t_wdt, r_wdt))
+            end in
+          let emit_ic_step (ic_e : tix_expr) (dam0 : tile_acc_mode) : list tile_stmt :=
+            let ic_512 := tix_simplify (TixMul ic_e (TixConst 512)) in
+            let k_step (ki_e : tix_expr) (am : tile_acc_mode) : list tile_stmt :=
+              let x_sl :=
+                if Nat.eqb k_tiles_4 1%nat then r_xta
+                else tile_slice2 r_xta (TixConst 0) 128%nat (tix_simplify (TixMul ki_e (TixConst 128))) 128%nat in
+              match w_hoist_opt, w_tmp_opt with
+              | Some (_, r_wga, _, r_wua, _, _), _ =>
+                  let w_off := tix_simplify (TixAdd (TixMul ki_e (TixConst inter_n)) ic_512) in
+                  let wg_sl := tile_slice2 r_wga (TixConst 0) 128%nat w_off 512%nat in
+                  let wu_sl := tile_slice2 r_wua (TixConst 0) 128%nat w_off 512%nat in
+                  [ TsContraction 4 gate_p x_sl wg_sl 128%nat 128%nat 512%nat in_dt am false;
+                    TsContraction 5 up_p x_sl wu_sl 128%nat 128%nat 512%nat in_dt am false ]
+              | None, Some (_, r_wgt, _, r_wut, _, _) =>
+                  let k_row := tix_simplify (TixMul ki_e (TixConst 128)) in
+                  [ TsHbmLoad r_wgt (hbm_ref2 wg (buf_var wg) k_row ic_512 128%nat 512%nat) 128%nat 512%nat false;
+                    TsHbmLoad r_wut (hbm_ref2 wu (buf_var wu) k_row ic_512 128%nat 512%nat) 128%nat 512%nat false;
+                    TsContraction 4 gate_p x_sl r_wgt 128%nat 128%nat 512%nat in_dt am false;
+                    TsContraction 5 up_p x_sl r_wut 128%nat 128%nat 512%nat in_dt am false ]
+              | None, None => []
+              end in
+            let k_stmts :=
+              if Nat.eqb k_tiles_4 1%nat then k_step (TixConst 0) TamOverwrite
+              else
+                [ TsFor "ki"%string (TixConst 0) (TixConst (Z.of_nat k_tiles_4)) (TixConst 1) TlkReduce
+                    (k_step (TixVar "ki"%string) (TamOnLoopIv "ki"%string)) ] in
+            let act_stmts :=
+              [ TsAccumDrain r_gf 4 (tile_buf_ref_name (tr_id gate_p)) 128%nat 512%nat None false;
+                TsAccumDrain r_uf 5 (tile_buf_ref_name (tr_id up_p)) 128%nat 512%nat None true;
+                TsElemLut r_gf r_gf TileLutSilu None None false dims_512;
+                TsElemBinary r_gf r_gf r_uf TileBinMul dims_512 ] ++
+              (if tile_dtype_eqb in_dt TileF32 then []
+               else [ TsElemUnaryExact r_hid r_gf (TileUnaryCast in_dt) false dims_512 ]) in
+            let emit_sub (s : nat) : list tile_stmt :=
+              let s_am := if Nat.eqb s 0%nat then dam0 else TamAccum in
+              let s_off := TixConst (Z.of_nat (s * 128)) in
+              let prep :=
+                [ TsElemUnaryExact r_hsub (tile_slice2 r_hid (TixConst 0) 128%nat s_off 128%nat)
+                    TileUnaryCopy false dims_128;
+                  TsTranspose 7 "tp_hid"%string r_ht r_hsub 128%nat 128%nat in_dt false ] in
+              let down_mms :=
+                flat_map (fun '(no, bk, d_acc) =>
+                  match w_hoist_opt, w_tmp_opt with
+                  | Some (_, _, _, _, _, r_wda), _ =>
+                      let wd_off :=
+                        tix_simplify
+                          (TixAdd (TixMul ic_e (TixConst (4 * down_n)))
+                                  (TixConst (Z.of_nat s * down_n + Z.of_nat no * 512))) in
+                      let wd_sl := tile_slice2 r_wda (TixConst 0) 128%nat wd_off 512%nat in
+                      [ TsContraction bk d_acc r_ht wd_sl 128%nat 128%nat 512%nat in_dt s_am false ]
+                  | None, Some (_, _, _, _, _, r_wdt) =>
+                      let i_row := tix_simplify (TixAdd ic_512 s_off) in
+                      [ TsHbmLoad r_wdt (hbm_ref2 wd (buf_var wd) i_row (TixConst (Z.of_nat (no * 512))) 128%nat 512%nat) 128%nat 512%nat false;
+                        TsContraction bk d_acc r_ht r_wdt 128%nat 128%nat 512%nat in_dt s_am false ]
+                  | None, None => []
+                  end) down_accs in
+              prep ++ down_mms in
+            k_stmts ++ act_stmts ++ flat_map emit_sub [0%nat; 1%nat; 2%nat; 3%nat] in
+          let ba14 :=
+            if Nat.eqb inter_chunks 1%nat then
+              tpb_emits ba13 (emit_ic_step (TixConst 0) TamOverwrite)
+            else
+              tpb_emit ba13
+                (TsFor "ic"%string (TixConst 0) (TixConst (Z.of_nat inter_chunks)) (TixConst 1) TlkReduce
+                   (emit_ic_step (TixVar "ic"%string) (TamOnLoopIv "ic"%string))) in
+          let w_tmp_frees :=
+            match w_tmp_opt with
+            | Some (t_wgt, _, t_wut, _, t_wdt, _) => [t_wdt; t_wut; t_wgt]
+            | None => []
+            end in
+          let ba15 := tpb_frees ba14 (w_tmp_frees ++ [t_ht; t_hsub] ++ t_hid_l ++ [t_uf; t_gf; t_xta]) in
+          let '(ba16, t_os, r_os) := tpb_alloc ba15 "out_s"%string 128%nat [down_n_nat] final_dt false in
+          let drain_down :=
+            map (fun '(no, bk, d_acc) =>
+              let dst :=
+                if Nat.eqb n_out_tiles 1%nat then r_os
+                else tile_slice2 r_os (TixConst 0) 128%nat (TixConst (Z.of_nat (no * 512))) 512%nat in
+              let use_se := Nat.ltb 1%nat n_out_tiles && Nat.leb (n_out_tiles / 2)%nat no in
+              TsAccumDrain dst bk (tile_buf_ref_name (tr_id d_acc)) 128%nat 512%nat None use_se) down_accs in
+          let ba17 := tpb_emits ba16
+            (drain_down ++
+             [ TsHbmStore (hbm_ref2 final_ob out_nm r0 (TixConst 0) 128%nat down_n_nat) r_os 128%nat down_n_nat ]) in
+          tpb_free ba17 t_os in
+        let b_m4 :=
+          if Nat.eqb m_full 1%nat then emit_mi_4 b_pre_4 (TixConst 0)
+          else
+            let bm1 := emit_mi_4 (tpb_from (tpb_next_tid b_pre_4))
+                         (TixMul (TixVar "mi"%string) (TixConst 128)) in
+            tpb_emit {| tpb_next_tid := tpb_next_tid bm1; tpb_stmts_rev := tpb_stmts_rev b_pre_4 |}
+              (TsFor "mi"%string (TixConst 0) (TixConst (Z.of_nat m_full)) (TixConst 1) TlkParallel
+                 (tpb_finish bm1)) in
+        let b_fin4 :=
+          match w_hoist_opt with
+          | Some (t_wga, _, t_wua, _, t_wda, _) => tpb_frees b_m4 [t_wda; t_wua; t_wga]
+          | None => b_m4
+          end in
+        Some (trn_finalize_program sym arch sched decls arg_bufs wr_bufs disc 1 (tpb_finish b_fin4))
       else
       let '(b_pre, wd_strip_opt) :=
         if hoist_wd_strip then
@@ -6540,9 +6851,31 @@ Definition lower_trn_fused_sdpa
                 (wrap_gqa_outer (tpb_finish bh7)))
       else if fast_sdpa_b then
         (* Fast Path B: 2-pass kv_w=2048 + q_unroll=2 non-causal SDPA (covers S=4096!).
-           Loads & transposes 2048-wide K/V blocks ONCE and reuses across 2 Q tiles (q0, q1)! *)
+           When hoist_kv_b holds (S*2 + (S/128)*D*2 <= 65536), hoists k_t_all & v_all ONCE
+           per hkv (eliminating 16x-32x redundant K/V DMA + K transposes across g & qg!). *)
         let q_groups := (Z.to_nat sq / 256)%nat in
         let kv_blocks := (skv_n / 2048)%nat in
+        let hoist_kv_b :=
+          tss_hoist_readonly sched &&
+          Z.leb (skv * 2 + (skv / 128) * dh * 2) 65536 in
+        let '(bh_pre, kv_hoist_opt) :=
+          if hoist_kv_b then
+            let '(bh1, t_kta, r_kta) := tpb_alloc tpb_empty "k_t_all"%string dh_n [skv_n] TileBF16 false in
+            let '(bh2, t_va, r_va) := tpb_alloc bh1 "v_all"%string 128%nat [(n_128 * dh_n)%nat] TileBF16 false in
+            let '(bh3, t_kr, r_kr) := tpb_alloc bh2 "k_r"%string 128%nat [dh_n] TileBF16 false in
+            let jh_k := TixMul (TixVar "jh"%string) (TixConst 128) in
+            let jh_v := TixMul (TixVar "jh"%string) (TixConst dh) in
+            let bh4 := tpb_emit bh3
+              (TsFor "jh"%string (TixConst 0) (TixConst (Z.of_nat n_128)) (TixConst 1) TlkParallel
+                 [ TsHbmLoad r_kr (mk_k_gqa jh_k 128%nat) 128%nat dh_n false;
+                   TsTranspose 6 "tp_kh"%string
+                     (tile_slice2 r_kta (TixConst 0) dh_n jh_k 128%nat)
+                     r_kr 128%nat dh_n TileBF16 false;
+                   TsHbmLoad (tile_slice2 r_va (TixConst 0) 128%nat jh_v dh_n)
+                     (mk_v_gqa jh_k 128%nat) 128%nat dh_n false ]) in
+            let bh5 := tpb_free bh4 t_kr in
+            (bh5, Some (t_kta, r_kta, t_va, r_va))
+          else (tpb_empty, None) in
         let emit_qg_b (bq_in : tp_builder) (q_base : tix_expr) : tp_builder :=
           let dims_1 := Some (128%nat, 1%nat) in
           let dims_d := Some (128%nat, dh_n) in
@@ -6565,21 +6898,36 @@ Definition lower_trn_fused_sdpa
               TsFillScalar r_m1 (TscSci (-1) 30) dims_1 ] in
           let ba11 := tpb_free ba10 t_qr in
           (* KB loop over 2048-wide KV blocks *)
-          let emit_kb (bk_in : tp_builder) (kb_off : tix_expr) : tp_builder :=
-            let '(bk1, t_kblk, r_kblk) := tpb_alloc bk_in "k_blk"%string dh_n [2048%nat] TileBF16 false in
-            let '(bk2, t_vblk, r_vblk) := tpb_alloc bk1 "v_blk"%string 128%nat [(16 * dh_n)%nat] TileBF16 false in
-            let '(bk3, t_kr, r_kr) := tpb_alloc bk2 "k_r"%string 128%nat [dh_n] TileBF16 false in
-            let jl_k := TixMul (TixVar "jl"%string) (TixConst 128) in
-            let jl_v := TixMul (TixVar "jl"%string) (TixConst dh) in
-            let jl_hbm := tix_simplify (TixAdd kb_off jl_k) in
-            let bk4 := tpb_emit bk3
-              (TsFor "jl"%string (TixConst 0) (TixConst 16) (TixConst 1) TlkParallel
-                 [ TsHbmLoad r_kr (mk_k_gqa jl_hbm 128%nat) 128%nat dh_n false;
-                   TsTranspose 6 "tp_kb"%string (tile_slice2 r_kblk (TixConst 0) dh_n jl_k 128%nat)
-                     r_kr 128%nat dh_n TileBF16 false;
-                   TsHbmLoad (tile_slice2 r_vblk (TixConst 0) 128%nat jl_v dh_n)
-                     (mk_v_gqa jl_hbm 128%nat) 128%nat dh_n false ]) in
-            let bk5 := tpb_free bk4 t_kr in
+          let emit_kb (bk_in : tp_builder) (kb_idx : tix_expr) : tp_builder :=
+            let kb_off := tix_simplify (TixMul kb_idx (TixConst 2048)) in
+            let '(bk5, k_slice_fn, v_slice_fn, kb_frees) :=
+              match kv_hoist_opt with
+              | Some (_, r_kta, _, r_va) =>
+                  let kb_v_off := tix_simplify (TixMul kb_idx (TixConst (16 * dh))) in
+                  (bk_in,
+                   fun nb_off => tile_slice2 r_kta (TixConst 0) dh_n (tix_simplify (TixAdd kb_off (TixConst nb_off))) 512%nat,
+                   fun j_v => tile_slice2 r_va (TixConst 0) 128%nat (tix_simplify (TixAdd kb_v_off j_v)) dh_n,
+                   [])
+              | None =>
+                  let '(bk1, t_kblk, r_kblk) := tpb_alloc bk_in "k_blk"%string dh_n [2048%nat] TileBF16 false in
+                  let '(bk2, t_vblk, r_vblk) := tpb_alloc bk1 "v_blk"%string 128%nat [(16 * dh_n)%nat] TileBF16 false in
+                  let '(bk3, t_kr, r_kr) := tpb_alloc bk2 "k_r"%string 128%nat [dh_n] TileBF16 false in
+                  let jl_k := TixMul (TixVar "jl"%string) (TixConst 128) in
+                  let jl_v := TixMul (TixVar "jl"%string) (TixConst dh) in
+                  let jl_hbm := tix_simplify (TixAdd kb_off jl_k) in
+                  let bk4 := tpb_emit bk3
+                    (TsFor "jl"%string (TixConst 0) (TixConst 16) (TixConst 1) TlkParallel
+                       [ TsHbmLoad r_kr (mk_k_gqa jl_hbm 128%nat) 128%nat dh_n false;
+                         TsTranspose 6 "tp_kb"%string (tile_slice2 r_kblk (TixConst 0) dh_n jl_k 128%nat)
+                           r_kr 128%nat dh_n TileBF16 false;
+                         TsHbmLoad (tile_slice2 r_vblk (TixConst 0) 128%nat jl_v dh_n)
+                           (mk_v_gqa jl_hbm 128%nat) 128%nat dh_n false ]) in
+                  let bk5' := tpb_free bk4 t_kr in
+                  (bk5',
+                   fun nb_off => tile_slice2 r_kblk (TixConst 0) dh_n (TixConst nb_off) 512%nat,
+                   fun j_v => tile_slice2 r_vblk (TixConst 0) 128%nat j_v dh_n,
+                   [t_vblk; t_kblk])
+              end in
             let emit_u_step (bu_in : tp_builder) (u_tag : string) (r_qt r_mr r_lr r_or : tile_ref) : tp_builder :=
               let '(bu1, t_ss, r_ss) := tpb_alloc bu_in (String.append "s_" u_tag) 128%nat [2048%nat] TileF32 false in
               let '(bu2, qk0) := tpb_alloc_accum bu1 0 (String.append "qk_" (String.append u_tag "_0")) 128%nat 512%nat in
@@ -6587,10 +6935,10 @@ Definition lower_trn_fused_sdpa
               let '(bu4, qk2) := tpb_alloc_accum bu3 2 (String.append "qk_" (String.append u_tag "_2")) 128%nat 512%nat in
               let '(bu5, qk3) := tpb_alloc_accum bu4 3 (String.append "qk_" (String.append u_tag "_3")) 128%nat 512%nat in
               let bu6 := tpb_emits bu5
-                [ TsContraction 0 qk0 r_qt (tile_slice2 r_kblk (TixConst 0) dh_n (TixConst 0) 512%nat) 128%nat dh_n 512%nat TileBF16 TamOverwrite false;
-                  TsContraction 1 qk1 r_qt (tile_slice2 r_kblk (TixConst 0) dh_n (TixConst 512) 512%nat) 128%nat dh_n 512%nat TileBF16 TamOverwrite false;
-                  TsContraction 2 qk2 r_qt (tile_slice2 r_kblk (TixConst 0) dh_n (TixConst 1024) 512%nat) 128%nat dh_n 512%nat TileBF16 TamOverwrite false;
-                  TsContraction 3 qk3 r_qt (tile_slice2 r_kblk (TixConst 0) dh_n (TixConst 1536) 512%nat) 128%nat dh_n 512%nat TileBF16 TamOverwrite false;
+                [ TsContraction 0 qk0 r_qt (k_slice_fn 0) 128%nat dh_n 512%nat TileBF16 TamOverwrite false;
+                  TsContraction 1 qk1 r_qt (k_slice_fn 512) 128%nat dh_n 512%nat TileBF16 TamOverwrite false;
+                  TsContraction 2 qk2 r_qt (k_slice_fn 1024) 128%nat dh_n 512%nat TileBF16 TamOverwrite false;
+                  TsContraction 3 qk3 r_qt (k_slice_fn 1536) 128%nat dh_n 512%nat TileBF16 TamOverwrite false;
                   TsAccumDrain (tile_slice2 r_ss (TixConst 0) 128%nat (TixConst 0) 512%nat) 0 (tile_buf_ref_name (tr_id qk0)) 128%nat 512%nat scale_sc_opt false;
                   TsAccumDrain (tile_slice2 r_ss (TixConst 0) 128%nat (TixConst 512) 512%nat) 1 (tile_buf_ref_name (tr_id qk1)) 128%nat 512%nat scale_sc_opt false;
                   TsAccumDrain (tile_slice2 r_ss (TixConst 0) 128%nat (TixConst 1024) 512%nat) 2 (tile_buf_ref_name (tr_id qk2)) 128%nat 512%nat scale_sc_opt false;
@@ -6623,7 +6971,7 @@ Definition lower_trn_fused_sdpa
                    [ TsElemUnaryExact r_psub (tile_slice2 r_pbf (TixConst 0) 128%nat j_p 128%nat)
                        TileUnaryCopy false (Some (128%nat, 128%nat));
                      TsTranspose 7 "tp_pb"%string r_pts r_psub 128%nat 128%nat TileBF16 false;
-                     TsContraction 0 pv_p r_pts (tile_slice2 r_vblk (TixConst 0) 128%nat j_v dh_n)
+                     TsContraction 0 pv_p r_pts (v_slice_fn j_v)
                        128%nat 128%nat dh_n TileBF16 (TamOnLoopIv "j"%string) false ]) in
               let bu19 := tpb_frees bu18 [t_pts; t_psub; t_pbf] in
               let '(bu20, t_pvf, r_pvf) := tpb_alloc bu19 "pv_f"%string 128%nat [dh_n] TileF32 false in
@@ -6633,8 +6981,8 @@ Definition lower_trn_fused_sdpa
               tpb_free bu21 t_pvf in
             let bk6 := emit_u_step bk5 "u0"%string r_qt0 r_m0 r_l0 r_o0 in
             let bk7 := emit_u_step bk6 "u1"%string r_qt1 r_m1 r_l1 r_o1 in
-            tpb_frees bk7 [t_vblk; t_kblk] in
-          let bkb := emit_kb (tpb_from (tpb_next_tid ba11)) (TixMul (TixVar "kb"%string) (TixConst 2048)) in
+            tpb_frees bk7 kb_frees in
+          let bkb := emit_kb (tpb_from (tpb_next_tid ba11)) (TixVar "kb"%string) in
           let ba12 := tpb_emit {| tpb_next_tid := tpb_next_tid bkb; tpb_stmts_rev := tpb_stmts_rev ba11 |}
             (TsFor "kb"%string (TixConst 0) (TixConst (Z.of_nat kv_blocks)) (TixConst 1) TlkSequential
                (tpb_finish bkb)) in
@@ -6655,15 +7003,20 @@ Definition lower_trn_fused_sdpa
           tpb_emit {| tpb_next_tid := tpb_next_tid bm1; tpb_stmts_rev := tpb_stmts_rev bg_in |}
             (TsFor "qg"%string (TixConst 0) (TixConst (Z.of_nat q_groups)) (TixConst 1) TlkParallel
                (tpb_finish bm1)) in
-        let b_fin :=
+        let bh6 :=
           if has_g_loop then
-            let bg1 := emit_qg_loop_b tpb_empty in
-            tpb_emit {| tpb_next_tid := tpb_next_tid bg1; tpb_stmts_rev := [] |}
+            let bg1 := emit_qg_loop_b (tpb_from (tpb_next_tid bh_pre)) in
+            tpb_emit {| tpb_next_tid := tpb_next_tid bg1; tpb_stmts_rev := tpb_stmts_rev bh_pre |}
               (TsFor "g"%string (TixConst 0) (TixConst g_ratio) (TixConst 1) TlkParallel
                  (tpb_finish bg1))
-          else emit_qg_loop_b tpb_empty in
+          else emit_qg_loop_b bh_pre in
+        let bh7 :=
+          match kv_hoist_opt with
+          | Some (t_kta, _, t_va, _) => tpb_frees bh6 [t_va; t_kta]
+          | None => bh6
+          end in
         Some (trn_finalize_program sym arch sched decls arg_bufs wr_bufs disc 1
-                (wrap_gqa_outer (tpb_finish b_fin)))
+                (wrap_gqa_outer (tpb_finish bh7)))
       else if fast_sdpa_c then
         (* Fast Path C: Hoisted bkv=512 (or 256) Causal GQA SDPA!
            Hoists k_t_all & v_all ONCE per hkv (eliminates 32x K/V DMA!),
