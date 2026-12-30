@@ -5,11 +5,13 @@
       [ckir_ok]
     - Sharded pipeline verifier [sharded_pipeline_ok] and verified fusion pass
       [fuse_sharded_stages] / [fuse_sharded_pipeline]
-    - All 13 Phase 5/6 certified MLIR 22 emitters plus their Rocq-exported
-      [sync_manifest] JSON descriptors
-    - All 9 Phase 7 generic [CollectiveIrPrinter] emitters (dtype-agnostic
-      byte-copy collectives + typed reductions across f32/bf16/f16/i32/i64 and
-      sum/max/min) + [compile_ckir_program]
+    - All 16 Phase 5/6 certified MLIR 22 emitters ([*_labelled]), each rendering
+      MLIR via [render_mlir_stmts] and extracting [sync_manifest_json] directly
+      from that exact same [list mlir_stmt] AST (zero companion shadow manifests)
+    - All 25 Phase 7/8/9 [CollectiveIrPrinter] emitters (dtype-agnostic
+      byte-copy collectives, typed reductions across f32/f64/bf16/f16/i32/i64 and
+      sum/max/min, IBGDA, region-fused, async, multimem, and graph-epoch kernels)
+      + [compile_ckir_program]
     - All 12 negative-control protocols
 
     Uses [Kcert.Extract.Extraction] directly with ZERO new [Extract] directives
@@ -98,44 +100,28 @@ Extraction "outputs/multigpu/kcert_multigpu_core.ml"
   graph_epoch_plan_ok
   ckir_multimem_p_m3_ok
   mk_mm_collective_spec
-  twoshot_allreduce_labelled_text
-  twoshot_allreduce_sync_manifest_json
-  tp_gemm_reducescatter_labelled_text
-  tp_gemm_reducescatter_sync_manifest_json
-  tp_gemm_reducescatter_tf32_labelled_text
-  tp_gemm_reducescatter_tf32_sync_manifest_json
-  tp_gemm_rs_tf32_bk32_labelled_text
-  tp_gemm_rs_tf32_bk32_sync_manifest_json
-  tp_gemm_rs_bf16_tc_labelled_text
-  tp_gemm_rs_bf16_tc_sync_manifest_json
-  tp_gemm_rs_f16_tc_labelled_text
-  tp_gemm_rs_f16_tc_sync_manifest_json
-  tp_allgather_gemm_tf32_labelled_text
-  tp_allgather_gemm_tf32_sync_manifest_json
-  tp_allgather_gemm_bf16_tc_labelled_text
-  tp_allgather_gemm_bf16_tc_sync_manifest_json
-  tp_gemm_allreduce_rmsnorm_tf32_labelled_text
-  tp_gemm_allreduce_rmsnorm_tf32_sync_manifest_json
-  hopper_tma_twoshot_allreduce_f32_labelled_text
-  hopper_tma_twoshot_allreduce_f32_sync_manifest_json
-  hopper_wgmma_gemm_reducescatter_bf16_labelled_text
-  hopper_wgmma_gemm_reducescatter_bf16_sync_manifest_json
-  twoshot_allreduce_bf16_labelled_text
-  twoshot_allreduce_bf16_sync_manifest_json
-  twoshot_allreduce_f16_labelled_text
-  twoshot_allreduce_f16_sync_manifest_json
-  tree_allreduce_f32_labelled_text
-  tree_allreduce_f32_sync_manifest_json
-  moe_alltoall_f32_labelled_text
-  moe_alltoall_f32_sync_manifest_json
+  twoshot_allreduce_labelled
+  tp_gemm_reducescatter_labelled
+  tp_gemm_reducescatter_tf32_labelled
+  tp_gemm_rs_tf32_bk32_labelled
+  tp_gemm_rs_bf16_tc_labelled
+  tp_gemm_rs_f16_tc_labelled
+  tp_allgather_gemm_tf32_labelled
+  tp_allgather_gemm_bf16_tc_labelled
+  tp_gemm_allreduce_rmsnorm_tf32_labelled
+  hopper_tma_twoshot_allreduce_f32_labelled
+  hopper_wgmma_gemm_reducescatter_bf16_labelled
+  twoshot_allreduce_bf16_labelled
+  twoshot_allreduce_f16_labelled
+  tree_allreduce_f32_labelled
+  moe_alltoall_f32_labelled
   bk32_smem_bytes
   bk32_threads
   tc16_smem_bytes
   rmsnorm_bm
   rmsnorm_bn
   rmsnorm_smem_bytes
-  ring_allgather_labelled_text
-  ring_allgather_sync_manifest_json
+  ring_allgather_labelled
   bad_gpu_scope_proto
   bad_unsettled_proto
   bad_unfenced_async_proto

@@ -16,7 +16,7 @@
 
     Zero custom axioms. Zero [Admitted]. Strict Layer 2 ([Kcert.Emit]) compliance. *)
 
-From Stdlib Require Import Lists.List Strings.String Bool.Bool.
+From Stdlib Require Import Lists.List Strings.String Strings.Ascii Bool.Bool Arith.PeanoNat.
 From Kcert.Spec.machine Require Import CollectiveSyncModel.
 From Kcert.Emit Require Import NormalizedPrinter MultiGpuCollectivePrinter.
 Import ListNotations.
@@ -397,3 +397,529 @@ Proof.
           """, ""l,l,~{memory}"" " ++ sig_ptr ++ ", " ++ epoch_val ++ " : (!llvm.ptr<1>, i64) -> ()").
   reflexivity.
 Qed.
+
+(** ** 6. Raw-Local Sync-Hygiene Checker & Zero-Axiom Soundness Theorems
+
+    Verifies that NO [MsRawLocal] fragment and NO [MsFor]/[MsIf] header anywhere
+    in an emitted [list mlir_stmt] AST contains any synchronization, barrier,
+    fence, [.sys]/[.gpu]/[.cta] memory-order op, TMA bulk op, or IBGDA/NVSHMEM
+    primitive, AND that every [MsRawLocal] fragment is empty or ends with a
+    non-token separator character (preventing cross-node boundary splicing) —
+    ensuring cross-CTA/GPU synchronization flows exclusively through [MsSyncAtom]. *)
+
+Definition forbidden_raw_sync_tokens : list string :=
+  [ "gpu.barrier"
+  ; "nvvm.barrier"
+  ; "bar.sync"
+  ; "barrier.sync"
+  ; "bar.arrive"
+  ; "barrier.arrive"
+  ; "barrier.cluster"
+  ; "mbarrier."
+  ; "st.release.sys"
+  ; "st.relaxed.sys"
+  ; "st.release.gpu"
+  ; "st.release.cta"
+  ; "st.relaxed.gpu"
+  ; "ld.acquire.sys"
+  ; "ld.acquire.gpu"
+  ; "ld.acquire.cta"
+  ; "ld.relaxed.sys"
+  ; "ld.volatile"
+  ; "red.release.sys"
+  ; "red.release.gpu"
+  ; "atom.add.release.gpu"
+  ; "atom.add.release.sys"
+  ; "atom.sys"
+  ; "atom.gpu"
+  ; "fence.proxy.async"
+  ; "fence.acq_rel.sys"
+  ; "fence.sc.sys"
+  ; "fence.acq_rel.gpu"
+  ; "fence.acq_rel.cta"
+  ; "fence.sc.gpu"
+  ; "fence.sc.cta"
+  ; "fence.mbarrier_init"
+  ; "membar.sys"
+  ; "membar.gl"
+  ; "membar.cta"
+  ; "cp.async.bulk"
+  ; "kcert_ibgda_putmem"
+  ; "kcert_ibgda_quiet"
+  ; "kcert_ibgda_signal"
+  ; "nvshmemx_putmem"
+  ; "nvshmem_putmem"
+  ; "nvshmem_quiet"
+  ; "nvshmemx_quiet"
+  ; "nvshmemx_signal"
+  ].
+
+Fixpoint str_prefixb (needle hay : string) : bool :=
+  match needle, hay with
+  | EmptyString, _ => true
+  | String _ _, EmptyString => false
+  | String c1 r1, String c2 r2 =>
+      andb (Ascii.eqb c1 c2) (str_prefixb r1 r2)
+  end.
+
+Fixpoint str_containsb (needle hay : string) : bool :=
+  if str_prefixb needle hay then true
+  else match hay with
+       | EmptyString => false
+       | String _ rest => str_containsb needle rest
+       end.
+
+Lemma ascii_eqb_refl : forall c : ascii, Ascii.eqb c c = true.
+Proof. intros [[] [] [] [] [] [] [] []]; reflexivity. Qed.
+
+Lemma ascii_eqb_true_eq : forall c1 c2 : ascii, Ascii.eqb c1 c2 = true -> c1 = c2.
+Proof.
+  intros c1 c2 H. apply Ascii.eqb_eq in H. exact H.
+Qed.
+
+Lemma str_prefixb_app : forall needle rest,
+  str_prefixb needle (needle ++ rest) = true.
+Proof.
+  induction needle as [|c r IH]; intro rest; cbn; [reflexivity |].
+  rewrite ascii_eqb_refl, IH. reflexivity.
+Qed.
+
+Lemma str_prefixb_true_exists : forall needle hay,
+  str_prefixb needle hay = true ->
+  exists rest, hay = needle ++ rest.
+Proof.
+  induction needle as [|c1 r1 IH]; intros [|c2 r2] H; cbn in H.
+  - exists "". reflexivity.
+  - exists (String c2 r2). reflexivity.
+  - discriminate.
+  - apply andb_true_iff in H. destruct H as [Hc Hr].
+    apply ascii_eqb_true_eq in Hc. subst c2.
+    destruct (IH r2 Hr) as [rest Hrest]. subst r2.
+    exists rest. reflexivity.
+Qed.
+
+Lemma str_containsb_prefix : forall needle hay,
+  str_prefixb needle hay = true ->
+  str_containsb needle hay = true.
+Proof.
+  intros needle [|c r] H; cbn; rewrite H; reflexivity.
+Qed.
+
+Lemma str_containsb_app : forall p1 needle p2,
+  str_containsb needle (p1 ++ needle ++ p2) = true.
+Proof.
+  induction p1 as [|c rest IH]; intros needle p2.
+  - cbn [String.append]. apply str_containsb_prefix. apply str_prefixb_app.
+  - cbn [String.append str_containsb].
+    destruct (str_prefixb needle (String c (rest ++ needle ++ p2)));
+      [reflexivity | apply IH].
+Qed.
+
+Lemma str_containsb_true_exists : forall needle hay,
+  str_containsb needle hay = true ->
+  exists p1 p2, hay = p1 ++ needle ++ p2.
+Proof.
+  intros needle hay. induction hay as [|c rest IH]; intro H; cbn in H.
+  - destruct (str_prefixb needle "") eqn:Hp.
+    + apply str_prefixb_true_exists in Hp. destruct Hp as [r Hr].
+      exists "", r. exact Hr.
+    + discriminate.
+  - destruct (str_prefixb needle (String c rest)) eqn:Hp.
+    + apply str_prefixb_true_exists in Hp. destruct Hp as [r Hr].
+      exists "", r. exact Hr.
+    + destruct (IH H) as [p1 [p2 Hp12]].
+      exists (String c p1), p2. cbn. rewrite Hp12. reflexivity.
+Qed.
+
+Theorem str_containsb_false_no_substr : forall needle hay,
+  str_containsb needle hay = false ->
+  ~ (exists p1 p2 : string, hay = p1 ++ needle ++ p2).
+Proof.
+  intros needle hay Hfalse [p1 [p2 Heq]]. subst hay.
+  rewrite str_containsb_app in Hfalse. discriminate.
+Qed.
+
+(** Every character appearing in [forbidden_raw_sync_tokens] lies in
+    [[a-z] | '.' | '_']. Any character outside this class (newlines, spaces,
+    digits, punctuation, MLIR sigils) acts as an impenetrable token barrier. *)
+Definition is_sync_token_char (c : ascii) : bool :=
+  let n := Ascii.nat_of_ascii c in
+  ((97 <=? n) && (n <=? 122) || (n =? 46) || (n =? 95))%nat.
+
+Fixpoint str_all_token_chars (s : string) : bool :=
+  match s with
+  | EmptyString => true
+  | String c r => andb (is_sync_token_char c) (str_all_token_chars r)
+  end.
+
+Definition str_all_token_chars_nonempty (s : string) : bool :=
+  match s with
+  | EmptyString => false
+  | String c r => andb (is_sync_token_char c) (str_all_token_chars r)
+  end.
+
+Fixpoint str_no_token_chars (s : string) : bool :=
+  match s with
+  | EmptyString => true
+  | String c r => andb (negb (is_sync_token_char c)) (str_no_token_chars r)
+  end.
+
+Definition str_no_token_chars_nonempty (s : string) : bool :=
+  match s with
+  | EmptyString => false
+  | String c r => andb (negb (is_sync_token_char c)) (str_no_token_chars r)
+  end.
+
+Fixpoint ends_with_sep_or_empty (s : string) : bool :=
+  match s with
+  | EmptyString => true
+  | String c EmptyString => negb (is_sync_token_char c)
+  | String _ r => ends_with_sep_or_empty r
+  end.
+
+Lemma string_append_assoc : forall s1 s2 s3 : string,
+  (s1 ++ s2) ++ s3 = s1 ++ (s2 ++ s3).
+Proof.
+  induction s1 as [|c r IH]; intros s2 s3; cbn; [reflexivity | rewrite IH; reflexivity].
+Qed.
+
+Lemma str_split_eq_prefix : forall a b x y : string,
+  a ++ b = x ++ y ->
+  (exists a', a = x ++ a' /\ a' ++ b = y) \/
+  (exists x', x = a ++ x' /\ b = x' ++ y).
+Proof.
+  induction a as [|ca ra IH]; intros b x y H.
+  - right. exists x. split; [reflexivity | exact H].
+  - destruct x as [|cx rx].
+    + left. exists (String ca ra). split; [reflexivity | exact H].
+    + cbn in H. inversion H as [[Hc Hrest]]. subst cx.
+      destruct (IH b rx y Hrest) as [[a' [Ha1 Ha2]] | [x' [Hx1 Hx2]]].
+      * left. exists a'. split; [cbn; rewrite Ha1; reflexivity | exact Ha2].
+      * right. exists x'. split; [cbn; rewrite Hx1; reflexivity | exact Hx2].
+Qed.
+
+Lemma str_tok_fits_before_sep : forall tok a' c sep' b p2,
+  str_all_token_chars tok = true ->
+  is_sync_token_char c = false ->
+  a' ++ String c sep' ++ b = tok ++ p2 ->
+  exists r, a' = tok ++ r.
+Proof.
+  induction tok as [|t tr IH]; intros a' c sep' b p2 Htok Hc Heq.
+  - exists a'. reflexivity.
+  - cbn in Htok. apply andb_true_iff in Htok. destruct Htok as [Ht Htr].
+    destruct a' as [|a0 ar].
+    + cbn in Heq. inversion Heq. subst c. rewrite Ht in Hc. discriminate.
+    + cbn in Heq. inversion Heq as [[H0 Hrest]]. subst a0.
+      destruct (IH ar c sep' b p2 Htr Hc Hrest) as [r Hr].
+      exists r. cbn. rewrite Hr. reflexivity.
+Qed.
+
+Lemma str_sep_fits_before_tok : forall sep p1' t tr b p2,
+  str_no_token_chars sep = true ->
+  is_sync_token_char t = true ->
+  sep ++ b = p1' ++ String t tr ++ p2 ->
+  exists r, p1' = sep ++ r.
+Proof.
+  induction sep as [|c sr IH]; intros p1' t tr b p2 Hsep Ht Heq.
+  - exists p1'. reflexivity.
+  - cbn in Hsep. apply andb_true_iff in Hsep. destruct Hsep as [Hc Hsr].
+    apply negb_true_iff in Hc.
+    destruct p1' as [|p0 pr].
+    + cbn in Heq. inversion Heq. subst t. rewrite Hc in Ht. discriminate.
+    + cbn in Heq. inversion Heq as [[H0 Hrest]]. subst p0.
+      destruct (IH pr t tr b p2 Hsr Ht Hrest) as [r Hr].
+      exists r. cbn. rewrite Hr. reflexivity.
+Qed.
+
+Lemma str_containsb_sep_split : forall tok a sep b,
+  str_all_token_chars_nonempty tok = true ->
+  str_no_token_chars_nonempty sep = true ->
+  str_containsb tok a = false ->
+  str_containsb tok b = false ->
+  str_containsb tok (a ++ sep ++ b) = false.
+Proof.
+  intros tok a sep b Htok Hsep Ha Hb.
+  destruct (str_containsb tok (a ++ sep ++ b)) eqn:Hhit; [|reflexivity].
+  exfalso.
+  apply str_containsb_true_exists in Hhit.
+  destruct Hhit as [p1 [p2 Heq]].
+  destruct tok as [|t tr]; [discriminate |].
+  destruct sep as [|c sr]; [discriminate |].
+  cbn in Htok, Hsep.
+  apply andb_true_iff in Htok. destruct Htok as [Ht Htr].
+  apply andb_true_iff in Hsep. destruct Hsep as [Hc Hsr].
+  apply negb_true_iff in Hc.
+  destruct (str_split_eq_prefix a (String c sr ++ b) p1 (String t tr ++ p2) Heq)
+    as [[a' [Ha' Hrem]] | [p1' [Hp1' Hrem]]].
+  - assert (Hall : str_all_token_chars (String t tr) = true).
+    { cbn. rewrite Ht, Htr. reflexivity. }
+    destruct (str_tok_fits_before_sep (String t tr) a' c sr b p2 Hall Hc Hrem) as [r Hr].
+    subst a'.
+    pose proof (str_containsb_app p1 (String t tr) r) as Hcontra.
+    rewrite <- Ha' in Hcontra. rewrite Ha in Hcontra. discriminate.
+  - assert (Hno : str_no_token_chars (String c sr) = true).
+    { cbn. rewrite Hc, Hsr. reflexivity. }
+    destruct (str_sep_fits_before_tok (String c sr) p1' t tr b p2 Hno Ht Hrem) as [r Hr].
+    subst p1'.
+    rewrite string_append_assoc in Hrem.
+    assert (Hb_eq : b = r ++ String t tr ++ p2).
+    { clear -Hrem. revert b r Hrem.
+      induction (String c sr) as [|x xs IHx]; intros b r H; cbn in H; [exact H |].
+      inversion H. apply IHx. exact H1. }
+    pose proof (str_containsb_app r (String t tr) p2) as Hcontra.
+    rewrite <- Hb_eq in Hcontra. rewrite Hb in Hcontra. discriminate.
+Qed.
+
+Lemma forbidden_raw_sync_tokens_all_token_chars :
+  forallb str_all_token_chars_nonempty forbidden_raw_sync_tokens = true.
+Proof. reflexivity. Qed.
+
+Definition raw_local_code_sync_freeb (code : string) : bool :=
+  forallb (fun tok => negb (str_containsb tok code)) forbidden_raw_sync_tokens.
+
+Theorem raw_local_code_sync_freeb_no_token : forall code tok,
+  raw_local_code_sync_freeb code = true ->
+  In tok forbidden_raw_sync_tokens ->
+  ~ (exists p1 p2 : string, code = p1 ++ tok ++ p2).
+Proof.
+  intros code tok Hfree Hin.
+  unfold raw_local_code_sync_freeb in Hfree.
+  rewrite forallb_forall in Hfree.
+  specialize (Hfree tok Hin).
+  apply negb_true_iff in Hfree.
+  apply str_containsb_false_no_substr. exact Hfree.
+Qed.
+
+Lemma raw_local_code_sync_freeb_sep_split : forall a sep b,
+  str_no_token_chars_nonempty sep = true ->
+  raw_local_code_sync_freeb a = true ->
+  raw_local_code_sync_freeb b = true ->
+  raw_local_code_sync_freeb (a ++ sep ++ b) = true.
+Proof.
+  intros a sep b Hsep Ha Hb.
+  unfold raw_local_code_sync_freeb in *.
+  rewrite forallb_forall in *.
+  intros tok Hin.
+  specialize (Ha tok Hin). specialize (Hb tok Hin).
+  apply negb_true_iff in Ha. apply negb_true_iff in Hb.
+  apply negb_true_iff.
+  pose proof forbidden_raw_sync_tokens_all_token_chars as Hall.
+  rewrite forallb_forall in Hall.
+  apply str_containsb_sep_split; [apply Hall; exact Hin | exact Hsep | exact Ha | exact Hb].
+Qed.
+
+Lemma str_containsb_tail : forall tok c r,
+  str_containsb tok (String c r) = false ->
+  str_containsb tok r = false.
+Proof.
+  intros tok c r H. cbn in H.
+  destruct (str_prefixb tok (String c r)); [discriminate | exact H].
+Qed.
+
+Lemma raw_local_code_sync_freeb_tail : forall c r,
+  raw_local_code_sync_freeb (String c r) = true ->
+  raw_local_code_sync_freeb r = true.
+Proof.
+  intros c r H. unfold raw_local_code_sync_freeb in *.
+  rewrite forallb_forall in *. intros tok Hin.
+  specialize (H tok Hin). apply negb_true_iff in H. apply negb_true_iff.
+  eapply str_containsb_tail. exact H.
+Qed.
+
+Lemma ends_with_sep_or_empty_decomp : forall s,
+  ends_with_sep_or_empty s = true ->
+  s = "" \/ exists a c, is_sync_token_char c = false /\ s = a ++ String c EmptyString.
+Proof.
+  induction s as [|c1 r IH]; intro H.
+  - left. reflexivity.
+  - destruct r as [|c2 r2].
+    + right. cbn in H. apply negb_true_iff in H.
+      exists "", c1. split; [exact H | reflexivity].
+    + cbn in H. destruct (IH H) as [Hempty | [a [c [Hc Ha]]]].
+      * discriminate.
+      * right. exists (String c1 a), c. split; [exact Hc | cbn; rewrite Ha; reflexivity].
+Qed.
+
+Lemma raw_local_code_sync_freeb_init : forall a b,
+  raw_local_code_sync_freeb (a ++ b) = true ->
+  raw_local_code_sync_freeb a = true.
+Proof.
+  intros a b H. unfold raw_local_code_sync_freeb in *.
+  rewrite forallb_forall in *. intros tok Hin.
+  specialize (H tok Hin). apply negb_true_iff in H. apply negb_true_iff.
+  destruct (str_containsb tok a) eqn:Ha; [|reflexivity].
+  exfalso. apply str_containsb_true_exists in Ha.
+  destruct Ha as [p1 [p2 Heq]]. subst a.
+  rewrite string_append_assoc in H. rewrite string_append_assoc in H.
+  rewrite str_containsb_app in H. discriminate.
+Qed.
+
+(** Cross-node boundary-splicing soundness: whenever [s1] ends with a non-token
+    separator (or is empty), concatenating [s1] with any sync-free [s2] cannot
+    create a forbidden token spanning the boundary. *)
+Theorem raw_local_code_sync_freeb_no_boundary_splice : forall s1 s2,
+  ends_with_sep_or_empty s1 = true ->
+  raw_local_code_sync_freeb s1 = true ->
+  raw_local_code_sync_freeb s2 = true ->
+  raw_local_code_sync_freeb (s1 ++ s2) = true.
+Proof.
+  intros s1 s2 Hsep Hs1 Hs2.
+  destruct (ends_with_sep_or_empty_decomp s1 Hsep) as [Hempty | [a [c [Hc Ha]]]].
+  - subst s1. exact Hs2.
+  - subst s1. rewrite string_append_assoc.
+    apply raw_local_code_sync_freeb_sep_split.
+    + cbn. rewrite Hc. reflexivity.
+    + eapply raw_local_code_sync_freeb_init. exact Hs1.
+    + exact Hs2.
+Qed.
+
+(** Single-pass O(n) first-character-dispatched checker equivalent to
+    [raw_local_code_sync_freeb], for fast [vm_compute] verification over full
+    emitted kernel ASTs. *)
+Definition forbidden_tokens_for_char (c : ascii) : list string :=
+  match c with
+  | "g"%char => ["gpu.barrier"]
+  | "n"%char =>
+      ["nvvm.barrier"; "nvshmemx_putmem"; "nvshmem_putmem";
+       "nvshmem_quiet"; "nvshmemx_quiet"; "nvshmemx_signal"]
+  | "b"%char =>
+      ["bar.sync"; "barrier.sync"; "bar.arrive"; "barrier.arrive"; "barrier.cluster"]
+  | "c"%char => ["cp.async.bulk"]
+  | "s"%char =>
+      ["st.release.sys"; "st.relaxed.sys"; "st.release.gpu";
+       "st.release.cta"; "st.relaxed.gpu"]
+  | "l"%char =>
+      ["ld.acquire.sys"; "ld.acquire.gpu"; "ld.acquire.cta";
+       "ld.relaxed.sys"; "ld.volatile"]
+  | "r"%char => ["red.release.sys"; "red.release.gpu"]
+  | "a"%char =>
+      ["atom.add.release.gpu"; "atom.add.release.sys"; "atom.sys"; "atom.gpu"]
+  | "f"%char =>
+      ["fence.proxy.async"; "fence.acq_rel.sys"; "fence.sc.sys";
+       "fence.acq_rel.gpu"; "fence.acq_rel.cta"; "fence.sc.gpu";
+       "fence.sc.cta"; "fence.mbarrier_init"]
+  | "m"%char => ["membar.sys"; "membar.gl"; "membar.cta"; "mbarrier."]
+  | "k"%char => ["kcert_ibgda_putmem"; "kcert_ibgda_quiet"; "kcert_ibgda_signal"]
+  | _ => []
+  end.
+
+Fixpoint raw_local_code_sync_freeb_fast (code : string) : bool :=
+  match code with
+  | EmptyString => true
+  | String c rest =>
+      match forbidden_tokens_for_char c with
+      | [] => raw_local_code_sync_freeb_fast rest
+      | toks =>
+          if existsb (fun tok => str_prefixb tok code) toks then false
+          else raw_local_code_sync_freeb_fast rest
+      end
+  end.
+
+Lemma in_list_eqb_true : forall x xs,
+  existsb (String.eqb x) xs = true -> In x xs.
+Proof.
+  intros x xs H. apply existsb_exists in H. destruct H as [y [Hin Heq]].
+  apply String.eqb_eq in Heq. subst y. exact Hin.
+Qed.
+
+Lemma forbidden_tokens_for_char_sound : forall tok c r,
+  In tok forbidden_raw_sync_tokens ->
+  str_prefixb tok (String c r) = true ->
+  In tok (forbidden_tokens_for_char c).
+Proof.
+  intros tok c r Hin Hpre.
+  unfold forbidden_raw_sync_tokens in Hin.
+  repeat (destruct Hin as [<- | Hin];
+    [cbn [str_prefixb] in Hpre; apply andb_true_iff in Hpre;
+     destruct Hpre as [Hc _]; apply ascii_eqb_true_eq in Hc; subst c;
+     apply in_list_eqb_true; reflexivity |]).
+  destruct Hin.
+Qed.
+
+Lemma forbidden_tokens_for_char_subset : forall c tok,
+  In tok (forbidden_tokens_for_char c) ->
+  In tok forbidden_raw_sync_tokens.
+Proof.
+  intros [[] [] [] [] [] [] [] []] tok Hin;
+    cbn [forbidden_tokens_for_char In] in Hin;
+    repeat (destruct Hin as [<- | Hin]; [apply in_list_eqb_true; reflexivity |]);
+    destruct Hin.
+Qed.
+
+Theorem raw_local_code_sync_freeb_fast_eq : forall code,
+  raw_local_code_sync_freeb_fast code = raw_local_code_sync_freeb code.
+Proof.
+  induction code as [|c rest IH].
+  - reflexivity.
+  - destruct (raw_local_code_sync_freeb_fast (String c rest)) eqn:Hf.
+    + symmetry. unfold raw_local_code_sync_freeb. rewrite forallb_forall.
+      intros tok Hin. apply negb_true_iff.
+      cbn [raw_local_code_sync_freeb_fast] in Hf.
+      cbn [str_containsb].
+      destruct (str_prefixb tok (String c rest)) eqn:Hpre.
+      * pose proof (forbidden_tokens_for_char_sound tok c rest Hin Hpre) as Hin_c.
+        destruct (forbidden_tokens_for_char c) as [|t0 ts] eqn:Htoks; [destruct Hin_c |].
+        destruct (existsb (fun t => str_prefixb t (String c rest)) (t0 :: ts)) eqn:Hex;
+          [discriminate |].
+        exfalso.
+        assert (Htrue : existsb (fun t => str_prefixb t (String c rest)) (t0 :: ts) = true).
+        { apply existsb_exists. exists tok. split; [exact Hin_c | exact Hpre]. }
+        rewrite Htrue in Hex. discriminate.
+      * assert (Hf_rest : raw_local_code_sync_freeb_fast rest = true).
+        { destruct (forbidden_tokens_for_char c); [exact Hf |].
+          destruct (existsb _ _); [discriminate | exact Hf]. }
+        rewrite IH in Hf_rest. unfold raw_local_code_sync_freeb in Hf_rest.
+        rewrite forallb_forall in Hf_rest. specialize (Hf_rest tok Hin).
+        apply negb_true_iff in Hf_rest. exact Hf_rest.
+    + symmetry.
+      destruct (raw_local_code_sync_freeb (String c rest)) eqn:Hs; [|reflexivity].
+      exfalso.
+      cbn [raw_local_code_sync_freeb_fast] in Hf.
+      destruct (forbidden_tokens_for_char c) as [|t0 ts] eqn:Htoks.
+      * pose proof (raw_local_code_sync_freeb_tail c rest Hs) as Hs_rest.
+        rewrite <- IH in Hs_rest. rewrite Hf in Hs_rest. discriminate.
+      * destruct (existsb (fun t => str_prefixb t (String c rest)) (t0 :: ts)) eqn:Hex.
+        -- apply existsb_exists in Hex. destruct Hex as [tok [Hin_c Hpre]].
+           assert (Hin : In tok forbidden_raw_sync_tokens).
+           { eapply forbidden_tokens_for_char_subset. rewrite Htoks. exact Hin_c. }
+           unfold raw_local_code_sync_freeb in Hs. rewrite forallb_forall in Hs.
+           specialize (Hs tok Hin). apply negb_true_iff in Hs.
+           cbn [str_containsb] in Hs. rewrite Hpre in Hs. discriminate.
+        -- pose proof (raw_local_code_sync_freeb_tail c rest Hs) as Hs_rest.
+           rewrite <- IH in Hs_rest. rewrite Hf in Hs_rest. discriminate.
+Qed.
+
+Fixpoint mlir_stmt_raw_sync_freeb (st : mlir_stmt) {struct st} : bool :=
+  let fix go (xs : list mlir_stmt) {struct xs} : bool :=
+    match xs with
+    | [] => true
+    | s :: rest => andb (mlir_stmt_raw_sync_freeb s) (go rest)
+    end in
+  match st with
+  | MsSyncAtom _ => true
+  | MsFor hdr body =>
+      andb (raw_local_code_sync_freeb_fast hdr) (go body)
+  | MsIf hdr tb eb =>
+      andb (raw_local_code_sync_freeb_fast hdr) (andb (go tb) (go eb))
+  | MsRawLocal code =>
+      andb (ends_with_sep_or_empty code) (raw_local_code_sync_freeb_fast code)
+  end.
+
+Fixpoint mlir_stmts_raw_sync_freeb (stmts : list mlir_stmt) : bool :=
+  match stmts with
+  | [] => true
+  | s :: rest => andb (mlir_stmt_raw_sync_freeb s) (mlir_stmts_raw_sync_freeb rest)
+  end.
+
+(** Negative self-checks proving boundary splicing and header smuggling are rejected. *)
+Theorem mlir_stmts_raw_sync_freeb_rejects_boundary_splice :
+  mlir_stmts_raw_sync_freeb [MsRawLocal "gpu."; MsRawLocal "barrier "] = false.
+Proof. reflexivity. Qed.
+
+Theorem mlir_stmts_raw_sync_freeb_rejects_for_header_smuggling :
+  mlir_stmts_raw_sync_freeb [MsFor "scf.for %i = %c0 to %c1 // bar.sync" []] = false.
+Proof. reflexivity. Qed.
+
+Theorem mlir_stmts_raw_sync_freeb_rejects_if_header_smuggling :
+  mlir_stmts_raw_sync_freeb [MsIf "scf.if %c // st.release.sys" [] []] = false.
+Proof. reflexivity. Qed.

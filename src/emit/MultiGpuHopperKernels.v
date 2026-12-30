@@ -2,14 +2,19 @@
       and MoE All-to-All Multi-GPU Collective MLIR Kernel Emitters
       (Layer 2 — Kcert.Emit)
 
-    Certified MLIR 22 kernel emitters for Phase 6 multi-GPU collectives:
-    1. [hopper_tma_twoshot_allreduce_f32_labelled_text] ->
+    Certified MLIR 22 kernel emitters for Phase 6 multi-GPU collectives. Every
+    emitter expresses its kernel body as a single [list mlir_stmt] AST
+    ([*_body_stmts]), renders MLIR via [render_mlir_stmts], and extracts its
+    [sync_manifest_json] directly from that exact same AST via
+    [sync_manifest_to_json (extract_sync_manifest ...)] (zero companion shadow
+    manifests):
+    1. [hopper_tma_twoshot_allreduce_f32_labelled] / [_labelled_text] ->
        [@kcert_hopper_tma_twoshot_allreduce_f32] ([sm_90a], [ClauseTmaAsyncSys])
        Two-Shot P2P-push FP32 AllReduce with explicit Hopper TMA async-proxy
        drain ([cp.async.bulk.commit_group; cp.async.bulk.wait_group 0;
        fence.proxy.async.global;]) before every [.sys] release/acquire sync,
        matching [h100_nvlink_sync_conformance].
-    2. [hopper_wgmma_gemm_reducescatter_bf16_labelled_text] ->
+    2. [hopper_wgmma_gemm_reducescatter_bf16_labelled] / [_labelled_text] ->
        [@kcert_hopper_wgmma_gemm_reducescatter_bf16] ([sm_90a], BF16)
        Tile-pipelined ([SettleCta], zero whole-GPU [SettleGrid] / [MEMBAR.GPU = 0])
        Hopper [nvvm.wgmma.mma_async] ([m64n64k16], BF16 -> FP32 acc) +
@@ -17,24 +22,24 @@
        [.sys] release/acquire ReduceScatter in BF16, gated on
        [pipelined_gemm_rs_protocol] and citing [CollectiveMultiPrecBounds.v]
        BF16 envelopes.
-    3. [twoshot_allreduce_bf16_labelled_text] ->
+    3. [twoshot_allreduce_bf16_labelled] / [_labelled_text] ->
        [@kcert_twoshot_allreduce_bf16] ([sm_80] / [sm_90a], BF16)
        128-bit packed ([vector<4xi32>], 8 BF16/vec) Two-Shot P2P-push AllReduce
        using exact native IEEE RNE BF16 pair addition ([fma.rn.bf16x2] with 1.0,
        zero [.ftz]), matching [CollectiveMultiPrecBounds.bf16_native_allreduce_envelope].
-    4. [twoshot_allreduce_f16_labelled_text] ->
+    4. [twoshot_allreduce_f16_labelled] / [_labelled_text] ->
        [@kcert_twoshot_allreduce_f16] ([sm_80] / [sm_90a], FP16)
        128-bit packed ([vector<4xi32>], 8 FP16/vec) Two-Shot P2P-push AllReduce
        using exact native IEEE RNE FP16 pair addition ([add.rn.f16x2], zero [.ftz]),
        explicitly enforcing the [65504] no-overflow guard and metadata from
        [CollectiveMultiPrecBounds.fp16_native_allreduce_envelope] and
        [CollectiveMultiPrecBounds.fmax_f16_eq_65504].
-    5. [tree_allreduce_f32_labelled_text] ->
+    5. [tree_allreduce_f32_labelled] / [_labelled_text] ->
        [@kcert_tree_allreduce_f32] ([sm_80] / [sm_90a], [W = 2^k], [O(log W)] rounds)
        Recursive-doubling hypercube butterfly AllReduce gated on
        [TreeCollectiveProtocol.tree_allreduce_protocol], emitting [k = log2 W]
        exchange rounds with per-round distinct monotonic epochs and exit tail.
-    6. [moe_alltoall_f32_labelled_text] ->
+    6. [moe_alltoall_f32_labelled] / [_labelled_text] ->
        [@kcert_moe_alltoall_f32] ([sm_80] / [sm_90a], [2 <= W <= 8])
        Variable-length prefix-sum disjoint [CRemoteWrite] MoE expert-parallel
        All-to-All dispatch/combine kernel gated on
@@ -59,23 +64,6 @@ Open Scope nat_scope.
 Open Scope string_scope.
 
 (** ** 0. Shared Hopper TMA / Packed-BF16 / Packed-FP16 MLIR Emission Helpers *)
-
-(** Exact Hopper TMA global async-proxy drain via [MultiGpuCollectivePrinter] and
-    [CollectiveSyncAtoms]: commits bulk async group, drains to 0, and orders
-    async-proxy global writes before generic/system release visibility. *)
-Definition kmgpu_hopper_tma_global_drain_asm : string :=
-  mgpu_tma_async_drain_asm.
-
-Definition kmgpu_emit_hopper_tma_global_drain (indent : string) : string :=
-  render_sync_atom_line indent (SaAsyncProxyFence true).
-
-(** Hopper shared-memory generic-to-async proxy fence before [wgmma.mma_async]
-    via [MultiGpuCollectivePrinter] and [CollectiveSyncAtoms]. *)
-Definition kmgpu_hopper_smem_proxy_fence_asm : string :=
-  mgpu_tma_smem_proxy_fence_asm.
-
-Definition kmgpu_emit_hopper_smem_proxy_fence (indent : string) : string :=
-  render_sync_atom_line indent SaAsyncProxyFenceShared.
 
 (** Exact native IEEE RNE BF16 pair addition ([NormalizedBFloatPairAdd], zero [.ftz]). *)
 Definition kmgpu_bf16x2_add_asm : string :=
@@ -134,25 +122,27 @@ Definition hopper_tma_sync_gen_stmts (W blocks : nat) (is_exit : bool) (tag ep_s
     : list mlir_stmt :=
   MsSyncAtom (SaAsyncProxyFence true) :: twoshot_sync_gen_stmts W blocks is_exit tag ep_ssa.
 
-Definition hopper_tma_emit_sync_gen (W blocks : nat) (tag ep_ssa : string) : string :=
-  render_mlir_stmts (hopper_tma_sync_gen_stmts W blocks false tag ep_ssa).
-
-Definition hopper_tma_emit_exit_sync_gen (W blocks : nat) (tag ep_ssa : string) : string :=
-  render_mlir_stmts (hopper_tma_sync_gen_stmts W blocks true tag ep_ssa).
-
 (** Hopper [ClauseTmaAsyncSys] sync boundary AST for [W = 2]:
     async-proxy drain -> intra-GPU settle -> P2P [.sys] release -> local [.sys] acquire -> CTA bar.sync. *)
 Definition hopper_tma_sync_w2_stmts (blocks : nat) (is_exit : bool) (ep_ssa : string)
     : list mlir_stmt :=
   MsSyncAtom (SaAsyncProxyFence true) :: twoshot_sync_w2_stmts blocks is_exit ep_ssa.
 
-Definition hopper_tma_emit_sync_w2 (blocks : nat) (ep_ssa : string) : string :=
-  render_mlir_stmts (hopper_tma_sync_w2_stmts blocks false ep_ssa).
+Definition hopper_tma_twoshot_allreduce_f32_header (W N blocks : nat) : string :=
+  let n_s := kmgpu_nat N in
+  let w_s := kmgpu_nat W in
+  let w2_s := kmgpu_nat (2 * W) in
+  let is_single := Nat.eqb blocks 1 in
+  "gpu.func @kcert_hopper_tma_twoshot_allreduce_f32(" ++
+  "%in: memref<" ++ n_s ++ "xf32>, " ++
+  "%out: memref<" ++ n_s ++ "xf32>, " ++
+  "%peer_bufs: memref<" ++ w2_s ++ "xi64>, " ++
+  "%sig_bufs: memref<" ++ w_s ++ "xi64>, " ++
+  "%rank: i32, " ++
+  "%epoch_base: i32" ++
+  (if is_single then ") kernel" else ", " ++ grid_counter_name ++ ": " ++ grid_counter_type ++ ") kernel").
 
-Definition hopper_tma_emit_exit_sync_w2 (blocks : nat) (ep_ssa : string) : string :=
-  render_mlir_stmts (hopper_tma_sync_w2_stmts blocks true ep_ssa).
-
-Definition hopper_tma_twoshot_allreduce_f32_print_module (W N blocks : nat) : string :=
+Definition hopper_tma_twoshot_allreduce_f32_body_stmts (W N blocks : nat) : list mlir_stmt :=
   let n_s := kmgpu_nat N in
   let w_s := kmgpu_nat W in
   let w2_s := kmgpu_nat (2 * W) in
@@ -160,15 +150,6 @@ Definition hopper_tma_twoshot_allreduce_f32_print_module (W N blocks : nat) : st
   let shard_vec_s := kmgpu_nat shard_vec in
   let is_single := Nat.eqb blocks 1 in
   let is_w2 := Nat.eqb W 2 in
-  let header :=
-    "gpu.func @kcert_hopper_tma_twoshot_allreduce_f32(" ++
-    "%in: memref<" ++ n_s ++ "xf32>, " ++
-    "%out: memref<" ++ n_s ++ "xf32>, " ++
-    "%peer_bufs: memref<" ++ w2_s ++ "xi64>, " ++
-    "%sig_bufs: memref<" ++ w_s ++ "xi64>, " ++
-    "%rank: i32, " ++
-    "%epoch_base: i32" ++
-    (if is_single then ") kernel" else ", " ++ grid_counter_name ++ ": " ++ grid_counter_type ++ ") kernel") in
   let kgrid_extract :=
     if is_single then ""
     else
@@ -217,64 +198,90 @@ Definition hopper_tma_twoshot_allreduce_f32_print_module (W N blocks : nat) : st
     kmgpu_l6 "%self_stg_ptr = llvm.inttoptr %self_stg_raw : i64 to !llvm.ptr<1>" ++
     kmgpu_l6 ("%self_sig_raw = memref.load %sig_bufs[%rank_idx] : memref<" ++ w_s ++ "xi64>") ++
     kmgpu_l6 "%self_sig_ptr = llvm.inttoptr %self_sig_raw : i64 to !llvm.ptr<1>" in
-  let body :=
-    if is_w2 then
-      kmgpu_l6 "%c2_idx = arith.constant 2 : index" ++
-      kmgpu_l6 "%other_i32 = arith.xori %rank, %c1_i32 : i32" ++
-      kmgpu_l6 "%other_idx = arith.index_cast %other_i32 : i32 to index" ++
-      kmgpu_l6 "%other_i64 = arith.extui %other_i32 : i32 to i64" ++
-      kmgpu_l6 "%other_shard_off = arith.muli %other_i64, %cShard_vec_i64 : i64" ++
-      kmgpu_l6 "%other_out_idx = arith.addi %other_idx, %c2_idx : index" ++
-      kmgpu_l6 "%other_stg_raw = memref.load %peer_bufs[%other_idx] : memref<4xi64>" ++
-      kmgpu_l6 "%other_stg_ptr = llvm.inttoptr %other_stg_raw : i64 to !llvm.ptr<1>" ++
-      kmgpu_l6 "%other_out_raw = memref.load %peer_bufs[%other_out_idx] : memref<4xi64>" ++
-      kmgpu_l6 "%other_out_ptr = llvm.inttoptr %other_out_raw : i64 to !llvm.ptr<1>" ++
-      kmgpu_l6 "%other_sig_raw = memref.load %sig_bufs[%other_idx] : memref<2xi64>" ++
-      kmgpu_l6 "%other_sig_ptr = llvm.inttoptr %other_sig_raw : i64 to !llvm.ptr<1>" ++
-      kmgpu_l6 "// Phase 0 (Hopper W=2): P2P push of non-owned shard" ++
-      kmgpu_l6 "%p0_src = llvm.getelementptr inbounds %in_ptr[%other_shard_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xf32>" ++
-      kmgpu_l6 "%p0_dst = llvm.getelementptr inbounds %other_stg_ptr[%rank_shard_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xf32>" ++
-      kmgpu_l6 "scf.for %p0_t = %gid to %cShard_vec step %total_threads {" ++
-      kmgpu_l8 "%p0_t64 = arith.index_cast %p0_t : index to i64" ++
-      kmgpu_l8 "%p0_tsp = llvm.getelementptr inbounds %p0_src[%p0_t64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xf32>" ++
-      kmgpu_l8 "%p0_tdp = llvm.getelementptr inbounds %p0_dst[%p0_t64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xf32>" ++
-      kmgpu_l8 "%p0_tv = llvm.load %p0_tsp {alignment = 16 : i64} : !llvm.ptr<1> -> vector<4xf32>" ++
-      kmgpu_l8 "llvm.store %p0_tv, %p0_tdp {alignment = 16 : i64} : vector<4xf32>, !llvm.ptr<1>" ++
-      kmgpu_l6 "}" ++
-      kmgpu_l6 "// Sync 1 (ClauseTmaAsyncSys): TMA drain + settle + .sys release/acquire (ep1)" ++
-      hopper_tma_emit_sync_w2 blocks "%ep1" ++
-      kmgpu_l6 "// Phase 1 (Hopper W=2): local reduce + dual-write to local & peer %out" ++
-      kmgpu_l6 "%p1_in = llvm.getelementptr inbounds %in_ptr[%rank_shard_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xf32>" ++
-      kmgpu_l6 "%p1_stg = llvm.getelementptr inbounds %self_stg_ptr[%other_shard_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xf32>" ++
-      kmgpu_l6 "%p1_out = llvm.getelementptr inbounds %out_ptr[%rank_shard_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xf32>" ++
-      kmgpu_l6 "%p1_pout = llvm.getelementptr inbounds %other_out_ptr[%rank_shard_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xf32>" ++
-      kmgpu_l6 "scf.for %p1_t = %gid to %cShard_vec step %total_threads {" ++
-      kmgpu_l8 "%p1_t64 = arith.index_cast %p1_t : index to i64" ++
-      kmgpu_l8 "%p1_tip = llvm.getelementptr inbounds %p1_in[%p1_t64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xf32>" ++
-      kmgpu_l8 "%p1_tsp = llvm.getelementptr inbounds %p1_stg[%p1_t64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xf32>" ++
-      kmgpu_l8 "%p1_ta = llvm.load %p1_tip {alignment = 16 : i64} : !llvm.ptr<1> -> vector<4xf32>" ++
-      kmgpu_l8 "%p1_tb = llvm.load %p1_tsp {alignment = 16 : i64} : !llvm.ptr<1> -> vector<4xf32>" ++
-      kmgpu_l8 "%p1_ts = arith.addf %p1_ta, %p1_tb : vector<4xf32>" ++
-      kmgpu_l8 "%p1_top = llvm.getelementptr inbounds %p1_out[%p1_t64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xf32>" ++
-      kmgpu_l8 "%p1_tpp = llvm.getelementptr inbounds %p1_pout[%p1_t64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xf32>" ++
-      kmgpu_l8 "llvm.store %p1_ts, %p1_top {alignment = 16 : i64} : vector<4xf32>, !llvm.ptr<1>" ++
-      kmgpu_l8 "llvm.store %p1_ts, %p1_tpp {alignment = 16 : i64} : vector<4xf32>, !llvm.ptr<1>" ++
-      kmgpu_l6 "}" ++
-      kmgpu_l6 "// Sync 2 (ClauseTmaAsyncSys): TMA drain + completion/exit bracket (ep2)" ++
-      hopper_tma_emit_exit_sync_w2 blocks "%ep2"
-    else
-      kmgpu_preload_ptrs_off (2 * W) 0 W "%peer_bufs" "peer_stg" ++
-      kmgpu_preload_ptrs_off (2 * W) W W "%peer_bufs" "peer_out" ++
-      kmgpu_preload_ptrs W "%sig_bufs" "sig_ptr" ++
-      kmgpu_l6 "// Phase 0 (Hopper): Direct NVLink P2P push of non-owned shards (4x ILP)" ++
-      twoshot_phase0_gen W shard_vec ++
-      kmgpu_l6 "// Sync 1 (ClauseTmaAsyncSys): TMA drain + settle + .sys release/acquire (ep1)" ++
-      hopper_tma_emit_sync_gen W blocks "s1" "%ep1" ++
-      kmgpu_l6 "// Phase 1 (Hopper): 100% local reduce + dual-write to %out and peers' %out (4x ILP)" ++
-      twoshot_phase1_gen W shard_vec ++
-      kmgpu_l6 "// Sync 2 (ClauseTmaAsyncSys): TMA drain + completion/exit bracket (ep2)" ++
-      hopper_tma_emit_exit_sync_gen W blocks "s2" "%ep2" in
-  kmgpu_wrap_module header (prologue ++ body).
+  if is_w2 then
+    app
+      [MsRawLocal
+         (prologue ++
+          kmgpu_l6 "%c2_idx = arith.constant 2 : index" ++
+          kmgpu_l6 "%other_i32 = arith.xori %rank, %c1_i32 : i32" ++
+          kmgpu_l6 "%other_idx = arith.index_cast %other_i32 : i32 to index" ++
+          kmgpu_l6 "%other_i64 = arith.extui %other_i32 : i32 to i64" ++
+          kmgpu_l6 "%other_shard_off = arith.muli %other_i64, %cShard_vec_i64 : i64" ++
+          kmgpu_l6 "%other_out_idx = arith.addi %other_idx, %c2_idx : index" ++
+          kmgpu_l6 "%other_stg_raw = memref.load %peer_bufs[%other_idx] : memref<4xi64>" ++
+          kmgpu_l6 "%other_stg_ptr = llvm.inttoptr %other_stg_raw : i64 to !llvm.ptr<1>" ++
+          kmgpu_l6 "%other_out_raw = memref.load %peer_bufs[%other_out_idx] : memref<4xi64>" ++
+          kmgpu_l6 "%other_out_ptr = llvm.inttoptr %other_out_raw : i64 to !llvm.ptr<1>" ++
+          kmgpu_l6 "%other_sig_raw = memref.load %sig_bufs[%other_idx] : memref<2xi64>" ++
+          kmgpu_l6 "%other_sig_ptr = llvm.inttoptr %other_sig_raw : i64 to !llvm.ptr<1>" ++
+          kmgpu_l6 "// Phase 0 (Hopper W=2): P2P push of non-owned shard" ++
+          kmgpu_l6 "%p0_src = llvm.getelementptr inbounds %in_ptr[%other_shard_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xf32>" ++
+          kmgpu_l6 "%p0_dst = llvm.getelementptr inbounds %other_stg_ptr[%rank_shard_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xf32>" ++
+          kmgpu_l6 "scf.for %p0_t = %gid to %cShard_vec step %total_threads {" ++
+          kmgpu_l8 "%p0_t64 = arith.index_cast %p0_t : index to i64" ++
+          kmgpu_l8 "%p0_tsp = llvm.getelementptr inbounds %p0_src[%p0_t64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xf32>" ++
+          kmgpu_l8 "%p0_tdp = llvm.getelementptr inbounds %p0_dst[%p0_t64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xf32>" ++
+          kmgpu_l8 "%p0_tv = llvm.load %p0_tsp {alignment = 16 : i64} : !llvm.ptr<1> -> vector<4xf32>" ++
+          kmgpu_l8 "llvm.store %p0_tv, %p0_tdp {alignment = 16 : i64} : vector<4xf32>, !llvm.ptr<1>" ++
+          kmgpu_l6 "}" ++
+          kmgpu_l6 "// Sync 1 (ClauseTmaAsyncSys): TMA drain + settle + .sys release/acquire (ep1)")]
+      (app (hopper_tma_sync_w2_stmts blocks false "%ep1")
+           (app
+              [MsRawLocal
+                 (kmgpu_l6 "// Phase 1 (Hopper W=2): local reduce + dual-write to local & peer %out" ++
+                  kmgpu_l6 "%p1_in = llvm.getelementptr inbounds %in_ptr[%rank_shard_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xf32>" ++
+                  kmgpu_l6 "%p1_stg = llvm.getelementptr inbounds %self_stg_ptr[%other_shard_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xf32>" ++
+                  kmgpu_l6 "%p1_out = llvm.getelementptr inbounds %out_ptr[%rank_shard_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xf32>" ++
+                  kmgpu_l6 "%p1_pout = llvm.getelementptr inbounds %other_out_ptr[%rank_shard_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xf32>" ++
+                  kmgpu_l6 "scf.for %p1_t = %gid to %cShard_vec step %total_threads {" ++
+                  kmgpu_l8 "%p1_t64 = arith.index_cast %p1_t : index to i64" ++
+                  kmgpu_l8 "%p1_tip = llvm.getelementptr inbounds %p1_in[%p1_t64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xf32>" ++
+                  kmgpu_l8 "%p1_tsp = llvm.getelementptr inbounds %p1_stg[%p1_t64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xf32>" ++
+                  kmgpu_l8 "%p1_ta = llvm.load %p1_tip {alignment = 16 : i64} : !llvm.ptr<1> -> vector<4xf32>" ++
+                  kmgpu_l8 "%p1_tb = llvm.load %p1_tsp {alignment = 16 : i64} : !llvm.ptr<1> -> vector<4xf32>" ++
+                  kmgpu_l8 "%p1_ts = arith.addf %p1_ta, %p1_tb : vector<4xf32>" ++
+                  kmgpu_l8 "%p1_top = llvm.getelementptr inbounds %p1_out[%p1_t64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xf32>" ++
+                  kmgpu_l8 "%p1_tpp = llvm.getelementptr inbounds %p1_pout[%p1_t64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xf32>" ++
+                  kmgpu_l8 "llvm.store %p1_ts, %p1_top {alignment = 16 : i64} : vector<4xf32>, !llvm.ptr<1>" ++
+                  kmgpu_l8 "llvm.store %p1_ts, %p1_tpp {alignment = 16 : i64} : vector<4xf32>, !llvm.ptr<1>" ++
+                  kmgpu_l6 "}" ++
+                  kmgpu_l6 "// Sync 2 (ClauseTmaAsyncSys): TMA drain + completion/exit bracket (ep2)")]
+              (hopper_tma_sync_w2_stmts blocks true "%ep2")))
+  else
+    app
+      [MsRawLocal
+         (prologue ++
+          kmgpu_preload_ptrs_off (2 * W) 0 W "%peer_bufs" "peer_stg" ++
+          kmgpu_preload_ptrs_off (2 * W) W W "%peer_bufs" "peer_out" ++
+          kmgpu_preload_ptrs W "%sig_bufs" "sig_ptr" ++
+          kmgpu_l6 "// Phase 0 (Hopper): Direct NVLink P2P push of non-owned shards (4x ILP)" ++
+          twoshot_phase0_gen W shard_vec ++
+          kmgpu_l6 "// Sync 1 (ClauseTmaAsyncSys): TMA drain + settle + .sys release/acquire (ep1)")]
+      (app (hopper_tma_sync_gen_stmts W blocks false "s1" "%ep1")
+           (app
+              [MsRawLocal
+                 (kmgpu_l6 "// Phase 1 (Hopper): 100% local reduce + dual-write to %out and peers' %out (4x ILP)" ++
+                  twoshot_phase1_gen W shard_vec ++
+                  kmgpu_l6 "// Sync 2 (ClauseTmaAsyncSys): TMA drain + completion/exit bracket (ep2)")]
+              (hopper_tma_sync_gen_stmts W blocks true "s2" "%ep2"))).
+
+Definition hopper_tma_twoshot_allreduce_f32_print_module (W N blocks : nat) : string :=
+  kmgpu_wrap_module
+    (hopper_tma_twoshot_allreduce_f32_header W N blocks)
+    (render_mlir_stmts (hopper_tma_twoshot_allreduce_f32_body_stmts W N blocks)).
+
+Definition hopper_tma_twoshot_allreduce_f32_sync_manifest_json (W N blocks : nat) : string :=
+  sync_manifest_to_json (extract_sync_manifest (hopper_tma_twoshot_allreduce_f32_body_stmts W N blocks)).
+
+Definition hopper_tma_twoshot_allreduce_f32_labelled (W N blocks threads : nat)
+    : mgpu_compile_label * string * string :=
+  if hopper_tma_twoshot_allreduce_f32_gateb W N blocks threads then
+    let stmts := hopper_tma_twoshot_allreduce_f32_body_stmts W N blocks in
+    (MgpuProtocolCertified,
+     kmgpu_wrap_module (hopper_tma_twoshot_allreduce_f32_header W N blocks) (render_mlir_stmts stmts),
+     sync_manifest_to_json (extract_sync_manifest stmts))
+  else
+    (MgpuRejected, "", "").
 
 Definition hopper_tma_twoshot_allreduce_f32_labelled_text (W N blocks threads : nat)
     : mgpu_compile_label * string :=
@@ -365,10 +372,21 @@ Definition hopper_wgmma_store_bs_kmajor (indent : string) : string :=
        kmgpu_line indent ("llvm.store %b_hi_" ++ ws ++ ", %b_p_hi_" ++ ws ++ " {alignment = 2 : i64} : i16, !llvm.ptr<3>"))
      (seq 0 4)).
 
-Definition hopper_wgmma_gemm_reducescatter_bf16_print_module (W M N K : nat) : string :=
-  let m_s := kmgpu_nat M in
-  let n_s := kmgpu_nat N in
-  let k_s := kmgpu_nat K in
+Definition hopper_wgmma_gemm_reducescatter_bf16_header (W M N K : nat) : string :=
+  let w_s := kmgpu_nat W in
+  let a_elems := (M * K)%nat in
+  let b_elems := (K * N)%nat in
+  let c_elems := ((M / W) * N)%nat in
+  "gpu.func @kcert_hopper_wgmma_gemm_reducescatter_bf16(" ++
+  "%A: memref<" ++ kmgpu_nat a_elems ++ "xbf16>, " ++
+  "%B: memref<" ++ kmgpu_nat b_elems ++ "xbf16>, " ++
+  "%C_out: memref<" ++ kmgpu_nat c_elems ++ "xbf16>, " ++
+  "%peer_stg_bufs: memref<" ++ w_s ++ "xi64>, " ++
+  "%sig_bufs: memref<" ++ w_s ++ "xi64>, " ++
+  "%rank: i32, " ++
+  "%epoch_base: i32) kernel".
+
+Definition hopper_wgmma_gemm_reducescatter_bf16_body_stmts (W M N K : nat) : list mlir_stmt :=
   let w_s := kmgpu_nat W in
   let a_elems := (M * K)%nat in
   let b_elems := (K * N)%nat in
@@ -380,37 +398,28 @@ Definition hopper_wgmma_gemm_reducescatter_bf16_print_module (W M N K : nat) : s
   let k_steps := (K / 16)%nat in
   let tile_bf16_pairs := 2048%nat in (* 64 * 64 / 2 = 2048 i32 packed bf16x2 words *)
   let tile_v4 := 512%nat in (* 64 * 64 / 8 = 512 vector<4xi32> = 8192 bytes *)
-  let header :=
-    "gpu.func @kcert_hopper_wgmma_gemm_reducescatter_bf16(" ++
-    "%A: memref<" ++ kmgpu_nat a_elems ++ "xbf16>, " ++
-    "%B: memref<" ++ kmgpu_nat b_elems ++ "xbf16>, " ++
-    "%C_out: memref<" ++ kmgpu_nat c_elems ++ "xbf16>, " ++
-    "%peer_stg_bufs: memref<" ++ w_s ++ "xi64>, " ++
-    "%sig_bufs: memref<" ++ w_s ++ "xi64>, " ++
-    "%rank: i32, " ++
-    "%epoch_base: i32) kernel" in
   (* WGMMA SMEM matrix descriptor high bits: no-swizzle canonical 8x8 BF16 core-matrix
      layout with LBO=128B (8<<16), SBO=256B (16<<32), swizzle=0 -> (8<<16)|(16<<32) *)
   let desc_hi_const := "68720001024" in (* (8 << 16) | (16 << 32) *)
-  let peer_push_dispatch :=
-    kmgpu_concat
+  let peer_push_stmts : list mlir_stmt :=
+    List.concat
       (map (fun p =>
          let ps := kmgpu_nat p in
-         kmgpu_l8 ("%own_c_" ++ ps ++ " = arith.constant " ++ ps ++ " : i32") ++
-         kmgpu_l8 ("%own_eq_" ++ ps ++ " = arith.cmpi eq, %owner_i32, %own_c_" ++ ps ++ " : i32") ++
-         kmgpu_l8 ("scf.if %own_eq_" ++ ps ++ " {") ++
-         kmgpu_l10 ("%pdst_base_" ++ ps ++ " = llvm.getelementptr inbounds %peer_stg_" ++ ps ++ "[%slot_pair_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i32") ++
-         hopper_wgmma_store_bf16_tile "          " ("%pdst_base_" ++ ps) "%k_res" ("st" ++ ps) ++
-         kmgpu_l10 "// Hopper TMA async-proxy global drain + per-tile SettleCta (MEMBAR.GPU = 0)" ++
-         kmgpu_emit_hopper_tma_global_drain "          " ++
-         kmgpu_emit_cta_settle "          " ++
-         kmgpu_l10 "scf.if %is_tid0 {" ++
-         kmgpu_l12 ("%psig_ch_" ++ ps ++ " = llvm.getelementptr inbounds %sig_ptr_" ++ ps ++ "[%sig_tile_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i32") ++
-         kmgpu_emit_sys_release "            " ("%psig_ch_" ++ ps) "%ep1" ++
-         kmgpu_l10 "}" ++
-         kmgpu_l8 "}")
+         [MsRawLocal
+            (kmgpu_l8 ("%own_c_" ++ ps ++ " = arith.constant " ++ ps ++ " : i32") ++
+             kmgpu_l8 ("%own_eq_" ++ ps ++ " = arith.cmpi eq, %owner_i32, %own_c_" ++ ps ++ " : i32"));
+          MsIf ("scf.if %own_eq_" ++ ps)
+            [MsRawLocal
+               (kmgpu_l10 ("%pdst_base_" ++ ps ++ " = llvm.getelementptr inbounds %peer_stg_" ++ ps ++ "[%slot_pair_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i32") ++
+                hopper_wgmma_store_bf16_tile "          " ("%pdst_base_" ++ ps) "%k_res" ("st" ++ ps) ++
+                kmgpu_l10 "// Hopper TMA async-proxy global drain + per-tile SettleCta (MEMBAR.GPU = 0)");
+             MsSyncAtom (SaAsyncProxyFence true);
+             MsSyncAtom (SaGpuSettle SettleCta);
+             MsIf "scf.if %is_tid0"
+               [MsRawLocal (kmgpu_l12 ("%psig_ch_" ++ ps ++ " = llvm.getelementptr inbounds %sig_ptr_" ++ ps ++ "[%sig_tile_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i32"));
+                MsSyncAtom (SaSysRelease ("%psig_ch_" ++ ps) "%ep1")] []] []])
        (seq 0 W)) in
-  let peer_reduce_body :=
+  let peer_reduce_stmts : list mlir_stmt :=
     let last_r := "%red_acc_" ++ kmgpu_nat (W - 1) in
     let reduce_steps :=
       kmgpu_concat
@@ -427,61 +436,43 @@ Definition hopper_wgmma_gemm_reducescatter_bf16_print_module (W M N K : nat) : s
             else
               kmgpu_emit_packed16_vec4_add true "            " ("%red_acc_" ++ ps) prev ("%r_val_" ++ ps) ("radd_" ++ ps)))
          (seq 0 W)) in
-    kmgpu_l8 "%is_owner = arith.cmpi eq, %owner_i32, %rank : i32" ++
-    kmgpu_l8 "scf.if %is_owner {" ++
-    kmgpu_l10 "scf.if %is_tid0 {" ++
-    kmgpu_concat
-      (map (fun p =>
-         let ps := kmgpu_nat p in
-         kmgpu_l12 ("%acq_off_" ++ ps ++ " = arith.constant " ++ kmgpu_nat (p * 32) ++ " : i64") ++
-         kmgpu_l12 ("%acq_tot_" ++ ps ++ " = arith.addi %sig_tile_base, %acq_off_" ++ ps ++ " : i64") ++
-         kmgpu_l12 ("%acq_ptr_" ++ ps ++ " = llvm.getelementptr inbounds %self_sig_ptr[%acq_tot_" ++ ps ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i32") ++
-         kmgpu_emit_sys_acquire "            " ("%acq_ptr_" ++ ps) "%ep1")
-       (seq 0 W)) ++
-    kmgpu_l10 "}" ++
-    kmgpu_emit_cta_settle "          " ++
-    kmgpu_l10 "%self_tile_v4_off = arith.muli %t_i64, %cTileStrideV4_i64 : i64" ++
-    kmgpu_l10 "scf.for %rv = %tid to %cTileV4 step %c128_idx {" ++
-    kmgpu_l12 "%rv_i64 = arith.index_cast %rv : index to i64" ++
-    reduce_steps ++
-    kmgpu_l12 "%rv_row = arith.divui %rv_i64, %c8_i64 : i64" ++
-    kmgpu_l12 "%rv_col_v8 = arith.remui %rv_i64, %c8_i64 : i64" ++
-    kmgpu_l12 "%out_row = arith.addi %out_row0, %rv_row : i64" ++
-    kmgpu_l12 "%out_row_v8 = arith.muli %out_row, %cN_v8_i64 : i64" ++
-    kmgpu_l12 "%out_col_v8 = arith.addi %col0_v8, %rv_col_v8 : i64" ++
-    kmgpu_l12 "%out_v4_idx = arith.addi %out_row_v8, %out_col_v8 : i64" ++
-    kmgpu_l12 "%out_v4_ptr = llvm.getelementptr inbounds %C_ptr[%out_v4_idx] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xi32>" ++
-    kmgpu_l12 ("llvm.store " ++ last_r ++ ", %out_v4_ptr {alignment = 16 : i64} : vector<4xi32>, !llvm.ptr<1>") ++
-    kmgpu_l10 "}" ++
-    kmgpu_l10 "// Per-tile exit bracket release (grs_exit_tail / %ep2, SettleCta, MEMBAR.ALL.GPU = 0)" ++
-    kmgpu_emit_cta_settle "          " ++
-    kmgpu_l10 "scf.if %is_tid0 {" ++
-    kmgpu_l12 "%exit_t_off = arith.muli %t_i64, %c32_i64 : i64" ++
-    kmgpu_l12 "%exit_sig_off = arith.addi %cExitSigBase_i64, %exit_t_off : i64" ++
-    kmgpu_l12 "%self_exit_sig = llvm.getelementptr inbounds %self_sig_ptr[%exit_sig_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i32" ++
-    kmgpu_emit_exit_release "            " "%self_exit_sig" "%ep2" ++
-    kmgpu_l10 "}" ++
-    kmgpu_l8 "}" in
-  let exit_epilogue :=
-    kmgpu_l6 "// Cross-launch exit bracket epilogue (grs_exit_tail / %ep2, SettleCta, MEMBAR.ALL.GPU = 0)" ++
-    kmgpu_l6 "scf.for %et = %bid to %cTotalTiles step %gdim {" ++
-    kmgpu_l8 "%etm = arith.divui %et, %cTilesN : index" ++
-    kmgpu_l8 "%eowner_idx = arith.divui %etm, %cTilesMPerRank : index" ++
-    kmgpu_l8 "%eowner_i32 = arith.index_cast %eowner_idx : index to i32" ++
-    kmgpu_l8 "%enot_owner = arith.cmpi ne, %eowner_i32, %rank : i32" ++
-    kmgpu_l8 "%edo_wait = arith.andi %enot_owner, %is_tid0 : i1" ++
-    kmgpu_l8 "scf.if %edo_wait {" ++
-    kmgpu_l10 "%et_i64 = arith.index_cast %et : index to i64" ++
-    kmgpu_l10 "%et_off = arith.muli %et_i64, %c32_i64 : i64" ++
-    kmgpu_l10 "%e_sig_off = arith.addi %cExitSigBase_i64, %et_off : i64" ++
-    kmgpu_l10 ("%eowner_sig_raw = memref.load %sig_bufs[%eowner_idx] : memref<" ++ w_s ++ "xi64>") ++
-    kmgpu_l10 "%eowner_sig_ptr = llvm.inttoptr %eowner_sig_raw : i64 to !llvm.ptr<1>" ++
-    kmgpu_l10 "%e_sig_ptr = llvm.getelementptr inbounds %eowner_sig_ptr[%e_sig_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i32" ++
-    kmgpu_emit_exit_acquire "          " "%e_sig_ptr" "%ep2" ++
-    kmgpu_l8 "}" ++
-    kmgpu_emit_cta_settle "        " ++
-    kmgpu_l6 "}" in
-  let body :=
+    let acq_stmts : list mlir_stmt :=
+      List.concat
+        (map (fun p =>
+           let ps := kmgpu_nat p in
+           [MsRawLocal
+              (kmgpu_l12 ("%acq_off_" ++ ps ++ " = arith.constant " ++ kmgpu_nat (p * 32) ++ " : i64") ++
+               kmgpu_l12 ("%acq_tot_" ++ ps ++ " = arith.addi %sig_tile_base, %acq_off_" ++ ps ++ " : i64") ++
+               kmgpu_l12 ("%acq_ptr_" ++ ps ++ " = llvm.getelementptr inbounds %self_sig_ptr[%acq_tot_" ++ ps ++ "] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i32"));
+            MsSyncAtom (SaSysAcquire ("%acq_ptr_" ++ ps) "%ep1")])
+         (seq 0 W)) in
+    [MsRawLocal (kmgpu_l8 "%is_owner = arith.cmpi eq, %owner_i32, %rank : i32");
+     MsIf "scf.if %is_owner"
+       [MsIf "scf.if %is_tid0" acq_stmts [];
+        MsSyncAtom (SaGpuSettle SettleCta);
+        MsRawLocal
+          (kmgpu_l10 "%self_tile_v4_off = arith.muli %t_i64, %cTileStrideV4_i64 : i64" ++
+           kmgpu_l10 "scf.for %rv = %tid to %cTileV4 step %c128_idx {" ++
+           kmgpu_l12 "%rv_i64 = arith.index_cast %rv : index to i64" ++
+           reduce_steps ++
+           kmgpu_l12 "%rv_row = arith.divui %rv_i64, %c8_i64 : i64" ++
+           kmgpu_l12 "%rv_col_v8 = arith.remui %rv_i64, %c8_i64 : i64" ++
+           kmgpu_l12 "%out_row = arith.addi %out_row0, %rv_row : i64" ++
+           kmgpu_l12 "%out_row_v8 = arith.muli %out_row, %cN_v8_i64 : i64" ++
+           kmgpu_l12 "%out_col_v8 = arith.addi %col0_v8, %rv_col_v8 : i64" ++
+           kmgpu_l12 "%out_v4_idx = arith.addi %out_row_v8, %out_col_v8 : i64" ++
+           kmgpu_l12 "%out_v4_ptr = llvm.getelementptr inbounds %C_ptr[%out_v4_idx] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xi32>" ++
+           kmgpu_l12 ("llvm.store " ++ last_r ++ ", %out_v4_ptr {alignment = 16 : i64} : vector<4xi32>, !llvm.ptr<1>") ++
+           kmgpu_l10 "}" ++
+           kmgpu_l10 "// Per-tile exit bracket release (grs_exit_tail / %ep2, SettleCta, MEMBAR.ALL.GPU = 0)");
+        MsSyncAtom (SaGpuSettle SettleCta);
+        MsIf "scf.if %is_tid0"
+          [MsRawLocal
+             (kmgpu_l12 "%exit_t_off = arith.muli %t_i64, %c32_i64 : i64" ++
+              kmgpu_l12 "%exit_sig_off = arith.addi %cExitSigBase_i64, %exit_t_off : i64" ++
+              kmgpu_l12 "%self_exit_sig = llvm.getelementptr inbounds %self_sig_ptr[%exit_sig_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i32");
+           MsSyncAtom (SaExitRelease "%self_exit_sig" "%ep2")] []] []] in
+  let prologue :=
     kmgpu_l6 "// kcert.target_arch = sm_90a" ++
     kmgpu_l6 "// kcert.sync_clause = ClauseTmaAsyncSys" ++
     kmgpu_l6 "// kcert.protocol = pipelined_gemm_rs_protocol" ++
@@ -567,10 +558,7 @@ Definition hopper_wgmma_gemm_reducescatter_bf16_print_module (W M N K : nat) : s
     kmgpu_l6 "%acc_r0_mul = arith.muli %acc_row0, %c32_i64 : i64" ++
     kmgpu_l6 "%acc_r0_base = arith.addi %acc_r0_mul, %acc_col0_p : i64" ++
     kmgpu_l6 "%acc_r1_base = arith.addi %acc_r0_base, %c256_i64 : i64" ++
-    (* Thread-to-SMEM canonical no-swizzle 8x8 BF16 core-matrix coordinates (LBO=128B, SBO=256B):
-       As[64, 16] K-major: byte_offset(r, c) = (r/8)*256 + (c/8)*128 + (r%8)*16 + (c%8)*2
-       Bs[N=64, K=16] K-major (transposed from GMEM B[K, N]):
-         byte_offset(nn, kk) = (nn/8)*256 + (kk/8)*128 + (nn%8)*16 + (kk%8)*2 *)
+    (* Thread-to-SMEM canonical no-swizzle 8x8 BF16 core-matrix coordinates *)
     kmgpu_l6 "%a_row_t = arith.divui %tid_i64, %c2_i64 : i64" ++
     kmgpu_l6 "%a_col_t = arith.remui %tid_i64, %c2_i64 : i64" ++
     kmgpu_l6 "%a_rblk = arith.divui %a_row_t, %c8_i64 : i64" ++
@@ -589,59 +577,97 @@ Definition hopper_wgmma_gemm_reducescatter_bf16_print_module (W M N K : nat) : s
     kmgpu_l6 "%b_s_t2 = arith.addi %b_s_t0, %b_s_t1 : i64" ++
     kmgpu_l6 "%b_smem_base = arith.addi %b_s_t2, %b_ksub : i64" ++
     kmgpu_l6 "%Bs_tbase_p = llvm.getelementptr inbounds %Bs_ptr[%b_smem_base] : (!llvm.ptr<3>, i64) -> !llvm.ptr<3>, i16" ++
-    kmgpu_l6 ("%zero_acc = llvm.mlir.zero : " ++ hopper_wgmma_d_struct) ++
-    (* Persistent tile-pipelined loop: ZERO whole-GPU grid barrier! *)
-    kmgpu_l6 "scf.for %t = %bid to %cTotalTiles step %gdim {" ++
-    kmgpu_l8 "%tm = arith.divui %t, %cTilesN : index" ++
-    kmgpu_l8 "%tn = arith.remui %t, %cTilesN : index" ++
-    kmgpu_l8 "%owner_idx = arith.divui %tm, %cTilesMPerRank : index" ++
-    kmgpu_l8 "%local_tm = arith.remui %tm, %cTilesMPerRank : index" ++
-    kmgpu_l8 "%local_tm_i64 = arith.index_cast %local_tm : index to i64" ++
-    kmgpu_l8 "%out_row0 = arith.muli %local_tm_i64, %c64_i64 : i64" ++
-    kmgpu_l8 "%owner_i32 = arith.index_cast %owner_idx : index to i32" ++
-    kmgpu_l8 "%t_i64 = arith.index_cast %t : index to i64" ++
-    kmgpu_l8 "%tm_i64 = arith.index_cast %tm : index to i64" ++
-    kmgpu_l8 "%tn_i64 = arith.index_cast %tn : index to i64" ++
-    kmgpu_l8 "%row0 = arith.muli %tm_i64, %c64_i64 : i64" ++
-    kmgpu_l8 "%col0_v8 = arith.muli %tn_i64, %c8_i64 : i64" ++
-    kmgpu_l8 "%a_gr = arith.addi %row0, %a_row_t : i64" ++
-    kmgpu_l8 "%a_gr_v8 = arith.muli %a_gr, %cK_v8_i64 : i64" ++
-    kmgpu_l8 "%a_gbase = arith.addi %a_gr_v8, %a_col_t : i64" ++
-    kmgpu_l8 "%b_gc_v8 = arith.addi %col0_v8, %b_col_t : i64" ++
-    kmgpu_l8 ("%k_res = scf.for %ks = %c0_idx to %cKSteps step %c1_idx iter_args(%acc = %zero_acc) -> (" ++ hopper_wgmma_d_struct ++ ") {") ++
-    kmgpu_l10 "%ks_i64 = arith.index_cast %ks : index to i64" ++
-    kmgpu_l10 "%k_v8 = arith.muli %ks_i64, %c2_i64 : i64" ++
-    kmgpu_l10 "%a_gi = arith.addi %a_gbase, %k_v8 : i64" ++
-    kmgpu_l10 "%a_gp = llvm.getelementptr inbounds %A_ptr[%a_gi] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xi32>" ++
-    kmgpu_l10 "%a_vec = llvm.load %a_gp {alignment = 16 : i64} : !llvm.ptr<1> -> vector<4xi32>" ++
-    kmgpu_l10 "llvm.store %a_vec, %As_ld_p {alignment = 16 : i64} : vector<4xi32>, !llvm.ptr<3>" ++
-    kmgpu_l10 "%k_row = arith.muli %ks_i64, %c16_i64 : i64" ++
-    kmgpu_l10 "%b_gr = arith.addi %k_row, %b_row_t : i64" ++
-    kmgpu_l10 "%b_gr_v8 = arith.muli %b_gr, %cN_v8_i64 : i64" ++
-    kmgpu_l10 "%b_gi = arith.addi %b_gr_v8, %b_gc_v8 : i64" ++
-    kmgpu_l10 "%b_gp = llvm.getelementptr inbounds %B_ptr[%b_gi] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xi32>" ++
-    kmgpu_l10 "%b_vec = llvm.load %b_gp {alignment = 16 : i64} : !llvm.ptr<1> -> vector<4xi32>" ++
-    hopper_wgmma_store_bs_kmajor "          " ++
-    kmgpu_emit_hopper_smem_proxy_fence "          " ++
-    kmgpu_l10 "gpu.barrier" ++
-    kmgpu_l10 "nvvm.wgmma.fence.aligned" ++
-    kmgpu_l10 ("%acc_next = nvvm.wgmma.mma_async %desc_a, %desc_b, %acc, #nvvm.shape<m = 64, n = 64, k = 16>, D [<f32>, #nvvm.wgmma_scale_out<one>], A [<bf16>, #nvvm.wgmma_scale_in<one>, <row>], B [<bf16>, #nvvm.wgmma_scale_in<one>, <col>] : " ++ hopper_wgmma_d_struct ++ " -> " ++ hopper_wgmma_d_struct) ++
-    kmgpu_l10 "nvvm.wgmma.commit.group.sync.aligned" ++
-    kmgpu_l10 "nvvm.wgmma.wait.group.sync.aligned 0" ++
-    kmgpu_l10 "gpu.barrier" ++
-    kmgpu_l10 ("scf.yield %acc_next : " ++ hopper_wgmma_d_struct) ++
-    kmgpu_l8 "}" ++
-    kmgpu_l8 "%slot_t_base = arith.muli %t_i64, %cTileStridePairs_i64 : i64" ++
-    kmgpu_l8 "%rank_pair_off = arith.muli %rank_i64, %cTilePairs_i64 : i64" ++
-    kmgpu_l8 "%slot_pair_off = arith.addi %slot_t_base, %rank_pair_off : i64" ++
-    kmgpu_l8 "%sig_tile_base = arith.muli %t_i64, %cSigTileStride_i64 : i64" ++
-    kmgpu_l8 "%sig_rank_off = arith.muli %rank_i64, %c32_i64 : i64" ++
-    kmgpu_l8 "%sig_tile_off = arith.addi %sig_tile_base, %sig_rank_off : i64" ++
-    peer_push_dispatch ++
-    peer_reduce_body ++
-    kmgpu_l6 "}" ++
-    exit_epilogue in
-  kmgpu_wrap_module header body.
+    kmgpu_l6 ("%zero_acc = llvm.mlir.zero : " ++ hopper_wgmma_d_struct) in
+  [MsRawLocal prologue;
+   MsFor "scf.for %t = %bid to %cTotalTiles step %gdim"
+     (app
+        [MsRawLocal
+           (kmgpu_l8 "%tm = arith.divui %t, %cTilesN : index" ++
+            kmgpu_l8 "%tn = arith.remui %t, %cTilesN : index" ++
+            kmgpu_l8 "%owner_idx = arith.divui %tm, %cTilesMPerRank : index" ++
+            kmgpu_l8 "%local_tm = arith.remui %tm, %cTilesMPerRank : index" ++
+            kmgpu_l8 "%local_tm_i64 = arith.index_cast %local_tm : index to i64" ++
+            kmgpu_l8 "%out_row0 = arith.muli %local_tm_i64, %c64_i64 : i64" ++
+            kmgpu_l8 "%owner_i32 = arith.index_cast %owner_idx : index to i32" ++
+            kmgpu_l8 "%t_i64 = arith.index_cast %t : index to i64" ++
+            kmgpu_l8 "%tm_i64 = arith.index_cast %tm : index to i64" ++
+            kmgpu_l8 "%tn_i64 = arith.index_cast %tn : index to i64" ++
+            kmgpu_l8 "%row0 = arith.muli %tm_i64, %c64_i64 : i64" ++
+            kmgpu_l8 "%col0_v8 = arith.muli %tn_i64, %c8_i64 : i64" ++
+            kmgpu_l8 "%a_gr = arith.addi %row0, %a_row_t : i64" ++
+            kmgpu_l8 "%a_gr_v8 = arith.muli %a_gr, %cK_v8_i64 : i64" ++
+            kmgpu_l8 "%a_gbase = arith.addi %a_gr_v8, %a_col_t : i64" ++
+            kmgpu_l8 "%b_gc_v8 = arith.addi %col0_v8, %b_col_t : i64");
+         MsFor
+           ("%k_res = scf.for %ks = %c0_idx to %cKSteps step %c1_idx iter_args(%acc = %zero_acc) -> (" ++ hopper_wgmma_d_struct ++ ")")
+           [MsRawLocal
+              (kmgpu_l10 "%ks_i64 = arith.index_cast %ks : index to i64" ++
+               kmgpu_l10 "%k_v8 = arith.muli %ks_i64, %c2_i64 : i64" ++
+               kmgpu_l10 "%a_gi = arith.addi %a_gbase, %k_v8 : i64" ++
+               kmgpu_l10 "%a_gp = llvm.getelementptr inbounds %A_ptr[%a_gi] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xi32>" ++
+               kmgpu_l10 "%a_vec = llvm.load %a_gp {alignment = 16 : i64} : !llvm.ptr<1> -> vector<4xi32>" ++
+               kmgpu_l10 "llvm.store %a_vec, %As_ld_p {alignment = 16 : i64} : vector<4xi32>, !llvm.ptr<3>" ++
+               kmgpu_l10 "%k_row = arith.muli %ks_i64, %c16_i64 : i64" ++
+               kmgpu_l10 "%b_gr = arith.addi %k_row, %b_row_t : i64" ++
+               kmgpu_l10 "%b_gr_v8 = arith.muli %b_gr, %cN_v8_i64 : i64" ++
+               kmgpu_l10 "%b_gi = arith.addi %b_gr_v8, %b_gc_v8 : i64" ++
+               kmgpu_l10 "%b_gp = llvm.getelementptr inbounds %B_ptr[%b_gi] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xi32>" ++
+               kmgpu_l10 "%b_vec = llvm.load %b_gp {alignment = 16 : i64} : !llvm.ptr<1> -> vector<4xi32>" ++
+               hopper_wgmma_store_bs_kmajor "          ");
+            MsSyncAtom SaAsyncProxyFenceShared;
+            MsSyncAtom (SaGpuSettle SettleCta);
+            MsRawLocal
+              (kmgpu_l10 "nvvm.wgmma.fence.aligned" ++
+               kmgpu_l10 ("%acc_next = nvvm.wgmma.mma_async %desc_a, %desc_b, %acc, #nvvm.shape<m = 64, n = 64, k = 16>, D [<f32>, #nvvm.wgmma_scale_out<one>], A [<bf16>, #nvvm.wgmma_scale_in<one>, <row>], B [<bf16>, #nvvm.wgmma_scale_in<one>, <col>] : " ++ hopper_wgmma_d_struct ++ " -> " ++ hopper_wgmma_d_struct) ++
+               kmgpu_l10 "nvvm.wgmma.commit.group.sync.aligned" ++
+               kmgpu_l10 "nvvm.wgmma.wait.group.sync.aligned 0");
+            MsSyncAtom (SaGpuSettle SettleCta);
+            MsRawLocal (kmgpu_l10 ("scf.yield %acc_next : " ++ hopper_wgmma_d_struct))];
+         MsRawLocal
+           (kmgpu_l8 "%slot_t_base = arith.muli %t_i64, %cTileStridePairs_i64 : i64" ++
+            kmgpu_l8 "%rank_pair_off = arith.muli %rank_i64, %cTilePairs_i64 : i64" ++
+            kmgpu_l8 "%slot_pair_off = arith.addi %slot_t_base, %rank_pair_off : i64" ++
+            kmgpu_l8 "%sig_tile_base = arith.muli %t_i64, %cSigTileStride_i64 : i64" ++
+            kmgpu_l8 "%sig_rank_off = arith.muli %rank_i64, %c32_i64 : i64" ++
+            kmgpu_l8 "%sig_tile_off = arith.addi %sig_tile_base, %sig_rank_off : i64")]
+        (app peer_push_stmts peer_reduce_stmts));
+   MsRawLocal
+     (kmgpu_l6 "// Cross-launch exit bracket epilogue (grs_exit_tail / %ep2, SettleCta, MEMBAR.ALL.GPU = 0)");
+   MsFor "scf.for %et = %bid to %cTotalTiles step %gdim"
+     [MsRawLocal
+        (kmgpu_l8 "%etm = arith.divui %et, %cTilesN : index" ++
+         kmgpu_l8 "%eowner_idx = arith.divui %etm, %cTilesMPerRank : index" ++
+         kmgpu_l8 "%eowner_i32 = arith.index_cast %eowner_idx : index to i32" ++
+         kmgpu_l8 "%enot_owner = arith.cmpi ne, %eowner_i32, %rank : i32" ++
+         kmgpu_l8 "%edo_wait = arith.andi %enot_owner, %is_tid0 : i1");
+      MsIf "scf.if %edo_wait"
+        [MsRawLocal
+           (kmgpu_l10 "%et_i64 = arith.index_cast %et : index to i64" ++
+            kmgpu_l10 "%et_off = arith.muli %et_i64, %c32_i64 : i64" ++
+            kmgpu_l10 "%e_sig_off = arith.addi %cExitSigBase_i64, %et_off : i64" ++
+            kmgpu_l10 ("%eowner_sig_raw = memref.load %sig_bufs[%eowner_idx] : memref<" ++ w_s ++ "xi64>") ++
+            kmgpu_l10 "%eowner_sig_ptr = llvm.inttoptr %eowner_sig_raw : i64 to !llvm.ptr<1>" ++
+            kmgpu_l10 "%e_sig_ptr = llvm.getelementptr inbounds %eowner_sig_ptr[%e_sig_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, i32");
+         MsSyncAtom (SaExitAcquire "%e_sig_ptr" "%ep2")] [];
+      MsSyncAtom (SaGpuSettle SettleCta)]].
+
+Definition hopper_wgmma_gemm_reducescatter_bf16_print_module (W M N K : nat) : string :=
+  kmgpu_wrap_module
+    (hopper_wgmma_gemm_reducescatter_bf16_header W M N K)
+    (render_mlir_stmts (hopper_wgmma_gemm_reducescatter_bf16_body_stmts W M N K)).
+
+Definition hopper_wgmma_gemm_reducescatter_bf16_sync_manifest_json (W M N K : nat) : string :=
+  sync_manifest_to_json (extract_sync_manifest (hopper_wgmma_gemm_reducescatter_bf16_body_stmts W M N K)).
+
+Definition hopper_wgmma_gemm_reducescatter_bf16_labelled (W M N K blocks : nat)
+    : mgpu_compile_label * string * string :=
+  if hopper_wgmma_gemm_reducescatter_bf16_gateb W M N K blocks then
+    let stmts := hopper_wgmma_gemm_reducescatter_bf16_body_stmts W M N K in
+    (MgpuProtocolCertified,
+     kmgpu_wrap_module (hopper_wgmma_gemm_reducescatter_bf16_header W M N K) (render_mlir_stmts stmts),
+     sync_manifest_to_json (extract_sync_manifest stmts))
+  else
+    (MgpuRejected, "", "").
 
 Definition hopper_wgmma_gemm_reducescatter_bf16_labelled_text (W M N K blocks : nat)
     : mgpu_compile_label * string :=
@@ -743,10 +769,25 @@ Definition twoshot_packed16_phase1_gen (is_bf16 : bool) (W shard_vec : nat) : st
   push_peers ++
   kmgpu_l6 "}".
 
-Definition twoshot_allreduce_packed16_print_module
-    (is_bf16 : bool) (W N blocks : nat) (max_abs_sum : Z) : string :=
+Definition twoshot_allreduce_packed16_header (is_bf16 : bool) (W N blocks : nat) : string :=
   let elem_ty := if is_bf16 then "bf16" else "f16" in
   let fn_name := if is_bf16 then "@kcert_twoshot_allreduce_bf16" else "@kcert_twoshot_allreduce_f16" in
+  let n_s := kmgpu_nat N in
+  let w_s := kmgpu_nat W in
+  let w2_s := kmgpu_nat (2 * W) in
+  let is_single := Nat.eqb blocks 1 in
+  "gpu.func " ++ fn_name ++ "(" ++
+  "%in: memref<" ++ n_s ++ "x" ++ elem_ty ++ ">, " ++
+  "%out: memref<" ++ n_s ++ "x" ++ elem_ty ++ ">, " ++
+  "%peer_bufs: memref<" ++ w2_s ++ "xi64>, " ++
+  "%sig_bufs: memref<" ++ w_s ++ "xi64>, " ++
+  "%rank: i32, " ++
+  "%epoch_base: i32" ++
+  (if is_single then ") kernel" else ", " ++ grid_counter_name ++ ": " ++ grid_counter_type ++ ") kernel").
+
+Definition twoshot_allreduce_packed16_body_stmts
+    (is_bf16 : bool) (W N blocks : nat) (max_abs_sum : Z) : list mlir_stmt :=
+  let elem_ty := if is_bf16 then "bf16" else "f16" in
   let n_s := kmgpu_nat N in
   let w_s := kmgpu_nat W in
   let w2_s := kmgpu_nat (2 * W) in
@@ -754,15 +795,6 @@ Definition twoshot_allreduce_packed16_print_module
   let shard_vec_s := kmgpu_nat shard_vec in
   let is_single := Nat.eqb blocks 1 in
   let is_w2 := Nat.eqb W 2 in
-  let header :=
-    "gpu.func " ++ fn_name ++ "(" ++
-    "%in: memref<" ++ n_s ++ "x" ++ elem_ty ++ ">, " ++
-    "%out: memref<" ++ n_s ++ "x" ++ elem_ty ++ ">, " ++
-    "%peer_bufs: memref<" ++ w2_s ++ "xi64>, " ++
-    "%sig_bufs: memref<" ++ w_s ++ "xi64>, " ++
-    "%rank: i32, " ++
-    "%epoch_base: i32" ++
-    (if is_single then ") kernel" else ", " ++ grid_counter_name ++ ": " ++ grid_counter_type ++ ") kernel") in
   let kgrid_extract :=
     if is_single then ""
     else
@@ -814,64 +846,94 @@ Definition twoshot_allreduce_packed16_print_module
     kmgpu_l6 "%self_stg_ptr = llvm.inttoptr %self_stg_raw : i64 to !llvm.ptr<1>" ++
     kmgpu_l6 ("%self_sig_raw = memref.load %sig_bufs[%rank_idx] : memref<" ++ w_s ++ "xi64>") ++
     kmgpu_l6 "%self_sig_ptr = llvm.inttoptr %self_sig_raw : i64 to !llvm.ptr<1>" in
-  let body :=
-    if is_w2 then
-      kmgpu_l6 "%c2_idx = arith.constant 2 : index" ++
-      kmgpu_l6 "%other_i32 = arith.xori %rank, %c1_i32 : i32" ++
-      kmgpu_l6 "%other_idx = arith.index_cast %other_i32 : i32 to index" ++
-      kmgpu_l6 "%other_i64 = arith.extui %other_i32 : i32 to i64" ++
-      kmgpu_l6 "%other_shard_off = arith.muli %other_i64, %cShard_vec_i64 : i64" ++
-      kmgpu_l6 "%other_out_idx = arith.addi %other_idx, %c2_idx : index" ++
-      kmgpu_l6 "%other_stg_raw = memref.load %peer_bufs[%other_idx] : memref<4xi64>" ++
-      kmgpu_l6 "%other_stg_ptr = llvm.inttoptr %other_stg_raw : i64 to !llvm.ptr<1>" ++
-      kmgpu_l6 "%other_out_raw = memref.load %peer_bufs[%other_out_idx] : memref<4xi64>" ++
-      kmgpu_l6 "%other_out_ptr = llvm.inttoptr %other_out_raw : i64 to !llvm.ptr<1>" ++
-      kmgpu_l6 "%other_sig_raw = memref.load %sig_bufs[%other_idx] : memref<2xi64>" ++
-      kmgpu_l6 "%other_sig_ptr = llvm.inttoptr %other_sig_raw : i64 to !llvm.ptr<1>" ++
-      kmgpu_l6 "// Phase 0 (W=2 packed 128-bit): direct NVLink P2P push of non-owned shard" ++
-      kmgpu_l6 "%p0_src = llvm.getelementptr inbounds %in_ptr[%other_shard_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xi32>" ++
-      kmgpu_l6 "%p0_dst = llvm.getelementptr inbounds %other_stg_ptr[%rank_shard_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xi32>" ++
-      kmgpu_l6 "scf.for %p0_t = %gid to %cShard_vec step %total_threads {" ++
-      kmgpu_l8 "%p0_t64 = arith.index_cast %p0_t : index to i64" ++
-      kmgpu_l8 "%p0_tsp = llvm.getelementptr inbounds %p0_src[%p0_t64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xi32>" ++
-      kmgpu_l8 "%p0_tdp = llvm.getelementptr inbounds %p0_dst[%p0_t64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xi32>" ++
-      kmgpu_l8 "%p0_tv = llvm.load %p0_tsp {alignment = 16 : i64} : !llvm.ptr<1> -> vector<4xi32>" ++
-      kmgpu_l8 "llvm.store %p0_tv, %p0_tdp {alignment = 16 : i64} : vector<4xi32>, !llvm.ptr<1>" ++
-      kmgpu_l6 "}" ++
-      kmgpu_l6 "// Sync 1: Settle + .sys release/acquire (ep1)" ++
-      twoshot_emit_sync_w2 blocks "%ep1" ++
-      kmgpu_l6 "// Phase 1 (W=2 packed 128-bit): exact local reduce + dual-write to local & peer %out" ++
-      kmgpu_l6 "%p1_in = llvm.getelementptr inbounds %in_ptr[%rank_shard_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xi32>" ++
-      kmgpu_l6 "%p1_stg = llvm.getelementptr inbounds %self_stg_ptr[%other_shard_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xi32>" ++
-      kmgpu_l6 "%p1_out = llvm.getelementptr inbounds %out_ptr[%rank_shard_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xi32>" ++
-      kmgpu_l6 "%p1_pout = llvm.getelementptr inbounds %other_out_ptr[%rank_shard_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xi32>" ++
-      kmgpu_l6 "scf.for %p1_t = %gid to %cShard_vec step %total_threads {" ++
-      kmgpu_l8 "%p1_t64 = arith.index_cast %p1_t : index to i64" ++
-      kmgpu_l8 "%p1_tip = llvm.getelementptr inbounds %p1_in[%p1_t64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xi32>" ++
-      kmgpu_l8 "%p1_tsp = llvm.getelementptr inbounds %p1_stg[%p1_t64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xi32>" ++
-      kmgpu_l8 "%p1_ta = llvm.load %p1_tip {alignment = 16 : i64} : !llvm.ptr<1> -> vector<4xi32>" ++
-      kmgpu_l8 "%p1_tb = llvm.load %p1_tsp {alignment = 16 : i64} : !llvm.ptr<1> -> vector<4xi32>" ++
-      kmgpu_emit_packed16_vec4_add is_bf16 "        " "%p1_ts" "%p1_ta" "%p1_tb" "w2add" ++
-      kmgpu_l8 "%p1_top = llvm.getelementptr inbounds %p1_out[%p1_t64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xi32>" ++
-      kmgpu_l8 "%p1_tpp = llvm.getelementptr inbounds %p1_pout[%p1_t64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xi32>" ++
-      kmgpu_l8 "llvm.store %p1_ts, %p1_top {alignment = 16 : i64} : vector<4xi32>, !llvm.ptr<1>" ++
-      kmgpu_l8 "llvm.store %p1_ts, %p1_tpp {alignment = 16 : i64} : vector<4xi32>, !llvm.ptr<1>" ++
-      kmgpu_l6 "}" ++
-      kmgpu_l6 "// Sync 2: Completion + Exit bracket combined (ep2)" ++
-      twoshot_emit_exit_sync_w2 blocks "%ep2"
-    else
-      kmgpu_preload_ptrs_off (2 * W) 0 W "%peer_bufs" "peer_stg" ++
-      kmgpu_preload_ptrs_off (2 * W) W W "%peer_bufs" "peer_out" ++
-      kmgpu_preload_ptrs W "%sig_bufs" "sig_ptr" ++
-      kmgpu_l6 "// Phase 0 (packed 128-bit): Direct NVLink P2P push of non-owned shards" ++
-      twoshot_packed16_phase0_gen W shard_vec ++
-      kmgpu_l6 "// Sync 1: Settle + .sys release/acquire (ep1)" ++
-      twoshot_emit_sync_gen W blocks "s1" "%ep1" ++
-      kmgpu_l6 "// Phase 1 (packed 128-bit): local reduce + dual-write to %out and peers' %out" ++
-      twoshot_packed16_phase1_gen is_bf16 W shard_vec ++
-      kmgpu_l6 "// Sync 2: Completion + Exit bracket combined (ep2)" ++
-      twoshot_emit_exit_sync_gen W blocks "s2" "%ep2" in
-  kmgpu_wrap_module header (prologue ++ body).
+  if is_w2 then
+    app
+      [MsRawLocal
+         (prologue ++
+          kmgpu_l6 "%c2_idx = arith.constant 2 : index" ++
+          kmgpu_l6 "%other_i32 = arith.xori %rank, %c1_i32 : i32" ++
+          kmgpu_l6 "%other_idx = arith.index_cast %other_i32 : i32 to index" ++
+          kmgpu_l6 "%other_i64 = arith.extui %other_i32 : i32 to i64" ++
+          kmgpu_l6 "%other_shard_off = arith.muli %other_i64, %cShard_vec_i64 : i64" ++
+          kmgpu_l6 "%other_out_idx = arith.addi %other_idx, %c2_idx : index" ++
+          kmgpu_l6 "%other_stg_raw = memref.load %peer_bufs[%other_idx] : memref<4xi64>" ++
+          kmgpu_l6 "%other_stg_ptr = llvm.inttoptr %other_stg_raw : i64 to !llvm.ptr<1>" ++
+          kmgpu_l6 "%other_out_raw = memref.load %peer_bufs[%other_out_idx] : memref<4xi64>" ++
+          kmgpu_l6 "%other_out_ptr = llvm.inttoptr %other_out_raw : i64 to !llvm.ptr<1>" ++
+          kmgpu_l6 "%other_sig_raw = memref.load %sig_bufs[%other_idx] : memref<2xi64>" ++
+          kmgpu_l6 "%other_sig_ptr = llvm.inttoptr %other_sig_raw : i64 to !llvm.ptr<1>" ++
+          kmgpu_l6 "// Phase 0 (W=2 packed 128-bit): direct NVLink P2P push of non-owned shard" ++
+          kmgpu_l6 "%p0_src = llvm.getelementptr inbounds %in_ptr[%other_shard_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xi32>" ++
+          kmgpu_l6 "%p0_dst = llvm.getelementptr inbounds %other_stg_ptr[%rank_shard_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xi32>" ++
+          kmgpu_l6 "scf.for %p0_t = %gid to %cShard_vec step %total_threads {" ++
+          kmgpu_l8 "%p0_t64 = arith.index_cast %p0_t : index to i64" ++
+          kmgpu_l8 "%p0_tsp = llvm.getelementptr inbounds %p0_src[%p0_t64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xi32>" ++
+          kmgpu_l8 "%p0_tdp = llvm.getelementptr inbounds %p0_dst[%p0_t64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xi32>" ++
+          kmgpu_l8 "%p0_tv = llvm.load %p0_tsp {alignment = 16 : i64} : !llvm.ptr<1> -> vector<4xi32>" ++
+          kmgpu_l8 "llvm.store %p0_tv, %p0_tdp {alignment = 16 : i64} : vector<4xi32>, !llvm.ptr<1>" ++
+          kmgpu_l6 "}" ++
+          kmgpu_l6 "// Sync 1: Settle + .sys release/acquire (ep1)")]
+      (app (twoshot_sync_w2_stmts blocks false "%ep1")
+           (app
+              [MsRawLocal
+                 (kmgpu_l6 "// Phase 1 (W=2 packed 128-bit): exact local reduce + dual-write to local & peer %out" ++
+                  kmgpu_l6 "%p1_in = llvm.getelementptr inbounds %in_ptr[%rank_shard_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xi32>" ++
+                  kmgpu_l6 "%p1_stg = llvm.getelementptr inbounds %self_stg_ptr[%other_shard_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xi32>" ++
+                  kmgpu_l6 "%p1_out = llvm.getelementptr inbounds %out_ptr[%rank_shard_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xi32>" ++
+                  kmgpu_l6 "%p1_pout = llvm.getelementptr inbounds %other_out_ptr[%rank_shard_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xi32>" ++
+                  kmgpu_l6 "scf.for %p1_t = %gid to %cShard_vec step %total_threads {" ++
+                  kmgpu_l8 "%p1_t64 = arith.index_cast %p1_t : index to i64" ++
+                  kmgpu_l8 "%p1_tip = llvm.getelementptr inbounds %p1_in[%p1_t64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xi32>" ++
+                  kmgpu_l8 "%p1_tsp = llvm.getelementptr inbounds %p1_stg[%p1_t64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xi32>" ++
+                  kmgpu_l8 "%p1_ta = llvm.load %p1_tip {alignment = 16 : i64} : !llvm.ptr<1> -> vector<4xi32>" ++
+                  kmgpu_l8 "%p1_tb = llvm.load %p1_tsp {alignment = 16 : i64} : !llvm.ptr<1> -> vector<4xi32>" ++
+                  kmgpu_emit_packed16_vec4_add is_bf16 "        " "%p1_ts" "%p1_ta" "%p1_tb" "w2add" ++
+                  kmgpu_l8 "%p1_top = llvm.getelementptr inbounds %p1_out[%p1_t64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xi32>" ++
+                  kmgpu_l8 "%p1_tpp = llvm.getelementptr inbounds %p1_pout[%p1_t64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xi32>" ++
+                  kmgpu_l8 "llvm.store %p1_ts, %p1_top {alignment = 16 : i64} : vector<4xi32>, !llvm.ptr<1>" ++
+                  kmgpu_l8 "llvm.store %p1_ts, %p1_tpp {alignment = 16 : i64} : vector<4xi32>, !llvm.ptr<1>" ++
+                  kmgpu_l6 "}" ++
+                  kmgpu_l6 "// Sync 2: Completion + Exit bracket combined (ep2)")]
+              (twoshot_sync_w2_stmts blocks true "%ep2")))
+  else
+    app
+      [MsRawLocal
+         (prologue ++
+          kmgpu_preload_ptrs_off (2 * W) 0 W "%peer_bufs" "peer_stg" ++
+          kmgpu_preload_ptrs_off (2 * W) W W "%peer_bufs" "peer_out" ++
+          kmgpu_preload_ptrs W "%sig_bufs" "sig_ptr" ++
+          kmgpu_l6 "// Phase 0 (packed 128-bit): Direct NVLink P2P push of non-owned shards" ++
+          twoshot_packed16_phase0_gen W shard_vec ++
+          kmgpu_l6 "// Sync 1: Settle + .sys release/acquire (ep1)")]
+      (app (twoshot_sync_gen_stmts W blocks false "s1" "%ep1")
+           (app
+              [MsRawLocal
+                 (kmgpu_l6 "// Phase 1 (packed 128-bit): local reduce + dual-write to %out and peers' %out" ++
+                  twoshot_packed16_phase1_gen is_bf16 W shard_vec ++
+                  kmgpu_l6 "// Sync 2: Completion + Exit bracket combined (ep2)")]
+              (twoshot_sync_gen_stmts W blocks true "s2" "%ep2"))).
+
+Definition twoshot_allreduce_packed16_print_module
+    (is_bf16 : bool) (W N blocks : nat) (max_abs_sum : Z) : string :=
+  kmgpu_wrap_module
+    (twoshot_allreduce_packed16_header is_bf16 W N blocks)
+    (render_mlir_stmts (twoshot_allreduce_packed16_body_stmts is_bf16 W N blocks max_abs_sum)).
+
+Definition twoshot_allreduce_bf16_body_stmts (W N blocks : nat) : list mlir_stmt :=
+  twoshot_allreduce_packed16_body_stmts true W N blocks 0%Z.
+
+Definition twoshot_allreduce_bf16_sync_manifest_json (W N blocks : nat) : string :=
+  sync_manifest_to_json (extract_sync_manifest (twoshot_allreduce_bf16_body_stmts W N blocks)).
+
+Definition twoshot_allreduce_bf16_labelled (W N blocks threads : nat)
+    : mgpu_compile_label * string * string :=
+  if twoshot_allreduce_bf16_gateb W N blocks threads then
+    let stmts := twoshot_allreduce_bf16_body_stmts W N blocks in
+    (MgpuProtocolCertified,
+     kmgpu_wrap_module (twoshot_allreduce_packed16_header true W N blocks) (render_mlir_stmts stmts),
+     sync_manifest_to_json (extract_sync_manifest stmts))
+  else
+    (MgpuRejected, "", "").
 
 Definition twoshot_allreduce_bf16_labelled_text (W N blocks threads : nat)
     : mgpu_compile_label * string :=
@@ -879,6 +941,22 @@ Definition twoshot_allreduce_bf16_labelled_text (W N blocks threads : nat)
     (MgpuProtocolCertified, twoshot_allreduce_packed16_print_module true W N blocks 0%Z)
   else
     (MgpuRejected, "").
+
+Definition twoshot_allreduce_f16_body_stmts (W N blocks : nat) (max_abs_sum : Z) : list mlir_stmt :=
+  twoshot_allreduce_packed16_body_stmts false W N blocks max_abs_sum.
+
+Definition twoshot_allreduce_f16_sync_manifest_json (W N blocks : nat) (max_abs_sum : Z) : string :=
+  sync_manifest_to_json (extract_sync_manifest (twoshot_allreduce_f16_body_stmts W N blocks max_abs_sum)).
+
+Definition twoshot_allreduce_f16_labelled (W N blocks threads : nat) (max_abs_sum : Z)
+    : mgpu_compile_label * string * string :=
+  if twoshot_allreduce_f16_gateb W N blocks threads max_abs_sum then
+    let stmts := twoshot_allreduce_f16_body_stmts W N blocks max_abs_sum in
+    (MgpuProtocolCertified,
+     kmgpu_wrap_module (twoshot_allreduce_packed16_header false W N blocks) (render_mlir_stmts stmts),
+     sync_manifest_to_json (extract_sync_manifest stmts))
+  else
+    (MgpuRejected, "", "").
 
 Definition twoshot_allreduce_f16_labelled_text (W N blocks threads : nat) (max_abs_sum : Z)
     : mgpu_compile_label * string :=
@@ -897,79 +975,86 @@ Definition tree_allreduce_f32_gateb (W N blocks threads : nat) : bool :=
    (1 <=? blocks) && (32 <=? threads) && (threads <=? 1024))%nat &&
   mgpu_protocol_ok tree_rank (tree_allreduce_protocol k (fun _ => 0)).
 
-(** Emit one recursive-doubling butterfly exchange round [s in 0 .. k - 1]:
+(** Structured [list mlir_stmt] AST for one recursive-doubling butterfly exchange
+    round [s in 0 .. k - 1]:
     - hypercube neighbor [peer_s = rank XOR 2^s]
     - [.sys] acquire [(peer_s, ep = epoch_base + (s + 1))]
     - [CRemoteAdd]: [self_stg[slot s] + peer_stg[slot s] -> self_stg[slot (s + 1)]]
       (writing directly to [%out] on the final round [s = k - 1])
     - settle ([SettleCta] if [blocks = 1] else [SettleGrid])
     - leader [.sys] release [(self, ep = epoch_base + (s + 2))]. *)
-Definition tree_emit_round (W k n_vec blocks s : nat) : string :=
+Definition tree_round_stmts (W k n_vec blocks s : nat) : list mlir_stmt :=
   let ss := kmgpu_nat s in
   let mask := Nat.pow 2 s in
   let is_last := Nat.eqb (s + 1) k in
+  let sc := if Nat.eqb blocks 1 then SettleCta else SettleGrid in
   let src_slot_off := (s * n_vec)%nat in
   let dst_slot_off := ((s + 1) * n_vec)%nat in
   let w_s := kmgpu_nat W in
   let ep_acq_off := (s + 1)%nat in
   let ep_rel_off := (s + 2)%nat in
-  kmgpu_l6 ("// Round " ++ ss ++ " of " ++ kmgpu_nat k ++ ": hypercube peer = rank XOR " ++ kmgpu_nat mask ++ ", acquire ep+" ++ kmgpu_nat ep_acq_off ++ ", release ep+" ++ kmgpu_nat ep_rel_off) ++
-  kmgpu_l6 ("%r" ++ ss ++ "_mask = arith.constant " ++ kmgpu_nat mask ++ " : i32") ++
-  kmgpu_l6 ("%r" ++ ss ++ "_peer_i32 = arith.xori %rank, %r" ++ ss ++ "_mask : i32") ++
-  kmgpu_l6 ("%r" ++ ss ++ "_peer_idx = arith.index_cast %r" ++ ss ++ "_peer_i32 : i32 to index") ++
-  kmgpu_l6 ("%r" ++ ss ++ "_pstg_raw = memref.load %peer_bufs[%r" ++ ss ++ "_peer_idx] : memref<" ++ w_s ++ "xi64>") ++
-  kmgpu_l6 ("%r" ++ ss ++ "_pstg_ptr = llvm.inttoptr %r" ++ ss ++ "_pstg_raw : i64 to !llvm.ptr<1>") ++
-  kmgpu_l6 ("%r" ++ ss ++ "_psig_raw = memref.load %sig_bufs[%r" ++ ss ++ "_peer_idx] : memref<" ++ w_s ++ "xi64>") ++
-  kmgpu_l6 ("%r" ++ ss ++ "_psig_ptr = llvm.inttoptr %r" ++ ss ++ "_psig_raw : i64 to !llvm.ptr<1>") ++
-  kmgpu_l6 ("%r" ++ ss ++ "_ep_acq_c = arith.constant " ++ kmgpu_nat ep_acq_off ++ " : i32") ++
-  kmgpu_l6 ("%r" ++ ss ++ "_ep_acq = arith.addi %epoch_base, %r" ++ ss ++ "_ep_acq_c : i32") ++
-  kmgpu_l6 ("%r" ++ ss ++ "_ep_rel_c = arith.constant " ++ kmgpu_nat ep_rel_off ++ " : i32") ++
-  kmgpu_l6 ("%r" ++ ss ++ "_ep_rel = arith.addi %epoch_base, %r" ++ ss ++ "_ep_rel_c : i32") ++
-  kmgpu_l6 "scf.if %is_tid0 {" ++
-  kmgpu_emit_sys_acquire "        " ("%r" ++ ss ++ "_psig_ptr") ("%r" ++ ss ++ "_ep_acq") ++
-  kmgpu_l6 "}" ++
-  kmgpu_emit_cta_settle "      " ++
-  kmgpu_l6 ("%r" ++ ss ++ "_src_off = arith.constant " ++ kmgpu_nat src_slot_off ++ " : i64") ++
-  kmgpu_l6 ("%r" ++ ss ++ "_self_src = llvm.getelementptr inbounds %self_stg_ptr[%r" ++ ss ++ "_src_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xf32>") ++
-  kmgpu_l6 ("%r" ++ ss ++ "_peer_src = llvm.getelementptr inbounds %r" ++ ss ++ "_pstg_ptr[%r" ++ ss ++ "_src_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xf32>") ++
-  (if is_last then ""
-   else
-     kmgpu_l6 ("%r" ++ ss ++ "_dst_off = arith.constant " ++ kmgpu_nat dst_slot_off ++ " : i64") ++
-     kmgpu_l6 ("%r" ++ ss ++ "_self_dst = llvm.getelementptr inbounds %self_stg_ptr[%r" ++ ss ++ "_dst_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xf32>")) ++
-  kmgpu_l6 ("scf.for %r" ++ ss ++ "_iv = %gid to %cN_vec step %total_threads {") ++
-  kmgpu_l8 ("%r" ++ ss ++ "_i64 = arith.index_cast %r" ++ ss ++ "_iv : index to i64") ++
-  kmgpu_l8 ("%r" ++ ss ++ "_sp = llvm.getelementptr inbounds %r" ++ ss ++ "_self_src[%r" ++ ss ++ "_i64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xf32>") ++
-  kmgpu_l8 ("%r" ++ ss ++ "_pp = llvm.getelementptr inbounds %r" ++ ss ++ "_peer_src[%r" ++ ss ++ "_i64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xf32>") ++
-  kmgpu_l8 ("%r" ++ ss ++ "_sv = llvm.load %r" ++ ss ++ "_sp {alignment = 16 : i64} : !llvm.ptr<1> -> vector<4xf32>") ++
-  kmgpu_l8 ("%r" ++ ss ++ "_pv = llvm.load %r" ++ ss ++ "_pp {alignment = 16 : i64} : !llvm.ptr<1> -> vector<4xf32>") ++
-  kmgpu_l8 ("%r" ++ ss ++ "_sum = arith.addf %r" ++ ss ++ "_sv, %r" ++ ss ++ "_pv : vector<4xf32>") ++
-  (if is_last then
-     kmgpu_l8 ("%r" ++ ss ++ "_op = llvm.getelementptr inbounds %out_ptr[%r" ++ ss ++ "_i64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xf32>") ++
-     kmgpu_l8 ("llvm.store %r" ++ ss ++ "_sum, %r" ++ ss ++ "_op {alignment = 16 : i64} : vector<4xf32>, !llvm.ptr<1>")
-   else
-     kmgpu_l8 ("%r" ++ ss ++ "_dp = llvm.getelementptr inbounds %r" ++ ss ++ "_self_dst[%r" ++ ss ++ "_i64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xf32>") ++
-     kmgpu_l8 ("llvm.store %r" ++ ss ++ "_sum, %r" ++ ss ++ "_dp {alignment = 16 : i64} : vector<4xf32>, !llvm.ptr<1>")) ++
-  kmgpu_l6 "}" ++
-  kmgpu_emit_settle_for_blocks blocks "      " ++
-  kmgpu_l6 "scf.if %is_leader {" ++
-  kmgpu_emit_sys_release "        " "%self_sig_ptr" ("%r" ++ ss ++ "_ep_rel") ++
-  kmgpu_l6 "}".
+  [MsRawLocal
+     (kmgpu_l6 ("// Round " ++ ss ++ " of " ++ kmgpu_nat k ++ ": hypercube peer = rank XOR " ++ kmgpu_nat mask ++ ", acquire ep+" ++ kmgpu_nat ep_acq_off ++ ", release ep+" ++ kmgpu_nat ep_rel_off) ++
+      kmgpu_l6 ("%r" ++ ss ++ "_mask = arith.constant " ++ kmgpu_nat mask ++ " : i32") ++
+      kmgpu_l6 ("%r" ++ ss ++ "_peer_i32 = arith.xori %rank, %r" ++ ss ++ "_mask : i32") ++
+      kmgpu_l6 ("%r" ++ ss ++ "_peer_idx = arith.index_cast %r" ++ ss ++ "_peer_i32 : i32 to index") ++
+      kmgpu_l6 ("%r" ++ ss ++ "_pstg_raw = memref.load %peer_bufs[%r" ++ ss ++ "_peer_idx] : memref<" ++ w_s ++ "xi64>") ++
+      kmgpu_l6 ("%r" ++ ss ++ "_pstg_ptr = llvm.inttoptr %r" ++ ss ++ "_pstg_raw : i64 to !llvm.ptr<1>") ++
+      kmgpu_l6 ("%r" ++ ss ++ "_psig_raw = memref.load %sig_bufs[%r" ++ ss ++ "_peer_idx] : memref<" ++ w_s ++ "xi64>") ++
+      kmgpu_l6 ("%r" ++ ss ++ "_psig_ptr = llvm.inttoptr %r" ++ ss ++ "_psig_raw : i64 to !llvm.ptr<1>") ++
+      kmgpu_l6 ("%r" ++ ss ++ "_ep_acq_c = arith.constant " ++ kmgpu_nat ep_acq_off ++ " : i32") ++
+      kmgpu_l6 ("%r" ++ ss ++ "_ep_acq = arith.addi %epoch_base, %r" ++ ss ++ "_ep_acq_c : i32") ++
+      kmgpu_l6 ("%r" ++ ss ++ "_ep_rel_c = arith.constant " ++ kmgpu_nat ep_rel_off ++ " : i32") ++
+      kmgpu_l6 ("%r" ++ ss ++ "_ep_rel = arith.addi %epoch_base, %r" ++ ss ++ "_ep_rel_c : i32"));
+   MsIf "scf.if %is_tid0"
+     [MsSyncAtom (SaSysAcquire ("%r" ++ ss ++ "_psig_ptr") ("%r" ++ ss ++ "_ep_acq"))] [];
+   MsSyncAtom (SaGpuSettle SettleCta);
+   MsRawLocal
+     (kmgpu_l6 ("%r" ++ ss ++ "_src_off = arith.constant " ++ kmgpu_nat src_slot_off ++ " : i64") ++
+      kmgpu_l6 ("%r" ++ ss ++ "_self_src = llvm.getelementptr inbounds %self_stg_ptr[%r" ++ ss ++ "_src_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xf32>") ++
+      kmgpu_l6 ("%r" ++ ss ++ "_peer_src = llvm.getelementptr inbounds %r" ++ ss ++ "_pstg_ptr[%r" ++ ss ++ "_src_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xf32>") ++
+      (if is_last then ""
+       else
+         kmgpu_l6 ("%r" ++ ss ++ "_dst_off = arith.constant " ++ kmgpu_nat dst_slot_off ++ " : i64") ++
+         kmgpu_l6 ("%r" ++ ss ++ "_self_dst = llvm.getelementptr inbounds %self_stg_ptr[%r" ++ ss ++ "_dst_off] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xf32>")) ++
+      kmgpu_l6 ("scf.for %r" ++ ss ++ "_iv = %gid to %cN_vec step %total_threads {") ++
+      kmgpu_l8 ("%r" ++ ss ++ "_i64 = arith.index_cast %r" ++ ss ++ "_iv : index to i64") ++
+      kmgpu_l8 ("%r" ++ ss ++ "_sp = llvm.getelementptr inbounds %r" ++ ss ++ "_self_src[%r" ++ ss ++ "_i64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xf32>") ++
+      kmgpu_l8 ("%r" ++ ss ++ "_pp = llvm.getelementptr inbounds %r" ++ ss ++ "_peer_src[%r" ++ ss ++ "_i64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xf32>") ++
+      kmgpu_l8 ("%r" ++ ss ++ "_sv = llvm.load %r" ++ ss ++ "_sp {alignment = 16 : i64} : !llvm.ptr<1> -> vector<4xf32>") ++
+      kmgpu_l8 ("%r" ++ ss ++ "_pv = llvm.load %r" ++ ss ++ "_pp {alignment = 16 : i64} : !llvm.ptr<1> -> vector<4xf32>") ++
+      kmgpu_l8 ("%r" ++ ss ++ "_sum = arith.addf %r" ++ ss ++ "_sv, %r" ++ ss ++ "_pv : vector<4xf32>") ++
+      (if is_last then
+         kmgpu_l8 ("%r" ++ ss ++ "_op = llvm.getelementptr inbounds %out_ptr[%r" ++ ss ++ "_i64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xf32>") ++
+         kmgpu_l8 ("llvm.store %r" ++ ss ++ "_sum, %r" ++ ss ++ "_op {alignment = 16 : i64} : vector<4xf32>, !llvm.ptr<1>")
+       else
+         kmgpu_l8 ("%r" ++ ss ++ "_dp = llvm.getelementptr inbounds %r" ++ ss ++ "_self_dst[%r" ++ ss ++ "_i64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xf32>") ++
+         kmgpu_l8 ("llvm.store %r" ++ ss ++ "_sum, %r" ++ ss ++ "_dp {alignment = 16 : i64} : vector<4xf32>, !llvm.ptr<1>")) ++
+      kmgpu_l6 "}");
+   MsSyncAtom (SaGpuSettle sc);
+   MsIf "scf.if %is_leader"
+     [MsSyncAtom (SaSysRelease "%self_sig_ptr" ("%r" ++ ss ++ "_ep_rel"))] []].
 
-Definition tree_allreduce_f32_print_module (W N blocks : nat) : string :=
+Definition tree_allreduce_f32_header (W N blocks : nat) : string :=
+  let n_s := kmgpu_nat N in
+  let w_s := kmgpu_nat W in
+  let is_single := Nat.eqb blocks 1 in
+  "gpu.func @kcert_tree_allreduce_f32(" ++
+  "%in: memref<" ++ n_s ++ "xf32>, " ++
+  "%out: memref<" ++ n_s ++ "xf32>, " ++
+  "%peer_bufs: memref<" ++ w_s ++ "xi64>, " ++
+  "%sig_bufs: memref<" ++ w_s ++ "xi64>, " ++
+  "%rank: i32, " ++
+  "%epoch_base: i32" ++
+  (if is_single then ") kernel" else ", " ++ grid_counter_name ++ ": " ++ grid_counter_type ++ ") kernel").
+
+Definition tree_allreduce_f32_body_stmts (W N blocks : nat) : list mlir_stmt :=
   let k := Nat.log2 W in
   let n_s := kmgpu_nat N in
   let w_s := kmgpu_nat W in
   let n_vec := (N / 4)%nat in
   let is_single := Nat.eqb blocks 1 in
-  let header :=
-    "gpu.func @kcert_tree_allreduce_f32(" ++
-    "%in: memref<" ++ n_s ++ "xf32>, " ++
-    "%out: memref<" ++ n_s ++ "xf32>, " ++
-    "%peer_bufs: memref<" ++ w_s ++ "xi64>, " ++
-    "%sig_bufs: memref<" ++ w_s ++ "xi64>, " ++
-    "%rank: i32, " ++
-    "%epoch_base: i32" ++
-    (if is_single then ") kernel" else ", " ++ grid_counter_name ++ ": " ++ grid_counter_type ++ ") kernel") in
+  let sc := if is_single then SettleCta else SettleGrid in
   let kgrid_extract :=
     if is_single then ""
     else
@@ -1006,7 +1091,7 @@ Definition tree_allreduce_f32_print_module (W N blocks : nat) : string :=
     kmgpu_l6 "%self_stg_ptr = llvm.inttoptr %self_stg_raw : i64 to !llvm.ptr<1>" ++
     kmgpu_l6 ("%self_sig_raw = memref.load %sig_bufs[%rank_idx] : memref<" ++ w_s ++ "xi64>") ++
     kmgpu_l6 "%self_sig_ptr = llvm.inttoptr %self_sig_raw : i64 to !llvm.ptr<1>" in
-  let phase0 :=
+  let phase0_copy :=
     kmgpu_l6 "// Phase 0: Stage local %in into self_stg[slot 0], settle, release ep+1" ++
     kmgpu_l6 "scf.for %p0_iv = %gid to %cN_vec step %total_threads {" ++
     kmgpu_l8 "%p0_i64 = arith.index_cast %p0_iv : index to i64" ++
@@ -1014,24 +1099,39 @@ Definition tree_allreduce_f32_print_module (W N blocks : nat) : string :=
     kmgpu_l8 "%p0_sp = llvm.getelementptr inbounds %self_stg_ptr[%p0_i64] : (!llvm.ptr<1>, i64) -> !llvm.ptr<1>, vector<4xf32>" ++
     kmgpu_l8 "%p0_v = llvm.load %p0_ip {alignment = 16 : i64} : !llvm.ptr<1> -> vector<4xf32>" ++
     kmgpu_l8 "llvm.store %p0_v, %p0_sp {alignment = 16 : i64} : vector<4xf32>, !llvm.ptr<1>" ++
-    kmgpu_l6 "}" ++
-    kmgpu_emit_settle_for_blocks blocks "      " ++
-    kmgpu_l6 "scf.if %is_leader {" ++
-    kmgpu_emit_sys_release "        " "%self_sig_ptr" "%ep_init" ++
     kmgpu_l6 "}" in
-  let rounds :=
-    kmgpu_concat (map (tree_emit_round W k n_vec blocks) (seq 0 k)) in
-  let exit_tail :=
-    kmgpu_l6 ("// Exit tail: acquire all " ++ kmgpu_nat k ++ " hypercube neighbors at ep+" ++ kmgpu_nat (k + 1)) ++
-    kmgpu_l6 "scf.if %is_tid0 {" ++
-    kmgpu_concat
-      (map (fun s =>
-         let ss := kmgpu_nat s in
-         kmgpu_emit_exit_acquire "        " ("%r" ++ ss ++ "_psig_ptr") "%ep_exit")
-       (seq 0 k)) ++
-    kmgpu_l6 "}" ++
-    kmgpu_emit_cta_settle "      " in
-  kmgpu_wrap_module header (prologue ++ phase0 ++ rounds ++ exit_tail).
+  let phase0_stmts : list mlir_stmt :=
+    [MsRawLocal (prologue ++ phase0_copy);
+     MsSyncAtom (SaGpuSettle sc);
+     MsIf "scf.if %is_leader" [MsSyncAtom (SaSysRelease "%self_sig_ptr" "%ep_init")] []] in
+  let rounds_stmts : list mlir_stmt :=
+    List.concat (map (tree_round_stmts W k n_vec blocks) (seq 0 k)) in
+  let exit_tail_stmts : list mlir_stmt :=
+    [MsRawLocal
+       (kmgpu_l6 ("// Exit tail: acquire all " ++ kmgpu_nat k ++ " hypercube neighbors at ep+" ++ kmgpu_nat (k + 1)));
+     MsIf "scf.if %is_tid0"
+       (map (fun s => MsSyncAtom (SaExitAcquire ("%r" ++ kmgpu_nat s ++ "_psig_ptr") "%ep_exit"))
+            (seq 0 k)) [];
+     MsSyncAtom (SaGpuSettle SettleCta)] in
+  app phase0_stmts (app rounds_stmts exit_tail_stmts).
+
+Definition tree_allreduce_f32_print_module (W N blocks : nat) : string :=
+  kmgpu_wrap_module
+    (tree_allreduce_f32_header W N blocks)
+    (render_mlir_stmts (tree_allreduce_f32_body_stmts W N blocks)).
+
+Definition tree_allreduce_f32_sync_manifest_json (W N blocks : nat) : string :=
+  sync_manifest_to_json (extract_sync_manifest (tree_allreduce_f32_body_stmts W N blocks)).
+
+Definition tree_allreduce_f32_labelled (W N blocks threads : nat)
+    : mgpu_compile_label * string * string :=
+  if tree_allreduce_f32_gateb W N blocks threads then
+    let stmts := tree_allreduce_f32_body_stmts W N blocks in
+    (MgpuProtocolCertified,
+     kmgpu_wrap_module (tree_allreduce_f32_header W N blocks) (render_mlir_stmts stmts),
+     sync_manifest_to_json (extract_sync_manifest stmts))
+  else
+    (MgpuRejected, "", "").
 
 Definition tree_allreduce_f32_labelled_text (W N blocks threads : nat)
     : mgpu_compile_label * string :=
@@ -1053,22 +1153,26 @@ Definition moe_alltoall_f32_gateb (W max_tokens hidden_dim blocks threads : nat)
   mgpu_protocol_ok moe_rank
     (moe_alltoall_protocol W W moe_canonical_offsets moe_canonical_lens (fun _ _ => 0)).
 
-Definition moe_alltoall_f32_print_module (W max_tokens hidden_dim blocks : nat) : string :=
+Definition moe_alltoall_f32_header (W max_tokens hidden_dim blocks : nat) : string :=
+  let w_s := kmgpu_nat W in
+  let send_elems := (max_tokens * hidden_dim)%nat in
+  let is_single := Nat.eqb blocks 1 in
+  "gpu.func @kcert_moe_alltoall_f32(" ++
+  "%send_buf: memref<" ++ kmgpu_nat send_elems ++ "xf32>, " ++
+  "%peer_recv_bufs: memref<" ++ w_s ++ "xi64>, " ++
+  "%send_offsets: memref<" ++ w_s ++ "xi32>, " ++
+  "%send_counts: memref<" ++ w_s ++ "xi32>, " ++
+  "%dst_offsets: memref<" ++ w_s ++ "xi32>, " ++
+  "%sig_bufs: memref<" ++ w_s ++ "xi64>, " ++
+  "%rank: i32, " ++
+  "%epoch_base: i32" ++
+  (if is_single then ") kernel" else ", " ++ grid_counter_name ++ ": " ++ grid_counter_type ++ ") kernel").
+
+Definition moe_alltoall_f32_body_stmts (W max_tokens hidden_dim blocks : nat) : list mlir_stmt :=
   let w_s := kmgpu_nat W in
   let send_elems := (max_tokens * hidden_dim)%nat in
   let d_vec := (hidden_dim / 4)%nat in
   let is_single := Nat.eqb blocks 1 in
-  let header :=
-    "gpu.func @kcert_moe_alltoall_f32(" ++
-    "%send_buf: memref<" ++ kmgpu_nat send_elems ++ "xf32>, " ++
-    "%peer_recv_bufs: memref<" ++ w_s ++ "xi64>, " ++
-    "%send_offsets: memref<" ++ w_s ++ "xi32>, " ++
-    "%send_counts: memref<" ++ w_s ++ "xi32>, " ++
-    "%dst_offsets: memref<" ++ w_s ++ "xi32>, " ++
-    "%sig_bufs: memref<" ++ w_s ++ "xi64>, " ++
-    "%rank: i32, " ++
-    "%epoch_base: i32" ++
-    (if is_single then ") kernel" else ", " ++ grid_counter_name ++ ": " ++ grid_counter_type ++ ") kernel") in
   let kgrid_extract :=
     if is_single then ""
     else
@@ -1126,10 +1230,29 @@ Definition moe_alltoall_f32_print_module (W max_tokens hidden_dim blocks : nat) 
     kmgpu_l6 "%self_sig_ptr = llvm.inttoptr %self_sig_raw : i64 to !llvm.ptr<1>" ++
     kmgpu_preload_ptrs W "%peer_recv_bufs" "peer_recv" ++
     kmgpu_preload_ptrs W "%sig_bufs" "sig_ptr" in
-  let exit_sync :=
-    kmgpu_l6 "// Phase 2: Settle + .sys release + all-peer .sys acquire exit bracket (ep1)" ++
-    twoshot_emit_exit_sync_gen W blocks "moe" "%ep1" in
-  kmgpu_wrap_module header (prologue ++ push_all_experts ++ exit_sync).
+  app
+    [MsRawLocal
+       (prologue ++ push_all_experts ++
+        kmgpu_l6 "// Phase 2: Settle + .sys release + all-peer .sys acquire exit bracket (ep1)")]
+    (twoshot_sync_gen_stmts W blocks true "moe" "%ep1").
+
+Definition moe_alltoall_f32_print_module (W max_tokens hidden_dim blocks : nat) : string :=
+  kmgpu_wrap_module
+    (moe_alltoall_f32_header W max_tokens hidden_dim blocks)
+    (render_mlir_stmts (moe_alltoall_f32_body_stmts W max_tokens hidden_dim blocks)).
+
+Definition moe_alltoall_f32_sync_manifest_json (W max_tokens hidden_dim blocks : nat) : string :=
+  sync_manifest_to_json (extract_sync_manifest (moe_alltoall_f32_body_stmts W max_tokens hidden_dim blocks)).
+
+Definition moe_alltoall_f32_labelled (W max_tokens hidden_dim blocks threads : nat)
+    : mgpu_compile_label * string * string :=
+  if moe_alltoall_f32_gateb W max_tokens hidden_dim blocks threads then
+    let stmts := moe_alltoall_f32_body_stmts W max_tokens hidden_dim blocks in
+    (MgpuProtocolCertified,
+     kmgpu_wrap_module (moe_alltoall_f32_header W max_tokens hidden_dim blocks) (render_mlir_stmts stmts),
+     sync_manifest_to_json (extract_sync_manifest stmts))
+  else
+    (MgpuRejected, "", "").
 
 Definition moe_alltoall_f32_labelled_text (W max_tokens hidden_dim blocks threads : nat)
     : mgpu_compile_label * string :=
@@ -1137,72 +1260,6 @@ Definition moe_alltoall_f32_labelled_text (W max_tokens hidden_dim blocks thread
     (MgpuProtocolCertified, moe_alltoall_f32_print_module W max_tokens hidden_dim blocks)
   else
     (MgpuRejected, "").
-
-(** ** 5b. Sync-Manifest JSON Helpers for Translation Validation of Hopper/Phase-6 Kernels *)
-
-Definition hopper_tma_twoshot_allreduce_f32_sync_manifest_json (W blocks : nat) : string :=
-  let stmts :=
-    if Nat.eqb W 2 then
-      app (hopper_tma_sync_w2_stmts blocks false "%ep1")
-          (hopper_tma_sync_w2_stmts blocks true "%ep2")
-    else
-      app (hopper_tma_sync_gen_stmts W blocks false "s1" "%ep1")
-          (hopper_tma_sync_gen_stmts W blocks true "s2" "%ep2") in
-  sync_manifest_to_json (extract_sync_manifest stmts).
-
-Definition hopper_wgmma_gemm_reducescatter_bf16_sync_manifest_json (W : nat) : string :=
-  let push_branches :=
-    map (fun p =>
-      MsIf ("scf.if %own_eq_" ++ kmgpu_nat p)
-        [MsSyncAtom (SaAsyncProxyFence true);
-         MsSyncAtom (SaGpuSettle SettleCta);
-         MsIf "scf.if %is_tid0" [MsSyncAtom (SaSysRelease ("%psig_ch_" ++ kmgpu_nat p) "%ep1")] []]
-        [])
-      (seq 0 W) in
-  let owner_branch :=
-    MsIf "scf.if %is_owner"
-      [MsIf "scf.if %is_tid0"
-         (map (fun p => MsSyncAtom (SaSysAcquire ("%acq_ptr_" ++ kmgpu_nat p) "%ep1")) (seq 0 W))
-         [];
-       MsSyncAtom (SaGpuSettle SettleCta);
-       MsSyncAtom (SaGpuSettle SettleCta);
-       MsIf "scf.if %is_tid0" [MsSyncAtom (SaExitRelease "%self_exit_sig" "%ep2")] []]
-      [] in
-  let stmts :=
-    [MsFor "scf.for %t"
-       (app [MsFor "scf.for %ks" [MsSyncAtom SaAsyncProxyFenceShared]]
-            (app push_branches [owner_branch]));
-     MsFor "scf.for %et"
-       [MsIf "scf.if %edo_wait" [MsSyncAtom (SaExitAcquire "%e_sig_ptr" "%ep2")] [];
-        MsSyncAtom (SaGpuSettle SettleCta)]] in
-  sync_manifest_to_json (extract_sync_manifest stmts).
-
-Definition twoshot_allreduce_bf16_sync_manifest_json (W blocks : nat) : string :=
-  twoshot_allreduce_sync_manifest_json W blocks.
-
-Definition twoshot_allreduce_f16_sync_manifest_json (W blocks : nat) : string :=
-  twoshot_allreduce_sync_manifest_json W blocks.
-
-Definition tree_allreduce_f32_sync_manifest_json (W blocks : nat) : string :=
-  let sc := if Nat.eqb blocks 1 then SettleCta else SettleGrid in
-  let k := Nat.log2 W in
-  let round_stmts (s : nat) : list mlir_stmt :=
-    [MsIf "scf.if %is_tid0" [MsSyncAtom (SaSysAcquire ("%r" ++ kmgpu_nat s ++ "_psig_ptr") "%ep")] [];
-     MsSyncAtom (SaGpuSettle SettleCta);
-     MsSyncAtom (SaGpuSettle sc);
-     MsIf "scf.if %is_leader" [MsSyncAtom (SaSysRelease "%self_sig_ptr" "%ep")] []] in
-  let stmts :=
-    app [MsSyncAtom (SaGpuSettle sc);
-         MsIf "scf.if %is_leader" [MsSyncAtom (SaSysRelease "%self_sig_ptr" "%ep_init")] []]
-        (app (List.concat (map round_stmts (seq 0 k)))
-             [MsIf "scf.if %is_tid0"
-                (map (fun s => MsSyncAtom (SaExitAcquire ("%r" ++ kmgpu_nat s ++ "_psig_ptr") "%ep_exit"))
-                     (seq 0 k)) [];
-              MsSyncAtom (SaGpuSettle SettleCta)]) in
-  sync_manifest_to_json (extract_sync_manifest stmts).
-
-Definition moe_alltoall_f32_sync_manifest_json (W blocks : nat) : string :=
-  sync_manifest_to_json (extract_sync_manifest (twoshot_sync_gen_stmts W blocks true "moe" "%ep1")).
 
 (** ** 6. Protocol Soundness Theorems (Zero Custom Axioms, Closed Under Global Context) *)
 
@@ -1594,3 +1651,181 @@ Proof. reflexivity. Qed.
 Theorem moe_alltoall_f32_rejects_misaligned_dim :
   moe_alltoall_f32_labelled_text 4 64 10 1 128 = (MgpuRejected, "").
 Proof. reflexivity. Qed.
+
+(** ** 8. Single-Source-of-Truth AST-Manifest Correspondence Theorems *)
+
+Theorem hopper_tma_twoshot_allreduce_f32_labelled_certified :
+  forall W N blocks threads mlir manifest,
+    hopper_tma_twoshot_allreduce_f32_labelled W N blocks threads =
+      (MgpuProtocolCertified, mlir, manifest) ->
+    mlir = kmgpu_wrap_module (hopper_tma_twoshot_allreduce_f32_header W N blocks)
+             (render_mlir_stmts (hopper_tma_twoshot_allreduce_f32_body_stmts W N blocks)) /\
+    manifest = sync_manifest_to_json
+                 (extract_sync_manifest (hopper_tma_twoshot_allreduce_f32_body_stmts W N blocks)) /\
+    hopper_tma_twoshot_allreduce_f32_labelled_text W N blocks threads =
+      (MgpuProtocolCertified, mlir).
+Proof.
+  intros W N blocks threads mlir manifest Heq.
+  unfold hopper_tma_twoshot_allreduce_f32_labelled in Heq.
+  unfold hopper_tma_twoshot_allreduce_f32_labelled_text,
+         hopper_tma_twoshot_allreduce_f32_print_module.
+  destruct (hopper_tma_twoshot_allreduce_f32_gateb W N blocks threads) eqn:Hg; [| discriminate].
+  apply mgpu_labelled_triple_eq in Heq.
+  destruct Heq as [<- <-].
+  repeat split; reflexivity.
+Qed.
+
+Theorem hopper_wgmma_gemm_reducescatter_bf16_labelled_certified :
+  forall W M N K blocks mlir manifest,
+    hopper_wgmma_gemm_reducescatter_bf16_labelled W M N K blocks =
+      (MgpuProtocolCertified, mlir, manifest) ->
+    mlir = kmgpu_wrap_module (hopper_wgmma_gemm_reducescatter_bf16_header W M N K)
+             (render_mlir_stmts (hopper_wgmma_gemm_reducescatter_bf16_body_stmts W M N K)) /\
+    manifest = sync_manifest_to_json
+                 (extract_sync_manifest (hopper_wgmma_gemm_reducescatter_bf16_body_stmts W M N K)) /\
+    hopper_wgmma_gemm_reducescatter_bf16_labelled_text W M N K blocks =
+      (MgpuProtocolCertified, mlir).
+Proof.
+  intros W M N K blocks mlir manifest Heq.
+  unfold hopper_wgmma_gemm_reducescatter_bf16_labelled in Heq.
+  unfold hopper_wgmma_gemm_reducescatter_bf16_labelled_text,
+         hopper_wgmma_gemm_reducescatter_bf16_print_module.
+  destruct (hopper_wgmma_gemm_reducescatter_bf16_gateb W M N K blocks) eqn:Hg; [| discriminate].
+  apply mgpu_labelled_triple_eq in Heq.
+  destruct Heq as [<- <-].
+  repeat split; reflexivity.
+Qed.
+
+Theorem twoshot_allreduce_bf16_labelled_certified :
+  forall W N blocks threads mlir manifest,
+    twoshot_allreduce_bf16_labelled W N blocks threads =
+      (MgpuProtocolCertified, mlir, manifest) ->
+    mlir = kmgpu_wrap_module (twoshot_allreduce_packed16_header true W N blocks)
+             (render_mlir_stmts (twoshot_allreduce_bf16_body_stmts W N blocks)) /\
+    manifest = sync_manifest_to_json
+                 (extract_sync_manifest (twoshot_allreduce_bf16_body_stmts W N blocks)) /\
+    twoshot_allreduce_bf16_labelled_text W N blocks threads =
+      (MgpuProtocolCertified, mlir).
+Proof.
+  intros W N blocks threads mlir manifest Heq.
+  unfold twoshot_allreduce_bf16_labelled in Heq.
+  unfold twoshot_allreduce_bf16_labelled_text,
+         twoshot_allreduce_packed16_print_module,
+         twoshot_allreduce_bf16_body_stmts in *.
+  destruct (twoshot_allreduce_bf16_gateb W N blocks threads) eqn:Hg; [| discriminate].
+  apply mgpu_labelled_triple_eq in Heq.
+  destruct Heq as [<- <-].
+  repeat split; reflexivity.
+Qed.
+
+Theorem twoshot_allreduce_f16_labelled_certified :
+  forall W N blocks threads max_abs_sum mlir manifest,
+    twoshot_allreduce_f16_labelled W N blocks threads max_abs_sum =
+      (MgpuProtocolCertified, mlir, manifest) ->
+    mlir = kmgpu_wrap_module (twoshot_allreduce_packed16_header false W N blocks)
+             (render_mlir_stmts (twoshot_allreduce_f16_body_stmts W N blocks max_abs_sum)) /\
+    manifest = sync_manifest_to_json
+                 (extract_sync_manifest (twoshot_allreduce_f16_body_stmts W N blocks max_abs_sum)) /\
+    twoshot_allreduce_f16_labelled_text W N blocks threads max_abs_sum =
+      (MgpuProtocolCertified, mlir).
+Proof.
+  intros W N blocks threads max_abs_sum mlir manifest Heq.
+  unfold twoshot_allreduce_f16_labelled in Heq.
+  unfold twoshot_allreduce_f16_labelled_text,
+         twoshot_allreduce_packed16_print_module,
+         twoshot_allreduce_f16_body_stmts in *.
+  destruct (twoshot_allreduce_f16_gateb W N blocks threads max_abs_sum) eqn:Hg; [| discriminate].
+  apply mgpu_labelled_triple_eq in Heq.
+  destruct Heq as [<- <-].
+  repeat split; reflexivity.
+Qed.
+
+Theorem tree_allreduce_f32_labelled_certified :
+  forall W N blocks threads mlir manifest,
+    tree_allreduce_f32_labelled W N blocks threads =
+      (MgpuProtocolCertified, mlir, manifest) ->
+    mlir = kmgpu_wrap_module (tree_allreduce_f32_header W N blocks)
+             (render_mlir_stmts (tree_allreduce_f32_body_stmts W N blocks)) /\
+    manifest = sync_manifest_to_json
+                 (extract_sync_manifest (tree_allreduce_f32_body_stmts W N blocks)) /\
+    tree_allreduce_f32_labelled_text W N blocks threads =
+      (MgpuProtocolCertified, mlir).
+Proof.
+  intros W N blocks threads mlir manifest Heq.
+  unfold tree_allreduce_f32_labelled in Heq.
+  unfold tree_allreduce_f32_labelled_text, tree_allreduce_f32_print_module.
+  destruct (tree_allreduce_f32_gateb W N blocks threads) eqn:Hg; [| discriminate].
+  apply mgpu_labelled_triple_eq in Heq.
+  destruct Heq as [<- <-].
+  repeat split; reflexivity.
+Qed.
+
+Theorem moe_alltoall_f32_labelled_certified :
+  forall W max_tokens hidden_dim blocks threads mlir manifest,
+    moe_alltoall_f32_labelled W max_tokens hidden_dim blocks threads =
+      (MgpuProtocolCertified, mlir, manifest) ->
+    mlir = kmgpu_wrap_module (moe_alltoall_f32_header W max_tokens hidden_dim blocks)
+             (render_mlir_stmts (moe_alltoall_f32_body_stmts W max_tokens hidden_dim blocks)) /\
+    manifest = sync_manifest_to_json
+                 (extract_sync_manifest (moe_alltoall_f32_body_stmts W max_tokens hidden_dim blocks)) /\
+    moe_alltoall_f32_labelled_text W max_tokens hidden_dim blocks threads =
+      (MgpuProtocolCertified, mlir).
+Proof.
+  intros W max_tokens hidden_dim blocks threads mlir manifest Heq.
+  unfold moe_alltoall_f32_labelled in Heq.
+  unfold moe_alltoall_f32_labelled_text, moe_alltoall_f32_print_module.
+  destruct (moe_alltoall_f32_gateb W max_tokens hidden_dim blocks threads) eqn:Hg; [| discriminate].
+  apply mgpu_labelled_triple_eq in Heq.
+  destruct Heq as [<- <-].
+  repeat split; reflexivity.
+Qed.
+
+(** ** 9. Raw-Local Sync-Hygiene Verification ([MsRawLocal] Contains Zero Sync Ops) *)
+
+Theorem hopper_tma_twoshot_allreduce_f32_body_raw_sync_free_w2_b1 :
+  mlir_stmts_raw_sync_freeb (hopper_tma_twoshot_allreduce_f32_body_stmts 2 128 1) = true.
+Proof. vm_compute. reflexivity. Qed.
+
+Theorem hopper_tma_twoshot_allreduce_f32_body_raw_sync_free_w4_b4 :
+  mlir_stmts_raw_sync_freeb (hopper_tma_twoshot_allreduce_f32_body_stmts 4 256 4) = true.
+Proof. vm_compute. reflexivity. Qed.
+
+Theorem hopper_wgmma_gemm_reducescatter_bf16_body_raw_sync_free_w2 :
+  mlir_stmts_raw_sync_freeb (hopper_wgmma_gemm_reducescatter_bf16_body_stmts 2 128 64 16) = true.
+Proof. vm_compute. reflexivity. Qed.
+
+Theorem hopper_wgmma_gemm_reducescatter_bf16_body_raw_sync_free_w4 :
+  mlir_stmts_raw_sync_freeb (hopper_wgmma_gemm_reducescatter_bf16_body_stmts 4 256 64 32) = true.
+Proof. vm_compute. reflexivity. Qed.
+
+Theorem twoshot_allreduce_bf16_body_raw_sync_free_w2_b1 :
+  mlir_stmts_raw_sync_freeb (twoshot_allreduce_bf16_body_stmts 2 128 1) = true.
+Proof. vm_compute. reflexivity. Qed.
+
+Theorem twoshot_allreduce_bf16_body_raw_sync_free_w4_b4 :
+  mlir_stmts_raw_sync_freeb (twoshot_allreduce_bf16_body_stmts 4 256 4) = true.
+Proof. vm_compute. reflexivity. Qed.
+
+Theorem twoshot_allreduce_f16_body_raw_sync_free_w2_b1 :
+  mlir_stmts_raw_sync_freeb (twoshot_allreduce_f16_body_stmts 2 128 1 1024%Z) = true.
+Proof. vm_compute. reflexivity. Qed.
+
+Theorem twoshot_allreduce_f16_body_raw_sync_free_w4_b4 :
+  mlir_stmts_raw_sync_freeb (twoshot_allreduce_f16_body_stmts 4 256 4 1024%Z) = true.
+Proof. vm_compute. reflexivity. Qed.
+
+Theorem tree_allreduce_f32_body_raw_sync_free_w2_b1 :
+  mlir_stmts_raw_sync_freeb (tree_allreduce_f32_body_stmts 2 128 1) = true.
+Proof. vm_compute. reflexivity. Qed.
+
+Theorem tree_allreduce_f32_body_raw_sync_free_w4_b4 :
+  mlir_stmts_raw_sync_freeb (tree_allreduce_f32_body_stmts 4 256 4) = true.
+Proof. vm_compute. reflexivity. Qed.
+
+Theorem moe_alltoall_f32_body_raw_sync_free_w2_b1 :
+  mlir_stmts_raw_sync_freeb (moe_alltoall_f32_body_stmts 2 32 16 1) = true.
+Proof. vm_compute. reflexivity. Qed.
+
+Theorem moe_alltoall_f32_body_raw_sync_free_w4_b4 :
+  mlir_stmts_raw_sync_freeb (moe_alltoall_f32_body_stmts 4 64 32 4) = true.
+Proof. vm_compute. reflexivity. Qed.

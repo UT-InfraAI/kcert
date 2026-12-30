@@ -299,9 +299,6 @@ let run_timed_emit
     ~mlir_coq
     ~manifest_json
 
-let of_pair (label, mlir_coq) manifest_coq =
-  (label, mlir_coq, native_string manifest_coq)
-
 let of_ckir ((label, mlir_coq), manifest_coq) =
   (label, mlir_coq, native_string manifest_coq)
 
@@ -318,16 +315,14 @@ let compile_tree_allreduce_f32 w n blocks threads =
   run_timed_emit
     ~entry_point:"kcert_tree_allreduce_f32" ~argument_abi:abi_p4_i2
     ~blocks ~threads ~max_ep_per_launch:(rounds + 1)
-    (fun () -> of_pair (K.tree_allreduce_f32_labelled_text w n blocks threads)
-                       (K.tree_allreduce_f32_sync_manifest_json w blocks))
+    (fun () -> of_ckir (K.tree_allreduce_f32_labelled w n blocks threads))
 
 let compile_hopper_tma_twoshot_allreduce_f32 w n blocks threads =
   run_timed_emit
     ~target_arch:"sm_90a" ~target_profile:"h100@v0"
     ~entry_point:"kcert_hopper_tma_twoshot_allreduce_f32" ~argument_abi:abi_p4_i2
     ~blocks ~threads ~max_ep_per_launch:2
-    (fun () -> of_pair (K.hopper_tma_twoshot_allreduce_f32_labelled_text w n blocks threads)
-                       (K.hopper_tma_twoshot_allreduce_f32_sync_manifest_json w blocks))
+    (fun () -> of_ckir (K.hopper_tma_twoshot_allreduce_f32_labelled w n blocks threads))
 
 let compile_ckir_4 ~entry_point ~argument_abi ~max_ep fn w sz blocks threads =
   run_timed_emit ~entry_point ~argument_abi ~blocks ~threads ~max_ep_per_launch:max_ep
@@ -422,14 +417,14 @@ let ag_gemm_ch w m n bm bn =
   let chunk_tiles = tiles_per_rank * tiles_n in
   max 2 (tiles_per_rank + max 0 (w - 1) * chunk_tiles)
 
-let compile_tp_gemm_rs_tc16 ~entry_point labelled_fn manifest_fn w m n k bm bn blocks =
+let compile_tp_gemm_rs_tc16 ~entry_point labelled_fn w m n k bm bn blocks =
   run_timed_emit ~entry_point ~argument_abi:abi_p5_i2
     ~blocks ~threads:128 ~cooperative:false ~requires_coresidency:false
     ~dynamic_smem_bytes:K.tc16_smem_bytes ~max_ep_per_launch:2
     ~num_channels:(gemm_rs_ch m n 64 64)
     (fun () ->
        if bm <> 64 || bn <> 64 then (K.MgpuRejected, coq_string "", "[]")
-       else of_pair (labelled_fn w m n k blocks) (manifest_fn w))
+       else of_ckir (labelled_fn w m n k blocks))
 
 let compile_tp_allgather_gemm_bf16_tc w m n k bm bn bk blocks =
   run_timed_emit
@@ -439,8 +434,7 @@ let compile_tp_allgather_gemm_bf16_tc w m n k bm bn bk blocks =
     ~num_channels:(ag_gemm_ch w m n 64 64)
     (fun () ->
        if bm <> 64 || bn <> 64 || bk <> 32 then (K.MgpuRejected, coq_string "", "[]")
-       else of_pair (K.tp_allgather_gemm_bf16_tc_labelled_text w m n k blocks)
-                    (K.tp_allgather_gemm_bf16_tc_sync_manifest_json w))
+       else of_ckir (K.tp_allgather_gemm_bf16_tc_labelled w m n k blocks))
 
 let compile_multimem_allreduce w n blocks threads dt rop fp16_max =
   let entry_point = "kcert_multimem_allreduce_" ^ ckir_dtype_tag_str dt in
@@ -522,21 +516,18 @@ let compile_dispatch : (string * (string list -> unit)) list =
       let w, n, b, t = parse_4 "W" "N" "blocks" "threads" xs in
       run_timed_emit ~entry_point:"kcert_twoshot_allreduce_f32" ~argument_abi:abi_p4_i2
         ~blocks:b ~threads:t ~max_ep_per_launch:2
-        (fun () -> of_pair (K.twoshot_allreduce_labelled_text w n b t)
-                           (K.twoshot_allreduce_sync_manifest_json w b)) );
+        (fun () -> of_ckir (K.twoshot_allreduce_labelled w n b t)) );
     ( "tp_gemm_reducescatter", fun xs ->
       let w, m, n, k, bm, bn, bk, b = parse_gemm8 xs in
       run_timed_emit ~entry_point:"kcert_tp_gemm_reducescatter_f32" ~argument_abi:abi_p5_i2
         ~blocks:b ~threads:128 ~cooperative:false ~max_ep_per_launch:2 ~num_channels:(gemm_rs_ch m n bm bn)
-        (fun () -> of_pair (K.tp_gemm_reducescatter_labelled_text w m n k bm bn bk b)
-                           (K.tp_gemm_reducescatter_sync_manifest_json w)) );
+        (fun () -> of_ckir (K.tp_gemm_reducescatter_labelled w m n k bm bn bk b)) );
     ( "tp_gemm_reducescatter_tf32", fun xs ->
       let w, m, n, k, bm, bn, bk, b = parse_gemm8 xs in
       let threads = if bm = 128 then 256 else 128 in
       run_timed_emit ~entry_point:"kcert_tp_gemm_reducescatter_tf32" ~argument_abi:abi_p5_i2
         ~blocks:b ~threads ~cooperative:false ~max_ep_per_launch:2 ~num_channels:(gemm_rs_ch m n bm bn)
-        (fun () -> of_pair (K.tp_gemm_reducescatter_tf32_labelled_text w m n k bm bn bk b)
-                           (K.tp_gemm_reducescatter_tf32_sync_manifest_json w)) );
+        (fun () -> of_ckir (K.tp_gemm_reducescatter_tf32_labelled w m n k bm bn bk b)) );
     ( "tp_gemm_rs_tf32_bk32", fun xs ->
       match xs with
       | [ w_s; m_s; n_s; k_s; bm_s; bn_s; b_s ] ->
@@ -545,19 +536,18 @@ let compile_dispatch : (string * (string list -> unit)) list =
         run_timed_emit ~entry_point:"kcert_tp_gemm_reducescatter_tf32_bk32" ~argument_abi:abi_p5_i2
           ~blocks:b ~threads:(K.bk32_threads bm bn) ~cooperative:false
           ~dynamic_smem_bytes:(K.bk32_smem_bytes bm bn) ~max_ep_per_launch:2 ~num_channels:(gemm_rs_ch m n bm bn)
-          (fun () -> of_pair (K.tp_gemm_rs_tf32_bk32_labelled_text w m n k bm bn b)
-                             (K.tp_gemm_rs_tf32_bk32_sync_manifest_json w))
+          (fun () -> of_ckir (K.tp_gemm_rs_tf32_bk32_labelled w m n k bm bn b))
       | _ -> compile_usage_exit () );
     ( "tp_gemm_rs_bf16_tc", fun xs ->
       match xs with
       | [ w_s; m_s; n_s; k_s; b_s ] ->
         compile_tp_gemm_rs_tc16 ~entry_point:"kcert_tp_gemm_reducescatter_bf16_tc"
-          K.tp_gemm_rs_bf16_tc_labelled_text K.tp_gemm_rs_bf16_tc_sync_manifest_json
+          K.tp_gemm_rs_bf16_tc_labelled
           (parse_nonneg "W" w_s) (parse_nonneg "M" m_s) (parse_nonneg "N" n_s) (parse_nonneg "K" k_s)
           64 64 (parse_nonneg "blocks" b_s)
       | [ w_s; m_s; n_s; k_s; bm_s; bn_s; b_s ] ->
         compile_tp_gemm_rs_tc16 ~entry_point:"kcert_tp_gemm_reducescatter_bf16_tc"
-          K.tp_gemm_rs_bf16_tc_labelled_text K.tp_gemm_rs_bf16_tc_sync_manifest_json
+          K.tp_gemm_rs_bf16_tc_labelled
           (parse_nonneg "W" w_s) (parse_nonneg "M" m_s) (parse_nonneg "N" n_s) (parse_nonneg "K" k_s)
           (parse_nonneg "BM" bm_s) (parse_nonneg "BN" bn_s) (parse_nonneg "blocks" b_s)
       | _ -> compile_usage_exit () );
@@ -565,12 +555,12 @@ let compile_dispatch : (string * (string list -> unit)) list =
       match xs with
       | [ w_s; m_s; n_s; k_s; b_s ] ->
         compile_tp_gemm_rs_tc16 ~entry_point:"kcert_tp_gemm_reducescatter_f16_tc"
-          K.tp_gemm_rs_f16_tc_labelled_text K.tp_gemm_rs_f16_tc_sync_manifest_json
+          K.tp_gemm_rs_f16_tc_labelled
           (parse_nonneg "W" w_s) (parse_nonneg "M" m_s) (parse_nonneg "N" n_s) (parse_nonneg "K" k_s)
           64 64 (parse_nonneg "blocks" b_s)
       | [ w_s; m_s; n_s; k_s; bm_s; bn_s; b_s ] ->
         compile_tp_gemm_rs_tc16 ~entry_point:"kcert_tp_gemm_reducescatter_f16_tc"
-          K.tp_gemm_rs_f16_tc_labelled_text K.tp_gemm_rs_f16_tc_sync_manifest_json
+          K.tp_gemm_rs_f16_tc_labelled
           (parse_nonneg "W" w_s) (parse_nonneg "M" m_s) (parse_nonneg "N" n_s) (parse_nonneg "K" k_s)
           (parse_nonneg "BM" bm_s) (parse_nonneg "BN" bn_s) (parse_nonneg "blocks" b_s)
       | _ -> compile_usage_exit () );
@@ -580,8 +570,7 @@ let compile_dispatch : (string * (string list -> unit)) list =
         ~blocks:b ~threads:(K.bk32_threads bm bn) ~cooperative:false
         ~dynamic_smem_bytes:(K.bk32_smem_bytes bm bn) ~max_ep_per_launch:2
         ~num_channels:(ag_gemm_ch w m n bm bn)
-        (fun () -> of_pair (K.tp_allgather_gemm_tf32_labelled_text w m n k bm bn bk b)
-                           (K.tp_allgather_gemm_tf32_sync_manifest_json w)) );
+        (fun () -> of_ckir (K.tp_allgather_gemm_tf32_labelled w m n k bm bn bk b)) );
     ( "tp_allgather_gemm_bf16_tc", fun xs ->
       match xs with
       | [ w_s; m_s; n_s; k_s; b_s ] ->
@@ -599,14 +588,12 @@ let compile_dispatch : (string * (string list -> unit)) list =
       run_timed_emit ~entry_point:"kcert_tp_gemm_allreduce_rmsnorm_tf32" ~argument_abi:abi_rmsnorm
         ~blocks:b ~threads:(K.bk32_threads bm bn)
         ~dynamic_smem_bytes:(K.rmsnorm_smem_bytes w m n) ~max_ep_per_launch:2
-        (fun () -> of_pair (K.tp_gemm_allreduce_rmsnorm_tf32_labelled_text w m n k b)
-                           (K.tp_gemm_allreduce_rmsnorm_tf32_sync_manifest_json w b)) );
+        (fun () -> of_ckir (K.tp_gemm_allreduce_rmsnorm_tf32_labelled w m n k b)) );
     ( "ring_allgather", fun xs ->
       let w, n, b, t = parse_4 "W" "N" "blocks" "threads" xs in
       run_timed_emit ~entry_point:"kcert_ring_allgather_f32" ~argument_abi:abi_p3_i2
         ~blocks:b ~threads:t ~max_ep_per_launch:(if w = 2 then 1 else w)
-        (fun () -> of_pair (K.ring_allgather_labelled_text w n b t)
-                           (K.ring_allgather_sync_manifest_json w b)) );
+        (fun () -> of_ckir (K.ring_allgather_labelled w n b t)) );
     ( "hopper_tma_twoshot_allreduce_f32", fun xs ->
       let w, n, b, t = parse_4 "W" "N" "blocks" "threads" xs in
       compile_hopper_tma_twoshot_allreduce_f32 w n b t );
@@ -616,14 +603,12 @@ let compile_dispatch : (string * (string list -> unit)) list =
         ~entry_point:"kcert_hopper_wgmma_gemm_reducescatter_bf16" ~argument_abi:abi_p5_i2
         ~blocks:b ~threads:128 ~cooperative:false ~dynamic_smem_bytes:8192
         ~max_ep_per_launch:2 ~num_channels:(2 * (m / 64) * (n / 64))
-        (fun () -> of_pair (K.hopper_wgmma_gemm_reducescatter_bf16_labelled_text w m n k b)
-                           (K.hopper_wgmma_gemm_reducescatter_bf16_sync_manifest_json w)) );
+        (fun () -> of_ckir (K.hopper_wgmma_gemm_reducescatter_bf16_labelled w m n k b)) );
     ( "twoshot_allreduce_bf16", fun xs ->
       let w, n, b, t = parse_4 "W" "N" "blocks" "threads" xs in
       run_timed_emit ~entry_point:"kcert_twoshot_allreduce_bf16" ~argument_abi:abi_p4_i2
         ~blocks:b ~threads:t ~max_ep_per_launch:2
-        (fun () -> of_pair (K.twoshot_allreduce_bf16_labelled_text w n b t)
-                           (K.twoshot_allreduce_bf16_sync_manifest_json w b)) );
+        (fun () -> of_ckir (K.twoshot_allreduce_bf16_labelled w n b t)) );
     ( "twoshot_allreduce_f16", fun xs ->
       match xs with
       | [ w_s; n_s; b_s; t_s; m_s ] ->
@@ -631,8 +616,7 @@ let compile_dispatch : (string * (string list -> unit)) list =
         let max_abs = parse_int "max_abs_sum" m_s in
         run_timed_emit ~entry_point:"kcert_twoshot_allreduce_f16" ~argument_abi:abi_p4_i2
           ~blocks:b ~threads:t ~max_ep_per_launch:2
-          (fun () -> of_pair (K.twoshot_allreduce_f16_labelled_text w n b t (z_of_int max_abs))
-                             (K.twoshot_allreduce_f16_sync_manifest_json w b))
+          (fun () -> of_ckir (K.twoshot_allreduce_f16_labelled w n b t (z_of_int max_abs)))
       | _ -> compile_usage_exit () );
     ( "tree_allreduce_f32", fun xs ->
       let w, n, b, t = parse_4 "W" "N" "blocks" "threads" xs in
@@ -641,8 +625,7 @@ let compile_dispatch : (string * (string list -> unit)) list =
       let w, mt, hd, b, t = parse_5 "W" "max_tokens" "hidden_dim" "blocks" "threads" xs in
       run_timed_emit ~entry_point:"kcert_moe_alltoall_f32" ~argument_abi:abi_p6_i2
         ~blocks:b ~threads:t ~max_ep_per_launch:1
-        (fun () -> of_pair (K.moe_alltoall_f32_labelled_text w mt hd b t)
-                           (K.moe_alltoall_f32_sync_manifest_json w b)) );
+        (fun () -> of_ckir (K.moe_alltoall_f32_labelled w mt hd b t)) );
     (* Phase 7 Generic CollectiveIrPrinter subcommands *)
     ( "allgather_bytes", fun xs ->
       let w, sz, b, t = parse_4 "W" "total_bytes" "blocks" "threads" xs in
@@ -988,12 +971,12 @@ let run_compile_ir () =
     compile_async_alltoall_bytes w (jnn_any [ "nbytes"; "max_bytes" ]) blocks threads
   | "tp_gemm_rs_bf16_tc" ->
     compile_tp_gemm_rs_tc16 ~entry_point:"kcert_tp_gemm_reducescatter_bf16_tc"
-      K.tp_gemm_rs_bf16_tc_labelled_text K.tp_gemm_rs_bf16_tc_sync_manifest_json
+      K.tp_gemm_rs_bf16_tc_labelled
       w (jnn "M") (jnn "N") (jnn "K") (check_nonneg "BM" (jint_def "BM" 64 j))
       (check_nonneg "BN" (jint_def "BN" 64 j)) blocks
   | "tp_gemm_rs_f16_tc" ->
     compile_tp_gemm_rs_tc16 ~entry_point:"kcert_tp_gemm_reducescatter_f16_tc"
-      K.tp_gemm_rs_f16_tc_labelled_text K.tp_gemm_rs_f16_tc_sync_manifest_json
+      K.tp_gemm_rs_f16_tc_labelled
       w (jnn "M") (jnn "N") (jnn "K") (check_nonneg "BM" (jint_def "BM" 64 j))
       (check_nonneg "BN" (jint_def "BN" 64 j)) blocks
   | "tp_allgather_gemm_bf16_tc" ->
