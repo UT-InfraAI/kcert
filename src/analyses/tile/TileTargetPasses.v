@@ -267,6 +267,14 @@ Proof.
   destruct (tr_id ref), (tr_id ref0); cbn in Hb; try discriminate; reflexivity.
 Qed.
 
+Lemma eval_tile_scalar_row_opt_tag_equiv : forall hw st o1 o2,
+  opt_scalar_tag_equiv o1 o2 ->
+  eval_tile_scalar_row_opt hw st o1 = eval_tile_scalar_row_opt hw st o2.
+Proof.
+  intros hw st [s1|] [s2|] H; cbn in *; try contradiction; [|reflexivity].
+  rewrite (eval_tile_scalar_row_tag_equiv hw st s1 s2 H). reflexivity.
+Qed.
+
 (** Two statements are tag-equivalent if they differ only in PSUM bank tags
     and [use_se] engine-routing annotations (which do not affect
     [AtomicTileSemantics]). *)
@@ -500,7 +508,7 @@ Proof.
     inversion H; subst.
     eapply EvalElemLut; try eassumption;
       [erewrite <- eval_ref_read_tag_equiv; [exact Hr | eassumption]
-      |erewrite <- eval_tile_scalar_opt_tag_equiv; [exact Hsc | eassumption]
+      |erewrite <- eval_tile_scalar_row_opt_tag_equiv; [exact Hsc | eassumption]
       |erewrite <- eval_ref_write_tag_equiv; [exact Hw | eassumption]].
   - (* ElemUnaryExact *) intros st dst src uop se dims gs go st' Hr Hpw Hw s2 H.
     inversion H; subst.
@@ -2997,19 +3005,26 @@ Proof.
       by (rewrite <- (eval_tile_scalar_agree_sbufs hw P st s2 c0 Hc0 Hag); exact Hc).
     destruct (eval_ref_write_agree_sbufs P st s2 dst dims _ _ st' Hd Hag (fun _ _ => eq_refl) Hw) as [s2' [Hw2 Hag']].
     exists s2'. split; [eapply EvalFillScalar; eassumption | exact Hag'].
-  - (* ElemLut *) intros st dst src lop sc dom ve dims gs sv go st' Hr Hsc Hpw Hw Hcov s2 Hag.
+  - (* ElemLut *) intros st dst src lop sc dom ve dims gs sc_fn go st' Hr Hsc Hpw Hw Hcov s2 Hag.
     assert (Hd : forall nm, tile_ref_mentions_sbuf nm dst = true -> P nm)
       by (intros nm Hnm; apply Hcov; cbn; rewrite Hnm; reflexivity).
     assert (Hs : forall nm, tile_ref_mentions_sbuf nm src = true -> P nm)
       by (intros nm Hnm; apply Hcov; cbn; rewrite Hnm, Bool.orb_true_r; reflexivity).
-    assert (Hsc2 : eval_tile_scalar_opt hw s2 sc = Some sv).
-    { destruct sc as [sc0|]; cbn in *; [|exact Hsc].
-      assert (Hsc_c : forall nm, tile_scalar_mentions_sbuf nm sc0 = true -> P nm)
-        by (intros nm Hnm; apply Hcov; cbn; rewrite Hnm, Bool.orb_true_r; reflexivity).
-      rewrite <- (eval_tile_scalar_agree_sbufs hw P st s2 sc0 Hsc_c Hag). exact Hsc. }
+    assert (Hsc2 : exists sc_fn2, eval_tile_scalar_row_opt hw s2 sc = Some sc_fn2 /\
+                                  forall r, sc_fn r = sc_fn2 r).
+    { destruct sc as [sc0|]; cbn in *.
+      - assert (Hsc_c : forall nm, tile_scalar_mentions_sbuf nm sc0 = true -> P nm)
+          by (intros nm Hnm; apply Hcov; cbn; rewrite Hnm, Bool.orb_true_r; reflexivity).
+        destruct (eval_tile_scalar_row hw st sc0) as [f1|] eqn:Ef1; [|discriminate].
+        injection Hsc as <-.
+        destruct (eval_tile_scalar_row_agree_sbufs hw P st s2 sc0 f1 Hsc_c Hag Ef1)
+          as [f2 [Ef2 Hfeq]].
+        rewrite Ef2. eexists; split; [reflexivity | intro r; rewrite Hfeq; reflexivity].
+      - injection Hsc as <-. eexists; split; [reflexivity | intro; reflexivity]. }
+    destruct Hsc2 as [sc_fn2 [Hsc2 Hfeq]].
     destruct (eval_ref_read_agree_sbufs P st s2 src gs Hs Hag Hr) as [gs2 [Hr2 Hgs]].
-    assert (Hpw2 : grid_pointwise_ok dims (fun r c => thw_lut_op hw lop sv (gs2 r c)) go).
-    { destruct dims as [[p f]|]; cbn in Hpw |- *; intros r c; rewrite <- Hgs; apply Hpw. }
+    assert (Hpw2 : grid_pointwise_ok dims (fun r c => thw_lut_op hw lop (sc_fn2 r) (gs2 r c)) go).
+    { destruct dims as [[p f]|]; cbn in Hpw |- *; intros r c; rewrite <- Hgs, <- Hfeq; apply Hpw. }
     destruct (eval_ref_write_agree_sbufs P st s2 dst dims go go st' Hd Hag (fun _ _ => eq_refl) Hw) as [s2' [Hw2 Hag']].
     exists s2'. split; [eapply EvalElemLut; eassumption | exact Hag'].
   - (* ElemUnaryExact *) intros st dst src uop se dims gs go st' Hr Hpw Hw Hcov s2 Hag.
@@ -3176,6 +3191,12 @@ Definition policy_is_boundedb (pol : tile_numerical_policy) : bool :=
   | TilePolicyExact => false
   end.
 
+Definition tile_ref_is_unsliced_sbuf_eqb (nm : string) (r : tile_ref) : bool :=
+  match tr_id r, tr_slices r with
+  | TbrTile _ v, [] => String.eqb nm v
+  | _, _ => false
+  end.
+
 (** Attempts to fuse an adjacent pair [(s1, s2)] given the context [dead_ctx]
     of statements that may read any eliminated temporary SBUF.
     Returns [Some (fused_stmt, opt_eliminated_sbuf_name)]. *)
@@ -3197,7 +3218,10 @@ Definition try_fuse_pair
          negb (tile_stmts_mentions_sbuf tmp dead_ctx) then
         Some (TsAccumDrain dst bank acc m n (Some sc) false, Some tmp)
       else None
-  (* (b) Fused exp(x * const_sc) (bounded mode + [allow_exp_scale] only):
+  (* (b) Fused exp(x * sc) (bounded mode + [allow_exp_scale] only):
+         Supports BOTH const scalars AND SBUF column-vector [TscRef] scales,
+         and BOTH in-place ([dst = tmp], [opt_elim = None], no dead-temp check)
+         and out-of-place ([tmp] dead, [opt_elim = Some tmp]):
          TsElemScalar tmp src TileBinMul sc None _ dims ;
          TsElemLut dst tmp TileLutExp None dom ve dims'
        -> TsElemLut dst src TileLutExp (Some sc) dom ve dims *)
@@ -3205,12 +3229,15 @@ Definition try_fuse_pair
     TsElemLut dst (mk_tile_ref (TbrTile _ tmp') []) TileLutExp None dom ve dims' =>
       if allow_trn && allow_exp_scale && policy_is_boundedb pol &&
          String.eqb tmp tmp' && opt_dims_eqb dims dims' &&
-         tile_scalar_is_constb sc &&
-         negb (tile_ref_mentions_sbuf tmp src) &&
-         negb (tile_ref_mentions_sbuf tmp dst) &&
-         negb (tile_dom_opt_mentions_sbuf tmp dom) &&
-         negb (tile_stmts_mentions_sbuf tmp dead_ctx) then
-        Some (TsElemLut dst src TileLutExp (Some sc) dom ve dims, Some tmp)
+         negb (tile_scalar_mentions_sbuf tmp sc) then
+        if tile_ref_is_unsliced_sbuf_eqb tmp dst then
+          Some (TsElemLut dst src TileLutExp (Some sc) dom ve dims, None)
+        else if negb (tile_ref_mentions_sbuf tmp src) &&
+                negb (tile_ref_mentions_sbuf tmp dst) &&
+                negb (tile_dom_opt_mentions_sbuf tmp dom) &&
+                negb (tile_stmts_mentions_sbuf tmp dead_ctx) then
+          Some (TsElemLut dst src TileLutExp (Some sc) dom ve dims, Some tmp)
+        else None
       else None
   (* (c) & (d): TsElemUnaryExact fusions, dispatched on [uop] first *)
   | TsElemUnaryExact (mk_tile_ref (TbrTile tid tmp) []) src uop use_se dims_opt, _ =>
@@ -3508,6 +3535,11 @@ Proof.
     destruct lop; try discriminate. destruct scale_opt; try discriminate.
     match goal with
     | H : (if ?b then _ else _) = Some _ |- _ =>
+        destruct b; [|discriminate]
+    end.
+    destruct (tile_ref_is_unsliced_sbuf_eqb tmp0 dst); [discriminate|].
+    match goal with
+    | H : (if ?b then _ else _) = Some _ |- _ =>
         destruct b eqn:Hb; [|discriminate]; injection H as _ <-;
         repeat rewrite Bool.andb_true_iff in Hb;
         destruct Hb as [_ Hnd]; apply Bool.negb_true_iff in Hnd; exact Hnd
@@ -3788,16 +3820,18 @@ Proof.
   intros r c Hrm Hcn. exact (Hpw_o1 r c Hrm Hcn).
 Qed.
 
-(** Rule (b): Fused [exp(x * const_sc)] soundness (bounded mode). *)
+(** Rule (b) out-of-place: Fused [exp(x * sc)] soundness for const or SBUF per-row [sc]
+    (bounded mode, [tmp] dead). *)
 Local Lemma fuse_exp_scale_sound :
   forall hw P st_f st_o st_f' tid tid' tmp src dst sc dom ve use_se_s dims,
     tile_target_pass_hw_laws TilePolicyBounded hw ->
-    tile_scalar_is_constb sc = true ->
+    tile_scalar_mentions_sbuf tmp sc = false ->
     tile_ref_mentions_sbuf tmp src = false ->
     tile_ref_mentions_sbuf tmp dst = false ->
     ~ P tmp ->
     (forall nm, tile_ref_mentions_sbuf nm src = true -> P nm) ->
     (forall nm, tile_ref_mentions_sbuf nm dst = true -> P nm) ->
+    (forall nm, tile_scalar_mentions_sbuf nm sc = true -> P nm) ->
     tile_state_agree_on_sbufs P st_f st_o ->
     eval_tile_stmt hw st_f (TsElemLut dst src TileLutExp (Some sc) dom ve dims) st_f' ->
     exists st_o',
@@ -3808,30 +3842,28 @@ Local Lemma fuse_exp_scale_sound :
       tile_state_agree_on_sbufs P st_f' st_o'.
 Proof.
   intros hw P st_f st_o st_f' tid tid' tmp src dst sc dom ve use_se_s dims
-         [_ [_ [Hexp_law _]]] Hconst Hsrc_no Hdst_no Hnpt Hsrc_cov Hdst_cov Hag Hev.
-  inversion Hev as [| | | | | | | | | | | | | | | | | | | | | | | ? ? ? ? ? ? ? ? g_src sc_val g_out ? Hr Hsc Hpw Hw | | | | |]; subst.
-  cbn [eval_tile_scalar_opt] in Hsc.
-  destruct (eval_tile_scalar hw st_f sc) as [sv|] eqn:Hsc_v; [|discriminate].
+         [_ [_ [Hexp_law _]]] Hsc_no Hsrc_no Hdst_no Hnpt Hsrc_cov Hdst_cov Hsc_cov Hag Hev.
+  inversion Hev as [| | | | | | | | | | | | | | | | | | | | | | | ? ? ? ? ? ? ? ? g_src sc_fn g_out ? Hr Hsc Hpw Hw | | | | |]; subst.
+  cbn [eval_tile_scalar_row_opt] in Hsc.
+  destruct (eval_tile_scalar_row hw st_f sc) as [s0|] eqn:Hs0_f; [|discriminate].
   injection Hsc as <-.
   destruct (eval_ref_read_agree_sbufs P st_f st_o src g_src Hsrc_cov Hag Hr) as [g_src_o [Hr_o Hg_src]].
+  destruct (eval_tile_scalar_row_agree_sbufs hw P st_f st_o sc s0 Hsc_cov Hag Hs0_f) as [s0_o [Hs0_o Hfs0]].
   set (g_mid := fun r c =>
-                  match thw_bin_op hw TileBinMul (g_src_o r c) sv with
+                  match thw_bin_op hw TileBinMul (g_src_o r c) (s0_o r) with
                   | Some y => y
                   | None => 0%Z
                   end).
-  assert (Hpw_mid : grid_pointwise_ok dims (fun r c => thw_bin_op hw TileBinMul (g_src_o r c) sv) g_mid).
+  assert (Hpw_mid : grid_pointwise_ok dims (fun r c => thw_bin_op hw TileBinMul (g_src_o r c) (s0_o r)) g_mid).
   { destruct dims as [[p f]|]; cbn in Hpw |- *.
     - intros r c Hrp Hcf. specialize (Hpw r c Hrp Hcf).
-      rewrite (Hexp_law eq_refl sv (g_src r c)) in Hpw.
-      rewrite <- (Hg_src r c). unfold g_mid. rewrite <- (Hg_src r c).
-      destruct (thw_bin_op hw TileBinMul (g_src r c) sv); [reflexivity | discriminate].
+      rewrite (Hexp_law eq_refl (s0 r) (g_src r c)) in Hpw.
+      rewrite <- (Hg_src r c), <- (Hfs0 r). unfold g_mid. rewrite <- (Hg_src r c), <- (Hfs0 r).
+      destruct (thw_bin_op hw TileBinMul (g_src r c) (s0 r)); [reflexivity | discriminate].
     - intros r c. specialize (Hpw r c).
-      rewrite (Hexp_law eq_refl sv (g_src r c)) in Hpw.
-      rewrite <- (Hg_src r c). unfold g_mid. rewrite <- (Hg_src r c).
-      destruct (thw_bin_op hw TileBinMul (g_src r c) sv); [reflexivity | discriminate]. }
-  assert (Hsc_o : eval_tile_scalar_row hw st_o sc = Some (fun _ => sv)).
-  { apply eval_tile_scalar_const_row; [exact Hconst|].
-    rewrite (eval_tile_scalar_const_inv_st hw st_o st_f sc Hconst). exact Hsc_v. }
+      rewrite (Hexp_law eq_refl (s0 r) (g_src r c)) in Hpw.
+      rewrite <- (Hg_src r c), <- (Hfs0 r). unfold g_mid. rewrite <- (Hg_src r c), <- (Hfs0 r).
+      destruct (thw_bin_op hw TileBinMul (g_src r c) (s0 r)); [reflexivity | discriminate]. }
   destruct (eval_ref_write st_o (mk_tile_ref (TbrTile tid tmp) []) dims g_mid) as [st_o1|] eqn:Hw1;
     [|unfold eval_ref_write in Hw1; cbn in Hw1; discriminate].
   assert (Hstep1 : eval_tile_stmt hw st_o
@@ -3869,20 +3901,132 @@ Proof.
   { destruct dims as [[p f]|]; cbn in Hpw, Hg_tmp_eq |- *.
     - intros r c Hrp Hcf. rewrite (Hg_tmp_eq r c Hrp Hcf).
       specialize (Hpw r c Hrp Hcf).
-      rewrite (Hexp_law eq_refl sv (g_src r c)) in Hpw.
-      unfold g_mid. rewrite <- (Hg_src r c).
-      destruct (thw_bin_op hw TileBinMul (g_src r c) sv); [exact Hpw | discriminate].
+      rewrite (Hexp_law eq_refl (s0 r) (g_src r c)) in Hpw.
+      unfold g_mid. rewrite <- (Hg_src r c), <- (Hfs0 r).
+      destruct (thw_bin_op hw TileBinMul (g_src r c) (s0 r)); [exact Hpw | discriminate].
     - intros r c. rewrite (Hg_tmp_eq r c).
       specialize (Hpw r c).
-      rewrite (Hexp_law eq_refl sv (g_src r c)) in Hpw.
-      unfold g_mid. rewrite <- (Hg_src r c).
-      destruct (thw_bin_op hw TileBinMul (g_src r c) sv); [exact Hpw | discriminate]. }
+      rewrite (Hexp_law eq_refl (s0 r) (g_src r c)) in Hpw.
+      unfold g_mid. rewrite <- (Hg_src r c), <- (Hfs0 r).
+      destruct (thw_bin_op hw TileBinMul (g_src r c) (s0 r)); [exact Hpw | discriminate]. }
   destruct (eval_ref_write_agree_sbufs P st_f st_o1 dst dims g_out g_out st_f'
               Hdst_cov Hag1 (fun _ _ => eq_refl) Hw) as [st_o2 [Hw2 Hag2]].
   exists st_o2. split; [|exact Hag2].
   econstructor; [exact Hstep1|].
   econstructor; [|constructor].
   eapply EvalElemLut; [exact Hr_tmp | reflexivity | exact Hpw_lut | exact Hw2].
+Qed.
+
+(** Rule (b) in-place: Fused [exp(x * sc)] soundness when [dst = tmp] (unsliced),
+    for const or SBUF per-row [sc] (bounded mode, [opt_elim = None]). *)
+Local Lemma fuse_exp_scale_inplace_sound :
+  forall hw P st_f st_o st_f' tid tid' tid_d tmp src sc dom ve use_se_s dims,
+    tile_target_pass_hw_laws TilePolicyBounded hw ->
+    (forall nm, tile_ref_mentions_sbuf nm src = true -> P nm) ->
+    (forall nm, tile_scalar_mentions_sbuf nm sc = true -> P nm) ->
+    P tmp ->
+    tile_state_agree_on_sbufs P st_f st_o ->
+    eval_tile_stmt hw st_f
+      (TsElemLut (mk_tile_ref (TbrTile tid_d tmp) []) src TileLutExp (Some sc) dom ve dims) st_f' ->
+    exists st_o',
+      eval_tile_stmts hw st_o
+        [TsElemScalar (mk_tile_ref (TbrTile tid tmp) []) src TileBinMul sc None use_se_s dims;
+         TsElemLut (mk_tile_ref (TbrTile tid_d tmp) []) (mk_tile_ref (TbrTile tid' tmp) []) TileLutExp None dom ve dims]
+        st_o' /\
+      tile_state_agree_on_sbufs P st_f' st_o'.
+Proof.
+  intros hw P st_f st_o st_f' tid tid' tid_d tmp src sc dom ve use_se_s dims
+         [_ [_ [Hexp_law _]]] Hsrc_cov Hsc_cov Hpt Hag Hev.
+  inversion Hev as [| | | | | | | | | | | | | | | | | | | | | | | ? ? ? ? ? ? ? ? g_src sc_fn g_out ? Hr Hsc Hpw Hw | | | | |]; subst.
+  cbn [eval_tile_scalar_row_opt] in Hsc.
+  destruct (eval_tile_scalar_row hw st_f sc) as [s0|] eqn:Hs0_f; [|discriminate].
+  injection Hsc as <-.
+  destruct (eval_ref_read_agree_sbufs P st_f st_o src g_src Hsrc_cov Hag Hr) as [g_src_o [Hr_o Hg_src]].
+  destruct (eval_tile_scalar_row_agree_sbufs hw P st_f st_o sc s0 Hsc_cov Hag Hs0_f) as [s0_o [Hs0_o Hfs0]].
+  set (g_mid := fun r c =>
+                  match thw_bin_op hw TileBinMul (g_src_o r c) (s0_o r) with
+                  | Some y => y
+                  | None => 0%Z
+                  end).
+  assert (Hpw_mid : grid_pointwise_ok dims (fun r c => thw_bin_op hw TileBinMul (g_src_o r c) (s0_o r)) g_mid).
+  { destruct dims as [[p f]|]; cbn in Hpw |- *.
+    - intros r c Hrp Hcf. specialize (Hpw r c Hrp Hcf).
+      rewrite (Hexp_law eq_refl (s0 r) (g_src r c)) in Hpw.
+      rewrite <- (Hg_src r c), <- (Hfs0 r). unfold g_mid. rewrite <- (Hg_src r c), <- (Hfs0 r).
+      destruct (thw_bin_op hw TileBinMul (g_src r c) (s0 r)); [reflexivity | discriminate].
+    - intros r c. specialize (Hpw r c).
+      rewrite (Hexp_law eq_refl (s0 r) (g_src r c)) in Hpw.
+      rewrite <- (Hg_src r c), <- (Hfs0 r). unfold g_mid. rewrite <- (Hg_src r c), <- (Hfs0 r).
+      destruct (thw_bin_op hw TileBinMul (g_src r c) (s0 r)); [reflexivity | discriminate]. }
+  destruct (eval_ref_write st_o (mk_tile_ref (TbrTile tid tmp) []) dims g_mid) as [st_o1|] eqn:Hw1;
+    [|unfold eval_ref_write in Hw1; cbn in Hw1; discriminate].
+  assert (Hstep1 : eval_tile_stmt hw st_o
+                     (TsElemScalar (mk_tile_ref (TbrTile tid tmp) []) src TileBinMul sc None use_se_s dims) st_o1)
+    by (eapply EvalElemScalar1; eassumption).
+  assert (Hst_o1_eq : st_o1 =
+    sbuf_set st_o tmp
+      (fun i j =>
+         let in_r := (0 <=? i)%nat && match dims with Some (p, _) => (i <? 0 + p)%nat | None => true end in
+         let in_c := (0 <=? j)%nat && match dims with Some (_, f) => (j <? 0 + f)%nat | None => true end in
+         if in_r && in_c then g_mid (i - 0)%nat (j - 0)%nat else tes_sbuf st_o tmp i j)).
+  { unfold eval_ref_write in Hw1. cbn in Hw1. destruct dims as [[p f]|]; injection Hw1 as <-; reflexivity. }
+  destruct (eval_ref_read st_o1 (mk_tile_ref (TbrTile tid' tmp) [])) as [g_tmp|] eqn:Hr_tmp;
+    [|unfold eval_ref_read in Hr_tmp; cbn in Hr_tmp; discriminate].
+  assert (Hg_tmp_eq : match dims with
+                      | Some (p, f) => forall r c, (r < p)%nat -> (c < f)%nat -> g_tmp r c = g_mid r c
+                      | None => forall r c, g_tmp r c = g_mid r c
+                      end).
+  { unfold eval_ref_read in Hr_tmp. cbn in Hr_tmp. injection Hr_tmp as <-.
+    rewrite Hst_o1_eq.
+    destruct dims as [[p f]|].
+    - intros r c Hrp Hcf. cbn [tes_sbuf sbuf_set Nat.add]. unfold grid_map_set. rewrite String.eqb_refl.
+      replace (r <? p)%nat with true by (symmetry; apply Nat.ltb_lt; exact Hrp).
+      replace (c <? f)%nat with true by (symmetry; apply Nat.ltb_lt; exact Hcf).
+      cbn [andb Nat.leb]. rewrite !Nat.sub_0_r. reflexivity.
+    - intros r c. cbn [tes_sbuf sbuf_set Nat.add]. unfold grid_map_set. rewrite String.eqb_refl.
+      cbn [andb Nat.leb]. rewrite !Nat.sub_0_r. reflexivity. }
+  assert (Hpw_lut : grid_pointwise_ok dims (fun r c => thw_lut_op hw TileLutExp None (g_tmp r c)) g_out).
+  { destruct dims as [[p f]|]; cbn in Hpw, Hg_tmp_eq |- *.
+    - intros r c Hrp Hcf. rewrite (Hg_tmp_eq r c Hrp Hcf).
+      specialize (Hpw r c Hrp Hcf).
+      rewrite (Hexp_law eq_refl (s0 r) (g_src r c)) in Hpw.
+      unfold g_mid. rewrite <- (Hg_src r c), <- (Hfs0 r).
+      destruct (thw_bin_op hw TileBinMul (g_src r c) (s0 r)); [exact Hpw | discriminate].
+    - intros r c. rewrite (Hg_tmp_eq r c).
+      specialize (Hpw r c).
+      rewrite (Hexp_law eq_refl (s0 r) (g_src r c)) in Hpw.
+      unfold g_mid. rewrite <- (Hg_src r c), <- (Hfs0 r).
+      destruct (thw_bin_op hw TileBinMul (g_src r c) (s0 r)); [exact Hpw | discriminate]. }
+  destruct (eval_ref_write st_o1 (mk_tile_ref (TbrTile tid_d tmp) []) dims g_out) as [st_o2|] eqn:Hw2;
+    [|unfold eval_ref_write in Hw2; cbn in Hw2; discriminate].
+  assert (Hst_f'_eq : st_f' =
+    sbuf_set st_f tmp
+      (fun i j =>
+         let in_r := (0 <=? i)%nat && match dims with Some (p, _) => (i <? 0 + p)%nat | None => true end in
+         let in_c := (0 <=? j)%nat && match dims with Some (_, f) => (j <? 0 + f)%nat | None => true end in
+         if in_r && in_c then g_out (i - 0)%nat (j - 0)%nat else tes_sbuf st_f tmp i j)).
+  { unfold eval_ref_write in Hw. cbn in Hw. destruct dims as [[p f]|]; injection Hw as <-; reflexivity. }
+  assert (Hst_o2_eq : st_o2 =
+    sbuf_set st_o1 tmp
+      (fun i j =>
+         let in_r := (0 <=? i)%nat && match dims with Some (p, _) => (i <? 0 + p)%nat | None => true end in
+         let in_c := (0 <=? j)%nat && match dims with Some (_, f) => (j <? 0 + f)%nat | None => true end in
+         if in_r && in_c then g_out (i - 0)%nat (j - 0)%nat else tes_sbuf st_o1 tmp i j)).
+  { unfold eval_ref_write in Hw2. cbn in Hw2. destruct dims as [[p f]|]; injection Hw2 as <-; reflexivity. }
+  exists st_o2. split.
+  - econstructor; [exact Hstep1|].
+    econstructor; [|constructor].
+    eapply EvalElemLut; [exact Hr_tmp | reflexivity | exact Hpw_lut | exact Hw2].
+  - rewrite Hst_f'_eq, Hst_o2_eq, Hst_o1_eq.
+    destruct Hag as [H1 [H2 [H3 [H4 H5]]]].
+    repeat split; cbn; auto.
+    intros nm r c HP. unfold grid_map_set.
+    destruct (String.eqb_spec nm tmp) as [->|Hne]; [|apply H4; exact HP].
+    cbv beta zeta. rewrite String.eqb_refl. cbv beta zeta.
+    match goal with
+    | |- (if ?b then _ else _) = (if ?b then _ else _) =>
+        destruct b; [reflexivity | apply H4; exact Hpt]
+    end.
 Qed.
 
 (** Rule (c): Fused [square(x); row_reduce] -> [TsActReduce] soundness (bounded mode). *)
@@ -4023,20 +4167,40 @@ Proof.
     destruct lop; try discriminate. destruct scale_opt; try discriminate.
     match goal with
     | Hf : (if ?b then _ else _) = Some _ |- _ =>
-        destruct b eqn:Hb; [|discriminate]; injection Hf as <- <-
+        destruct b eqn:Hb0; [|discriminate]
     end.
-    repeat rewrite Bool.andb_true_iff in Hb.
-    destruct Hb as [[[[[[[[_ Hpol] Htmp] Hdims] Hconst] Hnsrc] Hndst] _] _].
+    repeat rewrite Bool.andb_true_iff in Hb0.
+    destruct Hb0 as [[[[[_ _] Hpol] Htmp] Hdims] Hnsc].
     destruct pol; [discriminate|].
     apply String.eqb_eq in Htmp. apply opt_dims_eqb_eq in Hdims.
-    apply Bool.negb_true_iff in Hnsrc, Hndst. subst tmp' dims_opt0.
-    eapply fuse_exp_scale_sound; try eassumption.
-    + intros nm Hnm. apply Hcov.
-      * left. cbn. rewrite Hnm, Bool.orb_true_r. reflexivity.
-      * intro Heq. subst nm. congruence.
-    + intros nm Hnm. apply Hcov.
-      * right. cbn. rewrite Hnm. reflexivity.
-      * intro Heq. subst nm. congruence.
+    apply Bool.negb_true_iff in Hnsc. subst tmp' dims_opt0.
+    destruct (tile_ref_is_unsliced_sbuf_eqb tmp dst) eqn:Hinp.
+    + (* In-place: dst = unsliced tmp *)
+      injection Hf as <- <-.
+      destruct dst as [[|tid_d tmp_d| |] [|]]; cbn in Hinp; try discriminate.
+      apply String.eqb_eq in Hinp. subst tmp_d.
+      eapply fuse_exp_scale_inplace_sound; try eassumption.
+      * intros nm Hnm. apply Hcov; [left; cbn; rewrite Hnm, Bool.orb_true_r; reflexivity | exact I].
+      * intros nm Hnm. apply Hcov; [left; cbn; rewrite Hnm, Bool.orb_true_r; reflexivity | exact I].
+      * apply Hcov; [left; cbn; rewrite String.eqb_refl; reflexivity | exact I].
+    + (* Out-of-place: tmp dead *)
+      match goal with
+      | Hf : (if ?b then _ else _) = Some _ |- _ =>
+          destruct b eqn:Hb1; [|discriminate]; injection Hf as <- <-
+      end.
+      repeat rewrite Bool.andb_true_iff in Hb1.
+      destruct Hb1 as [[[Hnsrc Hndst] _] _].
+      apply Bool.negb_true_iff in Hnsrc, Hndst.
+      eapply fuse_exp_scale_sound; try eassumption.
+      * intros nm Hnm. apply Hcov.
+        -- left. cbn. rewrite Hnm, Bool.orb_true_r. reflexivity.
+        -- intro Heq. subst nm. congruence.
+      * intros nm Hnm. apply Hcov.
+        -- right. cbn. rewrite Hnm. reflexivity.
+        -- intro Heq. subst nm. congruence.
+      * intros nm Hnm. apply Hcov.
+        -- left. cbn. rewrite Hnm, Bool.orb_true_r. reflexivity.
+        -- intro Heq. subst nm. congruence.
   - (* TsElemUnaryExact: Rule (c) or Rule (d1/d2/d3) *)
     destruct dst as [[|tid tmp| |] [|]]; try discriminate.
     destruct uop; try discriminate.

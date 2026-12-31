@@ -565,6 +565,17 @@ Definition eval_tile_scalar_row (hw : tile_hw_ops) (st : tile_exec_state) (sc : 
       end
   end.
 
+Definition eval_tile_scalar_row_opt (hw : tile_hw_ops) (st : tile_exec_state)
+    (o : option tile_scalar) : option (nat -> option Z) :=
+  match o with
+  | None => Some (fun _ => None)
+  | Some sc =>
+      match eval_tile_scalar_row hw st sc with
+      | Some f => Some (fun r => Some (f r))
+      | None => None
+      end
+  end.
+
 Definition eval_acc_mode (env : string -> option Z) (am : tile_acc_mode) : option bool :=
   match am with
   | TamOverwrite => Some false
@@ -720,10 +731,10 @@ Inductive eval_tile_stmt (hw : tile_hw_ops)
     eval_tile_scalar hw st c0 = Some v ->
     eval_ref_write st dst dims (fun _ _ => v) = Some st' ->
     eval_tile_stmt hw st (TsFillScalar dst c0 dims) st'
-| EvalElemLut : forall st dst src lop sc_opt dom_opt ve dims g_src sc_val g_out st',
+| EvalElemLut : forall st dst src lop sc_opt dom_opt ve dims g_src sc_fn g_out st',
     eval_ref_read st src = Some g_src ->
-    eval_tile_scalar_opt hw st sc_opt = Some sc_val ->
-    grid_pointwise_ok dims (fun r c => thw_lut_op hw lop sc_val (g_src r c)) g_out ->
+    eval_tile_scalar_row_opt hw st sc_opt = Some sc_fn ->
+    grid_pointwise_ok dims (fun r c => thw_lut_op hw lop (sc_fn r) (g_src r c)) g_out ->
     eval_ref_write st dst dims g_out = Some st' ->
     eval_tile_stmt hw st (TsElemLut dst src lop sc_opt dom_opt ve dims) st'
 | EvalElemUnaryExact : forall st dst src uop use_se dims g_src g_out st',
@@ -1471,15 +1482,22 @@ Proof.
       as [s2' [Hw2 [Hag' Hkeep]]].
     exists s2'. split; [eapply EvalFillScalar; eassumption | split; assumption].
   - (* EvalElemLut *)
-    intros st dst src lop sc_opt dom_opt ve dims g_src sc_val g_out st' Hr Hsc Hpw Hw Hno s2 Hag.
+    intros st dst src lop sc_opt dom_opt ve dims g_src sc_fn g_out st' Hr Hsc Hpw Hw Hno s2 Hag.
     cbn in Hno. repeat rewrite Bool.orb_false_iff in Hno.
     destruct Hno as [[[Hdst Hsrc] Hsc_no] _].
     destruct (eval_ref_read_agree_except skip_v st s2 src g_src Hsrc Hag Hr) as [g2 [Hr2 Hg]].
-    assert (Hsc2 : eval_tile_scalar_opt hw s2 sc_opt = Some sc_val).
-    { destruct sc_opt as [sc|]; cbn in *; [|exact Hsc].
-      rewrite <- (eval_tile_scalar_agree_except hw skip_v st s2 sc Hsc_no Hag). exact Hsc. }
-    assert (Hpw2 : grid_pointwise_ok dims (fun r c => thw_lut_op hw lop sc_val (g2 r c)) g_out).
-    { destruct dims as [[p f]|]; cbn in Hpw |- *; intros r c; rewrite <- Hg; apply Hpw. }
+    assert (Hsc2 : exists sc_fn2, eval_tile_scalar_row_opt hw s2 sc_opt = Some sc_fn2 /\
+                                  forall r, sc_fn r = sc_fn2 r).
+    { destruct sc_opt as [sc|]; cbn in *.
+      - destruct (eval_tile_scalar_row hw st sc) as [f1|] eqn:Ef1; [|discriminate].
+        injection Hsc as <-.
+        destruct (eval_tile_scalar_row_agree_except hw skip_v st s2 sc f1 Hsc_no Hag Ef1)
+          as [f2 [Ef2 Hfeq]].
+        rewrite Ef2. eexists; split; [reflexivity | intro r; rewrite Hfeq; reflexivity].
+      - injection Hsc as <-. eexists; split; [reflexivity | intro; reflexivity]. }
+    destruct Hsc2 as [sc_fn2 [Hsc2 Hfeq]].
+    assert (Hpw2 : grid_pointwise_ok dims (fun r c => thw_lut_op hw lop (sc_fn2 r) (g2 r c)) g_out).
+    { destruct dims as [[p f]|]; cbn in Hpw |- *; intros r c; rewrite <- Hg, <- Hfeq; apply Hpw. }
     destruct (eval_ref_write_agree_except skip_v st s2 dst dims g_out g_out st' Hdst Hag (fun _ _ => eq_refl) Hw)
       as [s2' [Hw2 [Hag' Hkeep]]].
     exists s2'. split; [eapply EvalElemLut; eassumption | split; assumption].

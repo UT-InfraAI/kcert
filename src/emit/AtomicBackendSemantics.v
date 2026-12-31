@@ -565,7 +565,7 @@ Proof.
     destruct (eval_ref_write_agree_except_list skip st s2 dst dims _ _ st' Hdst Hag (fun _ _ => eq_refl) Hw)
       as [s2' [Hw2 Hag']].
     exists s2'. split; [eapply EvalFillScalar; eassumption | exact Hag'].
-  - intros st dst src lop sc_opt dom_opt ve dims g_src sc_val g_out st' Hr Hsc Hpw Hw Hno s2 Hag.
+  - intros st dst src lop sc_opt dom_opt ve dims g_src sc_fn g_out st' Hr Hsc Hpw Hw Hno s2 Hag.
     assert (Hdst : forall v, In v skip -> tile_ref_mentions_var v dst = false)
       by (intros v Hv; specialize (Hno v Hv); cbn in Hno; repeat rewrite Bool.orb_false_iff in Hno; tauto).
     assert (Hsrc : forall v, In v skip -> tile_ref_mentions_var v src = false)
@@ -573,11 +573,18 @@ Proof.
     assert (Hsc_no : forall v, In v skip -> tile_scalar_opt_mentions_var v sc_opt = false)
       by (intros v Hv; specialize (Hno v Hv); cbn in Hno; repeat rewrite Bool.orb_false_iff in Hno; tauto).
     destruct (eval_ref_read_agree_except_list skip st s2 src g_src Hsrc Hag Hr) as [g2 [Hr2 Hg]].
-    assert (Hsc2 : eval_tile_scalar_opt hw s2 sc_opt = Some sc_val).
-    { destruct sc_opt as [sc|]; cbn in *; [|exact Hsc].
-      rewrite <- (eval_tile_scalar_agree_except_list hw skip st s2 sc Hsc_no Hag). exact Hsc. }
-    assert (Hpw2 : grid_pointwise_ok dims (fun r c => thw_lut_op hw lop sc_val (g2 r c)) g_out).
-    { destruct dims as [[p f]|]; cbn in Hpw |- *; intros r c; rewrite <- Hg; apply Hpw. }
+    assert (Hsc2 : exists sc_fn2, eval_tile_scalar_row_opt hw s2 sc_opt = Some sc_fn2 /\
+                                  forall r, sc_fn r = sc_fn2 r).
+    { destruct sc_opt as [sc|]; cbn in *.
+      - destruct (eval_tile_scalar_row hw st sc) as [f1|] eqn:Ef1; [|discriminate].
+        injection Hsc as <-.
+        destruct (eval_tile_scalar_row_agree_except_list hw skip st s2 sc f1 Hsc_no Hag Ef1)
+          as [f2 [Ef2 Hfeq]].
+        rewrite Ef2. eexists; split; [reflexivity | intro r; rewrite Hfeq; reflexivity].
+      - injection Hsc as <-. eexists; split; [reflexivity | intro; reflexivity]. }
+    destruct Hsc2 as [sc_fn2 [Hsc2 Hfeq]].
+    assert (Hpw2 : grid_pointwise_ok dims (fun r c => thw_lut_op hw lop (sc_fn2 r) (g2 r c)) g_out).
+    { destruct dims as [[p f]|]; cbn in Hpw |- *; intros r c; rewrite <- Hg, <- Hfeq; apply Hpw. }
     destruct (eval_ref_write_agree_except_list skip st s2 dst dims g_out g_out st' Hdst Hag (fun _ _ => eq_refl) Hw)
       as [s2' [Hw2 Hag']].
     exists s2'. split; [eapply EvalElemLut; eassumption | exact Hag'].
@@ -974,6 +981,17 @@ Definition eval_nki_scalar_row (hw : tile_hw_ops) (st : tile_exec_state)
       end
   end.
 
+Definition eval_nki_scalar_row_opt (hw : tile_hw_ops) (st : tile_exec_state)
+    (o : option nki_scalar_val) : option (nat -> option Z) :=
+  match o with
+  | None => Some (fun _ => None)
+  | Some sc =>
+      match eval_nki_scalar_row hw st sc with
+      | Some f => Some (fun r => Some (f r))
+      | None => None
+      end
+  end.
+
 Inductive eval_nki_stmt (meta : nki_buf_meta_env) (hw : tile_hw_ops)
     : tile_exec_state -> nki_stmt -> tile_exec_state -> Prop :=
 | EvalNkiSbufAllocFalse : forall st bid var r dt,
@@ -1035,11 +1053,12 @@ Inductive eval_nki_stmt (meta : nki_buf_meta_env) (hw : tile_hw_ops)
     eval_nki_ref_write NmsPsum st (nki_var_ref psum_var)
       (Some (nbm_rows bm_acc, nbm_cols bm_acc)) g_out = Some st' ->
     eval_nki_stmt meta hw st (NsMatmulLoopStep bank ki_var psum_var stat_ref mov_ref dr) st'
-| EvalNkiTranspose : forall st tb pt dst src use_te bm_src g_src g_out st',
+| EvalNkiTranspose : forall st tb pt dst src use_te bm_pt bm_src g_src g_out st',
+    meta pt = Some bm_pt ->
     meta (ntr_var src) = Some bm_src ->
     eval_nki_ref_read NmsSbuf st src = Some g_src ->
-    thw_transpose hw (negb use_te) (nbm_dt bm_src) (nbm_rows bm_src) (nbm_cols bm_src) g_src = Some g_out ->
-    eval_nki_ref_write NmsSbuf st dst (Some (nbm_cols bm_src, nbm_rows bm_src)) g_out = Some st' ->
+    thw_transpose hw (negb use_te) (nbm_dt bm_src) (nbm_cols bm_pt) (nbm_rows bm_pt) g_src = Some g_out ->
+    eval_nki_ref_write NmsSbuf st dst (Some (nbm_rows bm_pt, nbm_cols bm_pt)) g_out = Some st' ->
     eval_nki_stmt meta hw st (NsTranspose tb pt dst src use_te) st'
 | EvalNkiPsumDrain : forall st bank dst psum_src use_se bm_p st',
     meta psum_src = Some bm_p ->
@@ -1105,11 +1124,11 @@ Inductive eval_nki_stmt (meta : nki_buf_meta_env) (hw : tile_hw_ops)
                     (map (fun j => g_src r j) (seq 0 (nbm_cols bm_src)))) g_out ->
     eval_nki_ref_write NmsSbuf st dst (Some (nbm_rows bm_src, 1%nat)) g_out = Some st' ->
     eval_nki_stmt meta hw st (NsTensorReduce dst src op) st'
-| EvalNkiActivation : forall st dst src op sc_opt g_src sc_val g_out st',
+| EvalNkiActivation : forall st dst src op sc_opt g_src sc_fn g_out st',
     eval_nki_ref_read NmsSbuf st src = Some g_src ->
-    eval_nki_scalar_opt hw st sc_opt = Some sc_val ->
+    eval_nki_scalar_row_opt hw st sc_opt = Some sc_fn ->
     grid_pointwise_ok (nki_meta_dims meta (ntr_var dst))
-      (fun r c => thw_act_op hw (nki_act_to_tile op) sc_val None (g_src r c)) g_out ->
+      (fun r c => thw_act_op hw (nki_act_to_tile op) (sc_fn r) None (g_src r c)) g_out ->
     eval_nki_ref_write NmsSbuf st dst (nki_meta_dims meta (ntr_var dst)) g_out = Some st' ->
     eval_nki_stmt meta hw st (NsActivation dst src op sc_opt) st'
 | EvalNkiActivationReduce : forall st dst src op bias_opt red_op rop red_dst
@@ -1752,4 +1771,119 @@ Proof.
   - intros [st' [H1 H2]].
     induction H1 as [st0 | st0 a rest st1 st2 Ha Hrest IH]; cbn; [exact H2|].
     econstructor; [exact Ha | apply IH; exact H2].
+Qed.
+
+(** ** 6. Strip-Waits Equivalence for Proved Mosaic Async DMA Pipelining *)
+
+Fixpoint mosaic_strip_waits_stmt (st : mosaic_stmt) {struct st} : list mosaic_stmt :=
+  let fix go (xs : list mosaic_stmt) {struct xs} : list mosaic_stmt :=
+    match xs with
+    | [] => []
+    | s :: rest => mosaic_strip_waits_stmt s ++ go rest
+    end in
+  match st with
+  | MsWaitDma _ => []
+  | MsFor iv start stop step body => [MsFor iv start stop step (go body)]
+  | _ => [st]
+  end.
+
+Fixpoint mosaic_strip_waits (xs : list mosaic_stmt) : list mosaic_stmt :=
+  match xs with
+  | [] => []
+  | s :: rest => mosaic_strip_waits_stmt s ++ mosaic_strip_waits rest
+  end.
+
+Local Lemma mosaic_strip_waits_go_eq : forall xs,
+  (fix go (l : list mosaic_stmt) : list mosaic_stmt :=
+     match l with [] => [] | s :: r => mosaic_strip_waits_stmt s ++ go r end) xs =
+  mosaic_strip_waits xs.
+Proof.
+  induction xs as [|s r IH]; cbn; [reflexivity | rewrite IH; reflexivity].
+Qed.
+
+Lemma mosaic_strip_waits_app : forall xs ys,
+  mosaic_strip_waits (xs ++ ys) = mosaic_strip_waits xs ++ mosaic_strip_waits ys.
+Proof.
+  induction xs as [|s r IH]; intro ys; cbn; [reflexivity|].
+  rewrite IH, app_assoc. reflexivity.
+Qed.
+
+Local Lemma eval_mosaic_for_iter_body_iff : forall is_vmem shapes hw iv l s body1 body2,
+  (forall st st',
+     eval_mosaic_stmts is_vmem shapes hw st body1 st' <->
+     eval_mosaic_stmts is_vmem shapes hw st body2 st') ->
+  forall rem k st st',
+    eval_mosaic_for_iter is_vmem shapes hw iv l s k rem body1 st st' <->
+    eval_mosaic_for_iter is_vmem shapes hw iv l s k rem body2 st st'.
+Proof.
+  intros is_vmem shapes hw iv l s body1 body2 Hiff rem.
+  induction rem as [|rem' IH]; intros k st st'; split; intro H; inversion H; subst.
+  - constructor.
+  - constructor.
+  - econstructor; [apply Hiff; eassumption | apply IH; eassumption].
+  - econstructor; [apply Hiff; eassumption | apply IH; eassumption].
+Qed.
+
+Local Lemma eval_mosaic_stmts_strip_waits_of_stmt : forall is_vmem shapes hw xs,
+  (forall s, In s xs -> forall a b,
+     eval_mosaic_stmts is_vmem shapes hw a (mosaic_strip_waits_stmt s) b <->
+     eval_mosaic_stmt is_vmem shapes hw a s b) ->
+  forall a b,
+    eval_mosaic_stmts is_vmem shapes hw a (mosaic_strip_waits xs) b <->
+    eval_mosaic_stmts is_vmem shapes hw a xs b.
+Proof.
+  intros is_vmem shapes hw xs.
+  induction xs as [|s rest IH]; intros Hall a b; cbn; [tauto|].
+  rewrite eval_mosaic_stmts_app.
+  split.
+  - intros [mid [Hs Hr]].
+    econstructor.
+    + apply (proj1 (Hall s (or_introl eq_refl) a mid) Hs).
+    + apply (proj1 (IH (fun x Hx => Hall x (or_intror Hx)) mid b) Hr).
+  - intro H. inversion H as [|? ? ? mid ? Hs Hr]; subst.
+    exists mid. split.
+    + apply (proj2 (Hall s (or_introl eq_refl) a mid) Hs).
+    + apply (proj2 (IH (fun x Hx => Hall x (or_intror Hx)) mid b) Hr).
+Qed.
+
+Local Fixpoint eval_mosaic_stmt_strip_waits_iff
+    (is_vmem : string -> bool) (shapes : mosaic_vmem_shape_env) (hw : tile_hw_ops)
+    (s : mosaic_stmt) {struct s} :
+  forall a b,
+    eval_mosaic_stmts is_vmem shapes hw a (mosaic_strip_waits_stmt s) b <->
+    eval_mosaic_stmt is_vmem shapes hw a s b.
+Proof.
+  destruct s; intros a b; cbn [mosaic_strip_waits_stmt];
+    try (split; intro H;
+         [ inversion H as [|? ? ? mid ? Hs Hr]; subst; inversion Hr; subst; exact Hs
+         | econstructor; [exact H | constructor] ]).
+  - (* MsWaitDma *)
+    split; intro H; [inversion H; subst; constructor | inversion H; subst; constructor].
+  - (* MsFor *)
+    rewrite mosaic_strip_waits_go_eq.
+    assert (Hbody : forall x y,
+      eval_mosaic_stmts is_vmem shapes hw x (mosaic_strip_waits body) y <->
+      eval_mosaic_stmts is_vmem shapes hw x body y).
+    { apply eval_mosaic_stmts_strip_waits_of_stmt.
+      clear a b. induction body as [|hd tl IH]; intros x Hin; [inversion Hin|].
+      destruct Hin as [<- | Hin]; [apply eval_mosaic_stmt_strip_waits_iff | exact (IH x Hin)]. }
+    split; intro H.
+    + inversion H as [|? ? ? mid ? Hs Hr]; subst. inversion Hr; subst.
+      inversion Hs; subst.
+      eapply EvalMosFor; [eassumption|].
+      apply (proj1 (eval_mosaic_for_iter_body_iff _ _ _ _ _ _ _ _ Hbody _ _ _ _)); eassumption.
+    + inversion H; subst.
+      econstructor; [|constructor].
+      eapply EvalMosFor; [eassumption|].
+      apply (proj2 (eval_mosaic_for_iter_body_iff _ _ _ _ _ _ _ _ Hbody _ _ _ _)); eassumption.
+Qed.
+
+Theorem eval_mosaic_stmts_strip_waits_iff :
+  forall is_vmem shapes hw st xs st',
+    eval_mosaic_stmts is_vmem shapes hw st (mosaic_strip_waits xs) st' <->
+    eval_mosaic_stmts is_vmem shapes hw st xs st'.
+Proof.
+  intros is_vmem shapes hw st xs st'.
+  apply eval_mosaic_stmts_strip_waits_of_stmt.
+  intros s _. apply eval_mosaic_stmt_strip_waits_iff.
 Qed.

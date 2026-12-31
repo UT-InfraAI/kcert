@@ -28,20 +28,21 @@
         [source_pipeline_sibling_fused_tile_refinement]. *)
 
 From Stdlib Require Import Strings.String Lists.List ZArith.ZArith ZArith.Znumtheory
-  Bool.Bool Arith.PeanoNat Lia Floats.SpecFloat.
+  QArith.QArith Bool.Bool Arith.PeanoNat Lia Floats.SpecFloat.
 From Flocq.IEEE754 Require Import Bits BinarySingleNaN.
 From Kcert.Spec.ir Require Import
   Scalar ScalarOps ExecutionOutcome RuntimeBinding RuntimeTypes RuntimeMemory
   StructuredIR NormalizedStructured NormalizedDeclarations PipelineProgram
   FloatingBits FloatingValue FloatingMode FloatingCompute FloatingUnary
-  FloatingConversions FloatingSoftware FloatingOps.
+  FloatingConversions FloatingSoftware FloatingOps FloatingNumericalBudget AccumulationBudget.
 From Kcert.Spec.machine Require Import
   ByteEncoding ByteMemory Memref MemoryEquivalence FiniteMemory
   KernelArguments LaunchContext TypedStorage TypedMemref
   SerialInvocation NormalizedInvocation.
 From Kcert.Spec.target Require Import
-  Baseline TrnScratchpad TrnTileLifecycle TrnTensorEngine Trn2Extensions
-  TpuScratchpad TpuDmaLifecycle.
+  Baseline MmaEnvelope MmaBFloatNumerics
+  TrnScratchpad TrnTileLifecycle TrnTensorEngine TrnVectorActivation Trn2Extensions
+  TpuScratchpad TpuDmaLifecycle TpuMxuNumerics TpuVpuApprox.
 From Kcert.Spec.contract Require Import SourceGuarantee.
 From Kcert.Spec.problem Require Import InputContract BaselineSource.
 From Kcert.Spec.profiles.a100_v0 Require Import Baseline.
@@ -2406,4 +2407,953 @@ Proof.
                   sched sym prog decoded slice_ids live tp pl disc Eir)
         as [Hwf [Hne _]].
       split; assumption.
+Qed.
+
+(** ** 9. Multi-Stage Exact Slice Composition & Closed Bounded Source-to-Native Refinement
+
+    Closes the remaining Layer 7 formal proof gaps (0 axioms, 0 [Reals], 0 [Admitted],
+    100% [Closed under the global context]):
+    - [source_pipeline_exact_tile_slice_refinement]: connects [PipelineTileFusion]
+      2-stage fusion ([pipeline_tile_stage_check]) to the unified exact-mode slice
+      compiler ([compile_verified_tile_slice] / [compile_verified_tile_slice_exact_refinement]),
+      proving end-to-end bit-exact IEEE-754 binary32 refinement (covering fused elementwise
+      DAGs, 2D transposes, 2D row broadcasts, and 2D row-max reductions) with ZERO device premises!
+    - [source_api_tile_contraction_bounded_refinement]: lifts [lower_normalized_contraction_bounded_refines]
+      across [run_tile_target_passes_sound] and [compile_tile_program_to_artifact_sound]
+      for BOTH Trainium NKI ([eval_nki_stmts]) and Google TPU Mosaic ([eval_mosaic_stmts]),
+      exposing non-vacuous input-guarded ([contraction_chunks_guarded]) concrete computable
+      [MmaEnvelope] error bounds ([contraction_chunks_mma_error_bound]) under per-chunk-length
+      [trn_nc_matmul_bf16_conformance] / [tpu_mxu_bf16_conformance] hypotheses, lifted to
+      [floating_budget_equiv] and [hbm_mem_state_budget_rel] when combined with [src_err].
+    - [source_api_tile_row_reduce_bounded_refinement]: lifts [lower_normalized_row_reduce_bounded_refines]
+      across [run_tile_target_passes_sound] and [compile_tile_program_to_artifact_sound]
+      for [TileCompositionalLowering.RrkRmsNorm] and [TileCompositionalLowering.RrkOnlineSoftmax]
+      on BOTH NKI and Mosaic with out-of-bounds write-set containment on [rrd_out_buf d] and
+      per-op [trn_activation_conformance] / [tpu_vpu_conformance] tied directly to [tes_hbm tst1].
+    - [source_api_tile_sdpa_bounded_refinement]: lifts [lower_normalized_online_sdpa_bounded_refines]
+      across [allocate_tile_program_sound] and [compile_tile_program_to_artifact_sound],
+      connecting a genuinely wired 3-stage sequential source reference
+      [[bmm_qk (mem_qk0 -> mem_qk1); online_softmax (mem_qk1 -> mem_sm1); FP32->BF16 cast -> bmm_pv (mem_pv0 -> mem_pv1)]]
+      to [eval_nki_stmts] / [eval_mosaic_stmts] with derived inter-stage HBM equalities,
+      all-Q/all-KV-chunk hardware conformance tied directly to [tes_hbm tst1], and companion
+      constructive [QArith] exact-rational algebraic chunk-invariance. *)
+
+Theorem source_pipeline_exact_tile_slice_refinement :
+  forall target (cA cB cF : source_pipeline_component target) plan
+         checkedF sched sym prog funcs slice_ids live art
+         values entries argsA argsB argsF,
+    pipeline_tile_stage_check target cA cB cF = Some plan ->
+    source_pipeline_arguments target [cA; cB] values = Some [argsA; argsB] ->
+    bind_pipeline_arguments (pipeline_arguments _ cF) values = Some argsF ->
+    source_pipeline_callers target [cA; cB] [argsA; argsB] entries ->
+    stage_checked _ _ _ _ _ (pipeline_handle _ cF) = SerialSourceStage checkedF ->
+    source_api_input_check target (pipeline_session _ cF) (pipeline_handle _ cF) argsF entries = true ->
+    compile_verified_tile_slice target "exact"%string sched sym prog funcs slice_ids live = Some art ->
+    (forall decoded sid call fn,
+       map_option (decode_normalized_function (source_contract_index target)) funcs = Some decoded ->
+       slice_ids = [sid] ->
+       nth_error (pp_stages prog) sid = Some call ->
+       find_decoded_function decoded (psc_symbol call) = Some fn ->
+       fn = checked_kernel _ _ _ _ (stage_checked _ _ _ _ _ (pipeline_handle _ cF))) ->
+    exists argumentsF memory_orig decoded tp pl sid call,
+      let fnF := checked_kernel _ _ _ _ (stage_checked _ _ _ _ _ (pipeline_handle _ cF)) in
+      let iw := source_contract_index target in
+      let cfg := source_contract_memory target in
+      let ctx := PhysicalContext (baseline_launch (selected_contract target)) serial_launch_context in
+      map_option (decode_normalized_function (source_contract_index target)) funcs = Some decoded /\
+      slice_ids = [sid] /\
+      nth_error (pp_stages prog) sid = Some call /\
+      find_decoded_function decoded (psc_symbol call) = Some fnF /\
+      attach_arguments (decoded_function_parameters fnF) argsF = Returned argumentsF /\
+      source_pipeline_outcome target false [cA; cB] [argsA; argsB] entries memory_orig /\
+      cta_policy art = "exact"%string /\
+      cta_premises art = [] /\
+      cta_discarded_bufs art = [] /\
+      tile_program_alloc_sound_prop (selection_architecture (selected_identity target)) tp pl /\
+      ((cta_backend art = "neuron-nki"%string /\
+        cta_lnc_cores art = tp_lnc_cores tp /\
+        exists nk gen st_s,
+          emit_verified_nki_kernel target nk = Some (cta_code art, cta_manifest_json art) /\
+          nki_target_gen target = Some gen /\
+          nki_stmts_ports_legalb gen (nk_body nk) = true /\
+          nki_all_paths_stmts gen (nki_target_sbuf_bytes gen) (fun _ => None)
+            (nk_body nk) trn_lifecycle_init
+            (fun _ st_end =>
+               trn_lifecycle_inv (nki_target_sbuf_bytes gen) st_end /\
+               forall b, trn_psum_bank_validb b = true -> tls_psum_banks st_end b = PsumEmpty) /\
+          nki_lifecycle_run_stmts gen (nki_target_sbuf_bytes gen) [] (nk_body nk)
+            trn_lifecycle_init = Some st_s /\
+          forall tst0 tst1,
+            hbm_mem_state_rel iw cfg (execution_access_context ctx)
+              (argument_environment argumentsF) (listed_memory entries) (tes_hbm tst0)
+              (tp_hbm_decls tp) (extract_param_bufs (decoded_function_parameters fnF)) ->
+            eval_nki_stmts (nki_meta_of_stmts (nk_body nk)) tile_hw_exact_ieee tst0 (nk_body nk) tst1 ->
+            hbm_mem_state_rel iw cfg (execution_access_context ctx)
+              (argument_environment argumentsF) memory_orig (tes_hbm tst1)
+              (tp_hbm_decls tp) (extract_param_bufs (decoded_function_parameters fnF)))
+       \/
+       (cta_backend art = "mosaic-tpu"%string /\
+        cta_lnc_cores art = 1%Z /\
+        exists mk gen st_s,
+          emit_verified_mosaic_kernel target mk = Some (cta_code art, cta_manifest_json art) /\
+          mosaic_target_gen target = Some gen /\
+          mosaic_stmts_geom_okb gen (mk_body mk) = true /\
+          mosaic_all_paths_stmts (tpu_vmem_bytes_limit gen) (mk_body mk) tpu_dma_init
+            (fun st_end =>
+               tpu_dma_inv (tpu_vmem_bytes_limit gen) st_end /\
+               forall sem, tpu_dma_sem_validb sem = true -> tds_sems st_end sem = DmaIdle) /\
+          mosaic_dma_run_stmts (tpu_vmem_bytes_limit gen) (mk_body mk) tpu_dma_init = Some st_s /\
+          forall tst0 tst1,
+            hbm_mem_state_rel iw cfg (execution_access_context ctx)
+              (argument_environment argumentsF) (listed_memory entries) (tes_hbm tst0)
+              (tp_hbm_decls tp) (extract_param_bufs (decoded_function_parameters fnF)) ->
+            eval_mosaic_stmts (mosaic_vmem_vars (mk_body mk)) (mosaic_vmem_shapes (mk_body mk))
+              tile_hw_exact_ieee tst0 (mk_body mk) tst1 ->
+            hbm_mem_state_rel iw cfg (execution_access_context ctx)
+              (argument_environment argumentsF) memory_orig (tes_hbm tst1)
+              (tp_hbm_decls tp) (extract_param_bufs (decoded_function_parameters fnF)))).
+Proof.
+  intros target cA cB cF plan checkedF sched sym prog funcs slice_ids live art
+         values entries argsA argsB argsF
+         Hfuse HargsAB HargsF HcallAB HserF HchkF Hslice Hlink.
+  destruct (source_api_checked_input_contract target (pipeline_session _ cF) (pipeline_handle _ cF)
+              argsF entries HchkF) as [HiF HglobF].
+  assert (HcallF : pipeline_component_callers target cF argsF entries).
+  { unfold pipeline_component_callers, pipeline_original_stage.
+    apply (proj2 (source_stage_same_signature _ _ _ _ _
+                    (SerialSourceStage (session_admission _ (pipeline_session _ cF)))
+                    (stage_checked _ _ _ _ _ (pipeline_handle _ cF))
+                    (stage_parameters _ _ _ _ _ (pipeline_handle _ cF))
+                    (serial_input argsF entries))).
+    exists argsF, entries; split; [reflexivity | split; assumption]. }
+  destruct (serial_kernel_check_sound _ _ (serial_source_checked _ _ _ _ checkedF)) as [_ [HndF _]].
+  destruct (source_api_serial_stage_bridge target (pipeline_session _ cF) (pipeline_handle _ cF)
+              checkedF argsF entries HserF HchkF)
+    as [argumentsF [finalF [HattF [HpwtF [HexecF [HregF [HoutF _]]]]]]].
+  destruct (pipeline_tile_stage_check_candidate_sound target cA cB cF plan
+              values entries argsA argsB argsF (caller_result (serial_input argsF entries) finalF)
+              Hfuse HargsAB HargsF HcallAB HcallF HoutF)
+    as [memory_orig [Hpipe_orig Hequiv_orig]].
+  destruct (compile_verified_tile_slice_exact_refinement target sched sym prog funcs slice_ids live art Hslice)
+    as [decoded [tp [pl [sid [call [fn [Hdec [Hsl [Hnth [Hfn [Hpol [Hprem [Hdisc [Halloc Hbe_or]]]]]]]]]]]]]].
+  pose proof (Hlink decoded sid call fn Hdec Hsl Hnth Hfn) as Hfn_eq.
+  subst fn.
+  exists argumentsF, memory_orig, decoded, tp, pl, sid, call.
+  refine (conj Hdec (conj Hsl (conj Hnth (conj Hfn (conj HattF (conj Hpipe_orig
+    (conj Hpol (conj Hprem (conj Hdisc (conj Halloc _)))))))))).
+  destruct Hbe_or as [Hnki | Hmos].
+  - destruct Hnki as [Hbe [Hlnc [nk [gen [st_s [Hemit [Hgen [Hports [Hpaths [Hrun Href]]]]]]]]]].
+    left. refine (conj Hbe (conj Hlnc _)).
+    exists nk, gen, st_s.
+    refine (conj Hemit (conj Hgen (conj Hports (conj Hpaths (conj Hrun _))))).
+    intros tst0 tst1 Hrel0 Hev.
+    pose proof (Href (source_contract_index target) (source_contract_memory target)
+                  (PhysicalContext (baseline_launch (selected_contract target)) serial_launch_context)
+                  (source_execution_fuel _ _ _ _ _ (plan_execution _ _ _ _ (serial_source_plan _ _ _ _ checkedF)))
+                  (argument_environment argumentsF) (listed_memory entries) finalF tst0 tst1
+                  HpwtF Hrel0 HregF Hev) as Hrel_fin.
+    apply (hbm_mem_state_rel_byte_memory_equiv _ _ _ _ (caller_result (serial_input argsF entries) finalF)
+             memory_orig _ _ _ (byte_memory_equiv_sym _ _ Hequiv_orig)).
+    eapply hbm_mem_state_rel_caller_result;
+      [rewrite HserF; exact HndF | exact HiF | exact HattF | exact Hrel_fin].
+  - destruct Hmos as [Hbe [Hlnc [mk [gen [st_s [Hemit [Hgen [Hgeom [Hpaths [Hrun Href]]]]]]]]]].
+    right. refine (conj Hbe (conj Hlnc _)).
+    exists mk, gen, st_s.
+    refine (conj Hemit (conj Hgen (conj Hgeom (conj Hpaths (conj Hrun _))))).
+    intros tst0 tst1 Hrel0 Hev.
+    pose proof (Href (source_contract_index target) (source_contract_memory target)
+                  (PhysicalContext (baseline_launch (selected_contract target)) serial_launch_context)
+                  (source_execution_fuel _ _ _ _ _ (plan_execution _ _ _ _ (serial_source_plan _ _ _ _ checkedF)))
+                  (argument_environment argumentsF) (listed_memory entries) finalF tst0 tst1
+                  HpwtF Hrel0 HregF Hev) as Hrel_fin.
+    apply (hbm_mem_state_rel_byte_memory_equiv _ _ _ _ (caller_result (serial_input argsF entries) finalF)
+             memory_orig _ _ _ (byte_memory_equiv_sym _ _ Hequiv_orig)).
+    eapply hbm_mem_state_rel_caller_result;
+      [rewrite HserF; exact HndF | exact HiF | exact HattF | exact Hrel_fin].
+Qed.
+
+(** Shared backend-independent bounded contraction postcondition lifted to [tes_hbm tst1]. *)
+Definition tile_contraction_bounded_post
+    (arch : string) (hw : tile_hw_ops) (fn : decoded_function) (tp0 : tile_program)
+    (d : contraction_leaf_desc) (iw : index_width) (cfg : byte_memory_config)
+    (ctx : thread_execution_context) (renv0 : runtime_environment) (final_mem : byte_memory)
+    (tst0 tst1 : tile_exec_state) : Prop :=
+  exists st_tile caps hbm_src,
+    tile_target_caps_of_arch arch = Some caps /\
+    eval_tile_stmts hw tst0 (tp_body tp0) st_tile /\
+    (forall nm r c, tes_hbm tst1 nm r c = tes_hbm st_tile nm r c) /\
+    hbm_mem_state_rel iw cfg (execution_access_context ctx) renv0 final_mem hbm_src
+      (tp_hbm_decls tp0) (extract_param_bufs (decoded_function_parameters fn)) /\
+    (forall nm, nm <> tile_hbm_name (cld_out_buf d) ->
+       (forall r c, tes_hbm tst1 nm r c = tes_hbm tst0 nm r c) /\ hbm_src nm = tes_hbm tst0 nm) /\
+    contraction_source_hbm_spec d (tes_hbm tst0) hbm_src /\
+    contraction_bounded_hbm_spec caps hw d (tes_hbm tst0) (tes_hbm st_tile) /\
+    (* BF16 -> FP32 End-to-End Chained MMA Envelope with CONCRETE Computable Bound *)
+    (forall (params_of_len : nat -> mma_envelope_parameters),
+       cld_in_fmt d = BFloat16 ->
+       cld_out_fmt d = Binary32 ->
+       bounded_tile_layout_hw_ok hw ->
+       (forall k_off len_k,
+          In (k_off, len_k) (tile_peel_chunks (cld_k d) (ttc_tile_k caps)) ->
+          if ttc_needs_lhs_transpose caps
+          then tile_hw_trn_conforms (params_of_len len_k) hw
+          else tile_hw_tpu_conforms (params_of_len len_k) hw) ->
+       (forall i j, (i < cld_m d)%nat -> (j < cld_n d)%nat ->
+          contraction_chunks_guarded params_of_len d (tes_hbm tst0) i j
+            (tile_peel_chunks (cld_k d) (ttc_tile_k caps)) = true) ->
+       (forall i j, (i < cld_m d)%nat -> (j < cld_n d)%nat ->
+          let native_err :=
+            contraction_chunks_mma_error_bound params_of_len d (tes_hbm tst0) i j
+              (tile_peel_chunks (cld_k d) (ttc_tile_k caps)) in
+          exists ideal u_tile,
+            0 <= native_err /\
+            contraction_bf16_exact_ideal d (tes_hbm tst0) i j = Some ideal /\
+            floating_raw_valid Binary32 (tes_hbm tst1 (tile_hbm_name (cld_out_buf d)) i j) /\
+            floating_finite_units Binary32 (tes_hbm tst1 (tile_hbm_name (cld_out_buf d)) i j) = Some u_tile /\
+            Z.abs (mma_scale (mma_seed_scale bf16_mma_normal_spec) u_tile - ideal) <= native_err) /\
+       (forall (src_err : nat -> nat -> Z),
+          (forall i j ideal,
+             (i < cld_m d)%nat -> (j < cld_n d)%nat ->
+             contraction_bf16_exact_ideal d (tes_hbm tst0) i j = Some ideal ->
+             0 <= src_err i j /\
+             exists u_src,
+               floating_finite_units Binary32 (hbm_src (tile_hbm_name (cld_out_buf d)) i j) = Some u_src /\
+               Z.abs (mma_scale (mma_seed_scale bf16_mma_normal_spec) u_src - ideal) <= src_err i j) ->
+          (forall i j, (i < cld_m d)%nat -> (j < cld_n d)%nat ->
+             floating_budget_equiv Binary32
+               (budget_ceil
+                  (src_err i j +
+                   contraction_chunks_mma_error_bound params_of_len d (tes_hbm tst0) i j
+                     (tile_peel_chunks (cld_k d) (ttc_tile_k caps)))
+                  (mma_seed_scale bf16_mma_normal_spec))
+               (hbm_src (tile_hbm_name (cld_out_buf d)) i j)
+               (tes_hbm tst1 (tile_hbm_name (cld_out_buf d)) i j)) /\
+          hbm_mem_state_budget_rel iw cfg (execution_access_context ctx) renv0 final_mem (tes_hbm tst1)
+            (fun nm r c =>
+               if String.eqb nm (tile_hbm_name (cld_out_buf d))
+               then budget_ceil
+                      (src_err r c +
+                       contraction_chunks_mma_error_bound params_of_len d (tes_hbm tst0) r c
+                         (tile_peel_chunks (cld_k d) (ttc_tile_k caps)))
+                      (mma_seed_scale bf16_mma_normal_spec)
+               else 0)
+            (tp_hbm_decls tp0) (extract_param_bufs (decoded_function_parameters fn)))).
+
+Local Lemma lift_contraction_bounded_post :
+  forall arch hw fn tp0 d iw cfg ctx fuel renv0 mem0 final_mem tst0 st_tile tst1,
+    lower_normalized_to_tile_certified arch TilePolicyBounded fn = Some (tp0, LrcContraction d) ->
+    params_well_typed_in_renv iw (decoded_function_parameters fn) renv0 ->
+    hbm_mem_state_rel iw cfg (execution_access_context ctx) renv0 mem0 (tes_hbm tst0)
+      (tp_hbm_decls tp0) (extract_param_bufs (decoded_function_parameters fn)) ->
+    eval_region_in_context fuel iw cfg ctx ReturnExit []
+      (decoded_body (decoded_function_region fn)) renv0 mem0 = Returned ([], final_mem) ->
+    eval_tile_stmts hw tst0 (tp_body tp0) st_tile ->
+    (forall nm r c, tes_hbm tst1 nm r c = tes_hbm st_tile nm r c) ->
+    tile_contraction_bounded_post arch hw fn tp0 d iw cfg ctx renv0 final_mem tst0 tst1.
+Proof.
+  intros arch hw fn tp0 d iw cfg ctx fuel renv0 mem0 final_mem tst0 st_tile tst1
+         Hcert Hpwt Hrel0 Hreg Hev_tp0 Hhbm_eq.
+  destruct (lower_normalized_contraction_bounded_refines arch hw fn tp0 d iw cfg ctx fuel
+              renv0 mem0 final_mem tst0 st_tile Hcert Hpwt Hrel0 Hreg Hev_tp0)
+    as [caps [hbm_src [Hcaps [Hrel_src [Hoth [Hsrc_spec [Hbd_spec Hmma]]]]]]].
+  exists st_tile, caps, hbm_src.
+  refine (conj Hcaps (conj Hev_tp0 (conj Hhbm_eq (conj Hrel_src (conj _ (conj Hsrc_spec (conj Hbd_spec _))))))).
+  - intros nm Hne; destruct (Hoth nm Hne) as [Ht Hs].
+    split; [intros r c; rewrite (Hhbm_eq nm r c), Ht; reflexivity | exact Hs].
+  - intros params_of_len Hinf Houtf Hlay Hconf Hguard.
+    destruct (Hmma params_of_len Hinf Houtf Hlay Hconf Hguard) as [Hnative Hcomb].
+    split.
+    + intros i j Hi Hj; destruct (Hnative i j Hi Hj) as [ideal [u_tile Hrest]].
+      exists ideal, u_tile; rewrite (Hhbm_eq _ i j); exact Hrest.
+    + intros src_err Hsrc_b.
+      destruct (Hcomb src_err Hsrc_b) as [Hpt Hbrel].
+      split.
+      * intros i j Hi Hj; rewrite (Hhbm_eq _ i j); exact (Hpt i j Hi Hj).
+      * eapply hbm_mem_state_budget_rel_tile_frame; [|exact Hbrel].
+        intros nm r c; symmetry; exact (Hhbm_eq nm r c).
+Qed.
+
+Theorem source_api_tile_contraction_bounded_refinement :
+  forall target (session : source_session target) (handle : source_handle target session)
+         checked sched art values entries tp0 d,
+    stage_checked _ _ _ _ _ handle = SerialSourceStage checked ->
+    compile_verified_tile_stage target session handle "bounded"%string sched = Some art ->
+    source_api_input_check target session handle values entries = true ->
+    lower_normalized_to_tile_certified (selection_architecture (selected_identity target)) TilePolicyBounded
+      (checked_kernel _ _ _ _ (stage_checked _ _ _ _ _ handle)) = Some (tp0, LrcContraction d) ->
+    exists arguments final_mem tp pl,
+      let fn := checked_kernel _ _ _ _ (stage_checked _ _ _ _ _ handle) in
+      let arch := selection_architecture (selected_identity target) in
+      let iw := source_contract_index target in
+      let cfg := source_contract_memory target in
+      let ctx := PhysicalContext (baseline_launch (selected_contract target)) serial_launch_context in
+      attach_arguments (decoded_function_parameters fn) values = Returned arguments /\
+      source_api_execute target session handle values entries = Returned ([], final_mem) /\
+      SourceGuarantee.source_outcome target (session_original target session) (session_selector target session)
+        serial_source_launch_plan (serial_input values entries)
+        (caller_result (serial_input values entries) final_mem) /\
+      tp = run_tile_target_passes sched TilePolicyBounded tp0 /\
+      allocate_tile_program arch tp = Some pl /\
+      tile_program_alloc_sound_prop arch tp pl /\
+      cta_policy art = "bounded"%string /\
+      ((cta_backend art = "neuron-nki"%string /\
+        cta_lnc_cores art = tp_lnc_cores tp /\
+        exists nk gen st_s,
+          emit_verified_nki_kernel target nk = Some (cta_code art, cta_manifest_json art) /\
+          nki_target_gen target = Some gen /\
+          nki_stmts_ports_legalb gen (nk_body nk) = true /\
+          nki_all_paths_stmts gen (nki_target_sbuf_bytes gen) (fun _ => None)
+            (nk_body nk) trn_lifecycle_init
+            (fun _ st_end =>
+               trn_lifecycle_inv (nki_target_sbuf_bytes gen) st_end /\
+               forall b, trn_psum_bank_validb b = true -> tls_psum_banks st_end b = PsumEmpty) /\
+          nki_lifecycle_run_stmts gen (nki_target_sbuf_bytes gen) [] (nk_body nk)
+            trn_lifecycle_init = Some st_s /\
+          forall hw tst0 tst1,
+            nki_hw_laws TilePolicyBounded hw ->
+            tile_target_pass_hw_laws TilePolicyBounded hw ->
+            nki_neg_nan_ok hw (tp_body tp) ->
+            hbm_mem_state_rel iw cfg (execution_access_context ctx)
+              (argument_environment arguments) (listed_memory entries) (tes_hbm tst0)
+              (tp_hbm_decls tp) (extract_param_bufs (decoded_function_parameters fn)) ->
+            eval_nki_stmts (nki_meta_of_stmts (nk_body nk)) hw tst0 (nk_body nk) tst1 ->
+            tile_contraction_bounded_post arch hw fn tp0 d iw cfg ctx
+              (argument_environment arguments) final_mem tst0 tst1)
+       \/
+       (cta_backend art = "mosaic-tpu"%string /\
+        cta_lnc_cores art = 1%Z /\
+        exists mk gen st_s,
+          emit_verified_mosaic_kernel target mk = Some (cta_code art, cta_manifest_json art) /\
+          mosaic_target_gen target = Some gen /\
+          mosaic_stmts_geom_okb gen (mk_body mk) = true /\
+          mosaic_all_paths_stmts (tpu_vmem_bytes_limit gen) (mk_body mk) tpu_dma_init
+            (fun st_end =>
+               tpu_dma_inv (tpu_vmem_bytes_limit gen) st_end /\
+               forall sem, tpu_dma_sem_validb sem = true -> tds_sems st_end sem = DmaIdle) /\
+          mosaic_dma_run_stmts (tpu_vmem_bytes_limit gen) (mk_body mk) tpu_dma_init = Some st_s /\
+          forall hw tst0 tst1,
+            mosaic_hw_laws TilePolicyBounded hw ->
+            tile_target_pass_hw_laws TilePolicyBounded hw ->
+            hbm_mem_state_rel iw cfg (execution_access_context ctx)
+              (argument_environment arguments) (listed_memory entries) (tes_hbm tst0)
+              (tp_hbm_decls tp) (extract_param_bufs (decoded_function_parameters fn)) ->
+            eval_mosaic_stmts (mosaic_vmem_vars (mk_body mk)) (mosaic_vmem_shapes (mk_body mk))
+              hw tst0 (mk_body mk) tst1 ->
+            tile_contraction_bounded_post arch hw fn tp0 d iw cfg ctx
+              (argument_environment arguments) final_mem tst0 tst1)).
+Proof.
+  intros target session handle checked sched art values entries tp0 d Hser Hcomp Hcheck Hcert.
+  destruct (source_api_serial_stage_bridge target session handle checked values entries Hser Hcheck)
+    as [arguments [final_mem [Hatt [Hpwt [Hexec [Hreg [_ Horig]]]]]]].
+  unfold compile_verified_tile_stage, compile_verified_tile_decoded in Hcomp.
+  set (fn := checked_kernel _ _ _ _ (stage_checked _ _ _ _ _ handle)) in *.
+  set (arch := selection_architecture (selected_identity target)) in *.
+  destruct (tile_schedule_target_legalb arch sched); [|discriminate].
+  cbn [parse_tile_numerical_policy String.eqb Ascii.eqb Bool.eqb] in Hcomp.
+  unfold lower_normalized_to_tile in Hcomp; rewrite Hcert in Hcomp; cbn [option_map fst] in Hcomp.
+  set (tp := run_tile_target_passes sched TilePolicyBounded tp0) in *.
+  destruct (allocate_tile_program arch tp) as [pl|] eqn:Halloc; [|discriminate].
+  pose proof (allocate_tile_program_sound arch tp pl Halloc) as Hal_sound.
+  pose proof (compile_tile_program_to_artifact_sound target TilePolicyBounded tp pl art Hcomp)
+    as [Hpol [_ [_ [_ Hbe_or]]]].
+  exists arguments, final_mem, tp, pl.
+  refine (conj Hatt (conj Hexec (conj Horig (conj eq_refl (conj Halloc (conj Hal_sound (conj Hpol _))))))).
+  destruct Hbe_or as [Hnki | Hmos].
+  - destruct Hnki as [Hbe [Hlnc [nk [gen [st_s [Hemit [Hgen [Hports [Hpaths [Hrun Hsem]]]]]]]]]].
+    left. refine (conj Hbe (conj Hlnc _)).
+    exists nk, gen, st_s.
+    refine (conj Hemit (conj Hgen (conj Hports (conj Hpaths (conj Hrun _))))).
+    intros hw tst0 tst1 Hnki_laws Htp_laws Hneg Hrel0 Hev_nki.
+    destruct (Hsem hw tst0 tst1 Hnki_laws Hneg Hev_nki) as [st_t [Hev_tp Hag]].
+    destruct (run_tile_target_passes_sound sched TilePolicyBounded tp0 hw tst0 st_t Htp_laws Hev_tp)
+      as [st_tile [Hev_tp0 Hhbm_o]].
+    assert (Hdecls : tp_hbm_decls tp = tp_hbm_decls tp0) by reflexivity.
+    rewrite Hdecls in Hrel0.
+    eapply lift_contraction_bounded_post; [exact Hcert | exact Hpwt | exact Hrel0 | exact Hreg | exact Hev_tp0|].
+    intros nm r c; destruct Hag as [_ [_ [Hhbm_n _]]]; rewrite Hhbm_n, Hhbm_o; reflexivity.
+  - destruct Hmos as [Hbe [Hlnc [mk [gen [st_s [Hemit [Hgen [Hgeom [Hpaths [Hrun Hsem]]]]]]]]]].
+    right. refine (conj Hbe (conj Hlnc _)).
+    exists mk, gen, st_s.
+    refine (conj Hemit (conj Hgen (conj Hgeom (conj Hpaths (conj Hrun _))))).
+    intros hw tst0 tst1 Hmos_laws Htp_laws Hrel0 Hev_mos.
+    destruct (Hsem hw tst0 tst1 Hmos_laws Hev_mos) as [st_t [Hev_tp Heq]].
+    destruct (run_tile_target_passes_sound sched TilePolicyBounded tp0 hw tst0 st_t Htp_laws Hev_tp)
+      as [st_tile [Hev_tp0 Hhbm_o]].
+    assert (Hdecls : tp_hbm_decls tp = tp_hbm_decls tp0) by reflexivity.
+    rewrite Hdecls in Hrel0.
+    eapply lift_contraction_bounded_post; [exact Hcert | exact Hpwt | exact Hrel0 | exact Hreg | exact Hev_tp0|].
+    intros nm r c; destruct Heq as [_ [_ [Hhbm_m _]]]; rewrite Hhbm_m, Hhbm_o; reflexivity.
+Qed.
+
+(** Shared backend-independent bounded RowReduce ([TileCompositionalLowering.RrkRmsNorm] & [TileCompositionalLowering.RrkOnlineSoftmax]) postcondition. *)
+Definition tile_row_reduce_bounded_post
+    (arch : string) (hw : tile_hw_ops) (fn : decoded_function) (tp0 : tile_program)
+    (d : row_reduce_leaf_desc) (iw : index_width) (cfg : byte_memory_config)
+    (ctx : thread_execution_context) (renv0 : runtime_environment) (final_mem : byte_memory)
+    (tst0 tst1 : tile_exec_state) : Prop :=
+  exists st_tile caps hbm_src,
+    tile_target_caps_of_arch arch = Some caps /\
+    eval_tile_stmts hw tst0 (tp_body tp0) st_tile /\
+    (forall nm r c, tes_hbm tst1 nm r c = tes_hbm st_tile nm r c) /\
+    hbm_mem_state_rel iw cfg (execution_access_context ctx) renv0 final_mem hbm_src
+      (tp_hbm_decls tp0) (extract_param_bufs (decoded_function_parameters fn)) /\
+    (forall nm, nm <> tile_hbm_name (rrd_out_buf d) ->
+       (forall r c, tes_hbm tst1 nm r c = tes_hbm tst0 nm r c) /\ hbm_src nm = tes_hbm tst0 nm) /\
+    (forall r c, ((rrd_rows d <= r)%nat \/ (rrd_cols d <= c)%nat) ->
+       tes_hbm tst1 (tile_hbm_name (rrd_out_buf d)) r c =
+       tes_hbm tst0 (tile_hbm_name (rrd_out_buf d)) r c) /\
+    row_reduce_source_hbm_spec cfg d (tes_hbm tst0) hbm_src /\
+    row_reduce_bounded_hbm_spec hw d (tes_hbm tst0) (tes_hbm st_tile) /\
+    (* Instantiated Trainium LUT Activation Conformance tied directly to [tes_hbm tst0] & [tes_hbm tst1] *)
+    (forall trn_p x_den ideal_rsqrt ideal_exp ideal_recip,
+       (rrd_kind d = TileCompositionalLowering.RrkRmsNorm ->
+        tile_hw_trn_act_conforms trn_p hw TrnActRsqrt x_den ideal_rsqrt ->
+        forall r, (r < rrd_rows d)%nat ->
+          exists eps_sc s_inv_c s_eps (sq_row : nat -> Z) ss mean den inv,
+            fp32_raw_to_bounded_tile_scalar (rrd_eps_raw d) = Some eps_sc /\
+            thw_eval_ratio hw 1 (Z.of_nat (rrd_cols d)) = Some s_inv_c /\
+            eval_const_tile_scalar hw eps_sc = Some s_eps /\
+            (forall j, (j < rrd_cols d)%nat ->
+               thw_uop hw TileUnarySquare (tes_hbm tst0 (tile_hbm_name (rrd_in_buf d)) r j) = Some (sq_row j)) /\
+            eval_reduce_list (thw_red_step hw TileRedAdd) (map sq_row (seq 0 (rrd_cols d))) = Some ss /\
+            thw_bin_op hw TileBinMul ss s_inv_c = Some mean /\
+            thw_bin_op hw TileBinAdd mean s_eps = Some den /\
+            thw_lut_op hw TileLutRsqrt None den = Some inv /\
+            (forall den_u,
+               floating_finite_units Binary32 den = Some den_u ->
+               trn_in_domain_q (trn_p TrnActRsqrt) den_u x_den ->
+               exists inv_u,
+                 floating_raw_valid Binary32 inv /\
+                 floating_finite_units Binary32 inv = Some inv_u /\
+                 0 < tde_rel_err_den (trn_p TrnActRsqrt) /\
+                 Z.abs (inv_u - ideal_rsqrt den_u) * tde_rel_err_den (trn_p TrnActRsqrt) <=
+                   tde_rel_err_num (trn_p TrnActRsqrt) * Z.abs (ideal_rsqrt den_u)) /\
+            match rrd_weight_buf d with
+            | None =>
+                forall c, (c < rrd_cols d)%nat ->
+                  thw_bin_op hw TileBinMul (tes_hbm tst0 (tile_hbm_name (rrd_in_buf d)) r c) inv =
+                  Some (tes_hbm tst1 (tile_hbm_name (rrd_out_buf d)) r c)
+            | Some wb =>
+                bounded_tile_layout_hw_ok hw ->
+                forall c, (c < rrd_cols d)%nat ->
+                  exists y_norm,
+                    thw_bin_op hw TileBinMul (tes_hbm tst0 (tile_hbm_name (rrd_in_buf d)) r c) inv = Some y_norm /\
+                    thw_bin_op hw TileBinMul y_norm (tes_hbm tst0 (tile_hbm_name wb) 0%nat c) =
+                    Some (tes_hbm tst1 (tile_hbm_name (rrd_out_buf d)) r c)
+            end) /\
+       (rrd_kind d = TileCompositionalLowering.RrkOnlineSoftmax ->
+        tile_hw_trn_act_conforms trn_p hw TrnActExp x_den ideal_exp ->
+        tile_hw_trn_act_conforms trn_p hw TrnActRecipVector x_den ideal_recip ->
+        forall r, (r < rrd_rows d)%nat ->
+          exists m_val s_val inv_val (sh_row ex_row : nat -> Z),
+            eval_reduce_list (thw_red_step hw TileRedMax)
+              (map (fun j => tes_hbm tst0 (tile_hbm_name (rrd_in_buf d)) r j) (seq 0 (rrd_cols d))) = Some m_val /\
+            (forall j, (j < rrd_cols d)%nat ->
+               thw_bin_op hw TileBinSub (tes_hbm tst0 (tile_hbm_name (rrd_in_buf d)) r j) m_val = Some (sh_row j) /\
+               thw_lut_op hw TileLutExp None (sh_row j) = Some (ex_row j) /\
+               forall sh_u,
+                 floating_finite_units Binary32 (sh_row j) = Some sh_u ->
+                 trn_in_domain_q (trn_p TrnActExp) sh_u x_den ->
+                 exists ex_u,
+                   floating_raw_valid Binary32 (ex_row j) /\
+                   floating_finite_units Binary32 (ex_row j) = Some ex_u /\
+                   0 < tde_rel_err_den (trn_p TrnActExp) /\
+                   Z.abs (ex_u - ideal_exp sh_u) * tde_rel_err_den (trn_p TrnActExp) <=
+                     tde_rel_err_num (trn_p TrnActExp) * Z.abs (ideal_exp sh_u)) /\
+            eval_reduce_list (thw_red_step hw TileRedAdd) (map ex_row (seq 0 (rrd_cols d))) = Some s_val /\
+            thw_lut_op hw TileLutRecip None s_val = Some inv_val /\
+            (forall s_u,
+               floating_finite_units Binary32 s_val = Some s_u ->
+               trn_in_domain_q (trn_p TrnActRecipVector) s_u x_den ->
+               exists inv_u,
+                 floating_raw_valid Binary32 inv_val /\
+                 floating_finite_units Binary32 inv_val = Some inv_u /\
+                 0 < tde_rel_err_den (trn_p TrnActRecipVector) /\
+                 Z.abs (inv_u - ideal_recip s_u) * tde_rel_err_den (trn_p TrnActRecipVector) <=
+                   tde_rel_err_num (trn_p TrnActRecipVector) * Z.abs (ideal_recip s_u)) /\
+            (forall c, (c < rrd_cols d)%nat ->
+               thw_bin_op hw TileBinMul (ex_row c) inv_val =
+               Some (tes_hbm tst1 (tile_hbm_name (rrd_out_buf d)) r c)))) /\
+    (* Instantiated TPU VPU Activation Conformance tied directly to [tes_hbm tst0] & [tes_hbm tst1] *)
+    (forall tpu_p x_den ideal_rsqrt ideal_exp ideal_recip,
+       (rrd_kind d = TileCompositionalLowering.RrkRmsNorm ->
+        tile_hw_tpu_vpu_conforms tpu_p hw TpuVpuRsqrt x_den ideal_rsqrt ->
+        forall r, (r < rrd_rows d)%nat ->
+          exists eps_sc s_inv_c s_eps (sq_row : nat -> Z) ss mean den inv,
+            fp32_raw_to_bounded_tile_scalar (rrd_eps_raw d) = Some eps_sc /\
+            thw_eval_ratio hw 1 (Z.of_nat (rrd_cols d)) = Some s_inv_c /\
+            eval_const_tile_scalar hw eps_sc = Some s_eps /\
+            (forall j, (j < rrd_cols d)%nat ->
+               thw_uop hw TileUnarySquare (tes_hbm tst0 (tile_hbm_name (rrd_in_buf d)) r j) = Some (sq_row j)) /\
+            eval_reduce_list (thw_red_step hw TileRedAdd) (map sq_row (seq 0 (rrd_cols d))) = Some ss /\
+            thw_bin_op hw TileBinMul ss s_inv_c = Some mean /\
+            thw_bin_op hw TileBinAdd mean s_eps = Some den /\
+            thw_lut_op hw TileLutRsqrt None den = Some inv /\
+            (forall den_u,
+               floating_finite_units Binary32 den = Some den_u ->
+               tpu_in_domain_q (tpu_p TpuVpuRsqrt) den_u x_den ->
+               exists inv_u,
+                 floating_raw_valid Binary32 inv /\
+                 floating_finite_units Binary32 inv = Some inv_u /\
+                 0 < tpu_rel_err_den (tpu_p TpuVpuRsqrt) /\
+                 Z.abs (inv_u - ideal_rsqrt den_u) * tpu_rel_err_den (tpu_p TpuVpuRsqrt) <=
+                   tpu_rel_err_num (tpu_p TpuVpuRsqrt) * Z.abs (ideal_rsqrt den_u)) /\
+            match rrd_weight_buf d with
+            | None =>
+                forall c, (c < rrd_cols d)%nat ->
+                  thw_bin_op hw TileBinMul (tes_hbm tst0 (tile_hbm_name (rrd_in_buf d)) r c) inv =
+                  Some (tes_hbm tst1 (tile_hbm_name (rrd_out_buf d)) r c)
+            | Some wb =>
+                bounded_tile_layout_hw_ok hw ->
+                forall c, (c < rrd_cols d)%nat ->
+                  exists y_norm,
+                    thw_bin_op hw TileBinMul (tes_hbm tst0 (tile_hbm_name (rrd_in_buf d)) r c) inv = Some y_norm /\
+                    thw_bin_op hw TileBinMul y_norm (tes_hbm tst0 (tile_hbm_name wb) 0%nat c) =
+                    Some (tes_hbm tst1 (tile_hbm_name (rrd_out_buf d)) r c)
+            end) /\
+       (rrd_kind d = TileCompositionalLowering.RrkOnlineSoftmax ->
+        tile_hw_tpu_vpu_conforms tpu_p hw TpuVpuExp x_den ideal_exp ->
+        tile_hw_tpu_vpu_conforms tpu_p hw TpuVpuRecip x_den ideal_recip ->
+        forall r, (r < rrd_rows d)%nat ->
+          exists m_val s_val inv_val (sh_row ex_row : nat -> Z),
+            eval_reduce_list (thw_red_step hw TileRedMax)
+              (map (fun j => tes_hbm tst0 (tile_hbm_name (rrd_in_buf d)) r j) (seq 0 (rrd_cols d))) = Some m_val /\
+            (forall j, (j < rrd_cols d)%nat ->
+               thw_bin_op hw TileBinSub (tes_hbm tst0 (tile_hbm_name (rrd_in_buf d)) r j) m_val = Some (sh_row j) /\
+               thw_lut_op hw TileLutExp None (sh_row j) = Some (ex_row j) /\
+               forall sh_u,
+                 floating_finite_units Binary32 (sh_row j) = Some sh_u ->
+                 tpu_in_domain_q (tpu_p TpuVpuExp) sh_u x_den ->
+                 exists ex_u,
+                   floating_raw_valid Binary32 (ex_row j) /\
+                   floating_finite_units Binary32 (ex_row j) = Some ex_u /\
+                   0 < tpu_rel_err_den (tpu_p TpuVpuExp) /\
+                   Z.abs (ex_u - ideal_exp sh_u) * tpu_rel_err_den (tpu_p TpuVpuExp) <=
+                     tpu_rel_err_num (tpu_p TpuVpuExp) * Z.abs (ideal_exp sh_u)) /\
+            eval_reduce_list (thw_red_step hw TileRedAdd) (map ex_row (seq 0 (rrd_cols d))) = Some s_val /\
+            thw_lut_op hw TileLutRecip None s_val = Some inv_val /\
+            (forall s_u,
+               floating_finite_units Binary32 s_val = Some s_u ->
+               tpu_in_domain_q (tpu_p TpuVpuRecip) s_u x_den ->
+               exists inv_u,
+                 floating_raw_valid Binary32 inv_val /\
+                 floating_finite_units Binary32 inv_val = Some inv_u /\
+                 0 < tpu_rel_err_den (tpu_p TpuVpuRecip) /\
+                 Z.abs (inv_u - ideal_recip s_u) * tpu_rel_err_den (tpu_p TpuVpuRecip) <=
+                   tpu_rel_err_num (tpu_p TpuVpuRecip) * Z.abs (ideal_recip s_u)) /\
+            (forall c, (c < rrd_cols d)%nat ->
+               thw_bin_op hw TileBinMul (ex_row c) inv_val =
+               Some (tes_hbm tst1 (tile_hbm_name (rrd_out_buf d)) r c)))).
+
+Local Lemma lift_row_reduce_bounded_post :
+  forall arch hw fn tp0 d iw cfg ctx fuel renv0 mem0 final_mem tst0 st_tile tst1,
+    lower_normalized_to_tile_certified arch TilePolicyBounded fn = Some (tp0, LrcRowReduce d) ->
+    params_well_typed_in_renv iw (decoded_function_parameters fn) renv0 ->
+    hbm_mem_state_rel iw cfg (execution_access_context ctx) renv0 mem0 (tes_hbm tst0)
+      (tp_hbm_decls tp0) (extract_param_bufs (decoded_function_parameters fn)) ->
+    eval_region_in_context fuel iw cfg ctx ReturnExit []
+      (decoded_body (decoded_function_region fn)) renv0 mem0 = Returned ([], final_mem) ->
+    eval_tile_stmts hw tst0 (tp_body tp0) st_tile ->
+    (forall nm r c, tes_hbm tst1 nm r c = tes_hbm st_tile nm r c) ->
+    tile_row_reduce_bounded_post arch hw fn tp0 d iw cfg ctx renv0 final_mem tst0 tst1.
+Proof.
+  intros arch hw fn tp0 d iw cfg ctx fuel renv0 mem0 final_mem tst0 st_tile tst1
+         Hcert Hpwt Hrel0 Hreg Hev_tp0 Hhbm_eq.
+  destruct (lower_normalized_row_reduce_bounded_refines arch hw fn tp0 d iw cfg ctx fuel
+              renv0 mem0 final_mem tst0 st_tile Hcert Hpwt Hrel0 Hreg Hev_tp0)
+    as [caps [hbm_src [Hcaps [Hrel_src [Hoth [Hoob [Hsrc_spec [Hbd_spec [Htrn Htpu]]]]]]]]].
+  exists st_tile, caps, hbm_src.
+  refine (conj Hcaps (conj Hev_tp0 (conj Hhbm_eq (conj Hrel_src (conj _ (conj _ (conj Hsrc_spec (conj Hbd_spec
+    (conj _ _))))))))).
+  - intros nm Hne; destruct (Hoth nm Hne) as [Ht Hs].
+    split; [intros r c; rewrite (Hhbm_eq nm r c), Ht; reflexivity | exact Hs].
+  - intros r c Hout; rewrite (Hhbm_eq _ r c); exact (Hoob r c Hout).
+  - intros trn_p x_den ideal_rsqrt ideal_exp ideal_recip.
+    destruct (Htrn trn_p x_den ideal_rsqrt ideal_exp ideal_recip) as [Hrms Hsm].
+    split.
+    + intros Hk Hc r Hr.
+      destruct (Hrms Hk Hc r Hr) as [eps_sc [s_inv_c [s_eps [sq_row [ss [mean [den [inv
+        [Heps [Hinv_c [Hseps [Hsq [Hss [Hmean [Hden [Hinv [Hinv_err Hout]]]]]]]]]]]]]]]]].
+      exists eps_sc, s_inv_c, s_eps, sq_row, ss, mean, den, inv.
+      refine (conj Heps (conj Hinv_c (conj Hseps (conj Hsq (conj Hss (conj Hmean (conj Hden (conj Hinv (conj Hinv_err _))))))))).
+      destruct (rrd_weight_buf d) as [wb|].
+      * intros Hlay c Hc'.
+        destruct (Hout Hlay c Hc') as [y_norm [Hy1 Hy2]].
+        exists y_norm; rewrite (Hhbm_eq _ r c); split; assumption.
+      * intros c Hc'; rewrite (Hhbm_eq _ r c); exact (Hout c Hc').
+    + intros Hk Hce Hcr r Hr.
+      destruct (Hsm Hk Hce Hcr r Hr) as [m_val [s_val [inv_val [sh_row [ex_row
+        [Hm [Hsh [Hs [Hinv [Hinv_err Hout]]]]]]]]]].
+      exists m_val, s_val, inv_val, sh_row, ex_row.
+      refine (conj Hm (conj Hsh (conj Hs (conj Hinv (conj Hinv_err _))))).
+      intros c Hc'; rewrite (Hhbm_eq _ r c); exact (Hout c Hc').
+  - intros tpu_p x_den ideal_rsqrt ideal_exp ideal_recip.
+    destruct (Htpu tpu_p x_den ideal_rsqrt ideal_exp ideal_recip) as [Hrms Hsm].
+    split.
+    + intros Hk Hc r Hr.
+      destruct (Hrms Hk Hc r Hr) as [eps_sc [s_inv_c [s_eps [sq_row [ss [mean [den [inv
+        [Heps [Hinv_c [Hseps [Hsq [Hss [Hmean [Hden [Hinv [Hinv_err Hout]]]]]]]]]]]]]]]]].
+      exists eps_sc, s_inv_c, s_eps, sq_row, ss, mean, den, inv.
+      refine (conj Heps (conj Hinv_c (conj Hseps (conj Hsq (conj Hss (conj Hmean (conj Hden (conj Hinv (conj Hinv_err _))))))))).
+      destruct (rrd_weight_buf d) as [wb|].
+      * intros Hlay c Hc'.
+        destruct (Hout Hlay c Hc') as [y_norm [Hy1 Hy2]].
+        exists y_norm; rewrite (Hhbm_eq _ r c); split; assumption.
+      * intros c Hc'; rewrite (Hhbm_eq _ r c); exact (Hout c Hc').
+    + intros Hk Hce Hcr r Hr.
+      destruct (Hsm Hk Hce Hcr r Hr) as [m_val [s_val [inv_val [sh_row [ex_row
+        [Hm [Hsh [Hs [Hinv [Hinv_err Hout]]]]]]]]]].
+      exists m_val, s_val, inv_val, sh_row, ex_row.
+      refine (conj Hm (conj Hsh (conj Hs (conj Hinv (conj Hinv_err _))))).
+      intros c Hc'; rewrite (Hhbm_eq _ r c); exact (Hout c Hc').
+Qed.
+
+Theorem source_api_tile_row_reduce_bounded_refinement :
+  forall target (session : source_session target) (handle : source_handle target session)
+         checked sched art values entries tp0 d,
+    stage_checked _ _ _ _ _ handle = SerialSourceStage checked ->
+    compile_verified_tile_stage target session handle "bounded"%string sched = Some art ->
+    source_api_input_check target session handle values entries = true ->
+    lower_normalized_to_tile_certified (selection_architecture (selected_identity target)) TilePolicyBounded
+      (checked_kernel _ _ _ _ (stage_checked _ _ _ _ _ handle)) = Some (tp0, LrcRowReduce d) ->
+    exists arguments final_mem tp pl,
+      let fn := checked_kernel _ _ _ _ (stage_checked _ _ _ _ _ handle) in
+      let arch := selection_architecture (selected_identity target) in
+      let iw := source_contract_index target in
+      let cfg := source_contract_memory target in
+      let ctx := PhysicalContext (baseline_launch (selected_contract target)) serial_launch_context in
+      attach_arguments (decoded_function_parameters fn) values = Returned arguments /\
+      source_api_execute target session handle values entries = Returned ([], final_mem) /\
+      SourceGuarantee.source_outcome target (session_original target session) (session_selector target session)
+        serial_source_launch_plan (serial_input values entries)
+        (caller_result (serial_input values entries) final_mem) /\
+      tp = run_tile_target_passes sched TilePolicyBounded tp0 /\
+      allocate_tile_program arch tp = Some pl /\
+      tile_program_alloc_sound_prop arch tp pl /\
+      cta_policy art = "bounded"%string /\
+      ((cta_backend art = "neuron-nki"%string /\
+        cta_lnc_cores art = tp_lnc_cores tp /\
+        exists nk gen st_s,
+          emit_verified_nki_kernel target nk = Some (cta_code art, cta_manifest_json art) /\
+          nki_target_gen target = Some gen /\
+          nki_stmts_ports_legalb gen (nk_body nk) = true /\
+          nki_all_paths_stmts gen (nki_target_sbuf_bytes gen) (fun _ => None)
+            (nk_body nk) trn_lifecycle_init
+            (fun _ st_end =>
+               trn_lifecycle_inv (nki_target_sbuf_bytes gen) st_end /\
+               forall b, trn_psum_bank_validb b = true -> tls_psum_banks st_end b = PsumEmpty) /\
+          nki_lifecycle_run_stmts gen (nki_target_sbuf_bytes gen) [] (nk_body nk)
+            trn_lifecycle_init = Some st_s /\
+          forall hw tst0 tst1,
+            nki_hw_laws TilePolicyBounded hw ->
+            tile_target_pass_hw_laws TilePolicyBounded hw ->
+            nki_neg_nan_ok hw (tp_body tp) ->
+            hbm_mem_state_rel iw cfg (execution_access_context ctx)
+              (argument_environment arguments) (listed_memory entries) (tes_hbm tst0)
+              (tp_hbm_decls tp) (extract_param_bufs (decoded_function_parameters fn)) ->
+            eval_nki_stmts (nki_meta_of_stmts (nk_body nk)) hw tst0 (nk_body nk) tst1 ->
+            tile_row_reduce_bounded_post arch hw fn tp0 d iw cfg ctx
+              (argument_environment arguments) final_mem tst0 tst1)
+       \/
+       (cta_backend art = "mosaic-tpu"%string /\
+        cta_lnc_cores art = 1%Z /\
+        exists mk gen st_s,
+          emit_verified_mosaic_kernel target mk = Some (cta_code art, cta_manifest_json art) /\
+          mosaic_target_gen target = Some gen /\
+          mosaic_stmts_geom_okb gen (mk_body mk) = true /\
+          mosaic_all_paths_stmts (tpu_vmem_bytes_limit gen) (mk_body mk) tpu_dma_init
+            (fun st_end =>
+               tpu_dma_inv (tpu_vmem_bytes_limit gen) st_end /\
+               forall sem, tpu_dma_sem_validb sem = true -> tds_sems st_end sem = DmaIdle) /\
+          mosaic_dma_run_stmts (tpu_vmem_bytes_limit gen) (mk_body mk) tpu_dma_init = Some st_s /\
+          forall hw tst0 tst1,
+            mosaic_hw_laws TilePolicyBounded hw ->
+            tile_target_pass_hw_laws TilePolicyBounded hw ->
+            hbm_mem_state_rel iw cfg (execution_access_context ctx)
+              (argument_environment arguments) (listed_memory entries) (tes_hbm tst0)
+              (tp_hbm_decls tp) (extract_param_bufs (decoded_function_parameters fn)) ->
+            eval_mosaic_stmts (mosaic_vmem_vars (mk_body mk)) (mosaic_vmem_shapes (mk_body mk))
+              hw tst0 (mk_body mk) tst1 ->
+            tile_row_reduce_bounded_post arch hw fn tp0 d iw cfg ctx
+              (argument_environment arguments) final_mem tst0 tst1)).
+Proof.
+  intros target session handle checked sched art values entries tp0 d Hser Hcomp Hcheck Hcert.
+  destruct (source_api_serial_stage_bridge target session handle checked values entries Hser Hcheck)
+    as [arguments [final_mem [Hatt [Hpwt [Hexec [Hreg [_ Horig]]]]]]].
+  unfold compile_verified_tile_stage, compile_verified_tile_decoded in Hcomp.
+  set (fn := checked_kernel _ _ _ _ (stage_checked _ _ _ _ _ handle)) in *.
+  set (arch := selection_architecture (selected_identity target)) in *.
+  destruct (tile_schedule_target_legalb arch sched); [|discriminate].
+  cbn [parse_tile_numerical_policy String.eqb Ascii.eqb Bool.eqb] in Hcomp.
+  unfold lower_normalized_to_tile in Hcomp; rewrite Hcert in Hcomp; cbn [option_map fst] in Hcomp.
+  set (tp := run_tile_target_passes sched TilePolicyBounded tp0) in *.
+  destruct (allocate_tile_program arch tp) as [pl|] eqn:Halloc; [|discriminate].
+  pose proof (allocate_tile_program_sound arch tp pl Halloc) as Hal_sound.
+  pose proof (compile_tile_program_to_artifact_sound target TilePolicyBounded tp pl art Hcomp)
+    as [Hpol [_ [_ [_ Hbe_or]]]].
+  exists arguments, final_mem, tp, pl.
+  refine (conj Hatt (conj Hexec (conj Horig (conj eq_refl (conj Halloc (conj Hal_sound (conj Hpol _))))))).
+  destruct Hbe_or as [Hnki | Hmos].
+  - destruct Hnki as [Hbe [Hlnc [nk [gen [st_s [Hemit [Hgen [Hports [Hpaths [Hrun Hsem]]]]]]]]]].
+    left. refine (conj Hbe (conj Hlnc _)).
+    exists nk, gen, st_s.
+    refine (conj Hemit (conj Hgen (conj Hports (conj Hpaths (conj Hrun _))))).
+    intros hw tst0 tst1 Hnki_laws Htp_laws Hneg Hrel0 Hev_nki.
+    destruct (Hsem hw tst0 tst1 Hnki_laws Hneg Hev_nki) as [st_t [Hev_tp Hag]].
+    destruct (run_tile_target_passes_sound sched TilePolicyBounded tp0 hw tst0 st_t Htp_laws Hev_tp)
+      as [st_tile [Hev_tp0 Hhbm_o]].
+    assert (Hdecls : tp_hbm_decls tp = tp_hbm_decls tp0) by reflexivity.
+    rewrite Hdecls in Hrel0.
+    eapply lift_row_reduce_bounded_post; [exact Hcert | exact Hpwt | exact Hrel0 | exact Hreg | exact Hev_tp0|].
+    intros nm r c; destruct Hag as [_ [_ [Hhbm_n _]]]; rewrite Hhbm_n, Hhbm_o; reflexivity.
+  - destruct Hmos as [Hbe [Hlnc [mk [gen [st_s [Hemit [Hgen [Hgeom [Hpaths [Hrun Hsem]]]]]]]]]].
+    right. refine (conj Hbe (conj Hlnc _)).
+    exists mk, gen, st_s.
+    refine (conj Hemit (conj Hgen (conj Hgeom (conj Hpaths (conj Hrun _))))).
+    intros hw tst0 tst1 Hmos_laws Htp_laws Hrel0 Hev_mos.
+    destruct (Hsem hw tst0 tst1 Hmos_laws Hev_mos) as [st_t [Hev_tp Heq]].
+    destruct (run_tile_target_passes_sound sched TilePolicyBounded tp0 hw tst0 st_t Htp_laws Hev_tp)
+      as [st_tile [Hev_tp0 Hhbm_o]].
+    assert (Hdecls : tp_hbm_decls tp = tp_hbm_decls tp0) by reflexivity.
+    rewrite Hdecls in Hrel0.
+    eapply lift_row_reduce_bounded_post; [exact Hcert | exact Hpwt | exact Hrel0 | exact Hreg | exact Hev_tp0|].
+    intros nm r c; destruct Heq as [_ [_ [Hhbm_m _]]]; rewrite Hhbm_m, Hhbm_o; reflexivity.
+Qed.
+
+(** Shared backend-independent wired 3-stage Fused Online SDPA postcondition lifted to [tes_hbm tst1]. *)
+Definition tile_sdpa_bounded_post
+    (arch : string) (hw : tile_hw_ops) (d : online_sdpa_desc) (tp_sdpa : tile_program)
+    (fn_qk : decoded_function) (tp_qk : tile_program) (d_qk : contraction_leaf_desc)
+    (fn_sm : decoded_function) (tp_sm : tile_program) (d_sm : row_reduce_leaf_desc)
+    (fn_pv : decoded_function) (tp_pv : tile_program) (d_pv : contraction_leaf_desc)
+    (iw : index_width) (cfg : byte_memory_config) (ctx : thread_execution_context)
+    (renv_qk : runtime_environment) (mem_qk1 : byte_memory) (hbm_qk0 : string -> tile_grid)
+    (renv_sm : runtime_environment) (mem_sm1 : byte_memory) (hbm_sm0 : string -> tile_grid)
+    (renv_pv : runtime_environment) (mem_pv1 : byte_memory) (hbm_pv0 : string -> tile_grid)
+    (tst0 tst1 : tile_exec_state) : Prop :=
+  exists st_tile caps hbm_qk1 hbm_sm1 hbm_pv1,
+    let b_kv := Nat.min (ttc_tile_k caps) (ttc_tile_f caps) in
+    tile_target_caps_of_arch arch = Some caps /\
+    online_sdpa_desc_validb caps d = true /\
+    eval_tile_stmts hw tst0 (tp_body tp_sdpa) st_tile /\
+    (forall nm r c, tes_hbm tst1 nm r c = tes_hbm st_tile nm r c) /\
+    (* 1. Wired 3-stage unchunked source reference specifications *)
+    hbm_mem_state_rel iw cfg (execution_access_context ctx) renv_qk mem_qk1 hbm_qk1
+      (tp_hbm_decls tp_qk) (extract_param_bufs (decoded_function_parameters fn_qk)) /\
+    hbm_mem_state_rel iw cfg (execution_access_context ctx) renv_sm mem_sm1 hbm_sm1
+      (tp_hbm_decls tp_sm) (extract_param_bufs (decoded_function_parameters fn_sm)) /\
+    hbm_mem_state_rel iw cfg (execution_access_context ctx) renv_pv mem_pv1 hbm_pv1
+      (tp_hbm_decls tp_pv) (extract_param_bufs (decoded_function_parameters fn_pv)) /\
+    contraction_source_hbm_spec d_qk hbm_qk0 hbm_qk1 /\
+    row_reduce_source_hbm_spec cfg d_sm hbm_sm0 hbm_sm1 /\
+    contraction_source_hbm_spec d_pv hbm_pv0 hbm_pv1 /\
+    (forall r c, (r < osd_sq d)%nat -> (c < osd_skv d)%nat ->
+       hbm_sm0 (tile_hbm_name (rrd_in_buf d_sm)) r c =
+       hbm_qk1 (tile_hbm_name (cld_out_buf d_qk)) r c) /\
+    (forall r c, (r < osd_sq d)%nat -> (c < osd_skv d)%nat ->
+       floating_compute_format_sat Binary32 BFloat16 NearestEven false
+         (hbm_sm1 (tile_hbm_name (rrd_out_buf d_sm)) r c) =
+       Some (hbm_pv0 (tile_hbm_name (cld_lhs_buf d_pv)) r c)) /\
+    (* 2. Non-output HBM framing & 3. Chunked Online SDPA operational trace *)
+    (forall nm, nm <> tile_hbm_name (osd_out_buf d) ->
+       forall r c, tes_hbm tst1 nm r c = tes_hbm tst0 nm r c) /\
+    online_sdpa_tile_bounded_hbm_spec caps hw d (tes_hbm tst0) (tes_hbm st_tile) /\
+    (* 4. Explicit Hardware Conformance Envelopes Tied Directly Across ALL Q- and KV-Chunks to [tes_hbm tst1] *)
+    (forall (mma_params_of_len : nat -> mma_envelope_parameters)
+            act_p_trn act_p_tpu x_den ideal_exp ideal_recip,
+       (if ttc_needs_lhs_transpose caps
+        then (forall len_k, (len_k = osd_dk d \/ exists k_off, In (k_off, len_k) (tile_peel_chunks (osd_skv d) b_kv)) ->
+                tile_hw_trn_conforms (mma_params_of_len len_k) hw) /\
+             tile_hw_trn_act_conforms act_p_trn hw TrnActExp x_den ideal_exp /\
+             tile_hw_trn_act_conforms act_p_trn hw TrnActRecipVector x_den ideal_recip
+        else (forall len_k, (len_k = osd_dk d \/ exists k_off, In (k_off, len_k) (tile_peel_chunks (osd_skv d) b_kv)) ->
+                tile_hw_tpu_conforms (mma_params_of_len len_k) hw) /\
+             tile_hw_tpu_vpu_conforms act_p_tpu hw TpuVpuExp x_den ideal_exp /\
+             tile_hw_tpu_vpu_conforms act_p_tpu hw TpuVpuRecip x_den ideal_recip) ->
+       forall q_off len_q,
+         In (q_off, len_q) (tile_peel_chunks (osd_sq d) (ttc_tile_p caps)) ->
+         exists kv0 len_kv0 kv_rest g_q m0 l0 o0 mf lf of_ inv_l,
+           tile_peel_chunks (osd_skv d) b_kv = (kv0, len_kv0) :: kv_rest /\
+           (forall i p, (i < len_q)%nat -> (p < osd_dk d)%nat ->
+              g_q i p = tes_hbm tst0 (tile_hbm_name (osd_q_buf d)) (q_off + i)%nat p) /\
+           online_sdpa_kv_first_conforms_rel caps hw mma_params_of_len act_p_trn act_p_tpu
+             x_den ideal_exp d (tes_hbm tst0) q_off len_q kv0 len_kv0 g_q m0 l0 o0 /\
+           online_sdpa_kv_rest_conforms_rel caps hw mma_params_of_len act_p_trn act_p_tpu
+             x_den ideal_exp d (tes_hbm tst0) q_off len_q g_q kv_rest m0 l0 o0 mf lf of_ /\
+           (forall i, (i < len_q)%nat ->
+              thw_lut_op hw TileLutRecip None (lf i 0%nat) = Some (inv_l i 0%nat) /\
+              sdpa_recip_conforms_cell caps act_p_trn act_p_tpu x_den ideal_recip (lf i 0%nat) (inv_l i 0%nat)) /\
+           (forall i c, (i < len_q)%nat -> (c < osd_dv d)%nat ->
+              thw_bin_op hw TileBinMul (of_ i c) (inv_l i 0%nat) =
+                Some (tes_hbm tst1 (tile_hbm_name (osd_out_buf d)) (q_off + i)%nat c))) /\
+    (* 5. Companion Constructive QArith Algebraic Chunk-Invariance over [tile_peel_chunks (osd_skv d) b_kv] *)
+    (forall (ea : q_exp_algebra) (s v : nat -> Q),
+       let '(m_f, l_f, o_f) := online_sdpa_chunked_run ea s v (tile_peel_chunks (osd_skv d) b_kv) in
+       (m_f == q_max_list (s 0%nat) (map s (seq 0%nat (osd_skv d))))%Q /\
+       (l_f == sdpa_exact_l ea s m_f (seq 0%nat (osd_skv d)))%Q /\
+       (o_f == sdpa_exact_o ea s v m_f (seq 0%nat (osd_skv d)))%Q /\
+       (0 < l_f)%Q /\
+       forall mu : Q,
+         (o_f / l_f == sdpa_exact_o ea s v mu (seq 0%nat (osd_skv d)) /
+                       sdpa_exact_l ea s mu (seq 0%nat (osd_skv d)))%Q).
+
+Theorem source_api_tile_sdpa_bounded_refinement :
+  forall target d tp_sdpa pl art
+         fn_qk tp_qk d_qk fn_sm tp_sm d_sm fn_pv tp_pv d_pv
+         iw cfg ctx fuel_qk fuel_sm fuel_pv
+         renv_qk mem_qk0 mem_qk1 hbm_qk0
+         renv_sm mem_sm1 hbm_sm0
+         renv_pv mem_pv0 mem_pv1 hbm_pv0,
+    let arch := selection_architecture (selected_identity target) in
+    emit_online_sdpa_tile_program arch d = Some tp_sdpa ->
+    allocate_tile_program arch tp_sdpa = Some pl ->
+    compile_tile_program_to_artifact target TilePolicyBounded tp_sdpa pl = Some art ->
+    lower_normalized_to_tile_certified arch TilePolicyBounded fn_qk = Some (tp_qk, LrcContraction d_qk) ->
+    lower_normalized_to_tile_certified arch TilePolicyBounded fn_sm = Some (tp_sm, LrcRowReduce d_sm) ->
+    lower_normalized_to_tile_certified arch TilePolicyBounded fn_pv = Some (tp_pv, LrcContraction d_pv) ->
+    cld_m d_qk = osd_sq d /\ cld_k d_qk = osd_dk d /\ cld_n d_qk = osd_skv d /\
+      cld_in_fmt d_qk = BFloat16 /\ cld_out_fmt d_qk = Binary32 /\ cld_lhs_transposed d_qk = false ->
+    rrd_kind d_sm = TileCompositionalLowering.RrkOnlineSoftmax /\ rrd_rows d_sm = osd_sq d /\ rrd_cols d_sm = osd_skv d ->
+    cld_m d_pv = osd_sq d /\ cld_k d_pv = osd_skv d /\ cld_n d_pv = osd_dv d /\
+      cld_in_fmt d_pv = BFloat16 /\ cld_out_fmt d_pv = Binary32 /\ cld_lhs_transposed d_pv = false ->
+    params_well_typed_in_renv iw (decoded_function_parameters fn_qk) renv_qk ->
+    params_well_typed_in_renv iw (decoded_function_parameters fn_sm) renv_sm ->
+    params_well_typed_in_renv iw (decoded_function_parameters fn_pv) renv_pv ->
+    hbm_mem_state_rel iw cfg (execution_access_context ctx) renv_qk mem_qk0 hbm_qk0
+      (tp_hbm_decls tp_qk) (extract_param_bufs (decoded_function_parameters fn_qk)) ->
+    hbm_mem_state_rel iw cfg (execution_access_context ctx) renv_sm mem_qk1 hbm_sm0
+      (tp_hbm_decls tp_sm) (extract_param_bufs (decoded_function_parameters fn_sm)) ->
+    hbm_mem_state_rel iw cfg (execution_access_context ctx) renv_pv mem_pv0 hbm_pv0
+      (tp_hbm_decls tp_pv) (extract_param_bufs (decoded_function_parameters fn_pv)) ->
+    eval_region_in_context fuel_qk iw cfg ctx ReturnExit []
+      (decoded_body (decoded_function_region fn_qk)) renv_qk mem_qk0 = Returned ([], mem_qk1) ->
+    eval_region_in_context fuel_sm iw cfg ctx ReturnExit []
+      (decoded_body (decoded_function_region fn_sm)) renv_sm mem_qk1 = Returned ([], mem_sm1) ->
+    eval_region_in_context fuel_pv iw cfg ctx ReturnExit []
+      (decoded_body (decoded_function_region fn_pv)) renv_pv mem_pv0 = Returned ([], mem_pv1) ->
+    (* Inter-stage wiring: Stage 1 output [S] in [mem_qk1] feeds Stage 2 input [S] directly;
+       Stage 2 FP32 output [P_f32] in [mem_sm1] casts via nearest-even FP32->BF16 to Stage 3 [P_bf16] in [mem_pv0] *)
+    (forall qk_out_p sm_in_p,
+       lookup_param_buf_by_pos (extract_param_bufs (decoded_function_parameters fn_qk)) (cld_out_buf d_qk) = Some qk_out_p ->
+       lookup_param_buf_by_pos (extract_param_bufs (decoded_function_parameters fn_sm)) (rrd_in_buf d_sm) = Some sm_in_p ->
+       renv_sm (pbi_ssa_id sm_in_p) = renv_qk (pbi_ssa_id qk_out_p)) ->
+    (forall sm_out_p pv_lhs_p v_sm v_pv r c p_f32 p_bf16,
+       lookup_param_buf_by_pos (extract_param_bufs (decoded_function_parameters fn_sm)) (rrd_out_buf d_sm) = Some sm_out_p ->
+       lookup_param_buf_by_pos (extract_param_bufs (decoded_function_parameters fn_pv)) (cld_lhs_buf d_pv) = Some pv_lhs_p ->
+       renv_sm (pbi_ssa_id sm_out_p) = Some (FloatingMemrefBinding Binary32 v_sm) ->
+       renv_pv (pbi_ssa_id pv_lhs_p) = Some (FloatingMemrefBinding BFloat16 v_pv) ->
+       (r < osd_sq d)%nat -> (c < osd_skv d)%nat ->
+       eval_runtime_memref_load iw cfg (execution_access_context ctx) mem_sm1
+         (FloatingMemrefBinding Binary32 v_sm) [Bits Index (Z.of_nat (r * osd_skv d + c))] =
+         Returned (FloatingBinding (FloatBits Binary32 p_f32)) ->
+       eval_runtime_memref_load iw cfg (execution_access_context ctx) mem_pv0
+         (FloatingMemrefBinding BFloat16 v_pv) [Bits Index (Z.of_nat (r * osd_skv d + c))] =
+         Returned (FloatingBinding (FloatBits BFloat16 p_bf16)) ->
+       floating_compute_format_sat Binary32 BFloat16 NearestEven false p_f32 = Some p_bf16) ->
+    cta_policy art = "bounded"%string /\
+    tile_program_alloc_sound_prop arch tp_sdpa pl /\
+    ((cta_backend art = "neuron-nki"%string /\
+      cta_lnc_cores art = tp_lnc_cores tp_sdpa /\
+      exists nk gen st_s,
+        emit_verified_nki_kernel target nk = Some (cta_code art, cta_manifest_json art) /\
+        nki_target_gen target = Some gen /\
+        nki_stmts_ports_legalb gen (nk_body nk) = true /\
+        nki_all_paths_stmts gen (nki_target_sbuf_bytes gen) (fun _ => None)
+          (nk_body nk) trn_lifecycle_init
+          (fun _ st_end =>
+             trn_lifecycle_inv (nki_target_sbuf_bytes gen) st_end /\
+             forall b, trn_psum_bank_validb b = true -> tls_psum_banks st_end b = PsumEmpty) /\
+        nki_lifecycle_run_stmts gen (nki_target_sbuf_bytes gen) [] (nk_body nk)
+          trn_lifecycle_init = Some st_s /\
+        forall hw tst0 tst1,
+          nki_hw_laws TilePolicyBounded hw ->
+          nki_neg_nan_ok hw (tp_body tp_sdpa) ->
+          hbm_qk0 (tile_hbm_name (cld_lhs_buf d_qk)) = tes_hbm tst0 (tile_hbm_name (osd_q_buf d)) ->
+          hbm_qk0 (tile_hbm_name (cld_rhs_buf d_qk)) = tes_hbm tst0 (tile_hbm_name (osd_kt_buf d)) ->
+          hbm_pv0 (tile_hbm_name (cld_rhs_buf d_pv)) = tes_hbm tst0 (tile_hbm_name (osd_v_buf d)) ->
+          eval_nki_stmts (nki_meta_of_stmts (nk_body nk)) hw tst0 (nk_body nk) tst1 ->
+          tile_sdpa_bounded_post arch hw d tp_sdpa fn_qk tp_qk d_qk fn_sm tp_sm d_sm fn_pv tp_pv d_pv
+            iw cfg ctx renv_qk mem_qk1 hbm_qk0 renv_sm mem_sm1 hbm_sm0 renv_pv mem_pv1 hbm_pv0 tst0 tst1)
+     \/
+     (cta_backend art = "mosaic-tpu"%string /\
+      cta_lnc_cores art = 1%Z /\
+      exists mk gen st_s,
+        emit_verified_mosaic_kernel target mk = Some (cta_code art, cta_manifest_json art) /\
+        mosaic_target_gen target = Some gen /\
+        mosaic_stmts_geom_okb gen (mk_body mk) = true /\
+        mosaic_all_paths_stmts (tpu_vmem_bytes_limit gen) (mk_body mk) tpu_dma_init
+          (fun st_end =>
+             tpu_dma_inv (tpu_vmem_bytes_limit gen) st_end /\
+             forall sem, tpu_dma_sem_validb sem = true -> tds_sems st_end sem = DmaIdle) /\
+        mosaic_dma_run_stmts (tpu_vmem_bytes_limit gen) (mk_body mk) tpu_dma_init = Some st_s /\
+        forall hw tst0 tst1,
+          mosaic_hw_laws TilePolicyBounded hw ->
+          hbm_qk0 (tile_hbm_name (cld_lhs_buf d_qk)) = tes_hbm tst0 (tile_hbm_name (osd_q_buf d)) ->
+          hbm_qk0 (tile_hbm_name (cld_rhs_buf d_qk)) = tes_hbm tst0 (tile_hbm_name (osd_kt_buf d)) ->
+          hbm_pv0 (tile_hbm_name (cld_rhs_buf d_pv)) = tes_hbm tst0 (tile_hbm_name (osd_v_buf d)) ->
+          eval_mosaic_stmts (mosaic_vmem_vars (mk_body mk)) (mosaic_vmem_shapes (mk_body mk))
+            hw tst0 (mk_body mk) tst1 ->
+          tile_sdpa_bounded_post arch hw d tp_sdpa fn_qk tp_qk d_qk fn_sm tp_sm d_sm fn_pv tp_pv d_pv
+            iw cfg ctx renv_qk mem_qk1 hbm_qk0 renv_sm mem_sm1 hbm_sm0 renv_pv mem_pv1 hbm_pv0 tst0 tst1)).
+Proof.
+  intros target d tp_sdpa pl art
+         fn_qk tp_qk d_qk fn_sm tp_sm d_sm fn_pv tp_pv d_pv
+         iw cfg ctx fuel_qk fuel_sm fuel_pv
+         renv_qk mem_qk0 mem_qk1 hbm_qk0
+         renv_sm mem_sm1 hbm_sm0
+         renv_pv mem_pv0 mem_pv1 hbm_pv0 arch
+         Hsdpa Halloc Hcomp Hqk Hsm Hpv Hdqk Hdsm Hdpv
+         Hpwt_qk Hpwt_sm Hpwt_pv Hrel_qk0 Hrel_sm0 Hrel_pv0
+         Hsrc_qk Hsrc_sm Hsrc_pv Hwire_12 Hwire_23.
+  pose proof (allocate_tile_program_sound arch tp_sdpa pl Halloc) as Hal_sound.
+  pose proof (compile_tile_program_to_artifact_sound target TilePolicyBounded tp_sdpa pl art Hcomp)
+    as [Hpol [_ [_ [_ Hbe_or]]]].
+  assert (Hlift_sdpa : forall hw tst0 st_tile tst1,
+            hbm_qk0 (tile_hbm_name (cld_lhs_buf d_qk)) = tes_hbm tst0 (tile_hbm_name (osd_q_buf d)) ->
+            hbm_qk0 (tile_hbm_name (cld_rhs_buf d_qk)) = tes_hbm tst0 (tile_hbm_name (osd_kt_buf d)) ->
+            hbm_pv0 (tile_hbm_name (cld_rhs_buf d_pv)) = tes_hbm tst0 (tile_hbm_name (osd_v_buf d)) ->
+            eval_tile_stmts hw tst0 (tp_body tp_sdpa) st_tile ->
+            (forall nm r c, tes_hbm tst1 nm r c = tes_hbm st_tile nm r c) ->
+            tile_sdpa_bounded_post arch hw d tp_sdpa fn_qk tp_qk d_qk fn_sm tp_sm d_sm fn_pv tp_pv d_pv
+              iw cfg ctx renv_qk mem_qk1 hbm_qk0 renv_sm mem_sm1 hbm_sm0 renv_pv mem_pv1 hbm_pv0 tst0 tst1).
+  { intros hw tst0 st_tile tst1 Hq_al Hkt_al Hv_al Hev_t Hhbm_eq.
+    destruct (lower_normalized_online_sdpa_bounded_refines arch hw d tp_sdpa
+                fn_qk tp_qk d_qk fn_sm tp_sm d_sm fn_pv tp_pv d_pv
+                iw cfg ctx fuel_qk fuel_sm fuel_pv
+                renv_qk mem_qk0 mem_qk1 hbm_qk0
+                renv_sm mem_sm1 hbm_sm0
+                renv_pv mem_pv0 mem_pv1 hbm_pv0
+                tst0 st_tile Hsdpa Hev_t Hqk Hsm Hpv Hdqk Hdsm Hdpv
+                Hpwt_qk Hpwt_sm Hpwt_pv Hrel_qk0 Hrel_sm0 Hrel_pv0
+                Hsrc_qk Hsrc_sm Hsrc_pv Hwire_12 Hwire_23 Hq_al Hkt_al Hv_al)
+      as [caps [hbm_qk1 [hbm_sm1 [hbm_pv1 [Hcaps [Hval [Hrel_qk1 [Hrel_sm1 [Hrel_pv1
+           [Hs_qk [Hs_sm [Hs_pv [Hs_w12 [Hs_w23 [Hoth [Htspec [Hconf Halg]]]]]]]]]]]]]]]]].
+    exists st_tile, caps, hbm_qk1, hbm_sm1, hbm_pv1.
+    refine (conj Hcaps (conj Hval (conj Hev_t (conj Hhbm_eq (conj Hrel_qk1 (conj Hrel_sm1
+      (conj Hrel_pv1 (conj Hs_qk (conj Hs_sm (conj Hs_pv (conj Hs_w12 (conj Hs_w23
+      (conj _ (conj Htspec (conj _ Halg))))))))))))))).
+    - intros nm Hne r c; rewrite (Hhbm_eq nm r c), (Hoth nm Hne); reflexivity.
+    - intros mma_params_of_len act_p_trn act_p_tpu x_den ideal_exp ideal_recip Hc q_off len_q Hq_in.
+      destruct (Hconf mma_params_of_len act_p_trn act_p_tpu x_den ideal_exp ideal_recip Hc q_off len_q Hq_in)
+        as [kv0 [len_kv0 [kv_rest [g_q [m0 [l0 [o0 [mf [lf [of_ [inv_l
+           [Hkv_eq [Hgq [Hfirst [Hrest [Hrecip Hout]]]]]]]]]]]]]]]].
+      exists kv0, len_kv0, kv_rest, g_q, m0, l0, o0, mf, lf, of_, inv_l.
+      refine (conj Hkv_eq (conj Hgq (conj Hfirst (conj Hrest (conj Hrecip _))))).
+      intros i c Hi Hc'; rewrite (Hhbm_eq _ (q_off + i)%nat c); exact (Hout i c Hi Hc'). }
+  refine (conj Hpol (conj Hal_sound _)).
+  destruct Hbe_or as [Hnki | Hmos].
+  - destruct Hnki as [Hbe [Hlnc [nk [gen [st_s [Hemit [Hgen [Hports [Hpaths [Hrun Hsem]]]]]]]]]].
+    left; refine (conj Hbe (conj Hlnc _)); exists nk, gen, st_s.
+    refine (conj Hemit (conj Hgen (conj Hports (conj Hpaths (conj Hrun _))))).
+    intros hw tst0 tst1 Hnki_laws Hneg Hq_al Hkt_al Hv_al Hev_nki.
+    destruct (Hsem hw tst0 tst1 Hnki_laws Hneg Hev_nki) as [st_t [Hev_t Hag]].
+    eapply Hlift_sdpa; [exact Hq_al | exact Hkt_al | exact Hv_al | exact Hev_t|].
+    intros nm r c; destruct Hag as [_ [_ [Hhbm_n _]]]; exact (Hhbm_n nm r c).
+  - destruct Hmos as [Hbe [Hlnc [mk [gen [st_s [Hemit [Hgen [Hgeom [Hpaths [Hrun Hsem]]]]]]]]]].
+    right; refine (conj Hbe (conj Hlnc _)); exists mk, gen, st_s.
+    refine (conj Hemit (conj Hgen (conj Hgeom (conj Hpaths (conj Hrun _))))).
+    intros hw tst0 tst1 Hmos_laws Hq_al Hkt_al Hv_al Hev_mos.
+    destruct (Hsem hw tst0 tst1 Hmos_laws Hev_mos) as [st_t [Hev_t Heq]].
+    eapply Hlift_sdpa; [exact Hq_al | exact Hkt_al | exact Hv_al | exact Hev_t|].
+    intros nm r c; destruct Heq as [_ [_ [Hhbm_m _]]]; exact (Hhbm_m nm r c).
 Qed.
