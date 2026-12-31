@@ -207,10 +207,12 @@ class TpuTensorCoreSim:
         if rows is not None or cols is not None:
             r = rows if rows is not None else view.shape[0]
             c = cols if cols is not None else (view.shape[1] if view.ndim == 2 else None)
-            if view.ndim == 2:
-                view[:r, :c] = encoded[:r, :c]
+            if view.ndim == 2 and encoded.ndim == 2:
+                view[:r, :c] = encoded[: min(r, encoded.shape[0]), : min(c, encoded.shape[1])]
+            elif view.ndim == 2:
+                view[:r, :c] = encoded[: min(r, encoded.shape[0])]
             else:
-                view[:r] = encoded[:r]
+                view[:r] = encoded[: min(r, encoded.shape[0])]
         else:
             view[...] = encoded
 
@@ -440,9 +442,13 @@ class TpuTensorCoreSim:
         rows = op.attrs.get("rows")
         cols = op.attrs.get("cols")
         if rows is not None or cols is not None:
-            r = int(rows) if rows is not None else src_f32.shape[0]
-            c = int(cols) if cols is not None else (src_f32.shape[1] if src_f32.ndim == 2 else None)
-            sub = src_f32[:r, :c] if src_f32.ndim == 2 else src_f32[:r]
+            dst_shape = self.vmem_bufs[dst_name].mtype.shape
+            r = int(rows) if rows is not None else dst_shape[0]
+            c = int(cols) if cols is not None else (dst_shape[1] if len(dst_shape) == 2 else None)
+            if src_f32.ndim == 2:
+                sub = src_f32[: min(r, src_f32.shape[0]), : min(c, src_f32.shape[1])]
+            else:
+                sub = src_f32[: min(r, src_f32.shape[0])]
         else:
             r, c = None, None
             sub = src_f32

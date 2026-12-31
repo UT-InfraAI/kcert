@@ -71,23 +71,61 @@ Fixpoint nat_sort_dedup (xs : list nat) : list nat :=
   end.
 
 Definition floating_to_tile_dtype (caps : tile_target_caps) (f : floating_format)
-    : tile_dtype :=
+    : option tile_dtype :=
   if ttc_uses_static_tail_peel caps then
     match f with
-    | BFloat16 => TileBF16
-    | _ => TileF32
+    | Binary32 => Some TileF32
+    | BFloat16 => Some TileBF16
+    | _ => None
     end
   else
     match f with
-    | BFloat16 => TileBF16
-    | Float8E4M3FN | Float8E5M2 => TileF8E4M3
-    | Binary32 | Binary16 => TileF32
+    | Binary32 => Some TileF32
+    | BFloat16 => Some TileBF16
+    | Float8E4M3FN =>
+        if String.eqb (ttc_arch caps) "nc_v3"%string then Some TileF8E4M3 else None
+    | Binary16 | Float8E5M2 => None
     end.
 
 Definition tile_dtype_is_bf16b (dt : tile_dtype) : bool :=
   match dt with
   | TileBF16 => true
   | _ => false
+  end.
+
+Definition tile_dtype_is_trn_contractionb (dt : tile_dtype) : bool :=
+  match dt with
+  | TileBF16 | TileF8E4M3 => true
+  | TileF32 => false
+  end.
+
+(** Valid positive finite FP32 RMSNorm epsilon: [1.0e-6f <= eps < +Inf].
+    IEEE-754 binary32 bits: [0x358637bd = 897988541] ([1.0e-6f]),
+    [0x7f800000 = 2139095040] ([+Inf]). Rejects [0], tiny [< 1e-6],
+    negative values, [+Inf], and [NaN]. *)
+Definition fp32_bits_valid_rmsnorm_epsb (raw : Z) : bool :=
+  (897988541 <=? raw)%Z && (raw <? 2139095040)%Z.
+
+Definition opt_bind {A B : Type} (o : option A) (f : A -> option B) : option B :=
+  match o with
+  | Some x => f x
+  | None => None
+  end.
+
+Local Notation "'let?' x ':=' e 'in' b" := (opt_bind e (fun x => b))
+  (at level 200, x pattern, right associativity).
+
+Definition opt_opt_dtype (caps : tile_target_caps)
+    (buf_opt : option nat) (fmt_opt : option floating_format)
+    : option (option (nat * tile_dtype)) :=
+  match buf_opt, fmt_opt with
+  | None, _ => Some None
+  | Some b, Some f =>
+      match floating_to_tile_dtype caps f with
+      | Some dt => Some (Some (b, dt))
+      | None => None
+      end
+  | Some _, None => None
   end.
 
 Definition nat_to_string (n : nat) : string := nat_to_dec n.
@@ -244,6 +282,7 @@ Record bound_affine_scan := {
   bas_in_fmt : floating_format;
   bas_out_fmt : floating_format;
   bas_exp_scale_raw : option Z;
+  bas_accum_y : bool;
 }.
 
 Inductive bound_scf_stage :=
@@ -943,7 +982,7 @@ Definition bind_row_reduce_stage (fn : decoded_function) : option bound_row_redu
                                                                                       | Some _ => true | None => false
                                                                                       end
                                                                                   end in
-                                                                                if ok_ext && ok_w && ok_res && negb (Nat.eqb xb ob) then
+                                                                                if fp32_bits_valid_rmsnorm_epsb eps_raw && ok_ext && ok_w && ok_res && negb (Nat.eqb xb ob) then
                                                                                   Some {|
                                                                                     brr_kind := RrkRmsNorm eps_raw
                                                                                                   (option_map fst res_opt)
@@ -1421,10 +1460,12 @@ Definition bind_elementwise_stage (fn : decoded_function) : option bound_element
       end
   end.
 
-(** Bind Mamba Selective Scan (1D [state_dim = 1] and 3D [state_dim > 1]). *)
+(** Bind Mamba Selective Scan (1D [state_dim = 1] and 3D [state_dim > 1]).
+    [pre_zeroed_y] records an optional preceding 2D zero-init loop [(yb, d, seq_len)]. *)
 Definition bind_mamba_inner_scan
     (bufs : list param_buf_info)
     (d_dim s_dim : Z) (iv_d : nat) (iv_s_opt : option nat)
+    (pre_zeroed_y : option (nat * Z * Z))
     (env_in : sym_env) (for_t : structured_instruction)
     : option bound_affine_scan :=
   match match_for_0_to_n_step1 env_in for_t with
@@ -1456,6 +1497,16 @@ Definition bind_mamba_inner_scan
                       if negb (affine_matches (ss_idx st) aff_dl) then None else
                       let yb := ss_buf_pos st in
                       let yfmt := ss_buf_fmt st in
+                      let pre_zero_ok :=
+                        match pre_zeroed_y with
+                        | None => Some false
+                        | Some (yb0, d0, l0) =>
+                            if Nat.eqb yb yb0 && Z.eqb d_dim d0 && Z.eqb seq_len l0
+                            then Some true else None
+                        end in
+                      match pre_zero_ok with
+                      | None => None
+                      | Some has_pre_zero =>
                       (* h_next = da * h + dbu *)
                       let h_norm := normalize_scalar_expr h_next_raw in
                       let match_h :=
@@ -1495,25 +1546,31 @@ Definition bind_mamba_inner_scan
                           | Some (p1, p2, esc_opt) =>
                               let da_bufs :=
                                 match match_load_affine aff_dl p1, match_load_affine aff_a p2 with
-                                | Some (db, df), Some (ab, _) => Some (db, df, ab)
+                                | Some (db, df), Some (ab, af) =>
+                                    if floating_format_eqb df af then Some (db, df, ab) else None
                                 | _, _ =>
                                     match match_load_affine aff_dl p2, match_load_affine aff_a p1 with
-                                    | Some (db, df), Some (ab, _) => Some (db, df, ab)
+                                    | Some (db, df), Some (ab, af) =>
+                                        if floating_format_eqb df af then Some (db, df, ab) else None
                                     | _, _ => None
                                     end
                                 end in
                               match da_bufs with
                               | None => None
                               | Some (delta_b, in_fmt, a_b) =>
-                                  (* dbu = (delta * b) * u *)
+                                  (* dbu = (delta * b) * u; ALL 5 input formats must match [in_fmt] *)
                                   let match_dbu :=
                                     match dbu_expr with
                                     | SEBinary BinMul (SEBinary BinMul x1 x2) x3 =>
                                         match match_load_affine aff_dl x1,
                                               match_load_affine aff_sl x2,
                                               match_load_affine aff_dl x3 with
-                                        | Some (db2, _), Some (bb, _), Some (ub, _) =>
-                                            if Nat.eqb db2 delta_b then Some (bb, ub) else None
+                                        | Some (db2, df2), Some (bb, bf), Some (ub, uf) =>
+                                            if Nat.eqb db2 delta_b &&
+                                               floating_format_eqb in_fmt df2 &&
+                                               floating_format_eqb in_fmt bf &&
+                                               floating_format_eqb in_fmt uf
+                                            then Some (bb, ub) else None
                                         | _, _, _ => None
                                         end
                                     | _ => None
@@ -1521,44 +1578,99 @@ Definition bind_mamba_inner_scan
                                   match match_dbu with
                                   | None => None
                                   | Some (b_b, u_b) =>
-                                      (* store = (y_old +)? h_next * c *)
+                                      (* store = (y_old / select(si==0, 0, y_old) +)? h_next * c *)
                                       let '(st_v, _) := strip_trunc_from_f32 (ss_val st) in
                                       let st_norm := normalize_scalar_expr st_v in
-                                      let hc_opt :=
+                                      let is_iv_eq0 (iv_s : nat) (k : bound_bool_expr) : bool :=
+                                        match k with
+                                        | BECmpI Eq (IdxVar v) (IdxConst 0)
+                                        | BECmpI Eq (IdxConst 0) (IdxVar v) => Nat.eqb v iv_s
+                                        | _ => false
+                                        end in
+                                      let is_iv_ne0 (iv_s : nat) (k : bound_bool_expr) : bool :=
+                                        match k with
+                                        | BECmpI Ne (IdxVar v) (IdxConst 0)
+                                        | BECmpI Ne (IdxConst 0) (IdxVar v)
+                                        | BECmpI SGt (IdxVar v) (IdxConst 0)
+                                        | BECmpI UGt (IdxVar v) (IdxConst 0) => Nat.eqb v iv_s
+                                        | _ => false
+                                        end in
+                                      let is_y_old_load (e : bound_scalar_expr) : bool :=
+                                        match match_load_affine aff_dl e with
+                                        | Some (yb2, yf2) =>
+                                            Nat.eqb yb yb2 && floating_format_eqb yfmt yf2
+                                        | None => false
+                                        end in
+                                      let match_y_base (iv_s : nat) (e : bound_scalar_expr)
+                                          : option bool :=
+                                        if is_y_old_load e then Some true
+                                        else
+                                          match e with
+                                          | SESelect cond yes no =>
+                                              if is_iv_eq0 iv_s cond && is_fp32_zero yes && is_y_old_load no
+                                              then Some false
+                                              else if is_iv_ne0 iv_s cond && is_y_old_load yes && is_fp32_zero no
+                                              then Some false
+                                              else None
+                                          | _ => None
+                                          end in
+                                      let hc_opt : option (bound_scalar_expr * bool) :=
                                         match iv_s_opt with
-                                        | None => Some st_norm
-                                        | Some _ =>
+                                        | None => Some (st_norm, false)
+                                        | Some iv_s =>
                                             match st_norm with
                                             | SEBinary BinAdd a b =>
-                                                match match_load_affine aff_dl a with
-                                                | Some (yb2, _) =>
-                                                    if Nat.eqb yb yb2 then Some b
-                                                    else match match_load_affine aff_dl b with
-                                                         | Some (yb3, _) => if Nat.eqb yb yb3 then Some a else None
-                                                         | None => None
-                                                         end
+                                                match match_y_base iv_s a with
+                                                | Some acc => Some (b, acc)
                                                 | None =>
-                                                    match match_load_affine aff_dl b with
-                                                    | Some (yb3, _) => if Nat.eqb yb yb3 then Some a else None
+                                                    match match_y_base iv_s b with
+                                                    | Some acc => Some (a, acc)
                                                     | None => None
                                                     end
                                                 end
+                                            | SESelect cond yes no =>
+                                                if is_iv_eq0 iv_s cond then
+                                                  match no with
+                                                  | SEBinary BinAdd a b =>
+                                                      if is_y_old_load a && bound_scalar_expr_eqb b yes then Some (yes, false)
+                                                      else if is_y_old_load b && bound_scalar_expr_eqb a yes then Some (yes, false)
+                                                      else None
+                                                  | _ => None
+                                                  end
+                                                else if is_iv_ne0 iv_s cond then
+                                                  match yes with
+                                                  | SEBinary BinAdd a b =>
+                                                      if is_y_old_load a && bound_scalar_expr_eqb b no then Some (no, false)
+                                                      else if is_y_old_load b && bound_scalar_expr_eqb a no then Some (no, false)
+                                                      else None
+                                                  | _ => None
+                                                  end
+                                                else None
                                             | _ => None
                                             end
                                         end in
                                       let c_opt :=
                                         match hc_opt with
-                                        | Some (SEBinary BinMul x y) =>
+                                        | Some (SEBinary BinMul x y, body_accum_y) =>
+                                            let eff_accum_y := body_accum_y && negb has_pre_zero in
                                             if bound_scalar_expr_eqb x h_norm then
-                                              option_map fst (match_load_affine aff_sl y)
+                                              match match_load_affine aff_sl y with
+                                              | Some (cb, cf) =>
+                                                  if floating_format_eqb in_fmt cf then Some (cb, eff_accum_y) else None
+                                              | None => None
+                                              end
                                             else if bound_scalar_expr_eqb y h_norm then
-                                              option_map fst (match_load_affine aff_sl x)
+                                              match match_load_affine aff_sl x with
+                                              | Some (cb, cf) =>
+                                                  if floating_format_eqb in_fmt cf then Some (cb, eff_accum_y) else None
+                                              | None => None
+                                              end
                                             else None
                                         | _ => None
                                         end in
                                       match c_opt with
                                       | None => None
-                                      | Some c_b =>
+                                      | Some (c_b, accum_y) =>
                                           let ok_ext :=
                                             match check_buf_extent bufs delta_b (d_dim * seq_len),
                                                   check_buf_extent bufs u_b (d_dim * seq_len),
@@ -1583,6 +1695,7 @@ Definition bind_mamba_inner_scan
                                               bas_in_fmt := in_fmt;
                                               bas_out_fmt := yfmt;
                                               bas_exp_scale_raw := esc_opt;
+                                              bas_accum_y := accum_y;
                                             |}
                                           else None
                                       end
@@ -1590,12 +1703,95 @@ Definition bind_mamba_inner_scan
                               end
                           end
                       end
+                      end
                   | _, _ => None
                   end
               end
           | _ => None
           end
       | None => None
+      end
+  | _ => None
+  end.
+
+Definition match_y_zero_init_loop (env1 : sym_env) (for_z : structured_instruction)
+    : option (nat * Z * Z) :=
+  match match_for_0_to_n_step1 env1 for_z with
+  | Some (d0, iv_d, [], [], [], [], body_d) =>
+      let '(pre_d, tail_d) := split_straight_region body_d in
+      match run_straight_instrs false (se_bind_idx env1 iv_d (IdxVar iv_d)) pre_d with
+      | None => None
+      | Some env_d =>
+          match tail_d with
+          | RegionDo for_t (RegionEnd YieldExit []) =>
+              match match_for_0_to_n_step1 env_d for_t with
+              | Some (l0, iv_t, [], [], [], [], body_t) =>
+                  let '(ins_t, tail_t) := split_straight_region body_t in
+                  match tail_t with
+                  | RegionEnd YieldExit [] =>
+                      match run_straight_instrs true (se_bind_idx env_d iv_t (IdxVar iv_t)) ins_t with
+                      | Some env_t1 =>
+                          match se_stores env_t1 with
+                          | [st] =>
+                              let aff_dl := (0, [(AtomVar iv_d, l0); (AtomVar iv_t, 1)]) in
+                              let '(st_v, _) := strip_trunc_from_f32 (ss_val st) in
+                              let st_norm := normalize_scalar_expr st_v in
+                              let is_zero_val :=
+                                is_fp32_zero st_norm ||
+                                match st_norm with
+                                | SEConstF fmt raw => floating_format_eqb fmt (ss_buf_fmt st) && Z.eqb raw 0
+                                | _ => false
+                                end in
+                              if affine_matches (ss_idx st) aff_dl && is_zero_val
+                              then Some (ss_buf_pos st, d0, l0)
+                              else None
+                          | _ => None
+                          end
+                      | None => None
+                      end
+                  | _ => None
+                  end
+              | _ => None
+              end
+          | _ => None
+          end
+      end
+  | _ => None
+  end.
+
+Definition bind_mamba_main_loop
+    (bufs : list param_buf_info) (pre_zeroed_y : option (nat * Z * Z))
+    (env1 : sym_env) (for_d : structured_instruction) : option bound_affine_scan :=
+  match match_for_0_to_n_step1 env1 for_d with
+  | Some (d_dim, iv_d, [], [], [], [], body_d) =>
+      let '(pre_d, tail_d) := split_straight_region body_d in
+      match run_straight_instrs false (se_bind_idx env1 iv_d (IdxVar iv_d)) pre_d with
+      | None => None
+      | Some env_d =>
+          match tail_d with
+          | RegionDo for_next (RegionEnd YieldExit []) =>
+              (* Try 1D [state_dim = 1] first *)
+              match bind_mamba_inner_scan bufs d_dim 1 iv_d None pre_zeroed_y env_d for_next with
+              | Some sc => Some sc
+              | None =>
+                  (* Try 3D [state_dim > 1] *)
+                  match match_for_0_to_n_step1 env_d for_next with
+                  | Some (s_dim, iv_s, [], [], [], [], body_s) =>
+                      let '(pre_s, tail_s) := split_straight_region body_s in
+                      match run_straight_instrs false (se_bind_idx env_d iv_s (IdxVar iv_s)) pre_s with
+                      | None => None
+                      | Some env_s =>
+                          match tail_s with
+                          | RegionDo for_t (RegionEnd YieldExit []) =>
+                              bind_mamba_inner_scan bufs d_dim s_dim iv_d (Some iv_s) pre_zeroed_y env_s for_t
+                          | _ => None
+                          end
+                      end
+                  | _ => None
+                  end
+              end
+          | _ => None
+          end
       end
   | _ => None
   end.
@@ -1612,38 +1808,21 @@ Definition bind_affine_scan_stage (fn : decoded_function) : option bound_affine_
       | Some env1 =>
           match tail0 with
           | RegionDo for_d (RegionEnd ReturnExit []) =>
-              match match_for_0_to_n_step1 env1 for_d with
-              | Some (d_dim, iv_d, [], [], [], [], body_d) =>
-                  let '(pre_d, tail_d) := split_straight_region body_d in
-                  match run_straight_instrs false (se_bind_idx env1 iv_d (IdxVar iv_d)) pre_d with
+              bind_mamba_main_loop bufs None env1 for_d
+          | RegionDo for_z rest0 =>
+              match match_y_zero_init_loop env1 for_z with
+              | None => None
+              | Some pz =>
+                  let '(pre1, tail1) := split_straight_region rest0 in
+                  match run_straight_instrs false env1 pre1 with
                   | None => None
-                  | Some env_d =>
-                      match tail_d with
-                      | RegionDo for_next (RegionEnd YieldExit []) =>
-                          (* Try 1D [state_dim = 1] first *)
-                          match bind_mamba_inner_scan bufs d_dim 1 iv_d None env_d for_next with
-                          | Some sc => Some sc
-                          | None =>
-                              (* Try 3D [state_dim > 1] *)
-                              match match_for_0_to_n_step1 env_d for_next with
-                              | Some (s_dim, iv_s, [], [], [], [], body_s) =>
-                                  let '(pre_s, tail_s) := split_straight_region body_s in
-                                  match run_straight_instrs false (se_bind_idx env_d iv_s (IdxVar iv_s)) pre_s with
-                                  | None => None
-                                  | Some env_s =>
-                                      match tail_s with
-                                      | RegionDo for_t (RegionEnd YieldExit []) =>
-                                          bind_mamba_inner_scan bufs d_dim s_dim iv_d (Some iv_s) env_s for_t
-                                      | _ => None
-                                      end
-                                  end
-                              | _ => None
-                              end
-                          end
+                  | Some env2 =>
+                      match tail1 with
+                      | RegionDo for_d (RegionEnd ReturnExit []) =>
+                          bind_mamba_main_loop bufs (Some pz) env2 for_d
                       | _ => None
                       end
                   end
-              | _ => None
               end
           | _ => None
           end
@@ -1767,6 +1946,9 @@ Definition remap_stage_to_pbufs (m : list (nat * nat)) (st : bound_scf_stage)
             map_pos_opt_to_pbuf m (bc_bias_buf c),
             map_pos_opt_to_pbuf m (bc_add_buf c) with
       | Some lb, Some rb, Some ob, Some bb, Some ab =>
+          let bb_ok := match bb with Some b => negb (Nat.eqb b ob) | None => true end in
+          let ab_ok := match ab with Some a => negb (Nat.eqb a ob) | None => true end in
+          if negb (negb (Nat.eqb lb ob) && negb (Nat.eqb rb ob) && bb_ok && ab_ok) then None else
           Some (StageContraction {|
             bc_batch := bc_batch c; bc_n_q_heads := bc_n_q_heads c;
             bc_n_kv_heads := bc_n_kv_heads c;
@@ -1786,10 +1968,14 @@ Definition remap_stage_to_pbufs (m : list (nat * nat)) (st : bound_scf_stage)
       match map_pos_to_pbuf m (brr_in_buf r),
             map_pos_to_pbuf m (brr_out_buf r) with
       | Some ib, Some ob =>
+          if Nat.eqb ib ob then None else
           match brr_kind r with
           | RrkRmsNorm eps res_o w_o =>
               match map_pos_opt_to_pbuf m res_o, map_pos_opt_to_pbuf m w_o with
               | Some ro', Some wo' =>
+                  let ro_ok := match ro' with Some rb => negb (Nat.eqb rb ob) | None => true end in
+                  let wo_ok := match wo' with Some wb => negb (Nat.eqb wb ob) | None => true end in
+                  if negb (ro_ok && wo_ok) then None else
                   Some (StageRowReduce {|
                     brr_kind := RrkRmsNorm eps ro' wo';
                     brr_rows := brr_rows r; brr_cols := brr_cols r;
@@ -1889,6 +2075,7 @@ Definition remap_stage_to_pbufs (m : list (nat * nat)) (st : bound_scf_stage)
             bas_b_buf := bb; bas_c_buf := cb; bas_y_buf := yb;
             bas_in_fmt := bas_in_fmt s; bas_out_fmt := bas_out_fmt s;
             bas_exp_scale_raw := bas_exp_scale_raw s;
+            bas_accum_y := bas_accum_y s;
           |})
       | _, _, _, _, _, _ => None
       end
@@ -1919,7 +2106,7 @@ Definition bound_stage_read_bufs (st : bound_scf_stage) : list nat :=
         map (fun '(b, _, _) => b) (bew_in_bufs e)
   | StageAffineScan s =>
       [bas_delta_buf s; bas_u_buf s; bas_a_buf s; bas_b_buf s; bas_c_buf s] ++
-      (if 1 <? bas_state_dim s then [bas_y_buf s] else [])
+      (if bas_accum_y s then [bas_y_buf s] else [])
   end.
 
 Definition bound_stage_write_bufs (st : bound_scf_stage) : list nat :=
@@ -2177,7 +2364,8 @@ Definition trn_out_name (ob : nat) (multi : bool) : string :=
 Definition trn_finalize_program (sym arch : string) (sched : tile_schedule_spec)
     (decls : list tile_hbm_decl) (arg_bufs wr_bufs disc_bufs : list nat)
     (lnc_cores : Z) (body : list tile_stmt) : tile_program :=
-  let param_names := map thd_name (filter (fun d => negb (thd_is_output d)) decls) in
+  let param_names :=
+    map thd_name (filter (fun d => negb (thd_is_output d) || negb (thd_shared d)) decls) in
   let ret_names := map thd_name (filter thd_is_output decls) in
   mk_tile_program sym arch decls param_names ret_names
     arg_bufs wr_bufs disc_bufs lnc_cores (tss_sbuf_ssa_unpin sched) body.
@@ -2449,6 +2637,9 @@ Fixpoint compile_expr_tpu (fuel : nat) (tm tn : nat)
                   | UnaryNeg =>
                       let '(st2, r) := tds_alloc_temp st1 "tn"%string tm tn TileF32 in
                       Some (tds_remember (tds_emit st2 (TsElemUnaryExact r rx TileUnaryNeg false dims)) e r, r)
+                  | UnaryAbs =>
+                      let '(st2, r) := tds_alloc_temp st1 "tab"%string tm tn TileF32 in
+                      Some (tds_remember (tds_emit st2 (TsElemUnaryExact r rx TileUnaryAbs false dims)) e r, r)
                   | UnarySqrt =>
                       let '(st2, r) := tds_alloc_temp st1 "tsq"%string tm tn TileF32 in
                       Some (tds_remember (tds_emit st2 (TsElemUnaryExact r rx TileUnarySqrt false dims)) e r, r)
@@ -2507,6 +2698,10 @@ Fixpoint compile_expr_tpu (fuel : nat) (tm tn : nat)
                     | Some raw => Some (TileBinAdd, raw, b)
                     | None => option_map (fun raw => (TileBinAdd, raw, a)) (as_f32_const b)
                     end
+                | BinSub =>
+                    option_map (fun raw => (TileBinSub, raw, a)) (as_f32_const b)
+                | BinDiv =>
+                    option_map (fun raw => (TileBinDiv, raw, a)) (as_f32_const b)
                 | _ => None
                 end in
               match sc_spec with
@@ -2885,28 +3080,18 @@ Definition lower_trn_contraction (arch : string) (caps : tile_target_caps)
   let lb := bc_lhs_buf c in
   let rb := bc_rhs_buf c in
   let ob := bc_out_buf c in
-  let in_dt := floating_to_tile_dtype caps (bc_lhs_fmt c) in
-  let rhs_dt := floating_to_tile_dtype caps (bc_rhs_fmt c) in
-  let out_dt := floating_to_tile_dtype caps (bc_out_fmt c) in
-  if negb (tile_dtype_eqb in_dt rhs_dt) then None else
+  let? in_dt := floating_to_tile_dtype caps (bc_lhs_fmt c) in
+  let? rhs_dt := floating_to_tile_dtype caps (bc_rhs_fmt c) in
+  let? out_dt := floating_to_tile_dtype caps (bc_out_fmt c) in
+  if negb (tile_dtype_eqb in_dt rhs_dt && tile_dtype_is_trn_contractionb in_dt) then None else
   let lhs_t := bc_lhs_transposed c in
   let rhs_t := bc_rhs_transposed c in
   let out_nm := trn_out_name ob false in
   let is_fp8 := match in_dt with TileF8E4M3 => true | _ => false end in
   let is_3d := (1 <? bsz) && Z.eqb nqh 1 in
   let is_4d := (1 <? nqh) in
-  let bias_dt_chk :=
-    match bc_bias_buf c, bc_bias_fmt c with
-    | None, _ => Some None
-    | Some bb, Some bf => Some (Some (bb, floating_to_tile_dtype caps bf))
-    | Some _, None => None
-    end in
-  let add_dt_chk :=
-    match bc_add_buf c, bc_add_fmt c with
-    | None, _ => Some None
-    | Some db, Some df => Some (Some (db, floating_to_tile_dtype caps df))
-    | Some _, None => None
-    end in
+  let bias_dt_chk := opt_opt_dtype caps (bc_bias_buf c) (bc_bias_fmt c) in
+  let add_dt_chk := opt_opt_dtype caps (bc_add_buf c) (bc_add_fmt c) in
   match bias_dt_chk, add_dt_chk with
   | None, _ | _, None => None
   | Some bias_dt_opt, Some add_dt_opt =>
@@ -3765,8 +3950,8 @@ Definition lower_trn_row_reduce (arch : string) (caps : tile_target_caps)
   let cols_n := Z.to_nat cols in
   let xb := brr_in_buf rr in
   let ob := brr_out_buf rr in
-  let in_dt := floating_to_tile_dtype caps (brr_in_fmt rr) in
-  let out_dt := floating_to_tile_dtype caps (brr_out_fmt rr) in
+  let? in_dt := floating_to_tile_dtype caps (brr_in_fmt rr) in
+  let? out_dt := floating_to_tile_dtype caps (brr_out_fmt rr) in
   let out_nm := trn_out_name ob false in
   let tm := Nat.min 128%nat (Z.to_nat rows) in
   let m_full := (Z.to_nat rows / tm)%nat in
@@ -3777,16 +3962,8 @@ Definition lower_trn_row_reduce (arch : string) (caps : tile_target_caps)
       | None => None
       | Some eps_sc =>
           let inv_cols_sc := TscRatio 1 cols in
-          let res_dt_opt :=
-            match res_opt, brr_res_fmt rr with
-            | Some rb, Some rf => Some (rb, floating_to_tile_dtype caps rf)
-            | _, _ => None
-            end in
-          let w_dt_opt :=
-            match w_opt, brr_weight_fmt rr with
-            | Some wb, Some wf => Some (wb, floating_to_tile_dtype caps wf)
-            | _, _ => None
-            end in
+          let? res_dt_opt := opt_opt_dtype caps res_opt (brr_res_fmt rr) in
+          let? w_dt_opt := opt_opt_dtype caps w_opt (brr_weight_fmt rr) in
           let decls :=
             [mk_hbm_decl_2d xb (buf_var xb) rows cols in_dt false false] ++
             (match res_dt_opt with
@@ -3966,10 +4143,10 @@ Definition lower_trn_elementwise (arch : string) (caps : tile_target_caps)
     let cb := bew_rope_cos_buf ew in
     let sb := bew_rope_sin_buf ew in
     let ob := bew_rope_out_buf ew in
-    let in_dt := floating_to_tile_dtype caps (bew_rope_in_fmt ew) in
-    let cos_dt := floating_to_tile_dtype caps (bew_rope_cos_fmt ew) in
-    let sin_dt := floating_to_tile_dtype caps (bew_rope_sin_fmt ew) in
-    let out_dt := floating_to_tile_dtype caps (bew_rope_out_fmt ew) in
+    let? in_dt := floating_to_tile_dtype caps (bew_rope_in_fmt ew) in
+    let? cos_dt := floating_to_tile_dtype caps (bew_rope_cos_fmt ew) in
+    let? sin_dt := floating_to_tile_dtype caps (bew_rope_sin_fmt ew) in
+    let? out_dt := floating_to_tile_dtype caps (bew_rope_out_fmt ew) in
     let out_nm := trn_out_name ob false in
     let decls :=
       [mk_hbm_decl_2d xb (buf_var xb) rows cols in_dt false false;
@@ -4140,27 +4317,31 @@ Definition lower_trn_elementwise (arch : string) (caps : tile_target_caps)
     let is_2d := bew_is_2d ew in
     let stores := bew_stores ew in
     let sorted_ins := sort_in_bufs (bew_in_bufs ew) in
+    let? sorted_ins_dt :=
+      map_option (fun '(bid, fmt, off) =>
+        let? dt := floating_to_tile_dtype caps fmt in Some (bid, dt, off)) sorted_ins in
+    let? stores_dt :=
+      map_option (fun st =>
+        let? odt := floating_to_tile_dtype caps (bes_out_fmt st) in Some (st, odt)) stores in
     let multi_out := Nat.ltb 1%nat (length stores) in
-    let in_decls := map (fun '(bid, fmt, _) =>
-      let dt := floating_to_tile_dtype caps fmt in
+    let in_decls := map (fun '(bid, dt, _) =>
       if is_2d then mk_hbm_decl_2d bid (buf_var bid) rows cols dt false false
-      else mk_hbm_decl_1d bid (buf_var bid) rows dt false false) sorted_ins in
-    let out_decls := map (fun st =>
+      else mk_hbm_decl_1d bid (buf_var bid) rows dt false false) sorted_ins_dt in
+    let out_decls := map (fun '(st, dt) =>
       let ob := bes_out_buf st in
-      let dt := floating_to_tile_dtype caps (bes_out_fmt st) in
       let onm := trn_out_name ob multi_out in
       if is_2d then mk_hbm_decl_2d ob onm rows cols dt true true
-      else mk_hbm_decl_1d ob onm rows dt true true) stores in
+      else mk_hbm_decl_1d ob onm rows dt true true) stores_dt in
     let decls := in_decls ++ out_decls in
     let arg_bufs := map thd_buf_id decls in
     let wr_bufs := map bes_out_buf stores in
     (* Fast pure-BF16 SiLU streaming path (0 FP32 casts, wider F tiles) *)
     let pure_bf16_silu_opt :=
-      match stores, sorted_ins with
-      | [st], [(ib, ifmt, _)] =>
+      match stores_dt, sorted_ins_dt with
+      | [(st, odt)], [(ib, idt, _)] =>
           if Z.eqb (bes_col_offset st) 0 &&
-             tile_dtype_eqb (floating_to_tile_dtype caps ifmt) TileBF16 &&
-             tile_dtype_eqb (floating_to_tile_dtype caps (bes_out_fmt st)) TileBF16 then
+             tile_dtype_eqb idt TileBF16 &&
+             tile_dtype_eqb odt TileBF16 then
             match match_silu_expr (bes_expr st) with
             | Some inner =>
                 match strip_ext_f32 inner with
@@ -4239,13 +4420,12 @@ Definition lower_trn_elementwise (arch : string) (caps : tile_target_caps)
         : option tp_builder :=
       let dims := Some (rp, cp) in
       (* Load all inputs and cast to FP32 if needed *)
-      let fix load_ins (ins : list (nat * floating_format * Z)) (b : tp_builder)
+      let fix load_ins (ins : list (nat * tile_dtype * Z)) (b : tp_builder)
           (lmap : list (nat * tile_ref)) (tids : list nat)
           : tp_builder * list (nat * tile_ref) * list nat :=
         match ins with
         | [] => (b, lmap, tids)
-        | (bid, fmt, _) :: rest =>
-            let dt := floating_to_tile_dtype caps fmt in
+        | (bid, dt, _) :: rest =>
             let '(b1, tid, r_raw) := tpb_alloc b "in"%string rp [cp] dt false in
             let href :=
               if is_2d then hbm_ref2 bid (buf_var bid) r0 c0 rp cp
@@ -4259,18 +4439,17 @@ Definition lower_trn_elementwise (arch : string) (caps : tile_target_caps)
                 (bx1, rf, tf :: tid :: tids) in
             load_ins rest b3 ((bid, r_use) :: lmap) tids'
         end in
-      let '(b_ld, lmap, in_tids) := load_ins sorted_ins b_in [] [] in
+      let '(b_ld, lmap, in_tids) := load_ins sorted_ins_dt b_in [] [] in
       let dcs0 := {| dcs_b := b_ld; dcs_temp_tids := []; dcs_memo := [] |} in
-      let fix emit_stores (sts : list bound_elemwise_store) (dcs : dag_compile_state)
+      let fix emit_stores (sts : list (bound_elemwise_store * tile_dtype)) (dcs : dag_compile_state)
           : option dag_compile_state :=
         match sts with
         | [] => Some dcs
-        | st :: rest =>
+        | (st, odt) :: rest =>
             match compile_expr_trn 64%nat rp cp lmap dcs (bes_expr st) with
             | None => None
             | Some (dcs1, r_val) =>
                 let ob := bes_out_buf st in
-                let odt := floating_to_tile_dtype caps (bes_out_fmt st) in
                 let onm := trn_out_name ob multi_out in
                 let '(dcs2, r_st) :=
                   if tile_dtype_eqb odt TileF32 then (dcs1, r_val)
@@ -4284,7 +4463,7 @@ Definition lower_trn_elementwise (arch : string) (caps : tile_target_caps)
                 emit_stores rest dcs3
             end
         end in
-      match emit_stores stores dcs0 with
+      match emit_stores stores_dt dcs0 with
       | None => None
       | Some dcs_end =>
           Some (tpb_frees (dcs_b dcs_end) (dcs_temp_tids dcs_end ++ in_tids))
@@ -4349,8 +4528,11 @@ Definition lower_trn_affine_scan (arch : string) (caps : tile_target_caps)
   let bb := bas_b_buf sc in
   let cb := bas_c_buf sc in
   let yb := bas_y_buf sc in
-  let in_dt := floating_to_tile_dtype caps (bas_in_fmt sc) in
-  let out_dt := floating_to_tile_dtype caps (bas_out_fmt sc) in
+  let? in_dt := floating_to_tile_dtype caps (bas_in_fmt sc) in
+  let? out_dt := floating_to_tile_dtype caps (bas_out_fmt sc) in
+  let accum_y := bas_accum_y sc in
+  (* Freshly allocated write-only output [NsHbmAlloc] must never be read back via [TsHbmLoad]. *)
+  if negb accum_y && Nat.ltb 16%nat (Z.to_nat s_dim) then None else
   let out_nm := trn_out_name yb false in
   let esc_opt :=
     match bas_exp_scale_raw sc with
@@ -4370,7 +4552,7 @@ Definition lower_trn_affine_scan (arch : string) (caps : tile_target_caps)
            else mk_hbm_decl_1d bb (buf_var bb) seq_len in_dt false false);
           (if multi_s then mk_hbm_decl_2d cb (buf_var cb) s_dim seq_len in_dt false false
            else mk_hbm_decl_1d cb (buf_var cb) seq_len in_dt false false);
-          mk_hbm_decl_2d yb out_nm d_dim seq_len out_dt true true ] in
+          mk_hbm_decl_2d yb out_nm d_dim seq_len out_dt true (negb accum_y) ] in
       let arg_bufs := [db; ub; ab; bb; cb; yb] in
       let wr_bufs := [yb] in
       let td := Nat.min 128%nat (Z.to_nat d_dim) in
@@ -4390,6 +4572,11 @@ Definition lower_trn_affine_scan (arch : string) (caps : tile_target_caps)
           let '(bg1, t_call, r_call) := tpb_alloc bg_in "carry_all"%string dp [s_cur] TileF32 true in
           let '(bg2, t_cs, r_cs) := tpb_alloc bg1 "carry_s"%string dp [1%nat] TileF32 false in
           let '(bg3, t_a1, r_a1) := tpb_alloc bg2 "a_s"%string dp [1%nat] in_dt false in
+          let '(bg3a, r_a1f, a1_cast_frees) :=
+            if tile_dtype_eqb in_dt TileF32 then (bg3, r_a1, [])
+            else
+              let '(bx, ta1f, ra1f) := tpb_alloc bg3 "a_1f"%string dp [1%nat] TileF32 false in
+              (bx, ra1f, [ta1f]) in
           let emit_l_tile (bl_in : tp_builder) (lp : nat) (l0 : tix_expr) (carry_out : bool)
               : tp_builder :=
             let dims := Some (dp, lp) in
@@ -4399,9 +4586,10 @@ Definition lower_trn_affine_scan (arch : string) (caps : tile_target_caps)
             let bl3 := tpb_emits bl2
               [ TsHbmLoad r_dl (hbm_ref2 db (buf_var db) d0 l0 dp lp) dp lp false;
                 TsHbmLoad r_u (hbm_ref2 ub (buf_var ub) d0 l0 dp lp) dp lp false ] in
-            let '(bl4, t_acc, r_acc) := tpb_alloc bl3 "acc_y"%string dp [lp] TileF32 is_first_sg in
+            let zero_init := is_first_sg && negb accum_y in
+            let '(bl4, t_acc, r_acc) := tpb_alloc bl3 "acc_y"%string dp [lp] TileF32 zero_init in
             let bl5 :=
-              if is_first_sg then bl4
+              if zero_init then bl4
               else if tile_dtype_eqb out_dt TileF32 then
                 tpb_emit bl4 (TsHbmLoad r_acc h_out dp lp false)
               else
@@ -4412,7 +4600,13 @@ Definition lower_trn_affine_scan (arch : string) (caps : tile_target_caps)
                 tpb_free bx1 t_yp in
             let '(bl6, t_b1, r_b1) := tpb_alloc bl5 "b_1"%string 1%nat [lp] in_dt false in
             let '(bl7, t_c1, r_c1) := tpb_alloc bl6 "c_1"%string 1%nat [lp] in_dt false in
-            let '(bl8, t_bb, r_bb) := tpb_alloc bl7 "b_bc"%string 128%nat [lp] TileF32 false in
+            let '(bl7a, r_b1f, r_c1f, bc_cast_frees) :=
+              if tile_dtype_eqb in_dt TileF32 then (bl7, r_b1, r_c1, [])
+              else
+                let '(bx1, tb1f, rb1f) := tpb_alloc bl7 "b_1f"%string 1%nat [lp] TileF32 false in
+                let '(bx2, tc1f, rc1f) := tpb_alloc bx1 "c_1f"%string 1%nat [lp] TileF32 false in
+                (bx2, rb1f, rc1f, [tc1f; tb1f]) in
+            let '(bl8, t_bb, r_bb) := tpb_alloc bl7a "b_bc"%string 128%nat [lp] TileF32 false in
             let '(bl9, t_cb, r_cb) := tpb_alloc bl8 "c_bc"%string 128%nat [lp] TileF32 false in
             let '(bl10, t_da, r_da) := tpb_alloc bl9 "da"%string dp [lp] TileF32 false in
             let '(bl11, t_dbu, r_dbu) := tpb_alloc bl10 "dbu"%string dp [lp] TileF32 false in
@@ -4440,18 +4634,24 @@ Definition lower_trn_affine_scan (arch : string) (caps : tile_target_caps)
               let da_stmts :=
                 match exp_sc_opt, dasc_opt with
                 | None, _ =>
-                    if tss_fuse_exp_scale sched then
-                      [ TsElemLut r_da r_dl TileLutExp (Some (TscRef r_a1)) None false dims ]
-                    else
-                      [ TsElemScalar r_da r_dl TileBinMul (TscRef r_a1) None false dims;
-                        TsElemLut r_da r_da TileLutExp None None false dims ]
+                    (* T5(b) in-place SBUF-scale fusion folds this pair into
+                       [TsElemLut r_da r_dl TileLutExp (Some (TscRef r_a1f))] iff
+                       [tss_fuse_exp_scale sched = true]; [r_a1f] is always FP32. *)
+                    [ TsElemScalar r_da r_dl TileBinMul (TscRef r_a1f) None false dims;
+                      TsElemLut r_da r_da TileLutExp None None false dims ]
                 | Some sc_v, Some (_, r_dasc) =>
                     (* Emit dead temp [da_sc] so T5b fuses [scale=sc_v] iff [fuse_exp_scale = true]. *)
-                    [ TsElemScalar r_da r_dl TileBinMul (TscRef r_a1) None false dims;
+                    [ TsElemScalar r_da r_dl TileBinMul (TscRef r_a1f) None false dims;
                       TsElemScalar r_dasc r_da TileBinMul sc_v None false dims;
                       TsElemLut r_da r_dasc TileLutExp None None false dims ]
                 | Some _, None => []
                 end in
+              let bc_cast_stmts :=
+                if tile_dtype_eqb in_dt TileF32 then []
+                else
+                  [ TsElemUnaryExact r_a1f r_a1 (TileUnaryCast TileF32) false (Some (dp, 1%nat));
+                    TsElemUnaryExact r_b1f r_b1 (TileUnaryCast TileF32) false (Some (1%nat, lp));
+                    TsElemUnaryExact r_c1f r_c1 (TileUnaryCast TileF32) false (Some (1%nat, lp)) ] in
               let carry_in_stmts :=
                 if Nat.eqb s_cur 1%nat then []
                 else
@@ -4470,9 +4670,10 @@ Definition lower_trn_affine_scan (arch : string) (caps : tile_target_caps)
                 else [] in
               [ TsHbmLoad r_a1 a_ref dp 1%nat false;
                 TsHbmLoad r_b1 b_ref 1%nat lp false;
-                TsHbmLoad r_c1 c_ref 1%nat lp false;
-                TsBroadcastRow r_bb r_b1 128%nat lp TileF32;
-                TsBroadcastRow r_cb r_c1 128%nat lp TileF32 ] ++
+                TsHbmLoad r_c1 c_ref 1%nat lp false ] ++
+              bc_cast_stmts ++
+              [ TsBroadcastRow r_bb r_b1f 128%nat lp TileF32;
+                TsBroadcastRow r_cb r_c1f 128%nat lp TileF32 ] ++
               da_stmts ++
               [ TsElemBinary r_dbu r_dl r_bb_use TileBinMul dims;
                 TsElemBinary r_dbu r_dbu r_u TileBinMul dims ] ++
@@ -4489,7 +4690,7 @@ Definition lower_trn_affine_scan (arch : string) (caps : tile_target_caps)
                   (TsFor "ni"%string (TixConst 0) (TixConst (Z.of_nat s_cur)) (TixConst 1) TlkSequential
                      (emit_state_stmts (tix_simplify (TixAdd s_base (TixVar "ni"%string))) (TixVar "ni"%string))) in
             let dasc_frees := match dasc_opt with Some (td, _) => [td] | None => [] end in
-            let bl16 := tpb_frees bl15 (dasc_frees ++ [t_hc; t_h; t_dbu; t_da; t_cb; t_bb; t_c1; t_b1]) in
+            let bl16 := tpb_frees bl15 (dasc_frees ++ [t_hc; t_h; t_dbu; t_da; t_cb; t_bb] ++ bc_cast_frees ++ [t_c1; t_b1]) in
             let '(bl17, r_st, t_yo_l) :=
               if tile_dtype_eqb out_dt TileF32 then (bl16, r_acc, [])
               else
@@ -4500,17 +4701,17 @@ Definition lower_trn_affine_scan (arch : string) (caps : tile_target_caps)
             tpb_frees bl18 (t_yo_l ++ [t_acc; t_u; t_dl]) in
           let bg4 :=
             if Nat.eqb l_full 1%nat then
-              emit_l_tile bg3 tl (TixConst 0) (negb (Nat.eqb l_rem 0%nat))
+              emit_l_tile bg3a tl (TixConst 0) (negb (Nat.eqb l_rem 0%nat))
             else
-              let bl := emit_l_tile (tpb_from (tpb_next_tid bg3)) tl
+              let bl := emit_l_tile (tpb_from (tpb_next_tid bg3a)) tl
                           (TixMul (TixVar "li"%string) (TixConst (Z.of_nat tl))) true in
-              tpb_emit {| tpb_next_tid := tpb_next_tid bl; tpb_stmts_rev := tpb_stmts_rev bg3 |}
+              tpb_emit {| tpb_next_tid := tpb_next_tid bl; tpb_stmts_rev := tpb_stmts_rev bg3a |}
                 (TsFor "li"%string (TixConst 0) (TixConst (Z.of_nat l_full)) (TixConst 1) TlkSequential
                    (tpb_finish bl)) in
           let bg5 :=
             if Nat.eqb l_rem 0%nat then bg4
             else emit_l_tile bg4 l_rem (TixConst (Z.of_nat (l_full * tl))) false in
-          tpb_frees bg5 [t_a1; t_cs; t_call] in
+          tpb_frees bg5 (a1_cast_frees ++ [t_a1; t_cs; t_call]) in
         (* Peel sg=0 with is_first_sg=true (0 HBM read!), then remaining s_groups + s_rem *)
         let b_s0 := emit_s_group b_in s_blk (TixConst 0) true in
         let b_s1 :=
@@ -4565,16 +4766,17 @@ Definition match_ew_binary_add_stage (ew : bound_elementwise_dag)
 
 (** Helper: recognize a SwiGLU [out = silu(gate) * up] elementwise stage. *)
 Definition match_ew_silu_mul_stage (ew : bound_elementwise_dag)
-    : option (Z * Z * nat * nat * nat * floating_format) :=
+    : option (Z * Z * nat * nat * floating_format * floating_format * nat * floating_format) :=
   if bew_is_rope ew || negb (bew_is_2d ew) then None else
   match bew_stores ew with
   | [st] =>
       if negb (Z.eqb (bes_col_offset st) 0) then None else
-      let check_pair (a b : bound_scalar_expr) : option (nat * nat) :=
+      let check_pair (a b : bound_scalar_expr)
+          : option (nat * nat * floating_format * floating_format) :=
         match match_silu_expr a, strip_ext_f32 b with
-        | Some g, SELoad ub _ _ =>
+        | Some g, SELoad ub ufmt _ =>
             match strip_ext_f32 g with
-            | SELoad gb _ _ => Some (gb, ub)
+            | SELoad gb gfmt _ => Some (gb, ub, gfmt, ufmt)
             | _ => None
             end
         | _, _ => None
@@ -4589,7 +4791,8 @@ Definition match_ew_silu_mul_stage (ew : bound_elementwise_dag)
         | _ => None
         end in
       match pair_opt with
-      | Some (gb, ub) => Some (bew_rows ew, bew_cols ew, gb, ub, bes_out_buf st, bes_out_fmt st)
+      | Some (gb, ub, gfmt, ufmt) =>
+          Some (bew_rows ew, bew_cols ew, gb, ub, gfmt, ufmt, bes_out_buf st, bes_out_fmt st)
       | None => None
       end
   | _ => None
@@ -4610,6 +4813,7 @@ Definition lower_trn_fused_rmsnorm_matmul
       if negb (Z.eqb (brr_rows rr) m && Z.eqb (brr_cols rr) k &&
                Nat.eqb (brr_out_buf rr) (bc_lhs_buf mm) &&
                floating_format_eqb (brr_out_fmt rr) (bc_lhs_fmt mm) &&
+               floating_format_eqb (bc_lhs_fmt mm) (bc_rhs_fmt mm) &&
                contraction_is_plain_gemmb mm &&
                Z.eqb (bc_batch mm) 1 && Z.eqb (bc_n_q_heads mm) 1 &&
                Z.eqb (bc_n_kv_heads mm) 1 &&
@@ -4619,32 +4823,34 @@ Definition lower_trn_fused_rmsnorm_matmul
       | None => None
       | Some eps_sc =>
           let inv_k_sc := TscRatio 1 k in
-          let in_dt :=
-            match floating_to_tile_dtype caps (bc_rhs_fmt mm) with
-            | TileF8E4M3 => TileF8E4M3
-            | _ => TileBF16
-            end in
-          let out_dt := floating_to_tile_dtype caps (bc_out_fmt mm) in
+          let? in_dt := floating_to_tile_dtype caps (bc_rhs_fmt mm) in
+          if negb (tile_dtype_is_trn_contractionb in_dt) then None else
+          let? out_dt := floating_to_tile_dtype caps (bc_out_fmt mm) in
           let wb_mat := bc_rhs_buf mm in
           let ob := bc_out_buf mm in
           let out_nm := trn_out_name ob false in
-          let w_rms_dt_chk :=
-            match w_opt, brr_weight_fmt rr with
-            | None, _ => Some None
-            | Some wb, Some wf => Some (Some (wb, floating_to_tile_dtype caps wf))
-            | Some _, None => None
-            end in
+          let w_rms_dt_chk := opt_opt_dtype caps w_opt (brr_weight_fmt rr) in
           match w_rms_dt_chk with
           | None => None
           | Some w_rms_dt_opt =>
-          let in_decls :=
+          let? in_dts :=
             match add_opt with
             | Some (ab, bb, _, af, bf) =>
-                [mk_hbm_decl_2d ab (buf_var ab) m k (floating_to_tile_dtype caps af) false false;
-                 mk_hbm_decl_2d bb (buf_var bb) m k (floating_to_tile_dtype caps bf) false false]
+                let? _ := floating_to_tile_dtype caps (brr_in_fmt rr) in
+                let? adt := floating_to_tile_dtype caps af in
+                let? bdt := floating_to_tile_dtype caps bf in
+                Some (inl (ab, bb, adt, bdt))
             | None =>
-                [mk_hbm_decl_2d (brr_in_buf rr) (buf_var (brr_in_buf rr)) m k
-                   (floating_to_tile_dtype caps (brr_in_fmt rr)) false false]
+                let? xdt := floating_to_tile_dtype caps (brr_in_fmt rr) in
+                Some (inr (brr_in_buf rr, xdt))
+            end in
+          let in_decls :=
+            match in_dts with
+            | inl (ab, bb, adt, bdt) =>
+                [mk_hbm_decl_2d ab (buf_var ab) m k adt false false;
+                 mk_hbm_decl_2d bb (buf_var bb) m k bdt false false]
+            | inr (xb, xdt) =>
+                [mk_hbm_decl_2d xb (buf_var xb) m k xdt false false]
             end in
           let w_rms_decls :=
             match w_rms_dt_opt with
@@ -4659,11 +4865,9 @@ Definition lower_trn_fused_rmsnorm_matmul
           let wr_bufs := [ob] in
           let k_tiles := (k_n / 128)%nat in
           let in_all_bf16 :=
-            match add_opt with
-            | Some (_, _, _, af, bf) =>
-                tile_dtype_eqb (floating_to_tile_dtype caps af) TileBF16 &&
-                tile_dtype_eqb (floating_to_tile_dtype caps bf) TileBF16
-            | None => tile_dtype_eqb (floating_to_tile_dtype caps (brr_in_fmt rr)) TileBF16
+            match in_dts with
+            | inl (_, _, adt, bdt) => tile_dtype_eqb adt TileBF16 && tile_dtype_eqb bdt TileBF16
+            | inr (_, xdt) => tile_dtype_eqb xdt TileBF16
             end in
           let w_rms_bf16 :=
             match w_rms_dt_opt with
@@ -4723,7 +4927,6 @@ Definition lower_trn_fused_rmsnorm_matmul
               let '(ba2, t_bbf, r_bbf) := tpb_alloc ba1 "b_bf"%string 128%nat [k_n] TileBF16 false in
               let '(ba3, t_sss, r_sss) := tpb_alloc ba2 "s_ss"%string 128%nat [1%nat] TileF32 false in
               let '(ba4, t_sinv, r_sinv) := tpb_alloc ba3 "s_inv"%string 128%nat [1%nat] TileF32 false in
-              let '(ba5, t_asub, r_asub) := tpb_alloc ba4 "a_sub"%string 128%nat [128%nat] TileBF16 false in
               let emit_norm_tr (b_cur : tp_builder) (mb_idx : nat) : tp_builder :=
                 let r0_mb := tix_simplify (TixAdd m_base (TixConst (Z.of_nat (mb_idx * 128)))) in
                 let load_stmts :=
@@ -4756,17 +4959,16 @@ Definition lower_trn_fused_rmsnorm_matmul
                   let dst_sl :=
                     if Nat.eqb (k_tiles * xts_stride) 128%nat then r_xts
                     else tile_slice2 r_xts (TixConst 0) 128%nat dst_c 128%nat in
-                  [ TsElemUnaryExact r_asub src_sl TileUnaryCopy false (Some (128%nat, 128%nat));
-                    TsTranspose 7 "tp_xts"%string dst_sl r_asub 128%nat 128%nat TileBF16 false ] in
+                  [ TsTranspose 7 "tp_xts"%string dst_sl src_sl 128%nat 128%nat TileBF16 false ] in
                 if Nat.eqb k_tiles 1%nat then
                   tpb_emits b_n (tr_at (TixConst 0))
                 else
                   tpb_emit b_n
                     (TsFor "kt"%string (TixConst 0) (TixConst (Z.of_nat k_tiles)) (TixConst 1) TlkParallel
                        (tr_at (TixVar "kt"%string))) in
-              let ba6 := emit_norm_tr ba5 0%nat in
+              let ba6 := emit_norm_tr ba4 0%nat in
               let ba7 := if Nat.eqb fast_mb_cnt 2%nat then emit_norm_tr ba6 1%nat else ba6 in
-              let ba8 := tpb_frees ba7 [t_asub; t_sinv; t_sss; t_bbf; t_abf] in
+              let ba8 := tpb_frees ba7 [t_sinv; t_sss; t_bbf; t_abf] in
               (* Now run mb_cnt x nb_cnt matmul with ZERO transposes inside! *)
               let emit_fast_ng (bn_in : tp_builder) (n_base : tix_expr) : tp_builder :=
                 let total_banks := (fast_mb_cnt * fast_nb_cnt)%nat in
@@ -4882,10 +5084,8 @@ Definition lower_trn_fused_rmsnorm_matmul
             let dims_1 := Some (rp, 1%nat) in
             (* Step 1: Load X (+ optional B) and compute RMSNorm into r_norm_f (rp x k_n, FP32) *)
             let '(ba, r_val, tids_in) :=
-              match add_opt with
-              | Some (ab, bb, _, af, bf) =>
-                  let adt := floating_to_tile_dtype caps af in
-                  let bdt := floating_to_tile_dtype caps bf in
+              match in_dts with
+              | inl (ab, bb, adt, bdt) =>
                   let '(b_a, ta, ra) := tpb_alloc b_in "xa"%string rp [k_n] adt false in
                   let '(b_b, tb, rb) := tpb_alloc b_a "xb"%string rp [k_n] bdt false in
                   let b_l := tpb_emits b_b
@@ -4904,9 +5104,7 @@ Definition lower_trn_fused_rmsnorm_matmul
                   let '(b_s, ts, rs) := tpb_alloc b_bf "xsum"%string rp [k_n] TileF32 false in
                   let b_s1 := tpb_emit b_s (TsElemBinary rs raf rbf TileBinAdd dims_k) in
                   (b_s1, rs, ts :: tbf_l ++ taf_l ++ [tb; ta])
-              | None =>
-                  let xb := brr_in_buf rr in
-                  let xdt := floating_to_tile_dtype caps (brr_in_fmt rr) in
+              | inr (xb, xdt) =>
                   let '(b_x, tx, rx) := tpb_alloc b_in "xx"%string rp [k_n] xdt false in
                   let b_l := tpb_emit b_x (TsHbmLoad rx (hbm_ref2 xb (buf_var xb) r0 (TixConst 0) rp k_n) rp k_n false) in
                   if tile_dtype_eqb xdt TileF32 then (b_l, rx, [tx])
@@ -5025,19 +5223,17 @@ Definition lower_trn_fused_matmul_add_rmsnorm
       | None => None
       | Some eps_sc =>
           let inv_n_sc := TscRatio 1 n in
-          let in_dt := floating_to_tile_dtype caps (bc_lhs_fmt mm) in
-          let res_dt := floating_to_tile_dtype caps res_fmt in
-          let out_dt := floating_to_tile_dtype caps (brr_out_fmt rr) in
+          let? in_dt := floating_to_tile_dtype caps (bc_lhs_fmt mm) in
+          if negb (tile_dtype_is_trn_contractionb in_dt) then None else
+          let? _ := floating_to_tile_dtype caps (bc_out_fmt mm) in
+          let? _ := floating_to_tile_dtype caps (brr_in_fmt rr) in
+          let? res_dt := floating_to_tile_dtype caps res_fmt in
+          let? out_dt := floating_to_tile_dtype caps (brr_out_fmt rr) in
           let lb := bc_lhs_buf mm in
           let rb := bc_rhs_buf mm in
           let ob := brr_out_buf rr in
           let out_nm := trn_out_name ob false in
-          let w_rms_dt_chk :=
-            match w_opt, brr_weight_fmt rr with
-            | None, _ => Some None
-            | Some wb, Some wf => Some (Some (wb, floating_to_tile_dtype caps wf))
-            | Some _, None => None
-            end in
+          let w_rms_dt_chk := opt_opt_dtype caps w_opt (brr_weight_fmt rr) in
           match w_rms_dt_chk with
           | None => None
           | Some w_rms_dt_opt =>
@@ -5324,6 +5520,7 @@ Definition lower_trn_fused_bmm_softmax
                (match bc_bias_buf bmm, bc_add_buf bmm with None, None => true | _, _ => false end) &&
                bound_epilogue_act_eqb (bc_epilogue bmm) EpiNone &&
                floating_format_eqb (bc_lhs_fmt bmm) (bc_rhs_fmt bmm) &&
+               floating_format_eqb (bc_out_fmt bmm) (brr_in_fmt sm) &&
                negb (bc_lhs_transposed bmm) && negb (bc_rhs_transposed bmm))
       then None else
       let merged_scale_raw :=
@@ -5344,8 +5541,10 @@ Definition lower_trn_fused_bmm_softmax
       match sc_trn_opt with
       | None => None
       | Some scale_sc_opt =>
-          let in_dt := floating_to_tile_dtype caps (bc_lhs_fmt bmm) in
-          let out_dt := floating_to_tile_dtype caps (brr_out_fmt sm) in
+          let? in_dt := floating_to_tile_dtype caps (bc_lhs_fmt bmm) in
+          if negb (tile_dtype_is_trn_contractionb in_dt) then None else
+          let? _ := floating_to_tile_dtype caps (bc_out_fmt bmm) in
+          let? out_dt := floating_to_tile_dtype caps (brr_out_fmt sm) in
           let lb := bc_lhs_buf bmm in
           let rb := bc_rhs_buf bmm in
           let ob := brr_out_buf sm in
@@ -5583,7 +5782,10 @@ Definition lower_trn_fused_swiglu
            negb (bc_lhs_transposed mm_g) && negb (bc_rhs_transposed mm_g) &&
            negb (bc_lhs_transposed mm_u) && negb (bc_rhs_transposed mm_u))
   then None else
-  let in_dt := floating_to_tile_dtype caps (bc_lhs_fmt mm_g) in
+  let? in_dt := floating_to_tile_dtype caps (bc_lhs_fmt mm_g) in
+  if negb (tile_dtype_is_trn_contractionb in_dt) then None else
+  let? _ := floating_to_tile_dtype caps (bc_out_fmt mm_g) in
+  let? _ := floating_to_tile_dtype caps (bc_out_fmt mm_u) in
   let tm := Nat.min 128%nat (Z.to_nat m) in
   let tk := Nat.min 128%nat (Z.to_nat k) in
   let m_full := (Z.to_nat m / tm)%nat in
@@ -5593,7 +5795,7 @@ Definition lower_trn_fused_swiglu
   match mm_d_opt with
   | None =>
       (* 3-stage SwiGLU: shares loaded X strip across W_gate (bank 0) and W_up (bank 1)! *)
-      let out_dt := floating_to_tile_dtype caps out_fmt in
+      let? out_dt := floating_to_tile_dtype caps out_fmt in
       let out_nm := trn_out_name out_b false in
       let decls :=
         [mk_hbm_decl_2d xb (buf_var xb) m k in_dt false false;
@@ -5838,12 +6040,15 @@ Definition lower_trn_fused_swiglu
                Z.eqb (bc_batch mm_d) 1 && Z.eqb (bc_n_q_heads mm_d) 1 &&
                Z.eqb (bc_n_kv_heads mm_d) 1 &&
                floating_format_eqb (bc_rhs_fmt mm_d) (bc_lhs_fmt mm_g) &&
+               floating_format_eqb (bc_lhs_fmt mm_d) out_fmt &&
+               floating_format_eqb (bc_lhs_fmt mm_d) (bc_rhs_fmt mm_d) &&
                negb (bc_lhs_transposed mm_d) && negb (bc_rhs_transposed mm_d))
       then None else
       let down_n := bc_n mm_d in
       let wd := bc_rhs_buf mm_d in
       let final_ob := bc_out_buf mm_d in
-      let final_dt := floating_to_tile_dtype caps (bc_out_fmt mm_d) in
+      let? _ := floating_to_tile_dtype caps out_fmt in
+      let? final_dt := floating_to_tile_dtype caps (bc_out_fmt mm_d) in
       let out_nm := trn_out_name final_ob false in
       let decls :=
         [mk_hbm_decl_2d xb (buf_var xb) m k in_dt false false;
@@ -5974,7 +6179,6 @@ Definition lower_trn_fused_swiglu
           else (tpb_empty, None) in
         let emit_mi_4 (bm_in : tp_builder) (r0 : tix_expr) : tp_builder :=
           let dims_512 := Some (128%nat, 512%nat) in
-          let dims_128 := Some (128%nat, 128%nat) in
           (* Pre-load and pre-transpose X[r0, :] ONCE into x_t_all (128, k_tiles_4 * 128) *)
           let '(ba1, t_xta, r_xta) := tpb_alloc bm_in "x_t_all"%string 128%nat [(k_tiles_4 * 128)%nat] in_dt false in
           let '(ba2, t_xr, r_xr) := tpb_alloc ba1 "x_raw"%string 128%nat [128%nat] in_dt false in
@@ -6013,8 +6217,7 @@ Definition lower_trn_fused_swiglu
             else
               let '(bx, th, rh) := tpb_alloc ba9 "hid_bf"%string 128%nat [512%nat] in_dt false in
               (bx, rh, [th]) in
-          let '(ba11, t_hsub, r_hsub) := tpb_alloc ba10 "hid_sub"%string 128%nat [128%nat] in_dt false in
-          let '(ba12, t_ht, r_ht) := tpb_alloc ba11 "hid_t"%string 128%nat [128%nat] in_dt false in
+          let '(ba12, t_ht, r_ht) := tpb_alloc ba10 "hid_t"%string 128%nat [128%nat] in_dt false in
           let '(ba13, w_tmp_opt) :=
             match w_hoist_opt with
             | Some _ => (ba12, None)
@@ -6061,9 +6264,9 @@ Definition lower_trn_fused_swiglu
               let s_am := if Nat.eqb s 0%nat then dam0 else TamAccum in
               let s_off := TixConst (Z.of_nat (s * 128)) in
               let prep :=
-                [ TsElemUnaryExact r_hsub (tile_slice2 r_hid (TixConst 0) 128%nat s_off 128%nat)
-                    TileUnaryCopy false dims_128;
-                  TsTranspose 7 "tp_hid"%string r_ht r_hsub 128%nat 128%nat in_dt false ] in
+                [ TsTranspose 7 "tp_hid"%string r_ht
+                    (tile_slice2 r_hid (TixConst 0) 128%nat s_off 128%nat)
+                    128%nat 128%nat in_dt false ] in
               let down_mms :=
                 flat_map (fun '(no, bk, d_acc) =>
                   match w_hoist_opt, w_tmp_opt with
@@ -6094,7 +6297,7 @@ Definition lower_trn_fused_swiglu
             | Some (t_wgt, _, t_wut, _, t_wdt, _) => [t_wdt; t_wut; t_wgt]
             | None => []
             end in
-          let ba15 := tpb_frees ba14 (w_tmp_frees ++ [t_ht; t_hsub] ++ t_hid_l ++ [t_uf; t_gf; t_xta]) in
+          let ba15 := tpb_frees ba14 (w_tmp_frees ++ [t_ht] ++ t_hid_l ++ [t_uf; t_gf; t_xta]) in
           let '(ba16, t_os, r_os) := tpb_alloc ba15 "out_s"%string 128%nat [down_n_nat] final_dt false in
           let drain_down :=
             map (fun '(no, bk, d_acc) =>
@@ -6277,7 +6480,11 @@ Definition lower_trn_fused_lora
   if negb (Z.eqb (bc_m mm_a) m && Z.eqb (bc_k mm_a) k &&
            Z.eqb (bc_m mm_b) m && Z.eqb (bc_n mm_b) n && Z.eqb (bc_k mm_b) rank &&
            Nat.eqb (bc_lhs_buf mm_a) xb && Nat.eqb (bc_lhs_buf mm_b) (bc_out_buf mm_a) &&
-           (match bc_add_buf mm_b with Some tb => Nat.eqb tb (bc_out_buf mm_w) | None => false end) &&
+           negb (Nat.eqb (bc_out_buf mm_w) (bc_out_buf mm_a)) &&
+           (match bc_add_buf mm_b, bc_add_fmt mm_b with
+            | Some tb, Some tf => Nat.eqb tb (bc_out_buf mm_w) && floating_format_eqb tf (bc_out_fmt mm_w)
+            | _, _ => false
+            end) &&
            contraction_is_plain_gemmb mm_w && contraction_is_plain_gemmb mm_a &&
            negb (bc_causal mm_b) &&
            (match bc_scale_raw mm_b, bc_bias_buf mm_b with None, None => true | _, _ => false end) &&
@@ -6289,13 +6496,18 @@ Definition lower_trn_fused_lora
            floating_format_eqb (bc_lhs_fmt mm_w) (bc_rhs_fmt mm_w) &&
            floating_format_eqb (bc_lhs_fmt mm_a) (bc_lhs_fmt mm_w) &&
            floating_format_eqb (bc_rhs_fmt mm_a) (bc_lhs_fmt mm_w) &&
+           floating_format_eqb (bc_lhs_fmt mm_b) (bc_out_fmt mm_a) &&
            floating_format_eqb (bc_rhs_fmt mm_b) (bc_lhs_fmt mm_w) &&
+           floating_format_eqb (bc_lhs_fmt mm_b) (bc_rhs_fmt mm_b) &&
            negb (bc_lhs_transposed mm_w) && negb (bc_rhs_transposed mm_w) &&
            negb (bc_lhs_transposed mm_a) && negb (bc_rhs_transposed mm_a) &&
            negb (bc_lhs_transposed mm_b) && negb (bc_rhs_transposed mm_b))
   then None else
-  let in_dt := floating_to_tile_dtype caps (bc_lhs_fmt mm_w) in
-  let out_dt := floating_to_tile_dtype caps (bc_out_fmt mm_b) in
+  let? in_dt := floating_to_tile_dtype caps (bc_lhs_fmt mm_w) in
+  if negb (tile_dtype_is_trn_contractionb in_dt) then None else
+  let? _ := floating_to_tile_dtype caps (bc_out_fmt mm_w) in
+  let? _ := floating_to_tile_dtype caps (bc_out_fmt mm_a) in
+  let? out_dt := floating_to_tile_dtype caps (bc_out_fmt mm_b) in
   let out_nm := trn_out_name ob false in
   let decls :=
     [mk_hbm_decl_2d xb (buf_var xb) m k in_dt false false;
@@ -6602,6 +6814,8 @@ Definition lower_trn_fused_sdpa
            contraction_is_plain_gemmb pv &&
            floating_format_eqb (bc_lhs_fmt qk) (bc_rhs_fmt qk) &&
            floating_format_eqb (bc_rhs_fmt pv) (bc_lhs_fmt qk) &&
+           floating_format_eqb (bc_out_fmt qk) (brr_in_fmt sm) &&
+           floating_format_eqb (brr_out_fmt sm) (bc_lhs_fmt pv) &&
            Z.eqb (bc_batch pv) bsz && Z.eqb (bc_n_q_heads pv) nqh &&
            Z.eqb (bc_n_kv_heads pv) nkvh && Z.eqb (bc_m pv) sq &&
            Z.eqb (bc_k pv) skv && Z.eqb (bc_n pv) dh &&
@@ -6632,8 +6846,11 @@ Definition lower_trn_fused_sdpa
       let kb := bc_rhs_buf qk in
       let vb := bc_rhs_buf pv in
       let ob := bc_out_buf pv in
-      let in_dt := floating_to_tile_dtype caps (bc_lhs_fmt qk) in
-      let out_dt := floating_to_tile_dtype caps (bc_out_fmt pv) in
+      let? in_dt := floating_to_tile_dtype caps (bc_lhs_fmt qk) in
+      if negb (tile_dtype_is_trn_contractionb in_dt) then None else
+      let? _ := floating_to_tile_dtype caps (bc_out_fmt qk) in
+      let? _ := floating_to_tile_dtype caps (brr_out_fmt sm) in
+      let? out_dt := floating_to_tile_dtype caps (bc_out_fmt pv) in
       let out_nm := trn_out_name ob false in
       let is_4d := (1 <? bsz) && (1 <? nqh) in
       let is_3d_heads := Z.eqb bsz 1 && (1 <? nqh) in
@@ -6814,18 +7031,17 @@ Definition lower_trn_fused_sdpa
           let ba15 := tpb_frees ba14 [t_ls; t_nm; t_ms; t_ss] in
           (* P @ V on bank 0 with T1-peeled j loop + scaled drain directly into out_dt! *)
           let '(ba16, pv_p) := tpb_alloc_accum ba15 0 "psum_pv"%string 128%nat dh_n in
-          let '(ba17, t_psub, r_psub) := tpb_alloc ba16 "p_sub"%string 128%nat [128%nat] TileBF16 false in
-          let '(ba18, t_pts, r_pts) := tpb_alloc ba17 "p_ts"%string 128%nat [128%nat] TileBF16 false in
+          let '(ba18, t_pts, r_pts) := tpb_alloc ba16 "p_ts"%string 128%nat [128%nat] TileBF16 false in
           let j_p := TixMul (TixVar "j"%string) (TixConst 128) in
           let j_v := TixMul (TixVar "j"%string) (TixConst dh) in
           let ba19 := tpb_emit ba18
             (TsFor "j"%string (TixConst 0) (TixConst (Z.of_nat n_128)) (TixConst 1) TlkReduce
-               [ TsElemUnaryExact r_psub (tile_slice2 r_pbf (TixConst 0) 128%nat j_p 128%nat)
-                   TileUnaryCopy false (Some (128%nat, 128%nat));
-                 TsTranspose 7 "tp_p"%string r_pts r_psub 128%nat 128%nat TileBF16 false;
+               [ TsTranspose 7 "tp_p"%string r_pts
+                   (tile_slice2 r_pbf (TixConst 0) 128%nat j_p 128%nat)
+                   128%nat 128%nat TileBF16 false;
                  TsContraction 0 pv_p r_pts (tile_slice2 r_va (TixConst 0) 128%nat j_v dh_n)
                    128%nat 128%nat dh_n TileBF16 (TamOnLoopIv "j"%string) false ]) in
-          let ba20 := tpb_frees ba19 [t_pts; t_psub; t_pbf] in
+          let ba20 := tpb_frees ba19 [t_pts; t_pbf] in
           let '(ba21, t_oo, r_oo) := tpb_alloc ba20 "o_out"%string 128%nat [dh_n] out_dt false in
           let ba22 := tpb_emits ba21
             [ TsAccumDrain r_oo 0 (tile_buf_ref_name (tr_id pv_p)) 128%nat dh_n (Some (TscRef r_inv)) false;
@@ -6962,18 +7178,17 @@ Definition lower_trn_fused_sdpa
                   TsElemUnaryExact r_mr r_mn TileUnaryCopy false dims_1 ] in
               let bu14 := tpb_frees bu13 [t_lb; t_nm; t_al; t_mn; t_mb; t_ss] in
               let '(bu15, pv_p) := tpb_alloc_accum bu14 0 (String.append "pv_" u_tag) 128%nat dh_n in
-              let '(bu16, t_psub, r_psub) := tpb_alloc bu15 "p_sub"%string 128%nat [128%nat] TileBF16 false in
-              let '(bu17, t_pts, r_pts) := tpb_alloc bu16 "p_ts"%string 128%nat [128%nat] TileBF16 false in
+              let '(bu17, t_pts, r_pts) := tpb_alloc bu15 "p_ts"%string 128%nat [128%nat] TileBF16 false in
               let j_p := TixMul (TixVar "j"%string) (TixConst 128) in
               let j_v := TixMul (TixVar "j"%string) (TixConst dh) in
               let bu18 := tpb_emit bu17
                 (TsFor "j"%string (TixConst 0) (TixConst 16) (TixConst 1) TlkReduce
-                   [ TsElemUnaryExact r_psub (tile_slice2 r_pbf (TixConst 0) 128%nat j_p 128%nat)
-                       TileUnaryCopy false (Some (128%nat, 128%nat));
-                     TsTranspose 7 "tp_pb"%string r_pts r_psub 128%nat 128%nat TileBF16 false;
+                   [ TsTranspose 7 "tp_pb"%string r_pts
+                       (tile_slice2 r_pbf (TixConst 0) 128%nat j_p 128%nat)
+                       128%nat 128%nat TileBF16 false;
                      TsContraction 0 pv_p r_pts (v_slice_fn j_v)
                        128%nat 128%nat dh_n TileBF16 (TamOnLoopIv "j"%string) false ]) in
-              let bu19 := tpb_frees bu18 [t_pts; t_psub; t_pbf] in
+              let bu19 := tpb_frees bu18 [t_pts; t_pbf] in
               let '(bu20, t_pvf, r_pvf) := tpb_alloc bu19 "pv_f"%string 128%nat [dh_n] TileF32 false in
               let bu21 := tpb_emits bu20
                 [ TsAccumDrain r_pvf 0 (tile_buf_ref_name (tr_id pv_p)) 128%nat dh_n None false;
@@ -7071,18 +7286,17 @@ Definition lower_trn_fused_sdpa
                 TsElemLut r_inv r_ls TileLutRecip None None true dims_1 ] in
             let ba15 := tpb_frees ba14 [t_ls; t_nm; t_ms; t_ss] in
             let '(ba16, pv_p) := tpb_alloc_accum ba15 0 "psum_pv"%string 128%nat dh_n in
-            let '(ba17, t_psub, r_psub) := tpb_alloc ba16 "p_sub"%string 128%nat [128%nat] TileBF16 false in
-            let '(ba18, t_pts, r_pts) := tpb_alloc ba17 "p_ts"%string 128%nat [128%nat] TileBF16 false in
+            let '(ba18, t_pts, r_pts) := tpb_alloc ba16 "p_ts"%string 128%nat [128%nat] TileBF16 false in
             let j_p := TixMul (TixVar "j"%string) (TixConst 128) in
             let j_v := TixMul (TixVar "j"%string) (TixConst dh) in
             let ba19 := tpb_emit ba18
               (TsFor "j"%string (TixConst 0) (TixConst (Z.of_nat q_per_grp)) (TixConst 1) TlkReduce
-                 [ TsElemUnaryExact r_psub (tile_slice2 r_pbf (TixConst 0) 128%nat j_p 128%nat)
-                     TileUnaryCopy false (Some (128%nat, 128%nat));
-                   TsTranspose 7 "tp_p"%string r_pts r_psub 128%nat 128%nat TileBF16 false;
+                 [ TsTranspose 7 "tp_p"%string r_pts
+                     (tile_slice2 r_pbf (TixConst 0) 128%nat j_p 128%nat)
+                     128%nat 128%nat TileBF16 false;
                    TsContraction 0 pv_p r_pts (tile_slice2 r_va (TixConst 0) 128%nat j_v dh_n)
                      128%nat 128%nat dh_n TileBF16 (TamOnLoopIv "j"%string) false ]) in
-            let ba20 := tpb_frees ba19 [t_pts; t_psub; t_pbf] in
+            let ba20 := tpb_frees ba19 [t_pts; t_pbf] in
             let '(ba21, t_oo, r_oo) := tpb_alloc ba20 "o_out"%string 128%nat [dh_n] out_dt false in
             let ba22 := tpb_emits ba21
               [ TsAccumDrain r_oo 0 (tile_buf_ref_name (tr_id pv_p)) 128%nat dh_n (Some (TscRef r_inv)) false;
@@ -7133,19 +7347,18 @@ Definition lower_trn_fused_sdpa
                   TsElemUnaryExact r_mr r_mn TileUnaryCopy false dims_1 ] in
               let bk11 := tpb_frees bk10 [t_lb; t_nm; t_al; t_mn; t_mb; t_ss] in
               let '(bk12, pv_p) := tpb_alloc_accum bk11 0 (String.append "pv_" tag) 128%nat dh_n in
-              let '(bk13, t_psub, r_psub) := tpb_alloc bk12 "p_sub"%string 128%nat [128%nat] TileBF16 false in
-              let '(bk14, t_pts, r_pts) := tpb_alloc bk13 "p_ts"%string 128%nat [128%nat] TileBF16 false in
+              let '(bk14, t_pts, r_pts) := tpb_alloc bk12 "p_ts"%string 128%nat [128%nat] TileBF16 false in
               let j_p := TixMul (TixVar "j"%string) (TixConst 128) in
               let v_off := tix_simplify (TixAdd (TixMul blk_idx (TixConst (Z.of_nat (q_per_grp * dh_n))))
                                                 (TixMul (TixVar "j"%string) (TixConst dh))) in
               let bk15 := tpb_emit bk14
                 (TsFor "j"%string (TixConst 0) (TixConst (Z.of_nat q_per_grp)) (TixConst 1) TlkReduce
-                   [ TsElemUnaryExact r_psub (tile_slice2 r_pbf (TixConst 0) 128%nat j_p 128%nat)
-                       TileUnaryCopy false (Some (128%nat, 128%nat));
-                     TsTranspose 7 "tp_pc"%string r_pts r_psub 128%nat 128%nat TileBF16 false;
+                   [ TsTranspose 7 "tp_pc"%string r_pts
+                       (tile_slice2 r_pbf (TixConst 0) 128%nat j_p 128%nat)
+                       128%nat 128%nat TileBF16 false;
                      TsContraction 0 pv_p r_pts (tile_slice2 r_va (TixConst 0) 128%nat v_off dh_n)
                        128%nat 128%nat dh_n TileBF16 (TamOnLoopIv "j"%string) false ]) in
-              let bk16 := tpb_frees bk15 [t_pts; t_psub; t_pbf] in
+              let bk16 := tpb_frees bk15 [t_pts; t_pbf] in
               let '(bk17, t_pvf, r_pvf) := tpb_alloc bk16 "pv_f"%string 128%nat [dh_n] TileF32 false in
               let bk18 := tpb_emits bk17
                 [ TsAccumDrain r_pvf 0 (tile_buf_ref_name (tr_id pv_p)) 128%nat dh_n None false;
@@ -7298,26 +7511,25 @@ Definition lower_trn_fused_sdpa
           let '(bk16, pv_all_frees) :=
             if wide_kv then
               let '(bp0, ppv) := tpb_alloc_accum bk14 1 "psum_pv"%string qp dh_n in
-              let '(bp1, t_psub, r_psub) := tpb_alloc bp0 "p_sub"%string qp [128%nat] in_dt false in
-              let '(bp2, t_pt, r_pt) := tpb_alloc bp1 "p_t"%string 128%nat [qp] in_dt false in
+              let '(bp2, t_pt, r_pt) := tpb_alloc bp0 "p_t"%string 128%nat [qp] in_dt false in
               let '(bp3, t_v, r_v) := tpb_alloc bp2 "v_t"%string 128%nat [dh_n] in_dt false in
               let pvc_off := TixMul (TixVar "pvc"%string) (TixConst 128) in
               let bp4 := tpb_emit bp3
                 (TsFor "pvc"%string (TixConst 0) (TixConst 4) (TixConst 1) TlkReduce
-                   [ TsElemUnaryExact r_psub (tile_slice2 r_p_in (TixConst 0) qp pvc_off 128%nat)
-                       TileUnaryCopy false (Some (qp, 128%nat));
-                     TsTranspose 5 "tp_p"%string r_pt r_psub qp 128%nat in_dt false;
+                   [ TsTranspose 5 "tp_p"%string r_pt
+                       (tile_slice2 r_p_in (TixConst 0) qp pvc_off 128%nat)
+                       qp 128%nat in_dt false;
                      TsHbmLoad r_v (mk_v (tix_simplify (TixAdd kv0 pvc_off)) 128%nat) 128%nat dh_n false;
                      TsContraction 1 ppv r_pt r_v qp 128%nat dh_n in_dt (TamOnLoopIv "pvc"%string) false ]) in
               if is_first then
                 let bx := tpb_emit bp4 (TsAccumDrain r_o 1 (tile_buf_ref_name (tr_id ppv)) qp dh_n None false) in
-                (bx, [t_v; t_pt; t_psub])
+                (bx, [t_v; t_pt])
               else
                 let '(bx1, t_pv, r_pv) := tpb_alloc bp4 "pv_f"%string qp [dh_n] TileF32 false in
                 let bx2 := tpb_emits bx1
                   [ TsAccumDrain r_pv 1 (tile_buf_ref_name (tr_id ppv)) qp dh_n None false;
                     TsElemBinary r_o r_o r_pv TileBinAdd dims_d ] in
-                (bx2, [t_pv; t_v; t_pt; t_psub])
+                (bx2, [t_pv; t_v; t_pt])
             else
               let '(bk15, t_pt, r_pt) := tpb_alloc bk14 "p_t"%string kvp [qp] in_dt false in
               let '(bk_v, r_v_use, v_frees) :=
@@ -7412,8 +7624,124 @@ Definition lower_trn_fused_sdpa
 
 (** ** 5. Google TPU Single-Stage & Multi-Stage Lowerers ([tpu_v5e] / [tpu_v6e]) *)
 
+Definition tpu_zero_if (cond : bool) (tid : nat) (r : tile_ref) : list tile_stmt :=
+  if cond then [TsZeroTile tid (tile_buf_ref_name (tr_id r))] else [].
+
+(** Helper: emit tiled / 4-semaphore double-buffered ping-pong TPU MXU K-reduction
+    loop for [r_c = A[r0, :] @ B[b_row_base + :, c0]] over [(rp, cp)] with exact
+    odd-tile and ragged-tail peeling so [last_off + req <= dim_size] holds strictly. *)
+Definition emit_tpu_k_loop_pp
+    (mxu : nat) (k_z : Z) (lb rb : nat)
+    (t_a0 : nat) (r_a0 : tile_ref) (t_b0 : nat) (r_b0 : tile_ref)
+    (pp_opt : option (nat * tile_ref * nat * tile_ref))
+    (r_c : tile_ref) (r0 c0 : tix_expr) (rp cp : nat) (b_row_base : Z)
+    : list tile_stmt :=
+  let mxu_z := Z.of_nat mxu in
+  let k_n := Z.to_nat k_z in
+  let k_full := (k_n / mxu)%nat in
+  let k_rem := Nat.modulo k_n mxu in
+  let k_main_hi := Z.of_nat (k_full * mxu)%nat in
+  let need_za := negb (Nat.eqb rp mxu) in
+  let need_zb := negb (Nat.eqb cp mxu) in
+  let mk_b_row (k_off : tix_expr) : tix_expr :=
+    if Z.eqb b_row_base 0 then k_off
+    else tix_simplify (TixAdd (TixConst b_row_base) k_off) in
+  let k_main_stmts :=
+    if Nat.eqb k_full 0%nat then []
+    else if Nat.eqb k_full 1%nat then
+      tpu_zero_if need_za t_a0 r_a0 ++ tpu_zero_if need_zb t_b0 r_b0 ++
+      [ TsHbmLoad r_a0 (hbm_ref2 lb (buf_var lb) r0 (TixConst 0) rp mxu) rp mxu false;
+        TsHbmLoad r_b0 (hbm_ref2 rb (buf_var rb) (mk_b_row (TixConst 0)) c0 mxu cp) mxu cp false;
+        TsContraction 0 r_c r_a0 r_b0 mxu mxu mxu TileBF16 TamOverwrite false ]
+    else
+      match pp_opt with
+      | Some (t_a1, r_a1, t_b1, r_b1) =>
+          let k_pairs := (k_full / 2)%nat in
+          let k_odd := Nat.modulo k_full 2%nat in
+          let k_even_hi := Z.of_nat (k_pairs * 2 * mxu)%nat in
+          let pair_body (k0_e : tix_expr) (am0 : tile_acc_mode) : list tile_stmt :=
+            let k1_e := tix_simplify (TixAdd k0_e (TixConst mxu_z)) in
+            tpu_zero_if need_za t_a0 r_a0 ++ tpu_zero_if need_zb t_b0 r_b0 ++
+            tpu_zero_if need_za t_a1 r_a1 ++ tpu_zero_if need_zb t_b1 r_b1 ++
+            [ TsHbmLoad r_a0 (hbm_ref2 lb (buf_var lb) r0 k0_e rp mxu) rp mxu false;
+              TsHbmLoad r_b0 (hbm_ref2 rb (buf_var rb) (mk_b_row k0_e) c0 mxu cp) mxu cp false;
+              TsHbmLoad r_a1 (hbm_ref2 lb (buf_var lb) r0 k1_e rp mxu) rp mxu false;
+              TsHbmLoad r_b1 (hbm_ref2 rb (buf_var rb) (mk_b_row k1_e) c0 mxu cp) mxu cp false;
+              TsContraction 0 r_c r_a0 r_b0 mxu mxu mxu TileBF16 am0 false;
+              TsContraction 0 r_c r_a1 r_b1 mxu mxu mxu TileBF16 TamAccum false ] in
+          let pairs_s :=
+            if Nat.eqb k_pairs 1%nat then pair_body (TixConst 0) TamOverwrite
+            else
+              [ TsFor "k0"%string (TixConst 0) (TixConst k_even_hi) (TixConst (2 * mxu_z)) TlkReduce
+                  (pair_body (TixVar "k0"%string) (TamOnLoopIv "k0"%string)) ] in
+          let odd_s :=
+            if Nat.eqb k_odd 0%nat then []
+            else
+              tpu_zero_if need_za t_a0 r_a0 ++ tpu_zero_if need_zb t_b0 r_b0 ++
+              [ TsHbmLoad r_a0 (hbm_ref2 lb (buf_var lb) r0 (TixConst k_even_hi) rp mxu) rp mxu false;
+                TsHbmLoad r_b0 (hbm_ref2 rb (buf_var rb) (mk_b_row (TixConst k_even_hi)) c0 mxu cp) mxu cp false;
+                TsContraction 0 r_c r_a0 r_b0 mxu mxu mxu TileBF16 TamAccum false ] in
+          pairs_s ++ odd_s
+      | None =>
+          [ TsFor "k0"%string (TixConst 0) (TixConst k_main_hi) (TixConst mxu_z) TlkReduce
+              (tpu_zero_if need_za t_a0 r_a0 ++ tpu_zero_if need_zb t_b0 r_b0 ++
+               [ TsHbmLoad r_a0 (hbm_ref2 lb (buf_var lb) r0 (TixVar "k0"%string) rp mxu) rp mxu false;
+                 TsHbmLoad r_b0 (hbm_ref2 rb (buf_var rb) (mk_b_row (TixVar "k0"%string)) c0 mxu cp) mxu cp false;
+                 TsContraction 0 r_c r_a0 r_b0 mxu mxu mxu TileBF16 (TamOnLoopIv "k0"%string) false ]) ]
+      end in
+  let k_rem_stmts :=
+    if Nat.eqb k_rem 0%nat then []
+    else
+      let am := if Nat.eqb k_full 0%nat then TamOverwrite else TamAccum in
+      [ TsZeroTile t_a0 (tile_buf_ref_name (tr_id r_a0));
+        TsZeroTile t_b0 (tile_buf_ref_name (tr_id r_b0));
+        TsHbmLoad r_a0 (hbm_ref2 lb (buf_var lb) r0 (TixConst k_main_hi) rp k_rem) rp k_rem false;
+        TsHbmLoad r_b0 (hbm_ref2 rb (buf_var rb) (mk_b_row (TixConst k_main_hi)) c0 k_rem cp) k_rem cp false;
+        TsContraction 0 r_c r_a0 r_b0 mxu mxu mxu TileBF16 am false ] in
+  k_main_stmts ++ k_rem_stmts.
+
+Fixpoint tpu_alloc_n_tiles_aux (b : tp_builder) (prefix : string)
+    (mxu idx rem : nat) (base_col : Z)
+    : tp_builder * list (nat * tile_ref * Z * nat) :=
+  match rem with
+  | O => (b, [])
+  | S r' =>
+      let '(b1, tid, tr) :=
+        tpb_alloc b (String.append prefix (nat_to_string idx)) mxu [mxu] TileF32 true in
+      let '(b_end, rest) :=
+        tpu_alloc_n_tiles_aux b1 prefix mxu (S idx) r' (base_col + Z.of_nat mxu) in
+      (b_end, (tid, tr, base_col, mxu) :: rest)
+  end.
+
+Definition tpu_alloc_n_tiles (b : tp_builder) (prefix : string)
+    (mxu n_full n_rem : nat)
+    : tp_builder * list (nat * tile_ref * Z * nat) :=
+  let '(b1, full_ts) := tpu_alloc_n_tiles_aux b prefix mxu 0%nat n_full 0 in
+  if Nat.eqb n_rem 0%nat then (b1, full_ts)
+  else
+    let '(b2, tid, tr) :=
+      tpb_alloc b1 (String.append prefix "rem"%string) mxu [mxu] TileF32 true in
+    (b2, full_ts ++ [(tid, tr, Z.of_nat (n_full * mxu)%nat, n_rem)]).
+
+Definition emit_tpu_silu_mul (r_gate r_up r_tmp1 r_tmp2 : tile_ref) (mxu : nat)
+    : list tile_stmt :=
+  let dims := Some (mxu, mxu) in
+  [ TsElemUnaryExact r_tmp1 r_gate TileUnaryNeg false dims;
+    TsElemLut r_tmp2 r_tmp1 TileLutExp None None false dims;
+    TsElemScalar r_tmp2 r_tmp2 TileBinAdd (TscInt 1) None false dims;
+    TsElemBinary r_gate r_gate r_tmp2 TileBinDiv dims;
+    TsElemBinary r_gate r_gate r_up TileBinMul dims ].
+
+Fixpoint tpu_unroll_batches (cnt bi : nat) (f : nat -> list tile_stmt)
+    : list tile_stmt :=
+  match cnt with
+  | O => []
+  | S c' => f bi ++ tpu_unroll_batches c' (S bi) f
+  end.
+
 (** Helper: emit TPU optional epilogue (scale, bias, residual add, ReLU/SiLU/Tanh,
-    cast) using pre-allocated top-level VMEM tiles [(tm, tn)]. *)
+    cast) using pre-allocated top-level VMEM tiles [(mxu, mxu)] and 4-semaphore
+    double-buffered ping-pong K-loop when [k >= 2 * mxu]. *)
 Definition lower_tpu_contraction (arch : string) (caps : tile_target_caps)
     (sym : string) (c : bound_contraction) : option tile_program :=
   let bsz := bc_batch c in
@@ -7424,9 +7752,9 @@ Definition lower_tpu_contraction (arch : string) (caps : tile_target_caps)
   let lb := bc_lhs_buf c in
   let rb := bc_rhs_buf c in
   let ob := bc_out_buf c in
-  let in_dt := floating_to_tile_dtype caps (bc_lhs_fmt c) in
-  let rhs_dt := floating_to_tile_dtype caps (bc_rhs_fmt c) in
-  let out_dt := floating_to_tile_dtype caps (bc_out_fmt c) in
+  let? in_dt := floating_to_tile_dtype caps (bc_lhs_fmt c) in
+  let? rhs_dt := floating_to_tile_dtype caps (bc_rhs_fmt c) in
+  let? out_dt := floating_to_tile_dtype caps (bc_out_fmt c) in
   if negb (Z.eqb bsz 1 && Z.eqb nqh 1 &&
            tile_dtype_eqb in_dt TileBF16 && tile_dtype_eqb rhs_dt TileBF16 &&
            negb (bc_lhs_transposed c) && negb (bc_rhs_transposed c) &&
@@ -7442,18 +7770,8 @@ Definition lower_tpu_contraction (arch : string) (caps : tile_target_caps)
   | Some scale_sc_opt =>
       let mxu := ttc_tile_p caps in
       let mxu_z := Z.of_nat mxu in
-      let bias_dt_chk :=
-        match bc_bias_buf c, bc_bias_fmt c with
-        | None, _ => Some None
-        | Some bb, Some bf => Some (Some (bb, floating_to_tile_dtype caps bf))
-        | Some _, None => None
-        end in
-      let add_dt_chk :=
-        match bc_add_buf c, bc_add_fmt c with
-        | None, _ => Some None
-        | Some db, Some df => Some (Some (db, floating_to_tile_dtype caps df))
-        | Some _, None => None
-        end in
+      let bias_dt_chk := opt_opt_dtype caps (bc_bias_buf c) (bc_bias_fmt c) in
+      let add_dt_chk := opt_opt_dtype caps (bc_add_buf c) (bc_add_fmt c) in
       match bias_dt_chk, add_dt_chk with
       | None, _ | _, None => None
       | Some bias_dt_opt, Some add_dt_opt =>
@@ -7476,15 +7794,20 @@ Definition lower_tpu_contraction (arch : string) (caps : tile_target_caps)
       let n_full := (Z.to_nat n / mxu)%nat in
       let n_rem := Nat.modulo (Z.to_nat n) mxu in
       let k_full := (Z.to_nat k / mxu)%nat in
-      let k_rem := Nat.modulo (Z.to_nat k) mxu in
-      let m_main_hi := Z.of_nat (m_full * mxu) in
-      let n_main_hi := Z.of_nat (n_full * mxu) in
-      let k_main_hi := Z.of_nat (k_full * mxu) in
+      let m_main_hi := Z.of_nat (m_full * mxu)%nat in
+      let n_main_hi := Z.of_nat (n_full * mxu)%nat in
+      let use_pp := Nat.leb 2%nat k_full in
       (* Top-level VMEM allocations: ALL MXU operand tiles zeroed = true [M-6]! *)
       let b0 := tpb_empty in
-      let '(b1, t_a, r_a) := tpb_alloc b0 "a_vmem"%string mxu [mxu] TileBF16 true in
-      let '(b2, t_b, r_b) := tpb_alloc b1 "b_vmem"%string mxu [mxu] TileBF16 true in
-      let '(b3, t_c, r_c) := tpb_alloc b2 "c_vmem"%string mxu [mxu] TileF32 true in
+      let '(b1, t_a, r_a) := tpb_alloc b0 "a0_vmem"%string mxu [mxu] TileBF16 true in
+      let '(b2, t_b, r_b) := tpb_alloc b1 "b0_vmem"%string mxu [mxu] TileBF16 true in
+      let '(b2p, pp_opt, pp_frees) :=
+        if use_pp then
+          let '(bp1, t_a1, r_a1) := tpb_alloc b2 "a1_vmem"%string mxu [mxu] TileBF16 true in
+          let '(bp2, t_b1, r_b1) := tpb_alloc bp1 "b1_vmem"%string mxu [mxu] TileBF16 true in
+          (bp2, Some (t_a1, r_a1, t_b1, r_b1), [t_b1; t_a1])
+        else (b2, None, []) in
+      let '(b3, t_c, r_c) := tpb_alloc b2p "c_vmem"%string mxu [mxu] TileF32 true in
       let '(b4, t_co_opt, r_co) :=
         if tile_dtype_eqb out_dt TileF32 then (b3, None, r_c)
         else
@@ -7494,7 +7817,7 @@ Definition lower_tpu_contraction (arch : string) (caps : tile_target_caps)
         match bias_dt_opt with
         | None => (b4, None)
         | Some (bb, bdt) =>
-            let '(ba, t_b1, r_b1) := tpb_alloc b4 "b1_vmem"%string 1%nat [mxu] bdt true in
+            let '(ba, t_b1, r_b1) := tpb_alloc b4 "bias1_vmem"%string 1%nat [mxu] bdt true in
             let '(ba0, t_b1f_opt, r_b1f) :=
               if tile_dtype_eqb bdt TileF32 then (ba, None, r_b1)
               else
@@ -7525,24 +7848,7 @@ Definition lower_tpu_contraction (arch : string) (caps : tile_target_caps)
         end in
       let dims := Some (mxu, mxu) in
       let emit_tile_block (r0 c0 : tix_expr) (rp cp : nat) : list tile_stmt :=
-        let k_main_stmts :=
-          if Nat.eqb k_full 0%nat then []
-          else if Nat.eqb k_full 1%nat then
-            [ TsHbmLoad r_a (hbm_ref2 lb (buf_var lb) r0 (TixConst 0) rp mxu) rp mxu true;
-              TsHbmLoad r_b (hbm_ref2 rb (buf_var rb) (TixConst 0) c0 mxu cp) mxu cp true;
-              TsContraction 0 r_c r_a r_b mxu mxu mxu TileBF16 TamOverwrite false ]
-          else
-            [ TsFor "k0"%string (TixConst 0) (TixConst k_main_hi) (TixConst mxu_z) TlkReduce
-                [ TsHbmLoad r_a (hbm_ref2 lb (buf_var lb) r0 (TixVar "k0"%string) rp mxu) rp mxu true;
-                  TsHbmLoad r_b (hbm_ref2 rb (buf_var rb) (TixVar "k0"%string) c0 mxu cp) mxu cp true;
-                  TsContraction 0 r_c r_a r_b mxu mxu mxu TileBF16 (TamOnLoopIv "k0"%string) false ] ] in
-        let k_rem_stmts :=
-          if Nat.eqb k_rem 0%nat then []
-          else
-            let am := if Nat.eqb k_full 0%nat then TamOverwrite else TamAccum in
-            [ TsHbmLoad r_a (hbm_ref2 lb (buf_var lb) r0 (TixConst k_main_hi) rp k_rem) rp k_rem true;
-              TsHbmLoad r_b (hbm_ref2 rb (buf_var rb) (TixConst k_main_hi) c0 k_rem cp) k_rem cp true;
-              TsContraction 0 r_c r_a r_b mxu mxu mxu TileBF16 am false ] in
+        let k_stmts := emit_tpu_k_loop_pp mxu k lb rb t_a r_a t_b r_b pp_opt r_c r0 c0 rp cp 0 in
         let sc_stmts :=
           match scale_sc_opt with
           | None => []
@@ -7583,7 +7889,7 @@ Definition lower_tpu_contraction (arch : string) (caps : tile_target_caps)
           (if tile_dtype_eqb out_dt TileF32 then []
            else [TsElemUnaryExact r_co r_c (TileUnaryCast out_dt) false dims]) ++
           [ TsHbmStore (hbm_ref2 ob (buf_var ob) r0 c0 rp cp) r_co rp cp ] in
-        k_main_stmts ++ k_rem_stmts ++ sc_stmts ++ bias_stmts ++ add_stmts ++ act_stmts ++ cast_store in
+        k_stmts ++ sc_stmts ++ bias_stmts ++ add_stmts ++ act_stmts ++ cast_store in
       let emit_row_band (r0 : tix_expr) (rp : nat) : list tile_stmt :=
         (if Nat.eqb n_full 0%nat then []
          else if Nat.eqb n_full 1%nat then emit_tile_block r0 (TixConst 0) rp mxu
@@ -7612,7 +7918,7 @@ Definition lower_tpu_contraction (arch : string) (caps : tile_target_caps)
          | None => []
          end) ++
         (match t_co_opt with Some t => [t] | None => [] end) ++
-        [t_c; t_b; t_a] in
+        [t_c] ++ pp_frees ++ [t_b; t_a] in
       let b9 := tpb_frees b8 frees in
       Some (tpu_finalize_program sym arch decls arg_bufs wr_bufs [] (tpb_finish b9))
       end
@@ -7626,8 +7932,8 @@ Definition lower_tpu_row_reduce (arch : string) (caps : tile_target_caps)
   let cols_n := Z.to_nat cols in
   let xb := brr_in_buf rr in
   let ob := brr_out_buf rr in
-  let in_dt := floating_to_tile_dtype caps (brr_in_fmt rr) in
-  let out_dt := floating_to_tile_dtype caps (brr_out_fmt rr) in
+  let? in_dt := floating_to_tile_dtype caps (brr_in_fmt rr) in
+  let? out_dt := floating_to_tile_dtype caps (brr_out_fmt rr) in
   let tm := Nat.min (ttc_tile_p caps) (Z.to_nat rows) in
   let tm_z := Z.of_nat tm in
   let m_full := (Z.to_nat rows / tm)%nat in
@@ -7639,16 +7945,8 @@ Definition lower_tpu_row_reduce (arch : string) (caps : tile_target_caps)
       | None => None
       | Some eps_sc =>
           let inv_cols_sc := TscRatio 1 cols in
-          let res_dt_opt :=
-            match res_opt, brr_res_fmt rr with
-            | Some rb, Some rf => Some (rb, floating_to_tile_dtype caps rf)
-            | _, _ => None
-            end in
-          let w_dt_opt :=
-            match w_opt, brr_weight_fmt rr with
-            | Some wb, Some wf => Some (wb, floating_to_tile_dtype caps wf)
-            | _, _ => None
-            end in
+          let? res_dt_opt := opt_opt_dtype caps res_opt (brr_res_fmt rr) in
+          let? w_dt_opt := opt_opt_dtype caps w_opt (brr_weight_fmt rr) in
           let decls :=
             [mk_hbm_decl_2d xb (buf_var xb) rows cols in_dt false false] ++
             (match res_dt_opt with
@@ -7832,24 +8130,138 @@ Definition lower_tpu_row_reduce (arch : string) (caps : tile_target_caps)
       end
   end.
 
-(** TPU Generic Elementwise DAG Lowerer (covers unseen [tanh(a*x+b)], SiLU, etc.). *)
+(** TPU Generic Elementwise DAG & Split-Half RoPE Lowerer
+    (covers Split-Half RoPE with independent H3 cos/sin dtypes, 4-in 3-out AdamW,
+    unseen [tanh(a*x+b)], SiLU, etc.). *)
 Definition lower_tpu_elementwise (arch : string) (caps : tile_target_caps)
     (sym : string) (ew : bound_elementwise_dag) : option tile_program :=
-  if bew_is_rope ew then None else
+  if bew_is_rope ew then
+    let rows := bew_rows ew in
+    let cols := bew_cols ew in
+    let half := bew_loop_cols ew in
+    let half_n := Z.to_nat half in
+    let xb := bew_rope_x_buf ew in
+    let cb := bew_rope_cos_buf ew in
+    let sb := bew_rope_sin_buf ew in
+    let ob := bew_rope_out_buf ew in
+    let? in_dt := floating_to_tile_dtype caps (bew_rope_in_fmt ew) in
+    let? cos_dt := floating_to_tile_dtype caps (bew_rope_cos_fmt ew) in
+    let? sin_dt := floating_to_tile_dtype caps (bew_rope_sin_fmt ew) in
+    let? out_dt := floating_to_tile_dtype caps (bew_rope_out_fmt ew) in
+    let decls :=
+      [mk_hbm_decl_2d xb (buf_var xb) rows cols in_dt false false;
+       mk_hbm_decl_2d cb (buf_var cb) rows half cos_dt false false;
+       mk_hbm_decl_2d sb (buf_var sb) rows half sin_dt false false;
+       mk_hbm_decl_2d ob (buf_var ob) rows cols out_dt true false] in
+    let arg_bufs := [xb; cb; sb; ob] in
+    let wr_bufs := [ob] in
+    let tm := Nat.min (ttc_tile_p caps) (Z.to_nat rows) in
+    let th := Nat.min (ttc_tile_f caps) half_n in
+    let tm_z := Z.of_nat tm in
+    let th_z := Z.of_nat th in
+    let m_full := (Z.to_nat rows / tm)%nat in
+    let m_rem := Nat.modulo (Z.to_nat rows) tm in
+    let h_full := (half_n / th)%nat in
+    let h_rem := Nat.modulo half_n th in
+    let m_main_hi := Z.of_nat (m_full * tm)%nat in
+    let h_main_hi := Z.of_nat (h_full * th)%nat in
+    let dims := Some (tm, th) in
+    let b0 := tpb_empty in
+    let '(b1, t_xl, r_xl) := tpb_alloc b0 "rxl_vm"%string tm [th] in_dt true in
+    let '(b2, t_xh, r_xh) := tpb_alloc b1 "rxh_vm"%string tm [th] in_dt true in
+    let '(b3, t_cs, r_cs) := tpb_alloc b2 "rcs_vm"%string tm [th] cos_dt true in
+    let '(b4, t_sn, r_sn) := tpb_alloc b3 "rsn_vm"%string tm [th] sin_dt true in
+    let '(b5, r_xlf, r_xhf, f_xf) :=
+      if tile_dtype_eqb in_dt TileF32 then (b4, r_xl, r_xh, [])
+      else
+        let '(ba, t1, r1) := tpb_alloc b4 "rxlf_vm"%string tm [th] TileF32 true in
+        let '(bb, t2, r2) := tpb_alloc ba "rxhf_vm"%string tm [th] TileF32 true in
+        (bb, r1, r2, [t2; t1]) in
+    let '(b6, r_csf, f_cf) :=
+      if tile_dtype_eqb cos_dt TileF32 then (b5, r_cs, [])
+      else
+        let '(ba, t1, r1) := tpb_alloc b5 "rcsf_vm"%string tm [th] TileF32 true in
+        (ba, r1, [t1]) in
+    let '(b7, r_snf, f_sf) :=
+      if tile_dtype_eqb sin_dt TileF32 then (b6, r_sn, [])
+      else
+        let '(ba, t1, r1) := tpb_alloc b6 "rsnf_vm"%string tm [th] TileF32 true in
+        (ba, r1, [t1]) in
+    let '(b8, t_p1, r_p1) := tpb_alloc b7 "rp1_vm"%string tm [th] TileF32 false in
+    let '(b9, t_p2, r_p2) := tpb_alloc b8 "rp2_vm"%string tm [th] TileF32 false in
+    let '(b10, t_p3, r_p3) := tpb_alloc b9 "rp3_vm"%string tm [th] TileF32 false in
+    let '(b11, t_p4, r_p4) := tpb_alloc b10 "rp4_vm"%string tm [th] TileF32 false in
+    let '(b12, t_ylf, r_ylf) := tpb_alloc b11 "rylf_vm"%string tm [th] TileF32 false in
+    let '(b13, t_yhf, r_yhf) := tpb_alloc b12 "ryhf_vm"%string tm [th] TileF32 false in
+    let '(b14, r_ylo, r_yho, f_yo) :=
+      if tile_dtype_eqb out_dt TileF32 then (b13, r_ylf, r_yhf, [])
+      else
+        let '(ba, t1, r1) := tpb_alloc b13 "rylo_vm"%string tm [th] out_dt false in
+        let '(bb, t2, r2) := tpb_alloc ba "ryho_vm"%string tm [th] out_dt false in
+        (bb, r1, r2, [t2; t1]) in
+    let emit_rope_tile (r0 c0 : tix_expr) (rp cp : nat) : list tile_stmt :=
+      let c_hi := tix_simplify (TixAdd c0 (TixConst half)) in
+      [ TsHbmLoad r_xl (hbm_ref2 xb (buf_var xb) r0 c0 rp cp) rp cp true;
+        TsHbmLoad r_xh (hbm_ref2 xb (buf_var xb) r0 c_hi rp cp) rp cp true;
+        TsHbmLoad r_cs (hbm_ref2 cb (buf_var cb) r0 c0 rp cp) rp cp true;
+        TsHbmLoad r_sn (hbm_ref2 sb (buf_var sb) r0 c0 rp cp) rp cp true ] ++
+      (if tile_dtype_eqb in_dt TileF32 then []
+       else [ TsElemUnaryExact r_xlf r_xl (TileUnaryCast TileF32) false dims;
+              TsElemUnaryExact r_xhf r_xh (TileUnaryCast TileF32) false dims ]) ++
+      (if tile_dtype_eqb cos_dt TileF32 then []
+       else [ TsElemUnaryExact r_csf r_cs (TileUnaryCast TileF32) false dims ]) ++
+      (if tile_dtype_eqb sin_dt TileF32 then []
+       else [ TsElemUnaryExact r_snf r_sn (TileUnaryCast TileF32) false dims ]) ++
+      [ TsElemBinary r_p1 r_xlf r_csf TileBinMul dims;
+        TsElemBinary r_p2 r_xhf r_snf TileBinMul dims;
+        TsElemBinary r_ylf r_p1 r_p2 TileBinSub dims;
+        TsElemBinary r_p3 r_xlf r_snf TileBinMul dims;
+        TsElemBinary r_p4 r_xhf r_csf TileBinMul dims;
+        TsElemBinary r_yhf r_p3 r_p4 TileBinAdd dims ] ++
+      (if tile_dtype_eqb out_dt TileF32 then []
+       else [ TsElemUnaryExact r_ylo r_ylf (TileUnaryCast out_dt) false dims;
+              TsElemUnaryExact r_yho r_yhf (TileUnaryCast out_dt) false dims ]) ++
+      [ TsHbmStore (hbm_ref2 ob (buf_var ob) r0 c0 rp cp) r_ylo rp cp;
+        TsHbmStore (hbm_ref2 ob (buf_var ob) r0 c_hi rp cp) r_yho rp cp ] in
+    let emit_rope_band (r0 : tix_expr) (rp : nat) : list tile_stmt :=
+      (if Nat.eqb h_full 0%nat then []
+       else if Nat.eqb h_full 1%nat then emit_rope_tile r0 (TixConst 0) rp th
+       else [TsFor "h0"%string (TixConst 0) (TixConst h_main_hi) (TixConst th_z) TlkParallel
+               (emit_rope_tile r0 (TixVar "h0"%string) rp th)]) ++
+      (if Nat.eqb h_rem 0%nat then []
+       else emit_rope_tile r0 (TixConst h_main_hi) rp h_rem) in
+    let compute_stmts :=
+      (if Nat.eqb m_full 0%nat then []
+       else if Nat.eqb m_full 1%nat then emit_rope_band (TixConst 0) tm
+       else [TsFor "m0"%string (TixConst 0) (TixConst m_main_hi) (TixConst tm_z) TlkParallel
+               (emit_rope_band (TixVar "m0"%string) tm)]) ++
+      (if Nat.eqb m_rem 0%nat then []
+       else emit_rope_band (TixConst m_main_hi) m_rem) in
+    let b15 := tpb_emits b14 compute_stmts in
+    let frees :=
+      f_yo ++ [t_yhf; t_ylf; t_p4; t_p3; t_p2; t_p1] ++
+      f_sf ++ f_cf ++ f_xf ++ [t_sn; t_cs; t_xh; t_xl] in
+    let b16 := tpb_frees b15 frees in
+    Some (tpu_finalize_program sym arch decls arg_bufs wr_bufs [] (tpb_finish b16))
+  else
   let rows := bew_rows ew in
   let cols := bew_cols ew in
   let is_2d := bew_is_2d ew in
   let stores := bew_stores ew in
   let sorted_ins := sort_in_bufs (bew_in_bufs ew) in
-  let in_decls := map (fun '(bid, fmt, _) =>
-    let dt := floating_to_tile_dtype caps fmt in
+  let? sorted_ins_dt :=
+    map_option (fun '(bid, fmt, off) =>
+      let? dt := floating_to_tile_dtype caps fmt in Some (bid, dt, off)) sorted_ins in
+  let? stores_dt :=
+    map_option (fun st =>
+      let? odt := floating_to_tile_dtype caps (bes_out_fmt st) in Some (st, odt)) stores in
+  let in_decls := map (fun '(bid, dt, _) =>
     if is_2d then mk_hbm_decl_2d bid (buf_var bid) rows cols dt false false
-    else mk_hbm_decl_1d bid (buf_var bid) rows dt false false) sorted_ins in
-  let out_decls := map (fun st =>
+    else mk_hbm_decl_1d bid (buf_var bid) rows dt false false) sorted_ins_dt in
+  let out_decls := map (fun '(st, dt) =>
     let ob := bes_out_buf st in
-    let dt := floating_to_tile_dtype caps (bes_out_fmt st) in
     if is_2d then mk_hbm_decl_2d ob (buf_var ob) rows cols dt true false
-    else mk_hbm_decl_1d ob (buf_var ob) rows dt true false) stores in
+    else mk_hbm_decl_1d ob (buf_var ob) rows dt true false) stores_dt in
   let decls := in_decls ++ out_decls in
   let arg_bufs := map thd_buf_id decls in
   let wr_bufs := map bes_out_buf stores in
@@ -7865,14 +8277,13 @@ Definition lower_tpu_elementwise (arch : string) (caps : tile_target_caps)
   let n_main_hi := Z.of_nat (n_full * tn) in
   let dims := Some (tm, tn) in
   (* Pre-allocate top-level input tiles *)
-  let fix alloc_ins (ins : list (nat * floating_format * Z)) (tid : nat)
+  let fix alloc_ins (ins : list (nat * tile_dtype * Z)) (tid : nat)
       (allocs_rev : list tile_stmt) (tids : list nat)
       (info : list (nat * tile_dtype * tile_ref * tile_ref))
       : nat * list tile_stmt * list nat * list (nat * tile_dtype * tile_ref * tile_ref) :=
     match ins with
     | [] => (tid, allocs_rev, tids, rev info)
-    | (bid, fmt, _) :: rest =>
-        let dt := floating_to_tile_dtype caps fmt in
+    | (bid, dt, _) :: rest =>
         let nm := String.append "in_" (nat_to_string tid) in
         let r_raw := tile_var_ref tid nm in
         let a1 := TsAllocTile tid nm tm [tn] dt true :: allocs_rev in
@@ -7885,22 +8296,21 @@ Definition lower_tpu_elementwise (arch : string) (caps : tile_target_caps)
           let a2 := TsAllocTile tid2 nm2 tm [tn] TileF32 true :: a1 in
           alloc_ins rest (S tid2) a2 (tid2 :: tid :: tids) ((bid, dt, r_raw, r_f) :: info)
     end in
-  let '(tid1, in_allocs_rev, in_tids, in_info) := alloc_ins sorted_ins 0%nat [] [] [] in
+  let '(tid1, in_allocs_rev, in_tids, in_info) := alloc_ins sorted_ins_dt 0%nat [] [] [] in
   let lmap := map (fun '(bid, _, _, rf) => (bid, rf)) in_info in
   (* Compile DAG expressions once using top-level allocated temporaries *)
   let st0 := {| tds_next_tid := tid1; tds_allocs_rev := in_allocs_rev;
                 tds_tids := in_tids; tds_body_rev := []; tds_memo := [] |} in
-  let fix compile_stores (sts : list bound_elemwise_store) (st : tpu_dag_state)
+  let fix compile_stores (sts : list (bound_elemwise_store * tile_dtype)) (st : tpu_dag_state)
       (outs : list (nat * tile_dtype * tile_ref * tile_ref))
       : option (tpu_dag_state * list (nat * tile_dtype * tile_ref * tile_ref)) :=
     match sts with
     | [] => Some (st, rev outs)
-    | s :: rest =>
+    | (s, odt) :: rest =>
         match compile_expr_tpu 64%nat tm tn lmap st (bes_expr s) with
         | None => None
         | Some (st1, r_val) =>
             let ob := bes_out_buf s in
-            let odt := floating_to_tile_dtype caps (bes_out_fmt s) in
             if tile_dtype_eqb odt TileF32 then
               compile_stores rest st1 ((ob, odt, r_val, r_val) :: outs)
             else
@@ -7909,7 +8319,7 @@ Definition lower_tpu_elementwise (arch : string) (caps : tile_target_caps)
               compile_stores rest st3 ((ob, odt, r_val, r_c) :: outs)
         end
     end in
-  match compile_stores stores st0 [] with
+  match compile_stores stores_dt st0 [] with
   | None => None
   | Some (st_end, out_info) =>
       let dag_body := rev (tds_body_rev st_end) in
@@ -7974,6 +8384,8 @@ Definition lower_tpu_fused_sdpa (arch : string) (caps : tile_target_caps)
            Z.eqb (bc_batch pv) 1 && Z.eqb (bc_n_q_heads pv) 1 && Z.eqb (bc_n_kv_heads pv) 1 &&
            floating_format_eqb (bc_lhs_fmt qk) (bc_rhs_fmt qk) &&
            floating_format_eqb (bc_rhs_fmt pv) (bc_lhs_fmt qk) &&
+           floating_format_eqb (bc_out_fmt qk) (brr_in_fmt sm) &&
+           floating_format_eqb (brr_out_fmt sm) (bc_lhs_fmt pv) &&
            Z.eqb (bc_m pv) sq && Z.eqb (bc_k pv) skv && Z.eqb (bc_n pv) dh &&
            Z.eqb (brr_rows sm) sq && Z.eqb (brr_cols sm) skv &&
            Nat.eqb (bc_out_buf qk) (brr_in_buf sm) &&
@@ -8002,9 +8414,11 @@ Definition lower_tpu_fused_sdpa (arch : string) (caps : tile_target_caps)
       let kb := bc_rhs_buf qk in
       let vb := bc_rhs_buf pv in
       let ob := bc_out_buf pv in
-      let in_dt := floating_to_tile_dtype caps (bc_lhs_fmt qk) in
-      let out_dt := floating_to_tile_dtype caps (bc_out_fmt pv) in
+      let? in_dt := floating_to_tile_dtype caps (bc_lhs_fmt qk) in
       if negb (tile_dtype_eqb in_dt TileBF16) then None else
+      let? _ := floating_to_tile_dtype caps (bc_out_fmt qk) in
+      let? _ := floating_to_tile_dtype caps (brr_out_fmt sm) in
+      let? out_dt := floating_to_tile_dtype caps (bc_out_fmt pv) in
       let decls :=
         [mk_hbm_decl_2d qb (buf_var qb) sq dh TileBF16 false false;
          mk_hbm_decl_2d kb (buf_var kb) skv dh TileBF16 false false;
@@ -8042,8 +8456,16 @@ Definition lower_tpu_fused_sdpa (arch : string) (caps : tile_target_caps)
         else
           let '(bx, t, r) := tpb_alloc b15 "oo_vm"%string mxu [mxu] out_dt false in
           (bx, Some t, r) in
+      let need_zkv (kvp : nat) : bool :=
+        negb (Nat.eqb kvp mxu && Nat.eqb dh_n mxu) in
       let emit_kv_step (kv0 : tix_expr) (kvp : nat) : list tile_stmt :=
-        [ TsHbmLoad r_k (hbm_ref2 kb (buf_var kb) kv0 (TixConst 0) kvp dh_n) kvp dh_n true;
+        (* Overlapped K+V async DMA: enqueue V right after K so [mosaic_pipeline_dma_stmts]
+           sinks [wait_dma] for V all the way past XLU transpose(K), Q@K^T, Online Softmax,
+           and [cast_bf16(P)] right before P@V! *)
+        tpu_zero_if (need_zkv kvp) t_k r_k ++
+        tpu_zero_if (need_zkv kvp) t_v r_v ++
+        [ TsHbmLoad r_k (hbm_ref2 kb (buf_var kb) kv0 (TixConst 0) kvp dh_n) kvp dh_n false;
+          TsHbmLoad r_v (hbm_ref2 vb (buf_var vb) kv0 (TixConst 0) kvp dh_n) kvp dh_n false;
           TsTranspose 0 "tpu_tk"%string r_kt r_k mxu mxu TileBF16 false;
           TsContraction 0 r_s r_q r_kt mxu mxu mxu TileBF16 TamOverwrite false ] ++
         (match scale_sc_opt with
@@ -8054,15 +8476,14 @@ Definition lower_tpu_fused_sdpa (arch : string) (caps : tile_target_caps)
           TsElemBinary r_mn r_m r_mb TileBinMax dims1;
           TsElemBinary r_al r_m r_mn TileBinSub dims1;
           TsElemLut r_al r_al TileLutExp None None false dims1;
-          TsElemScalar r_s r_s TileBinSub (TscRef r_mn) None false dims;
-          TsElemLut r_s r_s TileLutExp None None false dims;
+          TsElemScalar r_s r_s TileBinSub (TscRef r_mn) None false (Some (mxu, kvp));
+          TsElemLut r_s r_s TileLutExp None None false (Some (mxu, kvp));
           TsRowReduce r_lb r_s TileRedAdd 1%nat mxu kvp;
           TsElemBinary r_l r_l r_al TileBinMul dims1;
           TsElemBinary r_l r_l r_lb TileBinAdd dims1;
           TsElemScalar r_o r_o TileBinMul (TscRef r_al) None false dims;
           TsElemUnaryExact r_m r_mn TileUnaryCopy false dims1;
           TsElemUnaryExact r_pb r_s (TileUnaryCast TileBF16) false dims;
-          TsHbmLoad r_v (hbm_ref2 vb (buf_var vb) kv0 (TixConst 0) kvp dh_n) kvp dh_n true;
           TsContraction 0 r_pv r_pb r_v mxu mxu mxu TileBF16 TamOverwrite false;
           TsElemBinary r_o r_o r_pv TileBinAdd dims ] in
       let emit_q_band (q0 : tix_expr) (qp : nat) : list tile_stmt :=
@@ -8097,6 +8518,1011 @@ Definition lower_tpu_fused_sdpa (arch : string) (caps : tile_target_caps)
   end
   end
   end.
+
+(** TPU Family 1 & 2: [[rmsnorm, gemm]] and [[add, rmsnorm, gemm]].
+    Single-K-tile ([k <= mxu]) normalizes once per M-band and reuses across all N-tiles;
+    multi-K-tile ([k > mxu]) streams K tiles in O(mxu^2) VMEM with overlapped [W_mat] DMA! *)
+Definition lower_tpu_fused_rmsnorm_matmul
+    (arch : string) (caps : tile_target_caps) (sym : string)
+    (add_opt : option (nat * nat * nat * floating_format * floating_format))
+    (rr : bound_row_reduce) (mm : bound_contraction) (disc : list nat)
+    : option tile_program :=
+  let m := bc_m mm in
+  let n := bc_n mm in
+  let k := bc_k mm in
+  let k_n := Z.to_nat k in
+  match brr_kind rr with
+  | RrkRmsNorm eps_raw None w_opt =>
+      if negb (Z.eqb (brr_rows rr) m && Z.eqb (brr_cols rr) k &&
+               Nat.eqb (brr_out_buf rr) (bc_lhs_buf mm) &&
+               floating_format_eqb (brr_out_fmt rr) (bc_lhs_fmt mm) &&
+               floating_format_eqb (bc_lhs_fmt mm) (bc_rhs_fmt mm) &&
+               contraction_is_plain_gemmb mm &&
+               Z.eqb (bc_batch mm) 1 && Z.eqb (bc_n_q_heads mm) 1 &&
+               Z.eqb (bc_n_kv_heads mm) 1 &&
+               negb (bc_lhs_transposed mm) && negb (bc_rhs_transposed mm))
+      then None else
+      let? rhs_dt := floating_to_tile_dtype caps (bc_rhs_fmt mm) in
+      if negb (tile_dtype_eqb rhs_dt TileBF16) then None else
+      match fp32_bits_to_tpu_scalar eps_raw with
+      | None => None
+      | Some eps_sc =>
+          let inv_k_sc := TscRatio 1 k in
+          let? out_dt := floating_to_tile_dtype caps (bc_out_fmt mm) in
+          let wb_mat := bc_rhs_buf mm in
+          let ob := bc_out_buf mm in
+          let w_rms_dt_chk := opt_opt_dtype caps w_opt (brr_weight_fmt rr) in
+          match w_rms_dt_chk with
+          | None => None
+          | Some w_rms_dt_opt =>
+              let? in_dts :=
+                match add_opt with
+                | Some (ab, bb, _, af, bf) =>
+                    let? _ := floating_to_tile_dtype caps (brr_in_fmt rr) in
+                    let? adt := floating_to_tile_dtype caps af in
+                    let? bdt := floating_to_tile_dtype caps bf in
+                    Some (inl (ab, bb, adt, bdt))
+                | None =>
+                    let? xdt := floating_to_tile_dtype caps (brr_in_fmt rr) in
+                    Some (inr (brr_in_buf rr, xdt))
+                end in
+              let in_decls :=
+                match in_dts with
+                | inl (ab, bb, adt, bdt) =>
+                    [mk_hbm_decl_2d ab (buf_var ab) m k adt false false;
+                     mk_hbm_decl_2d bb (buf_var bb) m k bdt false false]
+                | inr (xb, xdt) =>
+                    [mk_hbm_decl_2d xb (buf_var xb) m k xdt false false]
+                end in
+              let w_rms_decls :=
+                match w_rms_dt_opt with
+                | Some (wb, wdt) => [mk_hbm_decl_2d wb (buf_var wb) 1 k wdt false false]
+                | None => []
+                end in
+              let decls :=
+                in_decls ++ w_rms_decls ++
+                [mk_hbm_decl_2d wb_mat (buf_var wb_mat) k n TileBF16 false false;
+                 mk_hbm_decl_2d ob (buf_var ob) m n out_dt true false] in
+              let arg_bufs := map thd_buf_id decls in
+              let wr_bufs := [ob] in
+              let mxu := ttc_tile_p caps in
+              let mxu_z := Z.of_nat mxu in
+              let m_full := (Z.to_nat m / mxu)%nat in
+              let m_rem := Nat.modulo (Z.to_nat m) mxu in
+              let n_full := (Z.to_nat n / mxu)%nat in
+              let n_rem := Nat.modulo (Z.to_nat n) mxu in
+              let k_full := (k_n / mxu)%nat in
+              let k_rem := Nat.modulo k_n mxu in
+              let m_main_hi := Z.of_nat (m_full * mxu)%nat in
+              let n_main_hi := Z.of_nat (n_full * mxu)%nat in
+              let k_main_hi := Z.of_nat (k_full * mxu)%nat in
+              let single_k := Nat.leb k_n mxu in
+              let dims := Some (mxu, mxu) in
+              let dims1 := Some (mxu, 1%nat) in
+              let b0 := tpb_empty in
+              (* Allocate input buffers *)
+              let '(b1, r_xf, emit_in_dma, emit_in_f32, in_frees) :=
+                match in_dts with
+                | inl (ab, bb, adt, bdt) =>
+                    let '(ba1, t_a, r_a) := tpb_alloc b0 "rma_vm"%string mxu [mxu] adt true in
+                    let '(ba2, r_af, f_af) :=
+                      if tile_dtype_eqb adt TileF32 then (ba1, r_a, [])
+                      else
+                        let '(bx, t, r) := tpb_alloc ba1 "rmaf_vm"%string mxu [mxu] TileF32 true in
+                        (bx, r, [t]) in
+                    let '(ba3, t_b, r_b) := tpb_alloc ba2 "rmb_vm"%string mxu [mxu] bdt true in
+                    let '(ba4, r_bf, f_bf) :=
+                      if tile_dtype_eqb bdt TileF32 then (ba3, r_b, [])
+                      else
+                        let '(bx, t, r) := tpb_alloc ba3 "rmbf_vm"%string mxu [mxu] TileF32 true in
+                        (bx, r, [t]) in
+                    let '(ba5, t_s, r_s) := tpb_alloc ba4 "rmx_vm"%string mxu [mxu] TileF32 true in
+                    let ld (r0 k0 : tix_expr) (rp kp : nat) : list tile_stmt :=
+                      [ TsHbmLoad r_a (hbm_ref2 ab (buf_var ab) r0 k0 rp kp) rp kp true;
+                        TsHbmLoad r_b (hbm_ref2 bb (buf_var bb) r0 k0 rp kp) rp kp true ] in
+                    let prep : list tile_stmt :=
+                      (if tile_dtype_eqb adt TileF32 then []
+                       else [TsElemUnaryExact r_af r_a (TileUnaryCast TileF32) false dims]) ++
+                      (if tile_dtype_eqb bdt TileF32 then []
+                       else [TsElemUnaryExact r_bf r_b (TileUnaryCast TileF32) false dims]) ++
+                      [ TsElemBinary r_s r_af r_bf TileBinAdd dims ] in
+                    (ba5, r_s, ld, prep, t_s :: f_bf ++ [t_b] ++ f_af ++ [t_a])
+                | inr (xb, xdt) =>
+                    let '(ba1, t_x, r_x) := tpb_alloc b0 "rmx_vm"%string mxu [mxu] xdt true in
+                    let '(ba2, r_xf_, f_xf) :=
+                      if tile_dtype_eqb xdt TileF32 then (ba1, r_x, [])
+                      else
+                        let '(bx, t, r) := tpb_alloc ba1 "rmxf_vm"%string mxu [mxu] TileF32 true in
+                        (bx, r, [t]) in
+                    let ld (r0 k0 : tix_expr) (rp kp : nat) : list tile_stmt :=
+                      [ TsHbmLoad r_x (hbm_ref2 xb (buf_var xb) r0 k0 rp kp) rp kp true ] in
+                    let prep : list tile_stmt :=
+                      if tile_dtype_eqb xdt TileF32 then []
+                      else [TsElemUnaryExact r_xf_ r_x (TileUnaryCast TileF32) false dims] in
+                    (ba2, r_xf_, ld, prep, f_xf ++ [t_x])
+                end in
+              (* Optional RMSNorm weight *)
+              let '(b2, w_alloc_opt, w_frees) :=
+                match w_rms_dt_opt with
+                | None => (b1, None, [])
+                | Some (wb, wdt) =>
+                    let '(bw1, t_w1, r_w1) := tpb_alloc b1 "rmw1_vm"%string 1%nat [mxu] wdt true in
+                    let '(bw2, r_w1f, f_w1f) :=
+                      if tile_dtype_eqb wdt TileF32 then (bw1, r_w1, [])
+                      else
+                        let '(bx, t, r) := tpb_alloc bw1 "rmwf_vm"%string 1%nat [mxu] TileF32 true in
+                        (bx, r, [t]) in
+                    let '(bw3, t_wbc, r_wbc) := tpb_alloc bw2 "rmwb_vm"%string mxu [mxu] TileF32 true in
+                    (bw3, Some (wb, wdt, r_w1, r_w1f, r_wbc), t_wbc :: f_w1f ++ [t_w1])
+                end in
+              let '(b3, t_sq, r_sq) := tpb_alloc b2 "rmsq_vm"%string mxu [mxu] TileF32 false in
+              let '(b4, t_ss, r_ss) := tpb_alloc b3 "rmss_vm"%string mxu [1%nat] TileF32 true in
+              let '(b5, t_ssb, r_ssb) := tpb_alloc b4 "rmsb_vm"%string mxu [1%nat] TileF32 false in
+              let '(b6, t_inv, r_inv) := tpb_alloc b5 "rminv_vm"%string mxu [1%nat] TileF32 false in
+              let '(b7, t_nr, r_nr) := tpb_alloc b6 "rmnr_vm"%string mxu [mxu] TileF32 false in
+              let '(b8, t_nbf, r_nbf) := tpb_alloc b7 "rmnb_vm"%string mxu [mxu] TileBF16 true in
+              let '(b9, t_wm, r_wm) := tpb_alloc b8 "rmwm_vm"%string mxu [mxu] TileBF16 true in
+              let '(b10, t_c, r_c) := tpb_alloc b9 "rmc_vm"%string mxu [mxu] TileF32 true in
+              let '(b11, r_co, f_co) :=
+                if tile_dtype_eqb out_dt TileF32 then (b10, r_c, [])
+                else
+                  let '(bx, t, r) := tpb_alloc b10 "rmco_vm"%string mxu [mxu] out_dt false in
+                  (bx, r, [t]) in
+              let emit_w_dma (k0 : tix_expr) (kp : nat) : list tile_stmt :=
+                match w_alloc_opt with
+                | None => []
+                | Some (wb, _, r_w1, _, _) =>
+                    [ TsHbmLoad r_w1 (hbm_ref2 wb (buf_var wb) (TixConst 0) k0 1%nat kp) 1%nat kp true ]
+                end in
+              let emit_w_bcast : list tile_stmt :=
+                match w_alloc_opt with
+                | None => []
+                | Some (_, wdt, r_w1, r_w1f, r_wbc) =>
+                    (if tile_dtype_eqb wdt TileF32 then []
+                     else [TsElemUnaryExact r_w1f r_w1 (TileUnaryCast TileF32) false (Some (1%nat, mxu))]) ++
+                    [ TsBroadcastRow r_wbc r_w1f mxu mxu TileF32 ]
+                end in
+              let emit_w_mul : list tile_stmt :=
+                match w_alloc_opt with
+                | None => []
+                | Some (_, _, _, _, r_wbc) => [TsElemBinary r_nr r_nr r_wbc TileBinMul dims]
+                end in
+              let w_init :=
+                if single_k then emit_w_dma (TixConst 0) k_n ++ emit_w_bcast else [] in
+              let emit_m_band (r0 : tix_expr) (rp : nat) : list tile_stmt :=
+                if single_k then
+                  let norm_stmts :=
+                    emit_in_dma r0 (TixConst 0) rp k_n ++
+                    emit_in_f32 ++
+                    [ TsElemUnaryExact r_sq r_xf TileUnarySquare false dims;
+                      TsRowReduce r_ss r_sq TileRedAdd 1%nat mxu k_n;
+                      TsElemScalar r_ss r_ss TileBinMul inv_k_sc (Some (TileBinAdd, eps_sc)) false dims1;
+                      TsElemLut r_inv r_ss TileLutRsqrt None None false dims1;
+                      TsElemScalar r_nr r_xf TileBinMul (TscRef r_inv) None false dims ] ++
+                    emit_w_mul ++
+                    [ TsElemUnaryExact r_nbf r_nr (TileUnaryCast TileBF16) false dims ] in
+                  let emit_n_tile (c0 : tix_expr) (cp : nat) : list tile_stmt :=
+                    [ TsHbmLoad r_wm (hbm_ref2 wb_mat (buf_var wb_mat) (TixConst 0) c0 k_n cp) k_n cp true;
+                      TsContraction 0 r_c r_nbf r_wm mxu mxu mxu TileBF16 TamOverwrite false ] ++
+                    (if tile_dtype_eqb out_dt TileF32 then []
+                     else [TsElemUnaryExact r_co r_c (TileUnaryCast out_dt) false dims]) ++
+                    [ TsHbmStore (hbm_ref2 ob (buf_var ob) r0 c0 rp cp) r_co rp cp ] in
+                  norm_stmts ++
+                  (if Nat.eqb n_full 0%nat then []
+                   else if Nat.eqb n_full 1%nat then emit_n_tile (TixConst 0) mxu
+                   else [TsFor "n0"%string (TixConst 0) (TixConst n_main_hi) (TixConst mxu_z) TlkParallel
+                           (emit_n_tile (TixVar "n0"%string) mxu)]) ++
+                  (if Nat.eqb n_rem 0%nat then []
+                   else emit_n_tile (TixConst n_main_hi) n_rem)
+                else
+                  (* Multi-K-tile streaming: Pass 1 accumulates row sum-of-squares -> r_inv;
+                     Pass 2 overlaps W_mat DMA with on-the-fly RMSNorm + BF16 cast per K tile! *)
+                  let ss_step (k0 : tix_expr) (kp : nat) : list tile_stmt :=
+                    emit_in_dma r0 k0 rp kp ++
+                    emit_in_f32 ++
+                    [ TsElemUnaryExact r_sq r_xf TileUnarySquare false dims;
+                      TsRowReduce r_ssb r_sq TileRedAdd 1%nat mxu kp;
+                      TsElemBinary r_ss r_ss r_ssb TileBinAdd dims1 ] in
+                  let pass1 :=
+                    [ TsZeroTile t_ss (tile_buf_ref_name (tr_id r_ss)) ] ++
+                    (if Nat.eqb k_full 1%nat then ss_step (TixConst 0) mxu
+                     else [TsFor "k0"%string (TixConst 0) (TixConst k_main_hi) (TixConst mxu_z) TlkReduce
+                             (ss_step (TixVar "k0"%string) mxu)]) ++
+                    (if Nat.eqb k_rem 0%nat then []
+                     else ss_step (TixConst k_main_hi) k_rem) ++
+                    [ TsElemScalar r_ss r_ss TileBinMul inv_k_sc (Some (TileBinAdd, eps_sc)) false dims1;
+                      TsElemLut r_inv r_ss TileLutRsqrt None None false dims1 ] in
+                  let emit_n_tile (c0 : tix_expr) (cp : nat) : list tile_stmt :=
+                    let mm_step (k0 : tix_expr) (kp : nat) (am : tile_acc_mode) : list tile_stmt :=
+                      emit_in_dma r0 k0 rp kp ++
+                      emit_w_dma k0 kp ++
+                      [ TsHbmLoad r_wm (hbm_ref2 wb_mat (buf_var wb_mat) k0 c0 kp cp) kp cp true ] ++
+                      emit_in_f32 ++
+                      [ TsElemScalar r_nr r_xf TileBinMul (TscRef r_inv) None false dims ] ++
+                      emit_w_bcast ++
+                      emit_w_mul ++
+                      [ TsElemUnaryExact r_nbf r_nr (TileUnaryCast TileBF16) false dims;
+                        TsContraction 0 r_c r_nbf r_wm mxu mxu mxu TileBF16 am false ] in
+                    (if Nat.eqb k_full 1%nat then mm_step (TixConst 0) mxu TamOverwrite
+                     else [TsFor "k0"%string (TixConst 0) (TixConst k_main_hi) (TixConst mxu_z) TlkReduce
+                             (mm_step (TixVar "k0"%string) mxu (TamOnLoopIv "k0"%string))]) ++
+                    (if Nat.eqb k_rem 0%nat then []
+                     else mm_step (TixConst k_main_hi) k_rem TamAccum) ++
+                    (if tile_dtype_eqb out_dt TileF32 then []
+                     else [TsElemUnaryExact r_co r_c (TileUnaryCast out_dt) false dims]) ++
+                    [ TsHbmStore (hbm_ref2 ob (buf_var ob) r0 c0 rp cp) r_co rp cp ] in
+                  pass1 ++
+                  (if Nat.eqb n_full 0%nat then []
+                   else if Nat.eqb n_full 1%nat then emit_n_tile (TixConst 0) mxu
+                   else [TsFor "n0"%string (TixConst 0) (TixConst n_main_hi) (TixConst mxu_z) TlkParallel
+                           (emit_n_tile (TixVar "n0"%string) mxu)]) ++
+                  (if Nat.eqb n_rem 0%nat then []
+                   else emit_n_tile (TixConst n_main_hi) n_rem) in
+              let compute_stmts :=
+                w_init ++
+                (if Nat.eqb m_full 0%nat then []
+                 else if Nat.eqb m_full 1%nat then emit_m_band (TixConst 0) mxu
+                 else [TsFor "m0"%string (TixConst 0) (TixConst m_main_hi) (TixConst mxu_z) TlkParallel
+                         (emit_m_band (TixVar "m0"%string) mxu)]) ++
+                (if Nat.eqb m_rem 0%nat then []
+                 else emit_m_band (TixConst m_main_hi) m_rem) in
+              let b12 := tpb_emits b11 compute_stmts in
+              let frees :=
+                f_co ++ [t_c; t_wm; t_nbf; t_nr; t_inv; t_ssb; t_ss; t_sq] ++ w_frees ++ in_frees in
+              let b13 := tpb_frees b12 frees in
+              Some (tpu_finalize_program sym arch decls arg_bufs wr_bufs disc (tpb_finish b13))
+          end
+      end
+  | _ => None
+  end.
+
+(** TPU Family 3: [[gemm, add, rmsnorm]].
+    Keeps up to 32 full-row [(mxu, mxu)] FP32 VMEM tiles live (zero GEMM recomputation
+    and zero intermediate HBM writes!), with an O(1)-VMEM 2-pass fallback for huge N. *)
+Definition lower_tpu_fused_matmul_add_rmsnorm
+    (arch : string) (caps : tile_target_caps) (sym : string)
+    (mm : bound_contraction) (res_b : nat) (res_fmt : floating_format)
+    (rr : bound_row_reduce) (disc : list nat)
+    : option tile_program :=
+  let m := bc_m mm in
+  let n := bc_n mm in
+  let k := bc_k mm in
+  let n_n := Z.to_nat n in
+  match brr_kind rr with
+  | RrkRmsNorm eps_raw None w_opt =>
+      if negb (Z.eqb (brr_rows rr) m && Z.eqb (brr_cols rr) n &&
+               contraction_is_plain_gemmb mm &&
+               Z.eqb (bc_batch mm) 1 && Z.eqb (bc_n_q_heads mm) 1 &&
+               Z.eqb (bc_n_kv_heads mm) 1 &&
+               floating_format_eqb (bc_lhs_fmt mm) (bc_rhs_fmt mm) &&
+               negb (bc_lhs_transposed mm) && negb (bc_rhs_transposed mm))
+      then None else
+      let? in_dt := floating_to_tile_dtype caps (bc_lhs_fmt mm) in
+      if negb (tile_dtype_eqb in_dt TileBF16) then None else
+      let? _ := floating_to_tile_dtype caps (bc_out_fmt mm) in
+      let? _ := floating_to_tile_dtype caps (brr_in_fmt rr) in
+      match fp32_bits_to_tpu_scalar eps_raw with
+      | None => None
+      | Some eps_sc =>
+          let inv_n_sc := TscRatio 1 n in
+          let? res_dt := floating_to_tile_dtype caps res_fmt in
+          let? out_dt := floating_to_tile_dtype caps (brr_out_fmt rr) in
+          let lb := bc_lhs_buf mm in
+          let rb := bc_rhs_buf mm in
+          let ob := brr_out_buf rr in
+          let w_rms_dt_chk := opt_opt_dtype caps w_opt (brr_weight_fmt rr) in
+          match w_rms_dt_chk with
+          | None => None
+          | Some w_rms_dt_opt =>
+              let decls :=
+                [mk_hbm_decl_2d lb (buf_var lb) m k TileBF16 false false;
+                 mk_hbm_decl_2d rb (buf_var rb) k n TileBF16 false false;
+                 mk_hbm_decl_2d res_b (buf_var res_b) m n res_dt false false] ++
+                (match w_rms_dt_opt with
+                 | Some (wb, wdt) => [mk_hbm_decl_2d wb (buf_var wb) 1 n wdt false false]
+                 | None => []
+                 end) ++
+                [mk_hbm_decl_2d ob (buf_var ob) m n out_dt true false] in
+              let arg_bufs := map thd_buf_id decls in
+              let wr_bufs := [ob] in
+              let mxu := ttc_tile_p caps in
+              let mxu_z := Z.of_nat mxu in
+              let m_full := (Z.to_nat m / mxu)%nat in
+              let m_rem := Nat.modulo (Z.to_nat m) mxu in
+              let n_full := (n_n / mxu)%nat in
+              let n_rem := Nat.modulo n_n mxu in
+              let k_full := (Z.to_nat k / mxu)%nat in
+              let m_main_hi := Z.of_nat (m_full * mxu)%nat in
+              let n_main_hi := Z.of_nat (n_full * mxu)%nat in
+              let n_tiles := (n_full + if Nat.eqb n_rem 0%nat then 0%nat else 1%nat)%nat in
+              let use_multi := Nat.leb n_tiles 32%nat in
+              let use_pp := Nat.leb 2%nat k_full in
+              let dims := Some (mxu, mxu) in
+              let dims1 := Some (mxu, 1%nat) in
+              let b0 := tpb_empty in
+              let '(b1, t_a0, r_a0) := tpb_alloc b0 "ma0_vm"%string mxu [mxu] TileBF16 true in
+              let '(b2, t_b0, r_b0) := tpb_alloc b1 "mb0_vm"%string mxu [mxu] TileBF16 true in
+              let '(b2p, pp_opt, pp_frees) :=
+                if use_pp then
+                  let '(bp1, t_a1, r_a1) := tpb_alloc b2 "ma1_vm"%string mxu [mxu] TileBF16 true in
+                  let '(bp2, t_b1, r_b1) := tpb_alloc bp1 "mb1_vm"%string mxu [mxu] TileBF16 true in
+                  (bp2, Some (t_a1, r_a1, t_b1, r_b1), [t_b1; t_a1])
+                else (b2, None, []) in
+              let '(b3, t_res, r_res) := tpb_alloc b2p "mres_vm"%string mxu [mxu] res_dt true in
+              let '(b4, r_resf, f_resf) :=
+                if tile_dtype_eqb res_dt TileF32 then (b3, r_res, [])
+                else
+                  let '(bx, t, r) := tpb_alloc b3 "mrf_vm"%string mxu [mxu] TileF32 true in
+                  (bx, r, [t]) in
+              let '(b5, w_alloc_opt, w_frees) :=
+                match w_rms_dt_opt with
+                | None => (b4, None, [])
+                | Some (wb, wdt) =>
+                    let '(bw1, t_w1, r_w1) := tpb_alloc b4 "mw1_vm"%string 1%nat [mxu] wdt true in
+                    let '(bw2, r_w1f, f_w1f) :=
+                      if tile_dtype_eqb wdt TileF32 then (bw1, r_w1, [])
+                      else
+                        let '(bx, t, r) := tpb_alloc bw1 "mwf_vm"%string 1%nat [mxu] TileF32 true in
+                        (bx, r, [t]) in
+                    let '(bw3, t_wbc, r_wbc) := tpb_alloc bw2 "mwb_vm"%string mxu [mxu] TileF32 true in
+                    (bw3, Some (wb, wdt, r_w1, r_w1f, r_wbc), t_wbc :: f_w1f ++ [t_w1])
+                end in
+              let '(b6, t_sq, r_sq) := tpb_alloc b5 "msq_vm"%string mxu [mxu] TileF32 false in
+              let '(b7, t_ss, r_ss) := tpb_alloc b6 "mss_vm"%string mxu [1%nat] TileF32 true in
+              let '(b8, t_ssb, r_ssb) := tpb_alloc b7 "msb_vm"%string mxu [1%nat] TileF32 false in
+              let '(b9, r_yo_opt, f_yo) :=
+                if tile_dtype_eqb out_dt TileF32 then (b8, None, [])
+                else
+                  let '(bx, t, r) := tpb_alloc b8 "myo_vm"%string mxu [mxu] out_dt false in
+                  (bx, Some r, [t]) in
+              let emit_w_apply (r_dst : tile_ref) (c0 : tix_expr) (cp : nat) (hoisted : bool)
+                  : list tile_stmt :=
+                match w_alloc_opt with
+                | None => []
+                | Some (wb, wdt, r_w1, r_w1f, r_wbc) =>
+                    (if hoisted then []
+                     else
+                       [ TsHbmLoad r_w1 (hbm_ref2 wb (buf_var wb) (TixConst 0) c0 1%nat cp) 1%nat cp true ] ++
+                       (if tile_dtype_eqb wdt TileF32 then []
+                        else [TsElemUnaryExact r_w1f r_w1 (TileUnaryCast TileF32) false (Some (1%nat, mxu))]) ++
+                       [ TsBroadcastRow r_wbc r_w1f mxu mxu TileF32 ]) ++
+                    [ TsElemBinary r_dst r_dst r_wbc TileBinMul dims ]
+                end in
+              let emit_store_tile (r_src : tile_ref) (r0 c0 : tix_expr) (rp cp : nat) : list tile_stmt :=
+                match r_yo_opt with
+                | None => [ TsHbmStore (hbm_ref2 ob (buf_var ob) r0 c0 rp cp) r_src rp cp ]
+                | Some r_yo =>
+                    [ TsElemUnaryExact r_yo r_src (TileUnaryCast out_dt) false dims;
+                      TsHbmStore (hbm_ref2 ob (buf_var ob) r0 c0 rp cp) r_yo rp cp ]
+                end in
+              let hoist_w :=
+                match w_alloc_opt with
+                | Some _ => Nat.eqb n_tiles 1%nat
+                | None => false
+                end in
+              let w_init :=
+                if hoist_w then
+                  match w_alloc_opt with
+                  | Some (wb, wdt, r_w1, r_w1f, r_wbc) =>
+                      [ TsHbmLoad r_w1 (hbm_ref2 wb (buf_var wb) (TixConst 0) (TixConst 0) 1%nat n_n) 1%nat n_n true ] ++
+                      (if tile_dtype_eqb wdt TileF32 then []
+                       else [TsElemUnaryExact r_w1f r_w1 (TileUnaryCast TileF32) false (Some (1%nat, mxu))]) ++
+                      [ TsBroadcastRow r_wbc r_w1f mxu mxu TileF32 ]
+                  | None => []
+                  end
+                else [] in
+              if use_multi then
+                let '(b10, c_tiles) := tpu_alloc_n_tiles b9 "mc_"%string mxu n_full n_rem in
+                let emit_band (r0 : tix_expr) (rp : nat) : list tile_stmt :=
+                  let p1 :=
+                    [ TsZeroTile t_ss (tile_buf_ref_name (tr_id r_ss)) ] ++
+                    flat_map (fun '(_, r_cj, c_off_z, cp) =>
+                      emit_tpu_k_loop_pp mxu k lb rb t_a0 r_a0 t_b0 r_b0 pp_opt r_cj r0 (TixConst c_off_z) rp cp 0 ++
+                      [ TsHbmLoad r_res (hbm_ref2 res_b (buf_var res_b) r0 (TixConst c_off_z) rp cp) rp cp true ] ++
+                      (if tile_dtype_eqb res_dt TileF32 then []
+                       else [TsElemUnaryExact r_resf r_res (TileUnaryCast TileF32) false dims]) ++
+                      [ TsElemBinary r_cj r_cj r_resf TileBinAdd dims;
+                        TsElemUnaryExact r_sq r_cj TileUnarySquare false dims;
+                        TsRowReduce r_ssb r_sq TileRedAdd 1%nat mxu cp;
+                        TsElemBinary r_ss r_ss r_ssb TileBinAdd dims1 ]) c_tiles in
+                  let inv_s :=
+                    [ TsElemScalar r_ss r_ss TileBinMul inv_n_sc (Some (TileBinAdd, eps_sc)) false dims1;
+                      TsElemLut r_ss r_ss TileLutRsqrt None None false dims1 ] in
+                  let p2 :=
+                    flat_map (fun '(_, r_cj, c_off_z, cp) =>
+                      [ TsElemScalar r_cj r_cj TileBinMul (TscRef r_ss) None false dims ] ++
+                      emit_w_apply r_cj (TixConst c_off_z) cp hoist_w ++
+                      emit_store_tile r_cj r0 (TixConst c_off_z) rp cp) c_tiles in
+                  p1 ++ inv_s ++ p2 in
+                let compute_stmts :=
+                  w_init ++
+                  (if Nat.eqb m_full 0%nat then []
+                   else if Nat.eqb m_full 1%nat then emit_band (TixConst 0) mxu
+                   else [TsFor "m0"%string (TixConst 0) (TixConst m_main_hi) (TixConst mxu_z) TlkParallel
+                           (emit_band (TixVar "m0"%string) mxu)]) ++
+                  (if Nat.eqb m_rem 0%nat then []
+                   else emit_band (TixConst m_main_hi) m_rem) in
+                let b11 := tpb_emits b10 compute_stmts in
+                let c_frees := rev (map (fun '(tid, _, _, _) => tid) c_tiles) in
+                let frees :=
+                  c_frees ++ f_yo ++ [t_ssb; t_ss; t_sq] ++ w_frees ++ f_resf ++ [t_res] ++ pp_frees ++ [t_b0; t_a0] in
+                let b12 := tpb_frees b11 frees in
+                Some (tpu_finalize_program sym arch decls arg_bufs wr_bufs disc (tpb_finish b12))
+              else
+                let '(b10, t_c, r_c) := tpb_alloc b9 "mc_vm"%string mxu [mxu] TileF32 true in
+                let emit_band (r0 : tix_expr) (rp : nat) : list tile_stmt :=
+                  let p1_tile (c0 : tix_expr) (cp : nat) : list tile_stmt :=
+                    emit_tpu_k_loop_pp mxu k lb rb t_a0 r_a0 t_b0 r_b0 pp_opt r_c r0 c0 rp cp 0 ++
+                    [ TsHbmLoad r_res (hbm_ref2 res_b (buf_var res_b) r0 c0 rp cp) rp cp true ] ++
+                    (if tile_dtype_eqb res_dt TileF32 then []
+                     else [TsElemUnaryExact r_resf r_res (TileUnaryCast TileF32) false dims]) ++
+                    [ TsElemBinary r_c r_c r_resf TileBinAdd dims;
+                      TsElemUnaryExact r_sq r_c TileUnarySquare false dims;
+                      TsRowReduce r_ssb r_sq TileRedAdd 1%nat mxu cp;
+                      TsElemBinary r_ss r_ss r_ssb TileBinAdd dims1 ] in
+                  let p2_tile (c0 : tix_expr) (cp : nat) : list tile_stmt :=
+                    emit_tpu_k_loop_pp mxu k lb rb t_a0 r_a0 t_b0 r_b0 pp_opt r_c r0 c0 rp cp 0 ++
+                    [ TsHbmLoad r_res (hbm_ref2 res_b (buf_var res_b) r0 c0 rp cp) rp cp true ] ++
+                    (if tile_dtype_eqb res_dt TileF32 then []
+                     else [TsElemUnaryExact r_resf r_res (TileUnaryCast TileF32) false dims]) ++
+                    [ TsElemBinary r_c r_c r_resf TileBinAdd dims;
+                      TsElemScalar r_c r_c TileBinMul (TscRef r_ss) None false dims ] ++
+                    emit_w_apply r_c c0 cp false ++
+                    emit_store_tile r_c r0 c0 rp cp in
+                  [ TsZeroTile t_ss (tile_buf_ref_name (tr_id r_ss)) ] ++
+                  [ TsFor "n0"%string (TixConst 0) (TixConst n_main_hi) (TixConst mxu_z) TlkSequential
+                      (p1_tile (TixVar "n0"%string) mxu) ] ++
+                  (if Nat.eqb n_rem 0%nat then [] else p1_tile (TixConst n_main_hi) n_rem) ++
+                  [ TsElemScalar r_ss r_ss TileBinMul inv_n_sc (Some (TileBinAdd, eps_sc)) false dims1;
+                    TsElemLut r_ss r_ss TileLutRsqrt None None false dims1 ] ++
+                  [ TsFor "n0"%string (TixConst 0) (TixConst n_main_hi) (TixConst mxu_z) TlkParallel
+                      (p2_tile (TixVar "n0"%string) mxu) ] ++
+                  (if Nat.eqb n_rem 0%nat then [] else p2_tile (TixConst n_main_hi) n_rem) in
+                let compute_stmts :=
+                  (if Nat.eqb m_full 0%nat then []
+                   else if Nat.eqb m_full 1%nat then emit_band (TixConst 0) mxu
+                   else [TsFor "m0"%string (TixConst 0) (TixConst m_main_hi) (TixConst mxu_z) TlkParallel
+                           (emit_band (TixVar "m0"%string) mxu)]) ++
+                  (if Nat.eqb m_rem 0%nat then []
+                   else emit_band (TixConst m_main_hi) m_rem) in
+                let b11 := tpb_emits b10 compute_stmts in
+                let frees :=
+                  [t_c] ++ f_yo ++ [t_ssb; t_ss; t_sq] ++ w_frees ++ f_resf ++ [t_res] ++ pp_frees ++ [t_b0; t_a0] in
+                let b12 := tpb_frees b11 frees in
+                Some (tpu_finalize_program sym arch decls arg_bufs wr_bufs disc (tpb_finish b12))
+          end
+      end
+  | _ => None
+  end.
+
+(** TPU Family 4: [[bmm, softmax]] (supports both 2D [batch=1] and batched 3D [batch<=32]
+    encoded cleanly as 2D [(batch*M, K) @ (batch*K, N) -> (batch*M, N)] for Mosaic MLIR!). *)
+Definition lower_tpu_fused_bmm_softmax
+    (arch : string) (caps : tile_target_caps) (sym : string)
+    (bmm : bound_contraction) (sm : bound_row_reduce) (disc : list nat)
+    : option tile_program :=
+  let bsz := bc_batch bmm in
+  let m := bc_m bmm in
+  let n := bc_n bmm in
+  let k := bc_k bmm in
+  let n_n := Z.to_nat n in
+  match brr_kind sm with
+  | RrkOnlineSoftmax sc_opt =>
+      if negb (Z.eqb (bc_n_q_heads bmm) 1 && Z.eqb (bc_n_kv_heads bmm) 1 &&
+               Z.leb 1 bsz && Z.leb bsz 32 &&
+               Z.eqb (brr_rows sm) (bsz * m) &&
+               Z.eqb (brr_cols sm) n && Nat.eqb (bc_out_buf bmm) (brr_in_buf sm) &&
+               negb (bc_causal bmm) &&
+               (match bc_bias_buf bmm, bc_add_buf bmm with None, None => true | _, _ => false end) &&
+               bound_epilogue_act_eqb (bc_epilogue bmm) EpiNone &&
+               floating_format_eqb (bc_lhs_fmt bmm) (bc_rhs_fmt bmm) &&
+               floating_format_eqb (bc_out_fmt bmm) (brr_in_fmt sm) &&
+               negb (bc_lhs_transposed bmm) && negb (bc_rhs_transposed bmm))
+      then None else
+      let? in_dt := floating_to_tile_dtype caps (bc_lhs_fmt bmm) in
+      if negb (tile_dtype_eqb in_dt TileBF16) then None else
+      let? _ := floating_to_tile_dtype caps (bc_out_fmt bmm) in
+      let merged_scale_raw :=
+        match bc_scale_raw bmm, sc_opt with
+        | Some s, None => Some (Some s)
+        | None, Some s => Some (Some s)
+        | None, None => Some None
+        | Some _, Some _ => None
+        end in
+      match merged_scale_raw with
+      | None => None
+      | Some eff_scale_raw =>
+      let sc_tpu_opt :=
+        match eff_scale_raw with
+        | None => Some None
+        | Some raw => option_map Some (fp32_bits_to_tpu_scalar raw)
+        end in
+      match sc_tpu_opt with
+      | None => None
+      | Some scale_sc_opt =>
+          let? out_dt := floating_to_tile_dtype caps (brr_out_fmt sm) in
+          let lb := bc_lhs_buf bmm in
+          let rb := bc_rhs_buf bmm in
+          let ob := brr_out_buf sm in
+          let decls :=
+            [mk_hbm_decl_2d lb (buf_var lb) (bsz * m) k TileBF16 false false;
+             mk_hbm_decl_2d rb (buf_var rb) (bsz * k) n TileBF16 false false;
+             mk_hbm_decl_2d ob (buf_var ob) (bsz * m) n out_dt true false] in
+          let arg_bufs := [lb; rb; ob] in
+          let wr_bufs := [ob] in
+          let mxu := ttc_tile_p caps in
+          let mxu_z := Z.of_nat mxu in
+          let m_full := (Z.to_nat m / mxu)%nat in
+          let m_rem := Nat.modulo (Z.to_nat m) mxu in
+          let n_full := (n_n / mxu)%nat in
+          let n_rem := Nat.modulo n_n mxu in
+          let k_full := (Z.to_nat k / mxu)%nat in
+          let m_main_hi := Z.of_nat (m_full * mxu)%nat in
+          let n_main_hi := Z.of_nat (n_full * mxu)%nat in
+          let n_tiles := (n_full + if Nat.eqb n_rem 0%nat then 0%nat else 1%nat)%nat in
+          let use_multi := Nat.leb n_tiles 32%nat in
+          let use_pp := Nat.leb 2%nat k_full in
+          let dims := Some (mxu, mxu) in
+          let dims1 := Some (mxu, 1%nat) in
+          let b0 := tpb_empty in
+          let '(b1, t_a0, r_a0) := tpb_alloc b0 "ba0_vm"%string mxu [mxu] TileBF16 true in
+          let '(b2, t_b0, r_b0) := tpb_alloc b1 "bb0_vm"%string mxu [mxu] TileBF16 true in
+          let '(b2p, pp_opt, pp_frees) :=
+            if use_pp then
+              let '(bp1, t_a1, r_a1) := tpb_alloc b2 "ba1_vm"%string mxu [mxu] TileBF16 true in
+              let '(bp2, t_b1, r_b1) := tpb_alloc bp1 "bb1_vm"%string mxu [mxu] TileBF16 true in
+              (bp2, Some (t_a1, r_a1, t_b1, r_b1), [t_b1; t_a1])
+            else (b2, None, []) in
+          let '(b3, t_mx, r_mx) := tpb_alloc b2p "bmx_vm"%string mxu [1%nat] TileF32 false in
+          let '(b4, t_mb, r_mb) := tpb_alloc b3 "bmb_vm"%string mxu [1%nat] TileF32 false in
+          let '(b5, t_sm, r_sm) := tpb_alloc b4 "bsm_vm"%string mxu [1%nat] TileF32 true in
+          let '(b6, t_lb, r_lb) := tpb_alloc b5 "blb_vm"%string mxu [1%nat] TileF32 false in
+          let '(b7, t_rc, r_rc) := tpb_alloc b6 "brc_vm"%string mxu [1%nat] TileF32 false in
+          let '(b8, r_yo_opt, f_yo) :=
+            if tile_dtype_eqb out_dt TileF32 then (b7, None, [])
+            else
+              let '(bx, t, r) := tpb_alloc b7 "byo_vm"%string mxu [mxu] out_dt false in
+              (bx, Some r, [t]) in
+          let opt_scale (r_s : tile_ref) : list tile_stmt :=
+            match scale_sc_opt with
+            | None => []
+            | Some sc => [TsElemScalar r_s r_s TileBinMul sc None false dims]
+            end in
+          let emit_store_tile (r_src : tile_ref) (r0 c0 : tix_expr) (rp cp : nat) : list tile_stmt :=
+            match r_yo_opt with
+            | None => [ TsHbmStore (hbm_ref2 ob (buf_var ob) r0 c0 rp cp) r_src rp cp ]
+            | Some r_yo =>
+                [ TsElemUnaryExact r_yo r_src (TileUnaryCast out_dt) false dims;
+                  TsHbmStore (hbm_ref2 ob (buf_var ob) r0 c0 rp cp) r_yo rp cp ]
+            end in
+          if use_multi then
+            let '(b9, s_tiles) := tpu_alloc_n_tiles b8 "bs_"%string mxu n_full n_rem in
+            let emit_batch (bi : nat) : list tile_stmt :=
+              let m_base := Z.of_nat bi * m in
+              let k_base := Z.of_nat bi * k in
+              let mk_r0 (r_loc : tix_expr) : tix_expr :=
+                if Z.eqb m_base 0 then r_loc
+                else tix_simplify (TixAdd (TixConst m_base) r_loc) in
+              let emit_band (r_loc : tix_expr) (rp : nat) : list tile_stmt :=
+                let r0 := mk_r0 r_loc in
+                let p1 :=
+                  [ TsFillScalar r_mx (TscSci (-1) 30) dims1 ] ++
+                  flat_map (fun '(_, r_sj, c_off_z, cp) =>
+                    emit_tpu_k_loop_pp mxu k lb rb t_a0 r_a0 t_b0 r_b0 pp_opt r_sj r0 (TixConst c_off_z) rp cp k_base ++
+                    opt_scale r_sj ++
+                    [ TsRowReduce r_mb r_sj TileRedMax 1%nat mxu cp;
+                      TsElemBinary r_mx r_mx r_mb TileBinMax dims1 ]) s_tiles in
+                let p2 :=
+                  [ TsZeroTile t_sm (tile_buf_ref_name (tr_id r_sm)) ] ++
+                  flat_map (fun '(_, r_sj, _, cp) =>
+                    let dims_c := Some (mxu, cp) in
+                    [ TsElemScalar r_sj r_sj TileBinSub (TscRef r_mx) None false dims_c;
+                      TsElemLut r_sj r_sj TileLutExp None None false dims_c;
+                      TsRowReduce r_lb r_sj TileRedAdd 1%nat mxu cp;
+                      TsElemBinary r_sm r_sm r_lb TileBinAdd dims1 ]) s_tiles in
+                let p3 :=
+                  [ TsElemLut r_rc r_sm TileLutRecip None None false dims1 ] ++
+                  flat_map (fun '(_, r_sj, c_off_z, cp) =>
+                    [ TsElemScalar r_sj r_sj TileBinMul (TscRef r_rc) None false (Some (mxu, cp)) ] ++
+                    emit_store_tile r_sj r0 (TixConst c_off_z) rp cp) s_tiles in
+                p1 ++ p2 ++ p3 in
+              (if Nat.eqb m_full 0%nat then []
+               else if Nat.eqb m_full 1%nat then emit_band (TixConst 0) mxu
+               else [TsFor "m0"%string (TixConst 0) (TixConst m_main_hi) (TixConst mxu_z) TlkParallel
+                       (emit_band (TixVar "m0"%string) mxu)]) ++
+              (if Nat.eqb m_rem 0%nat then []
+               else emit_band (TixConst m_main_hi) m_rem) in
+            let compute_stmts := tpu_unroll_batches (Z.to_nat bsz) 0%nat emit_batch in
+            let b10 := tpb_emits b9 compute_stmts in
+            let s_frees := rev (map (fun '(tid, _, _, _) => tid) s_tiles) in
+            let frees := s_frees ++ f_yo ++ [t_rc; t_lb; t_sm; t_mb; t_mx] ++ pp_frees ++ [t_b0; t_a0] in
+            let b11 := tpb_frees b10 frees in
+            Some (tpu_finalize_program sym arch decls arg_bufs wr_bufs disc (tpb_finish b11))
+          else
+            let '(b9, t_s, r_s) := tpb_alloc b8 "bs_vm"%string mxu [mxu] TileF32 true in
+            let '(b10, t_mn, r_mn) := tpb_alloc b9 "bmn_vm"%string mxu [1%nat] TileF32 false in
+            let '(b11, t_al, r_al) := tpb_alloc b10 "bal_vm"%string mxu [1%nat] TileF32 false in
+            let emit_batch (bi : nat) : list tile_stmt :=
+              let m_base := Z.of_nat bi * m in
+              let k_base := Z.of_nat bi * k in
+              let mk_r0 (r_loc : tix_expr) : tix_expr :=
+                if Z.eqb m_base 0 then r_loc
+                else tix_simplify (TixAdd (TixConst m_base) r_loc) in
+              let emit_band (r_loc : tix_expr) (rp : nat) : list tile_stmt :=
+                let r0 := mk_r0 r_loc in
+                let p1_tile (c0 : tix_expr) (cp : nat) : list tile_stmt :=
+                  let dims_c := Some (mxu, cp) in
+                  emit_tpu_k_loop_pp mxu k lb rb t_a0 r_a0 t_b0 r_b0 pp_opt r_s r0 c0 rp cp k_base ++
+                  opt_scale r_s ++
+                  [ TsRowReduce r_mb r_s TileRedMax 1%nat mxu cp;
+                    TsElemBinary r_mn r_mx r_mb TileBinMax dims1;
+                    TsElemBinary r_al r_mx r_mn TileBinSub dims1;
+                    TsElemLut r_al r_al TileLutExp None None false dims1;
+                    TsElemScalar r_s r_s TileBinSub (TscRef r_mn) None false dims_c;
+                    TsElemLut r_s r_s TileLutExp None None false dims_c;
+                    TsRowReduce r_lb r_s TileRedAdd 1%nat mxu cp;
+                    TsElemBinary r_sm r_sm r_al TileBinMul dims1;
+                    TsElemBinary r_sm r_sm r_lb TileBinAdd dims1;
+                    TsElemUnaryExact r_mx r_mn TileUnaryCopy false dims1 ] in
+                let p2_tile (c0 : tix_expr) (cp : nat) : list tile_stmt :=
+                  let dims_c := Some (mxu, cp) in
+                  emit_tpu_k_loop_pp mxu k lb rb t_a0 r_a0 t_b0 r_b0 pp_opt r_s r0 c0 rp cp k_base ++
+                  opt_scale r_s ++
+                  [ TsElemScalar r_s r_s TileBinSub (TscRef r_mx) None false dims_c;
+                    TsElemLut r_s r_s TileLutExp None None false dims_c;
+                    TsElemScalar r_s r_s TileBinMul (TscRef r_rc) None false dims_c ] ++
+                  emit_store_tile r_s r0 c0 rp cp in
+                [ TsFillScalar r_mx (TscSci (-1) 30) dims1;
+                  TsZeroTile t_sm (tile_buf_ref_name (tr_id r_sm));
+                  TsFor "n0"%string (TixConst 0) (TixConst n_main_hi) (TixConst mxu_z) TlkSequential
+                    (p1_tile (TixVar "n0"%string) mxu) ] ++
+                (if Nat.eqb n_rem 0%nat then [] else p1_tile (TixConst n_main_hi) n_rem) ++
+                [ TsElemLut r_rc r_sm TileLutRecip None None false dims1;
+                  TsFor "n0"%string (TixConst 0) (TixConst n_main_hi) (TixConst mxu_z) TlkParallel
+                    (p2_tile (TixVar "n0"%string) mxu) ] ++
+                (if Nat.eqb n_rem 0%nat then [] else p2_tile (TixConst n_main_hi) n_rem) in
+              (if Nat.eqb m_full 0%nat then []
+               else if Nat.eqb m_full 1%nat then emit_band (TixConst 0) mxu
+               else [TsFor "m0"%string (TixConst 0) (TixConst m_main_hi) (TixConst mxu_z) TlkParallel
+                       (emit_band (TixVar "m0"%string) mxu)]) ++
+              (if Nat.eqb m_rem 0%nat then []
+               else emit_band (TixConst m_main_hi) m_rem) in
+            let compute_stmts := tpu_unroll_batches (Z.to_nat bsz) 0%nat emit_batch in
+            let b12 := tpb_emits b11 compute_stmts in
+            let frees :=
+              [t_al; t_mn; t_s] ++ f_yo ++ [t_rc; t_lb; t_sm; t_mb; t_mx] ++ pp_frees ++ [t_b0; t_a0] in
+            let b13 := tpb_frees b12 frees in
+            Some (tpu_finalize_program sym arch decls arg_bufs wr_bufs disc (tpb_finish b13))
+      end
+      end
+  | _ => None
+  end.
+
+(** TPU Family 5: 3-stage [[gemm_gate, gemm_up, silu_mul]] & 4-stage [[..., gemm_down]] SwiGLU.
+    Shares X DMA across W_gate and W_up (3-semaphore overlap), decomposes SiLU via
+    [x / (1 + exp(-x))] on VPU FP32, and in 4-stage overlaps [W_down] DMA with SiLU+cast! *)
+Definition lower_tpu_fused_swiglu
+    (arch : string) (caps : tile_target_caps) (sym : string)
+    (mm_g mm_u : bound_contraction) (out_b : nat) (out_fmt : floating_format)
+    (mm_d_opt : option bound_contraction) (disc : list nat)
+    : option tile_program :=
+  let m := bc_m mm_g in
+  let k := bc_k mm_g in
+  let inter_n := bc_n mm_g in
+  let xb := bc_lhs_buf mm_g in
+  let wg := bc_rhs_buf mm_g in
+  let wu := bc_rhs_buf mm_u in
+  if negb (Z.eqb (bc_m mm_u) m && Z.eqb (bc_k mm_u) k && Z.eqb (bc_n mm_u) inter_n &&
+           Nat.eqb (bc_lhs_buf mm_u) xb &&
+           contraction_is_plain_gemmb mm_g && contraction_is_plain_gemmb mm_u &&
+           Z.eqb (bc_batch mm_g) 1 && Z.eqb (bc_batch mm_u) 1 &&
+           Z.eqb (bc_n_q_heads mm_g) 1 && Z.eqb (bc_n_kv_heads mm_g) 1 &&
+           Z.eqb (bc_n_q_heads mm_u) 1 && Z.eqb (bc_n_kv_heads mm_u) 1 &&
+           floating_format_eqb (bc_lhs_fmt mm_g) (bc_rhs_fmt mm_g) &&
+           floating_format_eqb (bc_lhs_fmt mm_u) (bc_rhs_fmt mm_u) &&
+           floating_format_eqb (bc_lhs_fmt mm_g) (bc_lhs_fmt mm_u) &&
+           negb (bc_lhs_transposed mm_g) && negb (bc_rhs_transposed mm_g) &&
+           negb (bc_lhs_transposed mm_u) && negb (bc_rhs_transposed mm_u))
+  then None else
+  let? in_dt := floating_to_tile_dtype caps (bc_lhs_fmt mm_g) in
+  if negb (tile_dtype_eqb in_dt TileBF16) then None else
+  let? _ := floating_to_tile_dtype caps (bc_out_fmt mm_g) in
+  let? _ := floating_to_tile_dtype caps (bc_out_fmt mm_u) in
+  let mxu := ttc_tile_p caps in
+  let mxu_z := Z.of_nat mxu in
+  let m_full := (Z.to_nat m / mxu)%nat in
+  let m_rem := Nat.modulo (Z.to_nat m) mxu in
+  let k_full := (Z.to_nat k / mxu)%nat in
+  let k_rem := Nat.modulo (Z.to_nat k) mxu in
+  let m_main_hi := Z.of_nat (m_full * mxu)%nat in
+  let k_main_hi := Z.of_nat (k_full * mxu)%nat in
+  let dims := Some (mxu, mxu) in
+  match mm_d_opt with
+  | None =>
+      let? out_dt := floating_to_tile_dtype caps out_fmt in
+      let decls :=
+        [mk_hbm_decl_2d xb (buf_var xb) m k TileBF16 false false;
+         mk_hbm_decl_2d wg (buf_var wg) k inter_n TileBF16 false false;
+         mk_hbm_decl_2d wu (buf_var wu) k inter_n TileBF16 false false;
+         mk_hbm_decl_2d out_b (buf_var out_b) m inter_n out_dt true false] in
+      let arg_bufs := [xb; wg; wu; out_b] in
+      let wr_bufs := [out_b] in
+      let n_full := (Z.to_nat inter_n / mxu)%nat in
+      let n_rem := Nat.modulo (Z.to_nat inter_n) mxu in
+      let n_main_hi := Z.of_nat (n_full * mxu)%nat in
+      let b0 := tpb_empty in
+      let '(b1, t_x, r_x) := tpb_alloc b0 "swx_vm"%string mxu [mxu] TileBF16 true in
+      let '(b2, t_wg, r_wg) := tpb_alloc b1 "swwg_vm"%string mxu [mxu] TileBF16 true in
+      let '(b3, t_wu, r_wu) := tpb_alloc b2 "swwu_vm"%string mxu [mxu] TileBF16 true in
+      let '(b4, t_g, r_g) := tpb_alloc b3 "swg_vm"%string mxu [mxu] TileF32 true in
+      let '(b5, t_u, r_u) := tpb_alloc b4 "swu_vm"%string mxu [mxu] TileF32 true in
+      let '(b6, t_t1, r_t1) := tpb_alloc b5 "swt1_vm"%string mxu [mxu] TileF32 false in
+      let '(b7, t_t2, r_t2) := tpb_alloc b6 "swt2_vm"%string mxu [mxu] TileF32 false in
+      let '(b8, r_yo, f_yo) :=
+        if tile_dtype_eqb out_dt TileF32 then (b7, r_g, [])
+        else
+          let '(bx, t, r) := tpb_alloc b7 "swyo_vm"%string mxu [mxu] out_dt false in
+          (bx, r, [t]) in
+      let emit_tile (r0 c0 : tix_expr) (rp cp : nat) : list tile_stmt :=
+        let k_step (k0 : tix_expr) (kp : nat) (am : tile_acc_mode) : list tile_stmt :=
+          let need_zk := negb (Nat.eqb kp mxu) in
+          tpu_zero_if (need_zk || negb (Nat.eqb rp mxu)) t_x r_x ++
+          tpu_zero_if (need_zk || negb (Nat.eqb cp mxu)) t_wg r_wg ++
+          tpu_zero_if (need_zk || negb (Nat.eqb cp mxu)) t_wu r_wu ++
+          [ TsHbmLoad r_x (hbm_ref2 xb (buf_var xb) r0 k0 rp kp) rp kp false;
+            TsHbmLoad r_wg (hbm_ref2 wg (buf_var wg) k0 c0 kp cp) kp cp false;
+            TsHbmLoad r_wu (hbm_ref2 wu (buf_var wu) k0 c0 kp cp) kp cp false;
+            TsContraction 0 r_g r_x r_wg mxu mxu mxu TileBF16 am false;
+            TsContraction 0 r_u r_x r_wu mxu mxu mxu TileBF16 am false ] in
+        let k_main :=
+          if Nat.eqb k_full 0%nat then []
+          else if Nat.eqb k_full 1%nat then k_step (TixConst 0) mxu TamOverwrite
+          else [TsFor "k0"%string (TixConst 0) (TixConst k_main_hi) (TixConst mxu_z) TlkReduce
+                  (k_step (TixVar "k0"%string) mxu (TamOnLoopIv "k0"%string))] in
+        let k_tail :=
+          if Nat.eqb k_rem 0%nat then []
+          else k_step (TixConst k_main_hi) k_rem (if Nat.eqb k_full 0%nat then TamOverwrite else TamAccum) in
+        k_main ++ k_tail ++
+        emit_tpu_silu_mul r_g r_u r_t1 r_t2 mxu ++
+        (if tile_dtype_eqb out_dt TileF32 then []
+         else [TsElemUnaryExact r_yo r_g (TileUnaryCast out_dt) false dims]) ++
+        [ TsHbmStore (hbm_ref2 out_b (buf_var out_b) r0 c0 rp cp) r_yo rp cp ] in
+      let emit_band (r0 : tix_expr) (rp : nat) : list tile_stmt :=
+        (if Nat.eqb n_full 0%nat then []
+         else if Nat.eqb n_full 1%nat then emit_tile r0 (TixConst 0) rp mxu
+         else [TsFor "n0"%string (TixConst 0) (TixConst n_main_hi) (TixConst mxu_z) TlkParallel
+                 (emit_tile r0 (TixVar "n0"%string) rp mxu)]) ++
+        (if Nat.eqb n_rem 0%nat then []
+         else emit_tile r0 (TixConst n_main_hi) rp n_rem) in
+      let compute_stmts :=
+        (if Nat.eqb m_full 0%nat then []
+         else if Nat.eqb m_full 1%nat then emit_band (TixConst 0) mxu
+         else [TsFor "m0"%string (TixConst 0) (TixConst m_main_hi) (TixConst mxu_z) TlkParallel
+                 (emit_band (TixVar "m0"%string) mxu)]) ++
+        (if Nat.eqb m_rem 0%nat then []
+         else emit_band (TixConst m_main_hi) m_rem) in
+      let b9 := tpb_emits b8 compute_stmts in
+      let b10 := tpb_frees b9 (f_yo ++ [t_t2; t_t1; t_u; t_g; t_wu; t_wg; t_x]) in
+      Some (tpu_finalize_program sym arch decls arg_bufs wr_bufs disc (tpb_finish b10))
+  | Some mm_d =>
+      if negb (Z.eqb (bc_m mm_d) m && Z.eqb (bc_k mm_d) inter_n &&
+               Nat.eqb (bc_lhs_buf mm_d) out_b &&
+               contraction_is_plain_gemmb mm_d &&
+               Z.eqb (bc_batch mm_d) 1 && Z.eqb (bc_n_q_heads mm_d) 1 &&
+               Z.eqb (bc_n_kv_heads mm_d) 1 &&
+               floating_format_eqb (bc_rhs_fmt mm_d) (bc_lhs_fmt mm_g) &&
+               floating_format_eqb (bc_lhs_fmt mm_d) out_fmt &&
+               floating_format_eqb (bc_lhs_fmt mm_d) (bc_rhs_fmt mm_d) &&
+               negb (bc_lhs_transposed mm_d) && negb (bc_rhs_transposed mm_d))
+      then None else
+      let down_n := bc_n mm_d in
+      let wd := bc_rhs_buf mm_d in
+      let final_ob := bc_out_buf mm_d in
+      let? _ := floating_to_tile_dtype caps out_fmt in
+      let? final_dt := floating_to_tile_dtype caps (bc_out_fmt mm_d) in
+      let decls :=
+        [mk_hbm_decl_2d xb (buf_var xb) m k TileBF16 false false;
+         mk_hbm_decl_2d wg (buf_var wg) k inter_n TileBF16 false false;
+         mk_hbm_decl_2d wu (buf_var wu) k inter_n TileBF16 false false;
+         mk_hbm_decl_2d wd (buf_var wd) inter_n down_n TileBF16 false false;
+         mk_hbm_decl_2d final_ob (buf_var final_ob) m down_n final_dt true false] in
+      let arg_bufs := [xb; wg; wu; wd; final_ob] in
+      let wr_bufs := [final_ob] in
+      let i_full := (Z.to_nat inter_n / mxu)%nat in
+      let i_rem := Nat.modulo (Z.to_nat inter_n) mxu in
+      let dn_full := (Z.to_nat down_n / mxu)%nat in
+      let dn_rem := Nat.modulo (Z.to_nat down_n) mxu in
+      let i_main_hi := Z.of_nat (i_full * mxu)%nat in
+      let dn_main_hi := Z.of_nat (dn_full * mxu)%nat in
+      let b0 := tpb_empty in
+      let '(b1, t_x, r_x) := tpb_alloc b0 "s4x_vm"%string mxu [mxu] TileBF16 true in
+      let '(b2, t_wg, r_wg) := tpb_alloc b1 "s4wg_vm"%string mxu [mxu] TileBF16 true in
+      let '(b3, t_wu, r_wu) := tpb_alloc b2 "s4wu_vm"%string mxu [mxu] TileBF16 true in
+      let '(b4, t_act, r_act) := tpb_alloc b3 "s4act_vm"%string mxu [mxu] TileBF16 true in
+      let '(b5, t_wd, r_wd) := tpb_alloc b4 "s4wd_vm"%string mxu [mxu] TileBF16 true in
+      let '(b6, t_g, r_g) := tpb_alloc b5 "s4g_vm"%string mxu [mxu] TileF32 true in
+      let '(b7, t_u, r_u) := tpb_alloc b6 "s4u_vm"%string mxu [mxu] TileF32 true in
+      let '(b8, t_d, r_d) := tpb_alloc b7 "s4d_vm"%string mxu [mxu] TileF32 true in
+      let '(b9, t_t1, r_t1) := tpb_alloc b8 "s4t1_vm"%string mxu [mxu] TileF32 false in
+      let '(b10, t_t2, r_t2) := tpb_alloc b9 "s4t2_vm"%string mxu [mxu] TileF32 false in
+      let '(b11, r_yo, f_yo) :=
+        if tile_dtype_eqb final_dt TileF32 then (b10, r_d, [])
+        else
+          let '(bx, t, r) := tpb_alloc b10 "s4yo_vm"%string mxu [mxu] final_dt false in
+          (bx, r, [t]) in
+      let emit_down_tile (r0 d0 : tix_expr) (rp dp : nat) : list tile_stmt :=
+        let emit_inter (i0 : tix_expr) (ip : nat) (dam : tile_acc_mode) : list tile_stmt :=
+          let k_step (k0 : tix_expr) (kp : nat) (am : tile_acc_mode) : list tile_stmt :=
+            let need_zk := negb (Nat.eqb kp mxu) in
+            tpu_zero_if (need_zk || negb (Nat.eqb rp mxu)) t_x r_x ++
+            tpu_zero_if (need_zk || negb (Nat.eqb ip mxu)) t_wg r_wg ++
+            tpu_zero_if (need_zk || negb (Nat.eqb ip mxu)) t_wu r_wu ++
+            [ TsHbmLoad r_x (hbm_ref2 xb (buf_var xb) r0 k0 rp kp) rp kp false;
+              TsHbmLoad r_wg (hbm_ref2 wg (buf_var wg) k0 i0 kp ip) kp ip false;
+              TsHbmLoad r_wu (hbm_ref2 wu (buf_var wu) k0 i0 kp ip) kp ip false;
+              TsContraction 0 r_g r_x r_wg mxu mxu mxu TileBF16 am false;
+              TsContraction 0 r_u r_x r_wu mxu mxu mxu TileBF16 am false ] in
+          let k_main :=
+            if Nat.eqb k_full 0%nat then []
+            else if Nat.eqb k_full 1%nat then k_step (TixConst 0) mxu TamOverwrite
+            else [TsFor "k0"%string (TixConst 0) (TixConst k_main_hi) (TixConst mxu_z) TlkReduce
+                    (k_step (TixVar "k0"%string) mxu (TamOnLoopIv "k0"%string))] in
+          let k_tail :=
+            if Nat.eqb k_rem 0%nat then []
+            else k_step (TixConst k_main_hi) k_rem (if Nat.eqb k_full 0%nat then TamOverwrite else TamAccum) in
+          (* Hoist W_down DMA before SiLU+cast so wait_dma sinks past all 6 VPU ops! *)
+          k_main ++ k_tail ++
+          tpu_zero_if (negb (Nat.eqb ip mxu && Nat.eqb dp mxu)) t_wd r_wd ++
+          [ TsHbmLoad r_wd (hbm_ref2 wd (buf_var wd) i0 d0 ip dp) ip dp false ] ++
+          emit_tpu_silu_mul r_g r_u r_t1 r_t2 mxu ++
+          [ TsElemUnaryExact r_act r_g (TileUnaryCast TileBF16) false dims;
+            TsContraction 0 r_d r_act r_wd mxu mxu mxu TileBF16 dam false ] in
+        let i_main :=
+          if Nat.eqb i_full 0%nat then []
+          else if Nat.eqb i_full 1%nat then emit_inter (TixConst 0) mxu TamOverwrite
+          else [TsFor "i0"%string (TixConst 0) (TixConst i_main_hi) (TixConst mxu_z) TlkReduce
+                  (emit_inter (TixVar "i0"%string) mxu (TamOnLoopIv "i0"%string))] in
+        let i_tail :=
+          if Nat.eqb i_rem 0%nat then []
+          else emit_inter (TixConst i_main_hi) i_rem (if Nat.eqb i_full 0%nat then TamOverwrite else TamAccum) in
+        i_main ++ i_tail ++
+        (if tile_dtype_eqb final_dt TileF32 then []
+         else [TsElemUnaryExact r_yo r_d (TileUnaryCast final_dt) false dims]) ++
+        [ TsHbmStore (hbm_ref2 final_ob (buf_var final_ob) r0 d0 rp dp) r_yo rp dp ] in
+      let emit_band (r0 : tix_expr) (rp : nat) : list tile_stmt :=
+        (if Nat.eqb dn_full 0%nat then []
+         else if Nat.eqb dn_full 1%nat then emit_down_tile r0 (TixConst 0) rp mxu
+         else [TsFor "n0"%string (TixConst 0) (TixConst dn_main_hi) (TixConst mxu_z) TlkParallel
+                 (emit_down_tile r0 (TixVar "n0"%string) rp mxu)]) ++
+        (if Nat.eqb dn_rem 0%nat then []
+         else emit_down_tile r0 (TixConst dn_main_hi) rp dn_rem) in
+      let compute_stmts :=
+        (if Nat.eqb m_full 0%nat then []
+         else if Nat.eqb m_full 1%nat then emit_band (TixConst 0) mxu
+         else [TsFor "m0"%string (TixConst 0) (TixConst m_main_hi) (TixConst mxu_z) TlkParallel
+                 (emit_band (TixVar "m0"%string) mxu)]) ++
+        (if Nat.eqb m_rem 0%nat then []
+         else emit_band (TixConst m_main_hi) m_rem) in
+      let b12 := tpb_emits b11 compute_stmts in
+      let b13 := tpb_frees b12 (f_yo ++ [t_t2; t_t1; t_d; t_u; t_g; t_wd; t_act; t_wu; t_wg; t_x]) in
+      Some (tpu_finalize_program sym arch decls arg_bufs wr_bufs disc (tpb_finish b13))
+  end.
+
+(** TPU Family 6: [[base_gemm, lora_a, lora_b_add]].
+    Computes [mid = X @ A] ONCE per M-band, then accumulates [mid @ B] directly onto
+    the [X @ W] MXU accumulator — zero HBM traffic for [t_base] or [t_mid]! *)
+Definition lower_tpu_fused_lora
+    (arch : string) (caps : tile_target_caps) (sym : string)
+    (mm_w mm_a mm_b : bound_contraction) (disc : list nat)
+    : option tile_program :=
+  let m := bc_m mm_w in
+  let k := bc_k mm_w in
+  let n := bc_n mm_w in
+  let rank := bc_n mm_a in
+  let rank_n := Z.to_nat rank in
+  let mxu := ttc_tile_p caps in
+  let mxu_z := Z.of_nat mxu in
+  let xb := bc_lhs_buf mm_w in
+  let wb := bc_rhs_buf mm_w in
+  let ab := bc_rhs_buf mm_a in
+  let bb := bc_rhs_buf mm_b in
+  let ob := bc_out_buf mm_b in
+  if negb (Z.eqb (bc_m mm_a) m && Z.eqb (bc_k mm_a) k &&
+           Z.eqb (bc_m mm_b) m && Z.eqb (bc_n mm_b) n && Z.eqb (bc_k mm_b) rank &&
+           Nat.eqb (bc_lhs_buf mm_a) xb && Nat.eqb (bc_lhs_buf mm_b) (bc_out_buf mm_a) &&
+           negb (Nat.eqb (bc_out_buf mm_w) (bc_out_buf mm_a)) &&
+           (match bc_add_buf mm_b, bc_add_fmt mm_b with
+            | Some tb, Some tf => Nat.eqb tb (bc_out_buf mm_w) && floating_format_eqb tf (bc_out_fmt mm_w)
+            | _, _ => false
+            end) &&
+           contraction_is_plain_gemmb mm_w && contraction_is_plain_gemmb mm_a &&
+           negb (bc_causal mm_b) &&
+           (match bc_scale_raw mm_b, bc_bias_buf mm_b with None, None => true | _, _ => false end) &&
+           bound_epilogue_act_eqb (bc_epilogue mm_b) EpiNone &&
+           Nat.leb rank_n mxu &&
+           Z.eqb (bc_batch mm_w) 1 && Z.eqb (bc_n_q_heads mm_w) 1 && Z.eqb (bc_n_kv_heads mm_w) 1 &&
+           Z.eqb (bc_batch mm_a) 1 && Z.eqb (bc_n_q_heads mm_a) 1 && Z.eqb (bc_n_kv_heads mm_a) 1 &&
+           Z.eqb (bc_batch mm_b) 1 && Z.eqb (bc_n_q_heads mm_b) 1 && Z.eqb (bc_n_kv_heads mm_b) 1 &&
+           floating_format_eqb (bc_lhs_fmt mm_w) (bc_rhs_fmt mm_w) &&
+           floating_format_eqb (bc_lhs_fmt mm_a) (bc_lhs_fmt mm_w) &&
+           floating_format_eqb (bc_rhs_fmt mm_a) (bc_lhs_fmt mm_w) &&
+           floating_format_eqb (bc_lhs_fmt mm_b) (bc_out_fmt mm_a) &&
+           floating_format_eqb (bc_rhs_fmt mm_b) (bc_lhs_fmt mm_w) &&
+           floating_format_eqb (bc_lhs_fmt mm_b) (bc_rhs_fmt mm_b) &&
+           negb (bc_lhs_transposed mm_w) && negb (bc_rhs_transposed mm_w) &&
+           negb (bc_lhs_transposed mm_a) && negb (bc_rhs_transposed mm_a) &&
+           negb (bc_lhs_transposed mm_b) && negb (bc_rhs_transposed mm_b))
+  then None else
+  let? in_dt := floating_to_tile_dtype caps (bc_lhs_fmt mm_w) in
+  if negb (tile_dtype_eqb in_dt TileBF16) then None else
+  let? _ := floating_to_tile_dtype caps (bc_out_fmt mm_w) in
+  let? _ := floating_to_tile_dtype caps (bc_out_fmt mm_a) in
+  let? out_dt := floating_to_tile_dtype caps (bc_out_fmt mm_b) in
+  let decls :=
+    [mk_hbm_decl_2d xb (buf_var xb) m k TileBF16 false false;
+     mk_hbm_decl_2d wb (buf_var wb) k n TileBF16 false false;
+     mk_hbm_decl_2d ab (buf_var ab) k rank TileBF16 false false;
+     mk_hbm_decl_2d bb (buf_var bb) rank n TileBF16 false false;
+     mk_hbm_decl_2d ob (buf_var ob) m n out_dt true false] in
+  let arg_bufs := [xb; wb; ab; bb; ob] in
+  let wr_bufs := [ob] in
+  let m_full := (Z.to_nat m / mxu)%nat in
+  let m_rem := Nat.modulo (Z.to_nat m) mxu in
+  let n_full := (Z.to_nat n / mxu)%nat in
+  let n_rem := Nat.modulo (Z.to_nat n) mxu in
+  let k_full := (Z.to_nat k / mxu)%nat in
+  let m_main_hi := Z.of_nat (m_full * mxu)%nat in
+  let n_main_hi := Z.of_nat (n_full * mxu)%nat in
+  let use_pp := Nat.leb 2%nat k_full in
+  let dims := Some (mxu, mxu) in
+  let b0 := tpb_empty in
+  let '(b1, t_x0, r_x0) := tpb_alloc b0 "lx0_vm"%string mxu [mxu] TileBF16 true in
+  let '(b2, t_w0, r_w0) := tpb_alloc b1 "lw0_vm"%string mxu [mxu] TileBF16 true in
+  let '(b2p, pp_opt, pp_frees) :=
+    if use_pp then
+      let '(bp1, t_x1, r_x1) := tpb_alloc b2 "lx1_vm"%string mxu [mxu] TileBF16 true in
+      let '(bp2, t_w1, r_w1) := tpb_alloc bp1 "lw1_vm"%string mxu [mxu] TileBF16 true in
+      (bp2, Some (t_x1, r_x1, t_w1, r_w1), [t_w1; t_x1])
+    else (b2, None, []) in
+  let '(b3, t_mf, r_mf) := tpb_alloc b2p "lmf_vm"%string mxu [mxu] TileF32 true in
+  let '(b4, t_mb, r_mb) := tpb_alloc b3 "lmb_vm"%string mxu [mxu] TileBF16 true in
+  let '(b5, t_bl, r_bl) := tpb_alloc b4 "lbl_vm"%string mxu [mxu] TileBF16 true in
+  let '(b6, t_c, r_c) := tpb_alloc b5 "lc_vm"%string mxu [mxu] TileF32 true in
+  let '(b7, r_yo, f_yo) :=
+    if tile_dtype_eqb out_dt TileF32 then (b6, r_c, [])
+    else
+      let '(bx, t, r) := tpb_alloc b6 "lyo_vm"%string mxu [mxu] out_dt false in
+      (bx, r, [t]) in
+  let emit_m_band (r0 : tix_expr) (rp : nat) : list tile_stmt :=
+    let mid_stmts :=
+      emit_tpu_k_loop_pp mxu k xb ab t_x0 r_x0 t_w0 r_w0 pp_opt r_mf r0 (TixConst 0) rp rank_n 0 ++
+      [ TsElemUnaryExact r_mb r_mf (TileUnaryCast TileBF16) false dims ] in
+    let emit_n_tile (c0 : tix_expr) (cp : nat) : list tile_stmt :=
+      emit_tpu_k_loop_pp mxu k xb wb t_x0 r_x0 t_w0 r_w0 pp_opt r_c r0 c0 rp cp 0 ++
+      tpu_zero_if (negb (Nat.eqb rank_n mxu && Nat.eqb cp mxu)) t_bl r_bl ++
+      [ TsHbmLoad r_bl (hbm_ref2 bb (buf_var bb) (TixConst 0) c0 rank_n cp) rank_n cp false;
+        TsContraction 0 r_c r_mb r_bl mxu mxu mxu TileBF16 TamAccum false ] ++
+      (if tile_dtype_eqb out_dt TileF32 then []
+       else [TsElemUnaryExact r_yo r_c (TileUnaryCast out_dt) false dims]) ++
+      [ TsHbmStore (hbm_ref2 ob (buf_var ob) r0 c0 rp cp) r_yo rp cp ] in
+    mid_stmts ++
+    (if Nat.eqb n_full 0%nat then []
+     else if Nat.eqb n_full 1%nat then emit_n_tile (TixConst 0) mxu
+     else [TsFor "n0"%string (TixConst 0) (TixConst n_main_hi) (TixConst mxu_z) TlkParallel
+             (emit_n_tile (TixVar "n0"%string) mxu)]) ++
+    (if Nat.eqb n_rem 0%nat then []
+     else emit_n_tile (TixConst n_main_hi) n_rem) in
+  let compute_stmts :=
+    (if Nat.eqb m_full 0%nat then []
+     else if Nat.eqb m_full 1%nat then emit_m_band (TixConst 0) mxu
+     else [TsFor "m0"%string (TixConst 0) (TixConst m_main_hi) (TixConst mxu_z) TlkParallel
+             (emit_m_band (TixVar "m0"%string) mxu)]) ++
+    (if Nat.eqb m_rem 0%nat then []
+     else emit_m_band (TixConst m_main_hi) m_rem) in
+  let b8 := tpb_emits b7 compute_stmts in
+  let frees := f_yo ++ [t_c; t_bl; t_mb; t_mf] ++ pp_frees ++ [t_w0; t_x0] in
+  let b9 := tpb_frees b8 frees in
+  Some (tpu_finalize_program sym arch decls arg_bufs wr_bufs disc (tpb_finish b9)).
 
 (** ** 6. Top-Level Verified Pipeline Slice Compiler *)
 
@@ -8146,7 +9572,8 @@ Definition lower_bound_slice_to_tile
             | Some (r, c, b1, b2, ob, f1, f2, ofmt_ew) =>
                 if Z.eqb r (brr_rows rr) && Z.eqb c (brr_cols rr) &&
                    Nat.eqb ob (brr_in_buf rr) &&
-                   floating_format_eqb ofmt_ew (brr_in_fmt rr) then
+                   floating_format_eqb ofmt_ew (brr_in_fmt rr) &&
+                   negb (Nat.eqb b1 b2) then
                   lower_trn_fused_rmsnorm_matmul arch caps sched sym (Some (b1, b2, ob, f1, f2)) rr mm disc
                 else None
             | None => None
@@ -8167,11 +9594,15 @@ Definition lower_bound_slice_to_tile
             end
         | StageContraction mm_g, StageContraction mm_u, StageElemwise ew =>
             match match_ew_silu_mul_stage ew with
-            | Some (r, c, gb, ub, ob, ofmt) =>
+            | Some (r, c, gb, ub, gfmt, ufmt, ob, ofmt) =>
                 if negb (Z.eqb r (bc_m mm_g) && Z.eqb c (bc_n mm_g) && negb (Nat.eqb gb ub)) then None
-                else if Nat.eqb gb (bc_out_buf mm_g) && Nat.eqb ub (bc_out_buf mm_u) then
+                else if Nat.eqb gb (bc_out_buf mm_g) && Nat.eqb ub (bc_out_buf mm_u) &&
+                        floating_format_eqb gfmt (bc_out_fmt mm_g) &&
+                        floating_format_eqb ufmt (bc_out_fmt mm_u) then
                   lower_trn_fused_swiglu arch caps sched sym mm_g mm_u ob ofmt None disc
-                else if Nat.eqb gb (bc_out_buf mm_u) && Nat.eqb ub (bc_out_buf mm_g) then
+                else if Nat.eqb gb (bc_out_buf mm_u) && Nat.eqb ub (bc_out_buf mm_g) &&
+                        floating_format_eqb gfmt (bc_out_fmt mm_u) &&
+                        floating_format_eqb ufmt (bc_out_fmt mm_g) then
                   lower_trn_fused_swiglu arch caps sched sym mm_u mm_g ob ofmt None disc
                 else None
             | None => None
@@ -8186,11 +9617,15 @@ Definition lower_bound_slice_to_tile
         match bps_stage st1, bps_stage st2, bps_stage st3, bps_stage st4 with
         | StageContraction mm_g, StageContraction mm_u, StageElemwise ew, StageContraction mm_d =>
             match match_ew_silu_mul_stage ew with
-            | Some (r, c, gb, ub, ob, ofmt) =>
+            | Some (r, c, gb, ub, gfmt, ufmt, ob, ofmt) =>
                 if negb (Z.eqb r (bc_m mm_g) && Z.eqb c (bc_n mm_g) && negb (Nat.eqb gb ub)) then None
-                else if Nat.eqb gb (bc_out_buf mm_g) && Nat.eqb ub (bc_out_buf mm_u) then
+                else if Nat.eqb gb (bc_out_buf mm_g) && Nat.eqb ub (bc_out_buf mm_u) &&
+                        floating_format_eqb gfmt (bc_out_fmt mm_g) &&
+                        floating_format_eqb ufmt (bc_out_fmt mm_u) then
                   lower_trn_fused_swiglu arch caps sched sym mm_g mm_u ob ofmt (Some mm_d) disc
-                else if Nat.eqb gb (bc_out_buf mm_u) && Nat.eqb ub (bc_out_buf mm_g) then
+                else if Nat.eqb gb (bc_out_buf mm_u) && Nat.eqb ub (bc_out_buf mm_g) &&
+                        floating_format_eqb gfmt (bc_out_fmt mm_u) &&
+                        floating_format_eqb ufmt (bc_out_fmt mm_g) then
                   lower_trn_fused_swiglu arch caps sched sym mm_u mm_g ob ofmt (Some mm_d) disc
                 else None
             | None => None
@@ -8208,11 +9643,80 @@ Definition lower_bound_slice_to_tile
         | StageElemwise e => lower_tpu_elementwise arch caps sym e
         | StageAffineScan _ => None
         end
+    | [st1; st2] =>
+        match bps_stage st1, bps_stage st2 with
+        | StageRowReduce rr, StageContraction mm =>
+            lower_tpu_fused_rmsnorm_matmul arch caps sym None rr mm disc
+        | StageContraction bmm, StageRowReduce sm =>
+            lower_tpu_fused_bmm_softmax arch caps sym bmm sm disc
+        | _, _ => None
+        end
     | [st1; st2; st3] =>
         match bps_stage st1, bps_stage st2, bps_stage st3 with
+        | StageElemwise ew, StageRowReduce rr, StageContraction mm =>
+            match match_ew_binary_add_stage ew with
+            | Some (r, c, b1, b2, ob, f1, f2, ofmt_ew) =>
+                if Z.eqb r (brr_rows rr) && Z.eqb c (brr_cols rr) &&
+                   Nat.eqb ob (brr_in_buf rr) &&
+                   floating_format_eqb ofmt_ew (brr_in_fmt rr) &&
+                   negb (Nat.eqb b1 b2) then
+                  lower_tpu_fused_rmsnorm_matmul arch caps sym (Some (b1, b2, ob, f1, f2)) rr mm disc
+                else None
+            | None => None
+            end
+        | StageContraction mm, StageElemwise ew, StageRowReduce rr =>
+            match match_ew_binary_add_stage ew with
+            | Some (r, c, b1, b2, ob, f1, f2, ofmt_ew) =>
+                if negb (Z.eqb r (bc_m mm) && Z.eqb c (bc_n mm) &&
+                         Nat.eqb ob (brr_in_buf rr) &&
+                         floating_format_eqb ofmt_ew (brr_in_fmt rr) &&
+                         negb (Nat.eqb b1 b2)) then None
+                else if Nat.eqb b1 (bc_out_buf mm) && floating_format_eqb f1 (bc_out_fmt mm) then
+                  lower_tpu_fused_matmul_add_rmsnorm arch caps sym mm b2 f2 rr disc
+                else if Nat.eqb b2 (bc_out_buf mm) && floating_format_eqb f2 (bc_out_fmt mm) then
+                  lower_tpu_fused_matmul_add_rmsnorm arch caps sym mm b1 f1 rr disc
+                else None
+            | None => None
+            end
+        | StageContraction mm_g, StageContraction mm_u, StageElemwise ew =>
+            match match_ew_silu_mul_stage ew with
+            | Some (r, c, gb, ub, gfmt, ufmt, ob, ofmt) =>
+                if negb (Z.eqb r (bc_m mm_g) && Z.eqb c (bc_n mm_g) && negb (Nat.eqb gb ub)) then None
+                else if Nat.eqb gb (bc_out_buf mm_g) && Nat.eqb ub (bc_out_buf mm_u) &&
+                        floating_format_eqb gfmt (bc_out_fmt mm_g) &&
+                        floating_format_eqb ufmt (bc_out_fmt mm_u) then
+                  lower_tpu_fused_swiglu arch caps sym mm_g mm_u ob ofmt None disc
+                else if Nat.eqb gb (bc_out_buf mm_u) && Nat.eqb ub (bc_out_buf mm_g) &&
+                        floating_format_eqb gfmt (bc_out_fmt mm_u) &&
+                        floating_format_eqb ufmt (bc_out_fmt mm_g) then
+                  lower_tpu_fused_swiglu arch caps sym mm_u mm_g ob ofmt None disc
+                else None
+            | None => None
+            end
+        | StageContraction mm_w, StageContraction mm_a, StageContraction mm_b =>
+            lower_tpu_fused_lora arch caps sym mm_w mm_a mm_b disc
         | StageContraction qk, StageRowReduce sm, StageContraction pv =>
             lower_tpu_fused_sdpa arch caps sym qk sm pv disc
         | _, _, _ => None
+        end
+    | [st1; st2; st3; st4] =>
+        match bps_stage st1, bps_stage st2, bps_stage st3, bps_stage st4 with
+        | StageContraction mm_g, StageContraction mm_u, StageElemwise ew, StageContraction mm_d =>
+            match match_ew_silu_mul_stage ew with
+            | Some (r, c, gb, ub, gfmt, ufmt, ob, ofmt) =>
+                if negb (Z.eqb r (bc_m mm_g) && Z.eqb c (bc_n mm_g) && negb (Nat.eqb gb ub)) then None
+                else if Nat.eqb gb (bc_out_buf mm_g) && Nat.eqb ub (bc_out_buf mm_u) &&
+                        floating_format_eqb gfmt (bc_out_fmt mm_g) &&
+                        floating_format_eqb ufmt (bc_out_fmt mm_u) then
+                  lower_tpu_fused_swiglu arch caps sym mm_g mm_u ob ofmt (Some mm_d) disc
+                else if Nat.eqb gb (bc_out_buf mm_u) && Nat.eqb ub (bc_out_buf mm_g) &&
+                        floating_format_eqb gfmt (bc_out_fmt mm_u) &&
+                        floating_format_eqb ufmt (bc_out_fmt mm_g) then
+                  lower_tpu_fused_swiglu arch caps sym mm_u mm_g ob ofmt (Some mm_d) disc
+                else None
+            | None => None
+            end
+        | _, _, _, _ => None
         end
     | _ => None
     end
@@ -8299,18 +9803,25 @@ Definition tp_written_hbm_names (tp : tile_program) : list string :=
 
 (** Adapt outer ABI metadata of [TileCompositionalLowering.lower_normalized_to_tile]
     for exact mode while keeping [tp_body], [tp_arch], and EVERY
-    [(thd_buf_id, thd_name, thd_dt, thd_static_shape, thd_is_output)] IDENTICAL! *)
-Definition adapt_exact_hbm_decl (is_trn : bool) (d : tile_hbm_decl) : tile_hbm_decl :=
+    [(thd_buf_id, thd_name, thd_dt, thd_static_shape, thd_is_output)] IDENTICAL!
+    In-place read-write buffers ([thd_is_output = true] AND read by [TsHbmLoad])
+    remain in [tp_param_names] with [thd_shared = false] so NKI passes them as
+    parameters instead of shadowing them with uninitialized [nl.shared_hbm]. *)
+Definition adapt_exact_hbm_decl (is_trn : bool) (read_nms : list string)
+    (d : tile_hbm_decl) : tile_hbm_decl :=
   mk_tile_hbm_decl (thd_buf_id d) (thd_name d) (thd_shape d) (thd_static_shape d)
-    (thd_dt d) (thd_is_output d) (is_trn && thd_is_output d).
+    (thd_dt d) (thd_is_output d)
+    (is_trn && thd_is_output d && negb (string_inb (thd_name d) read_nms)).
 
 Definition adapt_exact_tile_program (arch : string) (sched : tile_schedule_spec)
     (sym : string) (call : pipeline_stage_call) (tp0 : tile_program)
     : option tile_program :=
   let is_trn := tile_arch_is_trn arch in
-  let decls' := map (adapt_exact_hbm_decl is_trn) (tp_hbm_decls tp0) in
+  let read_nms := tile_stmts_hbm_read_names (tp_body tp0) in
+  let decls' := map (adapt_exact_hbm_decl is_trn read_nms) (tp_hbm_decls tp0) in
   let param_names :=
-    if is_trn then map thd_name (filter (fun d => negb (thd_is_output d)) decls')
+    if is_trn then
+      map thd_name (filter (fun d => negb (thd_is_output d) || string_inb (thd_name d) read_nms) decls')
     else map thd_name decls' in
   let ret_names :=
     if is_trn then map thd_name (filter thd_is_output decls')
@@ -8330,7 +9841,9 @@ Lemma adapt_exact_tile_program_spec :
   forall arch sched sym call tp0 tp_ad,
     adapt_exact_tile_program arch sched sym call tp0 = Some tp_ad ->
     tp_body tp_ad = tp_body tp0 /\
-    tp_hbm_decls tp_ad = map (adapt_exact_hbm_decl (tile_arch_is_trn arch)) (tp_hbm_decls tp0) /\
+    tp_hbm_decls tp_ad =
+      map (adapt_exact_hbm_decl (tile_arch_is_trn arch) (tile_stmts_hbm_read_names (tp_body tp0)))
+          (tp_hbm_decls tp0) /\
     tp_discarded_bufs tp_ad = [] /\
     NoDup (tp_arg_bufs tp_ad).
 Proof.
@@ -8400,13 +9913,75 @@ Definition lower_exact_fn_to_tile (arch : string) (fn : decoded_function)
       end
   end.
 
+(** Discarded intermediate buffers must NEVER appear in [tp_arg_bufs] or [tp_hbm_decls].
+    Short-circuits to [true] when [disc = []] so [TilePolicyExact] retains definitional
+    compatibility with [TileNativeRefinement.v]. *)
+Definition discarded_disjoint_from_argsb (tp : tile_program) (disc : list nat) : bool :=
+  match disc with
+  | [] => true
+  | _ :: _ =>
+      forallb (fun b => negb (nat_inb b disc)) (tp_arg_bufs tp) &&
+      forallb (fun d => negb (nat_inb (thd_buf_id d) disc)) (tp_hbm_decls tp)
+  end.
+
+Lemma discarded_disjoint_from_argsb_sound : forall tp disc,
+  discarded_disjoint_from_argsb tp disc = true ->
+  (forall b, In b (tp_arg_bufs tp) -> ~ In b disc) /\
+  (forall d, In d (tp_hbm_decls tp) -> ~ In (thd_buf_id d) disc).
+Proof.
+  intros tp disc H.
+  destruct disc as [|x xs]; [split; intros ? _ Hin; inversion Hin|].
+  unfold discarded_disjoint_from_argsb in H.
+  apply Bool.andb_true_iff in H as [Hargs Hdecls].
+  rewrite forallb_forall in Hargs, Hdecls.
+  split.
+  - intros b Hb Hin.
+    specialize (Hargs b Hb); apply Bool.negb_true_iff in Hargs.
+    assert (Ht : nat_inb b (x :: xs) = true)
+      by (unfold nat_inb; apply existsb_exists; exists b; split; [exact Hin | apply Nat.eqb_refl]).
+    congruence.
+  - intros d Hd Hin.
+    specialize (Hdecls d Hd); apply Bool.negb_true_iff in Hdecls.
+    assert (Ht : nat_inb (thd_buf_id d) (x :: xs) = true)
+      by (unfold nat_inb; apply existsb_exists; exists (thd_buf_id d); split; [exact Hin | apply Nat.eqb_refl]).
+    congruence.
+Qed.
+
+(** Reject [SubviewSlice] buffers: every buffer ID touched by a verified tile
+    slice must resolve directly to a [PublicBuffer] or [InternalAlloc] so
+    distinct buffer IDs cannot alias an underlying allocation via overlapping
+    subviews. *)
+Definition buf_is_direct_non_subviewb (prog : pipeline_program) (bid : nat) : bool :=
+  match nth_error (pp_buffers prog) bid with
+  | Some (PublicBuffer _ _ _) | Some (InternalAlloc _ _ _) => true
+  | _ => false
+  end.
+
+(** Reject any multi-stage fused candidate whose HBM declarations (input OR
+    output) alias any buffer written by a non-final stage. Combined with
+    [nat_nodupb (flat_map bps_writes stages)], this closes overwritten
+    intermediate aliases and in-place final stage contractions. *)
+Definition non_final_writes_disjoint_from_declsb
+    (stages : list bound_pipeline_stage) (tp : tile_program) : bool :=
+  match stages with
+  | [] | [_] => true
+  | _ =>
+      let non_final_writes := flat_map bps_writes (removelast stages) in
+      forallb (fun d => negb (nat_inb (thd_buf_id d) non_final_writes)) (tp_hbm_decls tp)
+  end.
+
 (** Finalize a candidate [tile_program]: check policy, HBM write-set containment,
-    and run [allocate_tile_program arch]. *)
+    disjointness of discarded intermediates from arguments/decls, duplicate-free
+    buffer IDs across arguments and HBM declarations, and run
+    [allocate_tile_program arch]. *)
 Definition verify_and_alloc_candidate (arch : string) (pol : tile_numerical_policy)
     (tp : tile_program) (disc : list nat)
     : option (tile_program * tile_program_placement * list nat) :=
-  if tile_program_policy_okb pol tp &&
-     tile_stmts_hbm_writes_inb (tp_written_hbm_names tp) (tp_body tp) then
+  if discarded_disjoint_from_argsb tp disc &&
+     (nat_nodupb (tp_arg_bufs tp) &&
+      nat_nodupb (map thd_buf_id (tp_hbm_decls tp))) &&
+     (tile_program_policy_okb pol tp &&
+      tile_stmts_hbm_writes_inb (tp_written_hbm_names tp) (tp_body tp)) then
     match allocate_tile_program arch tp with
     | Some pl => Some (tp, pl, disc)
     | None => None
@@ -8443,6 +10018,8 @@ Definition compile_verified_tile_slice_ir
                               match adapt_exact_tile_program arch sched sym call tp0 with
                               | None => None
                               | Some tp_ad =>
+                                  if negb (forallb (buf_is_direct_non_subviewb prog) (tp_arg_bufs tp_ad))
+                                  then None else
                                   let tp_opt := run_tile_target_passes sched TilePolicyExact tp_ad in
                                   verify_and_alloc_candidate arch TilePolicyExact tp_opt []
                               end
@@ -8455,6 +10032,7 @@ Definition compile_verified_tile_slice_ir
               match bind_scf_pipeline_slice prog funcs slice_ids with
               | None => None
               | Some stages =>
+                  if negb (nat_nodupb (flat_map bps_writes stages)) then None else
                   let disc := compute_slice_discarded_bufs stages in
                   if negb (dead_intermediates_okb disc live_after_slice) then None else
                   match lower_bound_slice_to_tile arch caps sched sym stages disc with
@@ -8464,6 +10042,11 @@ Definition compile_verified_tile_slice_ir
                       let elided_writes :=
                         filter (fun b => negb (nat_inb b (tp_written_bufs tp0))) all_ast_writes in
                       if negb (forallb (fun b => nat_inb b disc) elided_writes) then None else
+                      if negb (non_final_writes_disjoint_from_declsb stages tp0) then None else
+                      if negb (forallb (buf_is_direct_non_subviewb prog)
+                                 (flat_map bps_reads stages ++ flat_map bps_writes stages ++ disc ++
+                                  tp_arg_bufs tp0 ++ map thd_buf_id (tp_hbm_decls tp0)))
+                      then None else
                       let tp_opt := run_tile_target_passes sched TilePolicyBounded tp0 in
                       match verify_and_alloc_candidate arch TilePolicyBounded tp_opt disc with
                       | Some res => Some res
@@ -8488,7 +10071,7 @@ Proof.
   intros allowed st [bid sls] dims g st' nm Hw Hwr Hnin.
   unfold eval_ref_write in Hwr; cbn in Hw, Hwr.
   destruct (eval_slices_all (tes_env st) (tes_pid st) sls) as [axs|]; [|discriminate].
-  destruct (slices_2d_window axs) as [[[r0 c0] rl] cl].
+  destruct (slices_2d_window_strided (ref_row_stride st bid) 0%nat axs) as [[[r0 c0] rl] cl].
   destruct bid as [hbid hnm | tid tnm | ab anm | sp snm]; try discriminate.
   - injection Hwr as <-; cbn.
     unfold grid_map_set.
@@ -8634,17 +10217,100 @@ Local Lemma verify_and_alloc_candidate_spec :
     disc' = disc /\
     tile_program_policy_okb pol tp = true /\
     tile_stmts_hbm_writes_inb (tp_written_hbm_names tp) (tp_body tp) = true /\
-    allocate_tile_program arch tp = Some pl.
+    discarded_disjoint_from_argsb tp disc = true /\
+    allocate_tile_program arch tp = Some pl /\
+    nat_nodupb (tp_arg_bufs tp) = true /\
+    nat_nodupb (map thd_buf_id (tp_hbm_decls tp)) = true.
 Proof.
   intros arch pol tp disc tp' pl disc' H.
   unfold verify_and_alloc_candidate in H.
-  destruct (tile_program_policy_okb pol tp &&
-            tile_stmts_hbm_writes_inb (tp_written_hbm_names tp) (tp_body tp)) eqn:Eok;
+  destruct (discarded_disjoint_from_argsb tp disc &&
+            (nat_nodupb (tp_arg_bufs tp) &&
+             nat_nodupb (map thd_buf_id (tp_hbm_decls tp))) &&
+            (tile_program_policy_okb pol tp &&
+             tile_stmts_hbm_writes_inb (tp_written_hbm_names tp) (tp_body tp))) eqn:Eok;
     [|discriminate].
-  apply Bool.andb_true_iff in Eok as [Hpol Hwr].
+  apply Bool.andb_true_iff in Eok as [Eleft Eright].
+  apply Bool.andb_true_iff in Eleft as [Hdisj Hnd].
+  apply Bool.andb_true_iff in Hnd as [Hnd_args Hnd_decls].
+  apply Bool.andb_true_iff in Eright as [Hpol Hwr].
   destruct (allocate_tile_program arch tp) as [pl0|] eqn:Eal; [|discriminate].
   injection H as <- <- <-.
   repeat split; assumption.
+Qed.
+
+Theorem compile_verified_tile_slice_ir_nodup_bufs :
+  forall arch pol sched sym prog funcs slice_ids live tp pl disc,
+    compile_verified_tile_slice_ir arch pol sched sym prog funcs slice_ids live =
+      Some (tp, pl, disc) ->
+    NoDup (tp_arg_bufs tp) /\
+    NoDup (map thd_buf_id (tp_hbm_decls tp)).
+Proof.
+  intros arch pol sched sym prog funcs slice_ids live tp pl disc H.
+  unfold compile_verified_tile_slice_ir in H.
+  destruct (tile_schedule_target_legalb arch sched); [|discriminate].
+  destruct (pipeline_program_wfb prog); [|discriminate].
+  destruct (tile_target_caps_of_arch arch); [|discriminate].
+  destruct slice_ids as [|s0 sr]; [discriminate|].
+  destruct pol.
+  - destruct sr; [|discriminate].
+    destruct (nth_error (pp_stages prog) s0); [|discriminate].
+    destruct (find_decoded_function funcs _); [|discriminate].
+    destruct (lower_exact_fn_to_tile arch _) as [[? ?]|]; [|discriminate].
+    destruct (adapt_exact_tile_program arch sched sym _ _); [|discriminate].
+    destruct (forallb (buf_is_direct_non_subviewb prog) _); [|discriminate].
+    apply verify_and_alloc_candidate_spec in H as [-> [_ [_ [_ [_ [_ [Ha Hd]]]]]]].
+    split; apply nat_nodupb_sound; assumption.
+  - destruct (bind_scf_pipeline_slice prog funcs (s0 :: sr)) as [stages|]; [|discriminate].
+    destruct (nat_nodupb (flat_map bps_writes stages)); [|discriminate].
+    destruct (dead_intermediates_okb _ live); [|discriminate].
+    destruct (lower_bound_slice_to_tile arch _ sched sym stages _); [|discriminate].
+    destruct (forallb _ _); [|discriminate].
+    destruct (non_final_writes_disjoint_from_declsb stages _); [|discriminate].
+    destruct (forallb (buf_is_direct_non_subviewb prog) _); [|discriminate].
+    destruct (verify_and_alloc_candidate arch TilePolicyBounded _ _) as [[[tp1 pl1] d1]|] eqn:E1.
+    + injection H as -> -> ->.
+      apply verify_and_alloc_candidate_spec in E1 as [-> [_ [_ [_ [_ [_ [Ha Hd]]]]]]].
+      split; apply nat_nodupb_sound; assumption.
+    + apply verify_and_alloc_candidate_spec in H as [-> [_ [_ [_ [_ [_ [Ha Hd]]]]]]].
+      split; apply nat_nodupb_sound; assumption.
+Qed.
+
+Theorem compile_verified_tile_slice_ir_rejects_discarded_arg :
+  forall arch pol sched sym prog funcs slice_ids live tp pl disc,
+    compile_verified_tile_slice_ir arch pol sched sym prog funcs slice_ids live =
+      Some (tp, pl, disc) ->
+    (forall b, In b (tp_arg_bufs tp) -> ~ In b disc) /\
+    (forall d, In d (tp_hbm_decls tp) -> ~ In (thd_buf_id d) disc).
+Proof.
+  intros arch pol sched sym prog funcs slice_ids live tp pl disc H.
+  unfold compile_verified_tile_slice_ir in H.
+  destruct (tile_schedule_target_legalb arch sched); [|discriminate].
+  destruct (pipeline_program_wfb prog); [|discriminate].
+  destruct (tile_target_caps_of_arch arch); [|discriminate].
+  destruct slice_ids as [|s0 sr]; [discriminate|].
+  destruct pol.
+  - destruct sr; [|discriminate].
+    destruct (nth_error (pp_stages prog) s0); [|discriminate].
+    destruct (find_decoded_function funcs _); [|discriminate].
+    destruct (lower_exact_fn_to_tile arch _) as [[? ?]|]; [|discriminate].
+    destruct (adapt_exact_tile_program arch sched sym _ _); [|discriminate].
+    destruct (forallb (buf_is_direct_non_subviewb prog) _); [|discriminate].
+    apply verify_and_alloc_candidate_spec in H as [-> [-> [_ [_ [Hdisj _]]]]].
+    exact (discarded_disjoint_from_argsb_sound _ _ Hdisj).
+  - destruct (bind_scf_pipeline_slice prog funcs (s0 :: sr)) as [stages|]; [|discriminate].
+    destruct (nat_nodupb (flat_map bps_writes stages)); [|discriminate].
+    destruct (dead_intermediates_okb _ live); [|discriminate].
+    destruct (lower_bound_slice_to_tile arch _ sched sym stages _); [|discriminate].
+    destruct (forallb _ _); [|discriminate].
+    destruct (non_final_writes_disjoint_from_declsb stages _); [|discriminate].
+    destruct (forallb (buf_is_direct_non_subviewb prog) _); [|discriminate].
+    destruct (verify_and_alloc_candidate arch TilePolicyBounded _ _) as [[[tp1 pl1] d1]|] eqn:E1.
+    + injection H as -> -> ->.
+      apply verify_and_alloc_candidate_spec in E1 as [-> [-> [_ [_ [Hdisj _]]]]].
+      exact (discarded_disjoint_from_argsb_sound _ _ Hdisj).
+    + apply verify_and_alloc_candidate_spec in H as [-> [-> [_ [_ [Hdisj _]]]]].
+      exact (discarded_disjoint_from_argsb_sound _ _ Hdisj).
 Qed.
 
 Theorem compile_verified_tile_slice_ir_rejects_live_intermediate :
@@ -8665,13 +10331,17 @@ Proof.
     destruct (find_decoded_function funcs _); [|discriminate].
     destruct (lower_exact_fn_to_tile arch _ ) as [[? ?]|]; [|discriminate].
     destruct (adapt_exact_tile_program arch sched sym _ _); [|discriminate].
+    destruct (forallb (buf_is_direct_non_subviewb prog) _); [|discriminate].
     apply verify_and_alloc_candidate_spec in H as [_ [Hdisc _]].
     subst disc; inversion Hin.
   - destruct (bind_scf_pipeline_slice prog funcs (s0 :: sr)) as [stages|]; [|discriminate].
+    destruct (nat_nodupb (flat_map bps_writes stages)); [|discriminate].
     destruct (dead_intermediates_okb (compute_slice_discarded_bufs stages) live) eqn:Edead;
       [|discriminate].
     destruct (lower_bound_slice_to_tile arch _ sched sym stages _); [|discriminate].
     destruct (forallb _ _); [|discriminate].
+    destruct (non_final_writes_disjoint_from_declsb stages _); [|discriminate].
+    destruct (forallb (buf_is_direct_non_subviewb prog) _); [|discriminate].
     destruct (verify_and_alloc_candidate arch TilePolicyBounded _ _) as [[[tp1 pl1] d1]|] eqn:E1.
     + injection H as -> -> ->.
       apply verify_and_alloc_candidate_spec in E1 as [_ [Hdisc _]].
@@ -8698,11 +10368,15 @@ Proof.
     destruct (find_decoded_function funcs _); [|discriminate].
     destruct (lower_exact_fn_to_tile arch _) as [[? ?]|]; [|discriminate].
     destruct (adapt_exact_tile_program arch sched sym _ _); [|discriminate].
+    destruct (forallb (buf_is_direct_non_subviewb prog) _); [|discriminate].
     apply verify_and_alloc_candidate_spec in H as [-> [_ [Hpol _]]]; exact Hpol.
   - destruct (bind_scf_pipeline_slice prog funcs (s0 :: sr)) as [stages|]; [|discriminate].
+    destruct (nat_nodupb (flat_map bps_writes stages)); [|discriminate].
     destruct (dead_intermediates_okb _ live); [|discriminate].
     destruct (lower_bound_slice_to_tile arch _ sched sym stages _); [|discriminate].
     destruct (forallb _ _); [|discriminate].
+    destruct (non_final_writes_disjoint_from_declsb stages _); [|discriminate].
+    destruct (forallb (buf_is_direct_non_subviewb prog) _); [|discriminate].
     destruct (verify_and_alloc_candidate arch TilePolicyBounded _ _) as [[[tp1 pl1] d1]|] eqn:E1.
     + injection H as -> -> ->.
       apply verify_and_alloc_candidate_spec in E1 as [-> [_ [Hpol _]]]; exact Hpol.
@@ -8727,39 +10401,43 @@ Proof.
     destruct (find_decoded_function funcs _); [|discriminate].
     destruct (lower_exact_fn_to_tile arch _) as [[? ?]|]; [|discriminate].
     destruct (adapt_exact_tile_program arch sched sym _ _); [|discriminate].
-    apply verify_and_alloc_candidate_spec in H as [-> [_ [_ [_ Hal]]]].
+    destruct (forallb (buf_is_direct_non_subviewb prog) _); [|discriminate].
+    apply verify_and_alloc_candidate_spec in H as [-> [_ [_ [_ [_ [Hal _]]]]]].
     exact (allocate_tile_program_sound arch _ pl Hal).
   - destruct (bind_scf_pipeline_slice prog funcs (s0 :: sr)) as [stages|]; [|discriminate].
+    destruct (nat_nodupb (flat_map bps_writes stages)); [|discriminate].
     destruct (dead_intermediates_okb _ live); [|discriminate].
     destruct (lower_bound_slice_to_tile arch _ sched sym stages _); [|discriminate].
     destruct (forallb _ _); [|discriminate].
+    destruct (non_final_writes_disjoint_from_declsb stages _); [|discriminate].
+    destruct (forallb (buf_is_direct_non_subviewb prog) _); [|discriminate].
     destruct (verify_and_alloc_candidate arch TilePolicyBounded _ _) as [[[tp1 pl1] d1]|] eqn:E1.
     + injection H as -> -> ->.
-      apply verify_and_alloc_candidate_spec in E1 as [-> [_ [_ [_ Hal]]]].
+      apply verify_and_alloc_candidate_spec in E1 as [-> [_ [_ [_ [_ [Hal _]]]]]].
       exact (allocate_tile_program_sound arch _ pl Hal).
-    + apply verify_and_alloc_candidate_spec in H as [-> [_ [_ [_ Hal]]]].
+    + apply verify_and_alloc_candidate_spec in H as [-> [_ [_ [_ [_ [Hal _]]]]]].
       exact (allocate_tile_program_sound arch _ pl Hal).
 Qed.
 
 (** *** 7c. Exact-Mode Bit-for-Bit Refinement Theorem *)
 
 Local Lemma hbm_mem_state_rel_adapt_exact :
-  forall iw cfg ctx renv mem hbm is_trn decls bufs,
-    hbm_mem_state_rel iw cfg ctx renv mem hbm (map (adapt_exact_hbm_decl is_trn) decls) bufs <->
+  forall iw cfg ctx renv mem hbm is_trn read_nms decls bufs,
+    hbm_mem_state_rel iw cfg ctx renv mem hbm (map (adapt_exact_hbm_decl is_trn read_nms) decls) bufs <->
     hbm_mem_state_rel iw cfg ctx renv mem hbm decls bufs.
 Proof.
-  intros iw cfg ctx renv mem hbm is_trn decls bufs.
-  assert (Hnames : map thd_name (map (adapt_exact_hbm_decl is_trn) decls) = map thd_name decls).
+  intros iw cfg ctx renv mem hbm is_trn read_nms decls bufs.
+  assert (Hnames : map thd_name (map (adapt_exact_hbm_decl is_trn read_nms) decls) = map thd_name decls).
   { induction decls as [|d r IH]; cbn; [reflexivity | rewrite IH; reflexivity]. }
   assert (Hcorr_fwd : forall ds bs,
-    Forall2 (hbm_buf_corresponds iw cfg ctx renv mem hbm) (map (adapt_exact_hbm_decl is_trn) ds) bs ->
+    Forall2 (hbm_buf_corresponds iw cfg ctx renv mem hbm) (map (adapt_exact_hbm_decl is_trn read_nms) ds) bs ->
     Forall2 (hbm_buf_corresponds iw cfg ctx renv mem hbm) ds bs).
   { induction ds as [|d r IH]; intros [|b br] H; cbn in H; inversion H as [|? ? ? ? Hhd Htl]; subst.
     - constructor.
     - constructor; [exact Hhd | exact (IH br Htl)]. }
   assert (Hcorr_bwd : forall ds bs,
     Forall2 (hbm_buf_corresponds iw cfg ctx renv mem hbm) ds bs ->
-    Forall2 (hbm_buf_corresponds iw cfg ctx renv mem hbm) (map (adapt_exact_hbm_decl is_trn) ds) bs).
+    Forall2 (hbm_buf_corresponds iw cfg ctx renv mem hbm) (map (adapt_exact_hbm_decl is_trn read_nms) ds) bs).
   { induction ds as [|d r IH]; intros [|b br] H; inversion H as [|? ? ? ? Hhd Htl]; subst; cbn.
     - constructor.
     - constructor; [exact Hhd | exact (IH br Htl)]. }
@@ -9189,7 +10867,8 @@ Proof.
   destruct (find_decoded_function funcs (psc_symbol call)) as [fn|] eqn:Efn; [|discriminate].
   destruct (lower_exact_fn_to_tile arch fn) as [[tp0 sinked]|] eqn:Elow; [|discriminate].
   destruct (adapt_exact_tile_program arch sched sym call tp0) as [tp_ad|] eqn:Ead; [|discriminate].
-  apply verify_and_alloc_candidate_spec in H as [Htp [Hdisc [Hpol [_ Hal]]]].
+  destruct (forallb (buf_is_direct_non_subviewb prog) _); [|discriminate].
+  apply verify_and_alloc_candidate_spec in H as [Htp [Hdisc [Hpol [_ [_ [Hal _]]]]]].
   subst tp disc.
   split; [reflexivity|].
   split; [exact Hpol|].
@@ -9206,13 +10885,13 @@ Proof.
   rewrite Hbody_ad in Hev_orig.
   destruct (run_tile_target_passes_metadata sched TilePolicyExact tp_ad) as [_ [_ [Hdecls _]]].
   rewrite Hdecls, Hdecls_ad in Hrel0 |- *.
-  apply (proj1 (hbm_mem_state_rel_adapt_exact _ _ _ _ _ _ _ _ _)) in Hrel0.
+  apply (proj1 (hbm_mem_state_rel_adapt_exact _ _ _ _ _ _ _ _ _ _)) in Hrel0.
   unfold lower_exact_fn_to_tile in Elow.
   destruct (lower_normalized_to_tile arch TilePolicyExact fn) as [tp_d|] eqn:Ed.
   - injection Elow as <- _.
     pose proof (lower_normalized_to_tile_exact_refines arch fn tp_d iw cfg ctx fuel
                   renv0 mem0 mem1 tst0 tst_orig Ed Hpwt Hrel0 Hsrc Hev_orig) as Hrel1.
-    apply (proj2 (hbm_mem_state_rel_adapt_exact _ _ _ _ _ _ _ _ _)).
+    apply (proj2 (hbm_mem_state_rel_adapt_exact _ _ _ _ _ _ _ _ _ _)).
     eapply hbm_mem_state_rel_tile_frame; [|exact Hrel1].
     intros nm r c; symmetry; exact (Hhbm_eq nm r c).
   - destruct (lower_normalized_to_tile arch TilePolicyExact (sink_2d_scalar_prelude_fn fn)) as [tp_s|] eqn:Es;
@@ -9222,7 +10901,7 @@ Proof.
                   (decoded_body (decoded_function_region fn)) renv0 mem0 ([], mem1) Hsrc) as Hsrc_s.
     pose proof (lower_normalized_to_tile_exact_refines arch (sink_2d_scalar_prelude_fn fn) tp_s
                   iw cfg ctx fuel renv0 mem0 mem1 tst0 tst_orig Es Hpwt Hrel0 Hsrc_s Hev_orig) as Hrel1.
-    apply (proj2 (hbm_mem_state_rel_adapt_exact _ _ _ _ _ _ _ _ _)).
+    apply (proj2 (hbm_mem_state_rel_adapt_exact _ _ _ _ _ _ _ _ _ _)).
     eapply hbm_mem_state_rel_tile_frame; [|exact Hrel1].
     intros nm r c; symmetry; exact (Hhbm_eq nm r c).
 Qed.
@@ -9276,14 +10955,17 @@ Proof.
   destruct (tile_target_caps_of_arch arch) as [caps|] eqn:Ecaps; [|discriminate].
   destruct slice_ids as [|s0 sr]; [discriminate|].
   destruct (bind_scf_pipeline_slice prog funcs (s0 :: sr)) as [stages|]; [|discriminate].
+  destruct (nat_nodupb (flat_map bps_writes stages)); [|discriminate].
   destruct (dead_intermediates_okb _ live); [|discriminate].
   destruct (lower_bound_slice_to_tile arch caps sched sym stages _); [|discriminate].
   destruct (forallb _ _); [|discriminate].
+  destruct (non_final_writes_disjoint_from_declsb stages _); [|discriminate].
+  destruct (forallb (buf_is_direct_non_subviewb prog) _); [|discriminate].
   assert (Hwr : tile_stmts_hbm_writes_inb (tp_written_hbm_names tp) (tp_body tp) = true).
   { destruct (verify_and_alloc_candidate arch TilePolicyBounded _ _) as [[[tp1 pl1] d1]|] eqn:E1.
     - injection H as -> -> ->.
-      apply verify_and_alloc_candidate_spec in E1 as [-> [_ [_ [Hw _]]]]; exact Hw.
-    - apply verify_and_alloc_candidate_spec in H as [-> [_ [_ [Hw _]]]]; exact Hw. }
+      apply verify_and_alloc_candidate_spec in E1 as [-> [_ [_ [Hw [_ _]]]]]; exact Hw.
+    - apply verify_and_alloc_candidate_spec in H as [-> [_ [_ [Hw [_ _]]]]]; exact Hw. }
   destruct (tile_schedule_target_legalb_sound arch sched Eleg) as [_ [Hlnc [Hfp8 _]]].
   split; [reflexivity|].
   split; [discriminate|].

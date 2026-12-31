@@ -1,4 +1,11 @@
 {
+  "provenance": {
+    "emitter_status": "pre-cutover-legacy",
+    "origin_commit": "6c39a4e",
+    "origin_pr": "#29",
+    "emitted_artifacts_emitter": "Deleted pre-cutover Roofline V2 TrainiumNkiPrinter.v / TrnNativeRefinement.v (removed in PR #38 commit b8bf540).",
+    "current_compiler_status": "kcert.tile.compile/v1 (NkiAtomicPrinter.v) verified under --sim; live trn1 hardware re-benchmarking pending."
+  },
   "profiler": "neuron-explorer 2.34.0 (total_active_time, NCv2 datasheet 91.75 TFLOPS / 410 GB/s)",
   "mean_pct_all_14_tasks": 59.6,
   "mean_pct_13_non_mamba": 64.0,

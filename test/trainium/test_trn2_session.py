@@ -75,7 +75,7 @@ def test_trn1_bf16_gemm_unchanged_on_trn2() -> None:
 
     ref = sim.round_to_bf16_fp32(a).astype(np.float64) @ sim.round_to_bf16_fp32(b).astype(np.float64)
     assert not np.any(np.isnan(got))
-    assert float(np.max(np.abs(got.astype(np.float64) - ref))) < 1e-3
+    assert float(np.max(np.abs(got.astype(np.float64) - ref))) < 1e-4
 
 
 def test_trn1_rmsnorm_unchanged_on_trn2() -> None:
@@ -101,7 +101,7 @@ def test_trn1_rmsnorm_unchanged_on_trn2() -> None:
     x64 = x.astype(np.float64)
     ref = x64 / np.sqrt(np.mean(x64 * x64, axis=1, keepdims=True) + 1e-6) * w.astype(np.float64)
     assert not np.any(np.isnan(got))
-    assert float(np.max(np.abs(got.astype(np.float64) - ref))) < 1e-4
+    assert float(np.max(np.abs(got.astype(np.float64) - ref))) < 1e-5
 
 
 def test_trn1_online_softmax_unchanged_on_trn2() -> None:
@@ -125,7 +125,7 @@ def test_trn1_online_softmax_unchanged_on_trn2() -> None:
     e = np.exp(x64 - np.max(x64, axis=1, keepdims=True))
     ref = e / np.sum(e, axis=1, keepdims=True)
     assert not np.any(np.isnan(got))
-    assert float(np.max(np.abs(got.astype(np.float64) - ref))) < 1e-4
+    assert float(np.max(np.abs(got.astype(np.float64) - ref))) < 1e-5
 
 
 def test_trn1_fused_online_sdpa_unchanged_on_trn2() -> None:

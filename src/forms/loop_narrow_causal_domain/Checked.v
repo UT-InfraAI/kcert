@@ -10,7 +10,7 @@ From Kcert.Spec.ir Require Import Scalar ScalarOps ScalarSemantics FloatingOps E
 From Kcert.Spec.machine Require Import ByteMemory MemoryTotality LaunchContext.
 From Kcert.Analyses Require Import admission.AdmissionCertificate admission.LoopAdmission
   admission.MappedLoopAdmission admission.ProgramAdmission admission.PreciseContextualAdmission
-  contextual.ContextualAdmission execution.StructuredEquality execution.StructuredFuelMonotonicity
+  contextual.ContextualAdmission contextual.ContextualValueAdmission execution.StructuredEquality execution.StructuredFuelMonotonicity
   execution.OrdinaryLoopResults execution.TerminalValueLoopExecution
   execution.StructuredBindingFrame execution.RuntimeResultReadFrames
   execution.IterationFootprints rewrite.AdmittedReplacement rewrite.AdmittedLoopContext.
@@ -1327,6 +1327,55 @@ Definition narrow_causal_primitive_checker (iw : index_width) (facts : admission
   | None => None
   end.
 
+Lemma void_for_stepped_initialized_joint_completion :
+  forall first_fuel second_fuel iw (first second : typed_loop_body runtime_binding)
+    lower upper step index memory out final other last (invariant : byte_memory -> Prop),
+    0 < step ->
+    (exists k, 0 <= k /\ index = lower + k * step) ->
+    invariant memory ->
+    (forall i current next written,
+      lower <= i < upper ->
+      (exists k, 0 <= k /\ i = lower + k * step) ->
+      invariant current ->
+      first i [] current = Returned (next, written) ->
+      next = [] /\ invariant written) ->
+    (forall i current first_out first_memory second_out second_memory,
+      lower <= i < upper ->
+      (exists k, 0 <= k /\ i = lower + k * step) ->
+      invariant current ->
+      first i [] current = Returned (first_out, first_memory) ->
+      second i [] current = Returned (second_out, second_memory) ->
+      first_out = second_out /\ first_memory = second_memory) ->
+    run_runtime_for first_fuel iw [] first index upper step [] memory = Returned (out, final) ->
+    run_runtime_for second_fuel iw [] second index upper step [] memory = Returned (other, last) ->
+    out = other /\ final = last.
+Proof.
+  intros first_fuel; induction first_fuel as [|first_fuel IH];
+    intros second_fuel iw first second lower upper step index memory out final other last invariant
+      Hpos [k [Hk Hlo]] Hinv Hpres Hbodies First Second;
+    unfold run_runtime_for in First, Second;
+    destruct (index <? upper) eqn:Active.
+  - cbn [run_typed_for] in First; rewrite Active in First; discriminate.
+  - rewrite (run_typed_for_zero_iterations runtime_binding (runtime_arguments_check iw []) 0 iw first index upper step [] memory (proj1 (Z.ltb_ge _ _) Active)) in First.
+    rewrite (run_typed_for_zero_iterations runtime_binding (runtime_arguments_check iw []) second_fuel iw second index upper step [] memory (proj1 (Z.ltb_ge _ _) Active)) in Second.
+    injection First as <- <-; injection Second as <- <-; auto.
+  - destruct second_fuel as [|second_fuel]; cbn [run_typed_for] in Second; rewrite Active in Second; [discriminate|].
+    cbn [run_typed_for] in First; rewrite Active in First.
+    destruct (signed_index_rangeb iw (index + step)); [|discriminate].
+    unfold check_runtime_region_result, check_typed_region_result in First, Second.
+    destruct (first index [] memory) as [[next written]|r| |r|r] eqn:Head; cbn [bind_execution] in First; try discriminate.
+    destruct (Hpres index memory next written ltac:(apply Z.ltb_lt in Active; nia) ltac:(exists k; split; assumption) Hinv Head) as [-> Written].
+    cbn [runtime_arguments_check bind_execution] in First.
+    destruct (second index [] memory) as [[after changed]|r| |r|r] eqn:Other; cbn [bind_execution] in Second; try discriminate.
+    destruct (Hbodies index memory [] written after changed ltac:(apply Z.ltb_lt in Active; nia) ltac:(exists k; split; assumption) Hinv Head Other) as [<- <-].
+    cbn [runtime_arguments_check bind_execution] in Second.
+    eapply (IH second_fuel iw first second lower upper step (index + step) written out final other last invariant);
+      try assumption; exists (k + 1); nia.
+  - rewrite (run_typed_for_zero_iterations runtime_binding (runtime_arguments_check iw []) (S first_fuel) iw first index upper step [] memory (proj1 (Z.ltb_ge _ _) Active)) in First.
+    rewrite (run_typed_for_zero_iterations runtime_binding (runtime_arguments_check iw []) second_fuel iw second index upper step [] memory (proj1 (Z.ltb_ge _ _) Active)) in Second.
+    injection First as <- <-; injection Second as <- <-; auto.
+Qed.
+
 Fixpoint certify_narrow_causal_domain (iw : index_width) (expected : region_exit)
     (facts : admission_facts) (types : list runtime_type) (path : list nat)
     (source candidate : structured_region) {struct source}
@@ -1350,7 +1399,7 @@ Proof.
       destruct (structured_region_eq_dec following next) as [<-|]; [|exact None].
       destruct (derive_loop_geometry facts lo hi step) as [geometry|]; [|exact None].
       destruct (check_mapped_loop_geometry iw facts lo hi step geometry) eqn:Hgeom; [|exact None].
-      destruct (admission_bind facts iv (AdmissionIndex (geometry_lower geometry) (geometry_upper_bound geometry)))
+      destruct (admission_bind facts iv (AdmissionIndex (geometry_lower geometry) (loop_induction_upper_bound facts lo geometry)))
         as [localfacts|] eqn:Eind; [|exact None].
       destruct (certify_narrow_causal_domain iw YieldExit localfacts [] (pos :: rest) body nextbody)
         as [nested|]; [|exact None].
@@ -1375,39 +1424,44 @@ Proof.
       rewrite (proj2 (signed_bits_index_nonneg iw lo_v ltac:(lia))),
               (proj2 (signed_bits_index_nonneg iw hi_v ltac:(lia))),
               (proj2 (signed_bits_index_nonneg iw (geometry_step geometry) ltac:(lia))) in Hleft, Hright.
-      assert (Hentry : forall i, geometry_lower geometry <= i < hi_v ->
+      assert (Hentry : forall i, lo_v <= i < hi_v ->
+        (exists k, 0 <= k /\ i = lo_v + k * geometry_step geometry) ->
         exists bound, bind_runtime_values env [iv] [ScalarBinding (make_bits iw Index i)] = Returned bound /\
           admission_environment_models iw cfg (execution_access_context context) base localfacts bound).
-      { intros i Hrng.
+      { intros i Hrng Hstep_k.
+        pose proof (loop_induction_upper_bound_stepped _ _ _ _ _ _ _ _ _ _ lo_v hi_v i Hgeom Henv Elo (proj2 Hhi_b) Hrng Hstep_k) as Htight.
+        pose proof (loop_induction_upper_bound_le facts lo geometry) as Hle_ub.
         destruct (signed_bits_index_nonneg iw i ltac:(lia)) as [Hiwf _].
         assert (Hval : admission_binding_models iw cfg (execution_access_context context) base
-          (AdmissionIndex (geometry_lower geometry) (geometry_upper_bound geometry))
+          (AdmissionIndex (geometry_lower geometry) (loop_induction_upper_bound facts lo geometry))
           (ScalarBinding (make_bits iw Index i))).
-        { exists i; unfold make_bits; rewrite (normalize_bits_small _ _ _ Hiwf); split; [reflexivity|]; split; [exact Hiwf | lia]. }
+        { exists i; unfold make_bits; rewrite (normalize_bits_small _ _ _ Hiwf); split; [reflexivity|]; split; [exact Hiwf | exact Htight]. }
         destruct (admission_bind_sound _ _ _ _ _ _ _ _ _ _ Eind Henv Hval) as [bound [Eb Hb]].
         exists bound; split; [cbn [bind_runtime_values]; rewrite Eb; reflexivity | exact Hb]. }
-      assert (Hpres : forall i cur nxt wr, i >= geometry_lower geometry -> i < hi_v ->
+      assert (Hpres : forall i cur nxt wr, lo_v <= i < hi_v ->
+        (exists k, 0 <= k /\ i = lo_v + k * geometry_step geometry) ->
         memory_initialized_extension base cur ->
         ordinary_terminal_loop_body f1 iw cfg context env iv [] [] body i [] cur = Returned (nxt, wr) ->
         nxt = [] /\ memory_initialized_extension base wr).
-      { intros i cur nxt wr Hge Hlt Hcur Hrun.
-        destruct (Hentry i ltac:(lia)) as [bound [Eb _]].
+      { intros i cur nxt wr Hrng Hstep_k Hcur Hrun.
+        destruct (Hentry i Hrng Hstep_k) as [bound [Eb _]].
         unfold ordinary_terminal_loop_body in Hrun; rewrite Eb in Hrun; cbn [bind_execution] in Hrun.
         pose proof (eval_region_in_context_result_typed _ _ _ _ _ _ _ _ _ _ _ Hrun) as Hty.
         destruct nxt; [|discriminate].
         split; [reflexivity | eapply memory_initialized_extension_trans; [exact Hcur | eapply eval_region_initialized_extension; exact Hrun]]. }
-      assert (Hbodies : forall i cur o1 m1' o2 m2', i >= geometry_lower geometry -> i < hi_v ->
+      assert (Hbodies : forall i cur o1 m1' o2 m2', lo_v <= i < hi_v ->
+        (exists k, 0 <= k /\ i = lo_v + k * geometry_step geometry) ->
         memory_initialized_extension base cur ->
         ordinary_terminal_loop_body f1 iw cfg context env iv [] [] body i [] cur = Returned (o1, m1') ->
         ordinary_terminal_loop_body f2 iw cfg context env iv [] [] nextbody i [] cur = Returned (o2, m2') ->
         o1 = o2 /\ m1' = m2').
-      { intros i cur o1 m1' o2 m2' Hge Hlt Hcur Hr1 Hr2.
-        destruct (Hentry i ltac:(lia)) as [bound [Eb Hbm]].
+      { intros i cur o1 m1' o2 m2' Hrng Hstep_k Hcur Hr1 Hr2.
+        destruct (Hentry i Hrng Hstep_k) as [bound [Eb Hbm]].
         unfold ordinary_terminal_loop_body in Hr1, Hr2; rewrite Eb in Hr1, Hr2; cbn [bind_execution] in Hr1, Hr2.
         eapply (narrow_causal_joint _ _ _ _ _ _ nested); eassumption. }
-      destruct (void_for_initialized_joint_completion f1 f2 iw _ _
-        (geometry_lower geometry) hi_v (geometry_step geometry) lo_v memory left m1 right m2
-        (memory_initialized_extension base) ltac:(lia) ltac:(lia) Hinit Hpres Hbodies Hleft Hright)
+      destruct (void_for_stepped_initialized_joint_completion f1 f2 iw _ _
+        lo_v hi_v (geometry_step geometry) lo_v memory left m1 right m2
+        (memory_initialized_extension base) ltac:(lia) ltac:(exists 0; lia) Hinit Hpres Hbodies Hleft Hright)
         as [<- <-].
       rewrite Hbind1 in Hbind2; inversion Hbind2; subst loc2.
       eapply completed_region_unique; [exact E1 | exact E2].

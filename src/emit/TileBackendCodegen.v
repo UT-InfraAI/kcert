@@ -457,12 +457,8 @@ Fixpoint tile_stmt_mos_exact_okb (st : tile_stmt) {struct st} : bool :=
   | TsElemScalar _ _ _ c0 op1_opt _ _ =>
       tile_scalar_mos_exact_okb c0 &&
       match op1_opt with Some (_, c1) => tile_scalar_mos_exact_okb c1 | None => true end
-  | TsBroadcastRow _ _ _ _ _ => false
-  | TsFillScalar _ c0 _ =>
-      match c0 with
-      | TscRef _ => false
-      | _ => tile_scalar_mos_exact_okb c0
-      end
+  | TsBroadcastRow _ _ _ _ _ => true
+  | TsFillScalar _ c0 _ => tile_scalar_mos_exact_okb c0
   | TsElemLut _ _ _ sc_opt dom_opt _ _ =>
       match sc_opt with Some sc => tile_scalar_mos_exact_okb sc | None => true end &&
       match dom_opt with
@@ -1028,7 +1024,10 @@ Fixpoint lower_stmt_nki_idx (pl : trn_tile_placement) (idx : nat) (st : tile_stm
         | None => Some ([NsPsumDrain bank d acc_name use_se], idx)
         end
   | TsTranspose tmp_bank _ dst src rows cols _ bit_exact =>
-      if is_tile_refb dst && is_tile_refb src then
+      let dim_lim := if bit_exact then 32%nat else 128%nat in
+      if is_tile_refb dst && is_tile_refb src &&
+         (0 <? rows)%nat && (0 <? cols)%nat &&
+         (rows <=? dim_lim)%nat && (cols <=? dim_lim)%nat then
         let pt := nki_transpose_site_name idx in
         Some ([NsPsumAlloc tmp_bank pt cols rows;
                NsTranspose tmp_bank pt (lower_ref_nki dst) (lower_ref_nki src) (negb bit_exact)],
@@ -1192,14 +1191,137 @@ Definition nki_meta_full_eqb (meta : nki_buf_meta_env) (v : string)
   | None => false
   end.
 
+Definition nki_meta_dt_eqb (meta : nki_buf_meta_env) (v : string) (dt : tile_dtype) : bool :=
+  match meta v with
+  | Some bm => tile_dtype_eqb (nbm_dt bm) dt
+  | None => false
+  end.
+
 Definition nki_meta_same_dt_okb (meta : nki_buf_meta_env) (src dst : string) : bool :=
   match meta src, meta dst with
   | Some bs, Some bd => tile_dtype_eqb (nbm_dt bs) (nbm_dt bd)
   | _, _ => true
   end.
 
+Fixpoint tix_aff_add_term (e : tix_expr) (k : Z) (terms : list (tix_expr * Z))
+    : list (tix_expr * Z) :=
+  if Z.eqb k 0%Z then terms
+  else
+    match terms with
+    | [] => [(e, k)]
+    | (e0, k0) :: rest =>
+        if tix_eqb e e0 then
+          let k' := (k + k0)%Z in
+          if Z.eqb k' 0%Z then rest else (e0, k') :: rest
+        else (e0, k0) :: tix_aff_add_term e k rest
+    end.
+
+Definition tix_aff_add (a b : Z * list (tix_expr * Z)) : Z * list (tix_expr * Z) :=
+  let '(ca, ta) := a in
+  let '(cb, tb) := b in
+  ((ca + cb)%Z, fold_left (fun acc '(e, k) => tix_aff_add_term e k acc) tb ta).
+
+Definition tix_aff_scale (s : Z) (a : Z * list (tix_expr * Z)) : Z * list (tix_expr * Z) :=
+  if Z.eqb s 0%Z then (0%Z, [])
+  else
+    let '(c, ts) := a in
+    ((s * c)%Z, map (fun '(e, k) => (e, (s * k)%Z)) ts).
+
+Fixpoint tix_as_affine (e : tix_expr) : Z * list (tix_expr * Z) :=
+  match e with
+  | TixConst z => (z, [])
+  | TixAdd a b => tix_aff_add (tix_as_affine a) (tix_as_affine b)
+  | TixSub a b => tix_aff_add (tix_as_affine a) (tix_aff_scale (-1)%Z (tix_as_affine b))
+  | TixMul a b =>
+      match tix_eval_const a with
+      | Some k => tix_aff_scale k (tix_as_affine b)
+      | None =>
+          match tix_eval_const b with
+          | Some k => tix_aff_scale k (tix_as_affine a)
+          | None => (0%Z, [(e, 1%Z)])
+          end
+      end
+  | _ => (0%Z, [(e, 1%Z)])
+  end.
+
+Definition tix_affine_const (e : tix_expr) : option Z :=
+  match tix_as_affine e with
+  | (c, []) => Some c
+  | (_, _ :: _) => None
+  end.
+
+Definition tix_affine_diff (lo hi : tix_expr) : option Z :=
+  match tix_aff_add (tix_as_affine hi) (tix_aff_scale (-1)%Z (tix_as_affine lo)) with
+  | (d, []) => Some d
+  | (_, _ :: _) => None
+  end.
+
+Definition nki_slice_range_okb (s : tile_slice) (exp_dim alloc_dim : nat) : bool :=
+  match s with
+  | TisRange lo hi =>
+      (0 <? exp_dim)%nat && (exp_dim <=? alloc_dim)%nat &&
+      match tix_affine_diff lo hi with
+      | Some d =>
+          Z.eqb d (Z.of_nat exp_dim) &&
+          match tix_affine_const lo, tix_affine_const hi with
+          | Some l, Some h => (0 <=? l)%Z && (h <=? Z.of_nat alloc_dim)%Z
+          | _, _ => true
+          end
+      | None => false
+      end
+  | TisIndex _ => false
+  end.
+
+(** Validates that a tile reference [r] (unsliced, 2D-sliced, or 3D mid-indexed
+    sliced) has runtime metadata matching dtype [dt], slice extents
+    [(exp_p, exp_f)], and stays within the allocated SBUF/PSUM bounds. *)
+Definition nki_meta_ref_dims_okb (meta : nki_buf_meta_env) (r : tile_ref)
+    (exp_p exp_f : nat) (dt : tile_dtype) : bool :=
+  match meta (tile_buf_ref_name (tr_id r)) with
+  | None => false
+  | Some bm =>
+      tile_dtype_eqb (nbm_dt bm) dt &&
+      (0 <? exp_p)%nat && (0 <? exp_f)%nat &&
+      match tr_slices r with
+      | [] =>
+          Nat.eqb (nbm_rows bm) exp_p && Nat.eqb (nbm_cols bm) exp_f
+      | [s0; s1] =>
+          nki_slice_range_okb s0 exp_p (nbm_rows bm) &&
+          nki_slice_range_okb s1 exp_f (nbm_cols bm)
+      | [s0; TisIndex mid; s1] =>
+          nki_slice_range_okb s0 exp_p (nbm_rows bm) &&
+          nki_slice_range_okb s1 exp_f (nbm_cols bm) &&
+          match tix_eval_const mid with
+          | Some m => (0 <=? m)%Z && (((Z.to_nat m + 1) * exp_f)%nat <=? nbm_cols bm)%nat
+          | None => true
+          end
+      | _ => false
+      end
+  end.
+
+Definition nki_ref_part_dim (meta : nki_buf_meta_env) (r : tile_ref)
+    (dims_opt : option (nat * nat)) : option nat :=
+  match tr_slices r with
+  | [] =>
+      match nki_meta_dims meta (tile_buf_ref_name (tr_id r)) with
+      | Some (p, _) => Some p
+      | None => option_map fst dims_opt
+      end
+  | TisRange lo hi :: _ =>
+      match tix_affine_diff lo hi with
+      | Some d => if (0 <? d)%Z then Some (Z.to_nat d) else None
+      | None => None
+      end
+  | _ => None
+  end.
+
 Fixpoint tile_stmt_nki_meta_okb (meta : nki_buf_meta_env) (st : tile_stmt) {struct st} : bool :=
   match st with
+  | TsAllocTile _ name _ _ dt _ =>
+      match meta name with
+      | Some bm => tile_dtype_eqb (nbm_dt bm) dt
+      | None => false
+      end
   | TsFor _ _ _ _ _ body => forallb (tile_stmt_nki_meta_okb meta) body
   | TsIf _ tb eb =>
       forallb (tile_stmt_nki_meta_okb meta) tb && forallb (tile_stmt_nki_meta_okb meta) eb
@@ -1237,9 +1359,18 @@ Fixpoint tile_stmt_nki_meta_okb (meta : nki_buf_meta_env) (st : tile_stmt) {stru
       | Some bm => Nat.eqb (nbm_rows bm) k && tile_dtype_eqb (nbm_dt bm) in_dt
       | None => false
       end
-  | TsAccumDrain _ _ acc_name m n _ _ => nki_meta_dims_eqb meta acc_name m n
-  | TsTranspose _ _ _ src rows cols dt _ =>
-      nki_meta_full_eqb meta (tile_buf_ref_name (tr_id src)) rows cols dt
+  | TsAccumDrain dst _ acc_name m n _ _ =>
+      nki_meta_dims_eqb meta acc_name m n &&
+      match meta (tile_buf_ref_name (tr_id dst)) with
+      | Some _ => true
+      | None => false
+      end
+  | TsTranspose _ _ dst src rows cols dt bit_exact =>
+      let dim_lim := if bit_exact then 32%nat else 128%nat in
+      (0 <? rows)%nat && (0 <? cols)%nat &&
+      (rows <=? dim_lim)%nat && (cols <=? dim_lim)%nat &&
+      nki_meta_ref_dims_okb meta src rows cols dt &&
+      nki_meta_ref_dims_okb meta dst cols rows dt
   | TsRowReduce dst src _ _ p f =>
       if Nat.eqb f 1%nat then
         nki_meta_dims_eqb meta (tile_buf_ref_name (tr_id dst)) p 1%nat &&
@@ -1258,8 +1389,16 @@ Fixpoint tile_stmt_nki_meta_okb (meta : nki_buf_meta_env) (st : tile_stmt) {stru
       | _, _, _ =>
           opt_dims_eqb dims_opt (nki_meta_dims meta (tile_buf_ref_name (tr_id dst)))
       end
-  | TsElemLut dst _ _ _ _ _ dims_opt =>
-      opt_dims_eqb dims_opt (nki_meta_dims meta (tile_buf_ref_name (tr_id dst)))
+  | TsElemLut dst _ _ sc_opt _ _ dims_opt =>
+      opt_dims_eqb dims_opt (nki_meta_dims meta (tile_buf_ref_name (tr_id dst))) &&
+      match sc_opt with
+      | Some (TscRef r_sc) =>
+          match nki_ref_part_dim meta dst dims_opt with
+          | Some p => nki_meta_ref_dims_okb meta r_sc p 1%nat TileF32
+          | None => false
+          end
+      | _ => true
+      end
   | TsElemUnaryExact dst src uop _ dims_opt =>
       let sv := tile_buf_ref_name (tr_id src) in
       let dv := tile_buf_ref_name (tr_id dst) in
@@ -1287,23 +1426,165 @@ Fixpoint tile_stmt_nki_meta_okb (meta : nki_buf_meta_env) (st : tile_stmt) {stru
 Definition tile_stmts_nki_meta_okb (meta : nki_buf_meta_env) (stmts : list tile_stmt) : bool :=
   forallb (tile_stmt_nki_meta_okb meta) stmts.
 
-Definition lower_output_hbm_decls_nki (decls : list tile_hbm_decl) : list nki_stmt :=
+(** Decidable check verifying every emitted [NsPsumAlloc _ var p f] agrees with
+    runtime PSUM descriptor metadata [meta var = Some (p, f, _)] (in particular
+    every synthesized transpose temporary [t_psum_k], allowing sliced [src]
+    references on [TsTranspose]). *)
+Fixpoint nki_psum_alloc_meta_okb_stmt (meta : nki_buf_meta_env) (st : nki_stmt) {struct st} : bool :=
+  let fix go (xs : list nki_stmt) {struct xs} : bool :=
+    match xs with
+    | [] => true
+    | s :: r => nki_psum_alloc_meta_okb_stmt meta s && go r
+    end in
+  match st with
+  | NsPsumAlloc _ var p f => nki_meta_dims_eqb meta var p f
+  | NsFor _ _ body => go body
+  | NsIfGuard _ tb eb => go tb && go eb
+  | _ => true
+  end.
+
+Definition nki_psum_alloc_meta_okb (meta : nki_buf_meta_env) (stmts : list nki_stmt) : bool :=
+  forallb (nki_psum_alloc_meta_okb_stmt meta) stmts.
+
+(** Fresh output HBM allocation predicate for NKI: an output HBM buffer
+    ([thd_is_output = true]) is freshly allocated with [NsHbmAlloc] iff it is
+    NOT passed as a kernel parameter in [params]. In-place read-write buffers
+    carry [thd_is_output = true] (preserving write-set containment in
+    [tp_written_hbm_names]) AND appear in [tp_param_names], so they retain
+    caller-provided initial HBM contents with NO [NsHbmAlloc]. *)
+Definition nki_hbm_is_fresh_alloc (params : list string) (d : tile_hbm_decl) : bool :=
+  thd_is_output d && negb (existsb (String.eqb (thd_name d)) params).
+
+Definition lower_output_hbm_decls_nki (params : list string) (decls : list tile_hbm_decl)
+    : list nki_stmt :=
   flat_map (fun d =>
-    if thd_is_output d then
+    if nki_hbm_is_fresh_alloc params d then
       [NsHbmAlloc (thd_name d) (map lower_tix_nki (thd_shape d))
          (dt_nki (thd_dt d)) (thd_shared d)]
     else []) decls.
 
+Definition nki_hbm_alloc_names (params : list string) (decls : list tile_hbm_decl)
+    : list string :=
+  map thd_name (filter (nki_hbm_is_fresh_alloc params) decls).
+
+(** Write-only enforcement for freshly allocated output HBM buffers: rejects ANY
+    [TsHbmLoad] that reads from an HBM buffer allocated with [NsHbmAlloc]
+    ([nki_hbm_is_fresh_alloc = true]), preventing silent reads of fresh
+    uninitialized HBM allocations. *)
+Fixpoint tile_stmt_hbm_reads_disjointb (alloc_names : list string) (st : tile_stmt) {struct st} : bool :=
+  match st with
+  | TsHbmLoad _ src _ _ _ =>
+      match tr_id src with
+      | TbrHbm _ nm => negb (existsb (String.eqb nm) alloc_names)
+      | _ => true
+      end
+  | TsFor _ _ _ _ _ body => forallb (tile_stmt_hbm_reads_disjointb alloc_names) body
+  | TsIf _ tb eb =>
+      forallb (tile_stmt_hbm_reads_disjointb alloc_names) tb &&
+      forallb (tile_stmt_hbm_reads_disjointb alloc_names) eb
+  | _ => true
+  end.
+
+Definition tile_stmts_hbm_reads_disjointb (alloc_names : list string)
+    (stmts : list tile_stmt) : bool :=
+  forallb (tile_stmt_hbm_reads_disjointb alloc_names) stmts.
+
+(** Every non-allocated HBM buffer referenced by [TsHbmLoad] or [TsHbmStore]
+    must be passed as a kernel parameter in [tp_param_names]. *)
+Fixpoint tile_stmt_non_alloc_hbm_in_paramsb (alloc_names params : list string)
+    (st : tile_stmt) {struct st} : bool :=
+  match st with
+  | TsHbmLoad _ src _ _ _ =>
+      match tr_id src with
+      | TbrHbm _ nm =>
+          if existsb (String.eqb nm) alloc_names then true
+          else existsb (String.eqb nm) params
+      | _ => true
+      end
+  | TsHbmStore dst _ _ _ =>
+      match tr_id dst with
+      | TbrHbm _ nm =>
+          if existsb (String.eqb nm) alloc_names then true
+          else existsb (String.eqb nm) params
+      | _ => true
+      end
+  | TsFor _ _ _ _ _ body =>
+      forallb (tile_stmt_non_alloc_hbm_in_paramsb alloc_names params) body
+  | TsIf _ tb eb =>
+      forallb (tile_stmt_non_alloc_hbm_in_paramsb alloc_names params) tb &&
+      forallb (tile_stmt_non_alloc_hbm_in_paramsb alloc_names params) eb
+  | _ => true
+  end.
+
+Definition tile_program_nki_hbm_okb (tp : tile_program) : bool :=
+  let alloc_names := nki_hbm_alloc_names (tp_param_names tp) (tp_hbm_decls tp) in
+  tile_stmts_hbm_reads_disjointb alloc_names (tp_body tp) &&
+  forallb (fun nm => negb (existsb (String.eqb nm) (tp_param_names tp))) alloc_names &&
+  forallb (tile_stmt_non_alloc_hbm_in_paramsb alloc_names (tp_param_names tp)) (tp_body tp).
+
+(** Decidable flow check ensuring every [TsAccumDrain] writes into an SBUF tile
+    previously allocated by [TsAllocTile] along the enclosing scope, so runtime
+    [tes_sbuf_dt st dst] matches static [nki_buf_meta_env] dtype for BF16/FP32
+    accumulator drain rounding. *)
+Fixpoint tile_stmt_drain_dst_alloced_step (known : list string) (st : tile_stmt) {struct st}
+    : option (list string) :=
+  let fix go (k : list string) (xs : list tile_stmt) {struct xs} : option (list string) :=
+    match xs with
+    | [] => Some k
+    | s :: rest =>
+        match tile_stmt_drain_dst_alloced_step k s with
+        | Some k' => go k' rest
+        | None => None
+        end
+    end in
+  match st with
+  | TsAllocTile _ name _ _ _ _ => Some (name :: known)
+  | TsAccumDrain dst _ _ _ _ _ _ =>
+      if existsb (String.eqb (tile_buf_ref_name (tr_id dst))) known
+      then Some known else None
+  | TsFor _ _ _ _ _ body =>
+      match go known body with
+      | Some _ => Some known
+      | None => None
+      end
+  | TsIf _ tb eb =>
+      match go known tb, go known eb with
+      | Some _, Some _ => Some known
+      | _, _ => None
+      end
+  | _ => Some known
+  end.
+
+Fixpoint tile_stmts_drain_dst_alloced_step (known : list string) (stmts : list tile_stmt)
+    : option (list string) :=
+  match stmts with
+  | [] => Some known
+  | s :: rest =>
+      match tile_stmt_drain_dst_alloced_step known s with
+      | Some k' => tile_stmts_drain_dst_alloced_step k' rest
+      | None => None
+      end
+  end.
+
+Definition tile_stmts_drain_dst_alloced_okb (stmts : list tile_stmt) : bool :=
+  match tile_stmts_drain_dst_alloced_step [] stmts with
+  | Some _ => true
+  | None => false
+  end.
+
 Definition lower_tile_program_to_nki (_gen : trn_nc_gen)
     (tp : tile_program) (pl : trn_tile_placement) : option nki_kernel :=
-  if negb (nki_synth_vars_freshb (tp_body tp)) then None
+  if negb (nki_synth_vars_freshb (tp_body tp) &&
+           tile_program_nki_hbm_okb tp &&
+           tile_stmts_drain_dst_alloced_okb (tp_body tp)) then None
   else
     match lower_stmts_nki pl (tp_body tp) with
     | None => None
     | Some body' =>
-        let hbm_allocs := lower_output_hbm_decls_nki (tp_hbm_decls tp) in
+        let hbm_allocs := lower_output_hbm_decls_nki (tp_param_names tp) (tp_hbm_decls tp) in
         let full_body := fold_nki_alloc_zero_stmts (hbm_allocs ++ body') in
-        if tile_stmts_nki_meta_okb (nki_meta_of_stmts full_body) (tp_body tp) then
+        if tile_stmts_nki_meta_okb (nki_meta_of_stmts full_body) (tp_body tp) &&
+           nki_psum_alloc_meta_okb (nki_meta_of_stmts full_body) body' then
           Some (mk_nki_kernel
                   (tp_name tp) (tp_param_names tp) (tp_return_names tp)
                   (tp_sbuf_ssa_unpin tp) (tp_lnc_cores tp) full_body)
@@ -1373,24 +1654,34 @@ Definition acc_mos (am : tile_acc_mode) : mosaic_accum_mode :=
   | TamOnLoopIv iv => MaccGtZero iv
   end.
 
-(** Affine index extraction for exact Mosaic index lowering and DMA slice-extent checking. *)
+(** Affine index extraction for exact Mosaic index lowering and DMA slice-extent checking,
+    including nested affine sums/differences such as [(iv + 128) + 128] used by
+    double-buffered ping-pong loops. *)
+Fixpoint tix_affine_fold (e : tix_expr) : option (option string * Z) :=
+  match e with
+  | TixConst z => Some (None, z)
+  | TixVar iv => Some (Some iv, 0%Z)
+  | TixAdd a b =>
+      match tix_affine_fold a, tix_affine_fold b with
+      | Some (None, x), Some (v, y) => Some (v, (x + y)%Z)
+      | Some (v, x), Some (None, y) => Some (v, (x + y)%Z)
+      | _, _ => None
+      end
+  | TixSub a b =>
+      match tix_affine_fold a, tix_affine_fold b with
+      | Some (v, x), Some (None, y) => Some (v, (x - y)%Z)
+      | _, _ => None
+      end
+  | _ =>
+      match tix_eval_const e with
+      | Some z => Some (None, z)
+      | None => None
+      end
+  end.
+
 Definition tix_to_affine_opt (e : tix_expr) : option (option string * Z) :=
   if negb (tix_no_zero_mulb e) then None
-  else
-    let e' := tix_simplify e in
-    match e' with
-    | TixConst z => Some (None, z)
-    | TixVar iv => Some (Some iv, 0%Z)
-    | TixAdd (TixVar iv) (TixConst d) | TixAdd (TixConst d) (TixVar iv) =>
-        Some (Some iv, d)
-    | TixSub (TixVar iv) (TixConst d) =>
-        Some (Some iv, (-d)%Z)
-    | _ =>
-        match tix_eval_const e' with
-        | Some z => Some (None, z)
-        | None => None
-        end
-    end.
+  else tix_affine_fold (tix_simplify e).
 
 Definition opt_str_eqb (a b : option string) : bool :=
   match a, b with
@@ -1591,10 +1882,7 @@ Fixpoint lower_stmt_mos (pl : tpu_tile_placement) (sem_next : Z) (st : tile_stmt
   | TsBroadcastRow dst src p f dt =>
       match dt_mos dt, tile_ref_unsliced_tile_id_name src, tile_ref_unsliced_tile_id_name dst with
       | Some _, Some (sid, sv), Some (did, dv) =>
-          if negb (String.eqb sv dv) then
-            Some ([MsVpuScalar None did dv MscFill (MfltInt 0%Z) (Some (p, f));
-                   MsVpuBinary did sid did dv sv dv MbinAdd (Some (p, f))], sem_next)
-          else None
+          Some ([MsVpuUnary sid did sv dv MunCopy None (Some (p, f))], sem_next)
       | _, _, _ => None
       end
   | TsElemBinary dst lhs rhs bop dims_opt =>
@@ -1639,10 +1927,7 @@ Fixpoint lower_stmt_mos (pl : tpu_tile_placement) (sem_next : Z) (st : tile_stmt
               | TscRef r_sc =>
                   match tile_ref_unsliced_tile_id_name r_sc with
                   | Some (sid, sv) =>
-                      if negb (String.eqb sv dv) then
-                        Some ([MsVpuScalar None did dv MscFill (MfltInt 0%Z) dims_opt;
-                               MsVpuBinary did sid did dv sv dv MbinAdd dims_opt], sem_next)
-                      else None
+                      Some ([MsVpuUnary sid did sv dv MunCopy None dims_opt], sem_next)
                   | None => None
                   end
               | _ => None
@@ -1786,8 +2071,7 @@ Fixpoint tile_stmt_mos_shapes_okb (shapes : mosaic_vmem_shape_env) (st : tile_st
     {struct st} : bool :=
   match st with
   | TsFor _ _ _ _ _ body => forallb (tile_stmt_mos_shapes_okb shapes) body
-  | TsBroadcastRow dst src p f _ =>
-      mos_shape_no_bcast_okb shapes (Some (p, f)) (tile_buf_ref_name (tr_id dst)) &&
+  | TsBroadcastRow _ src p f _ =>
       mos_shape_row_vec_okb shapes (Some (p, f)) (tile_buf_ref_name (tr_id src))
   | TsElemBinary _ lhs rhs _ dims_opt =>
       mos_shape_no_bcast_okb shapes dims_opt (tile_buf_ref_name (tr_id lhs)) &&
@@ -1799,14 +2083,18 @@ Fixpoint tile_stmt_mos_shapes_okb (shapes : mosaic_vmem_shape_env) (st : tile_st
       | Some (_, c1) =>
           tile_scalar_step_mos_shapes_okb shapes dims_opt (tile_buf_ref_name (tr_id dst)) c1
       end
-  | TsFillScalar dst c0 dims_opt =>
+  | TsFillScalar _ c0 dims_opt =>
       match c0 with
       | TscRef r_sc =>
-          mos_shape_no_bcast_okb shapes dims_opt (tile_buf_ref_name (tr_id dst)) &&
           mos_shape_scalar_okb shapes dims_opt (tile_buf_ref_name (tr_id r_sc))
       | _ => true
       end
-  | TsElemUnaryExact _ src TileUnarySquare _ dims_opt =>
+  | TsElemLut dst src _ sc_opt _ _ dims_opt =>
+      match sc_opt with
+      | None => mos_shape_no_bcast_okb shapes dims_opt (tile_buf_ref_name (tr_id src))
+      | Some _ => mos_shape_no_bcast_okb shapes dims_opt (tile_buf_ref_name (tr_id dst))
+      end
+  | TsElemUnaryExact _ src _ _ dims_opt =>
       mos_shape_no_bcast_okb shapes dims_opt (tile_buf_ref_name (tr_id src))
   | _ => true
   end.
@@ -1840,15 +2128,127 @@ Fixpoint tile_stmt_mos_ivs_okb (ivs : list string) (st : tile_stmt) {struct st} 
 Definition tile_stmts_mos_ivs_okb (ivs : list string) (stmts : list tile_stmt) : bool :=
   forallb (tile_stmt_mos_ivs_okb ivs) stmts.
 
+(** Proved TPU Multi-Semaphore Async DMA Wait-Sinking Pass ([mosaic_pipeline_dma_stmts]):
+    Sinks each [MsWaitDma sem] paired with [MsEnqueueDma sem ...] as late as
+    possible within its enclosing block across semaphores [0..7], flushing
+    selectively before any conflicting semaphore reuse, VMEM buffer access,
+    HBM RAW/WAR/WAW hazard, [MsFor] boundary, or block exit.
+    Preserves [mosaic_strip_waits] identically, yielding an axiom-free
+    bidirectional equivalence under [eval_mosaic_stmts] while allowing batched
+    multi-semaphore loads/stores and DMA+compute overlap across independent
+    VMEM buffers. *)
+Record mos_pending_dma : Type := mk_mos_pending_dma {
+  mpd_sem : Z;
+  mpd_vmem_id : nat;
+  mpd_src_var : string;
+  mpd_dst_var : string
+}.
+
+Definition mos_flush_waits (ps : list mos_pending_dma) : list mosaic_stmt :=
+  map (fun p => MsWaitDma (mpd_sem p)) ps.
+
+Definition mosaic_stmt_vmem_ids (st : mosaic_stmt) : list nat :=
+  match st with
+  | MsVmemAlloc bid _ _ _ _ _ | MsVmemZero bid _ | MsVmemUse bid _ | MsVmemFree bid => [bid]
+  | MsEnqueueDma _ bid _ _ _ _ _ _ _ => [bid]
+  | MsWaitDma _ => []
+  | MsMatmul lid rid aid _ _ _ _ _ _ _ => [lid; rid; aid]
+  | MsXluTranspose sid did _ _ _ _ => [sid; did]
+  | MsVpuReduce sid did _ _ _ _ _ _ => [sid; did]
+  | MsVpuUnary sid did _ _ _ _ _ => [sid; did]
+  | MsVpuBinary lid rid did _ _ _ _ _ => [lid; rid; did]
+  | MsVpuScalar (Some (sid, _)) did _ _ _ _ => [sid; did]
+  | MsVpuScalar None did _ _ _ _ => [did]
+  | MsFor _ _ _ _ _ => []
+  end.
+
+Definition mos_pending_conflicts_stmt (p : mos_pending_dma) (st : mosaic_stmt) : bool :=
+  match st with
+  | MsFor _ _ _ _ _ => true
+  | MsWaitDma sem => Z.eqb (mpd_sem p) sem
+  | MsEnqueueDma sem bid _ sv _ dv _ _ _ =>
+      Z.eqb (mpd_sem p) sem ||
+      Nat.eqb (mpd_vmem_id p) bid ||
+      String.eqb (mpd_dst_var p) sv ||
+      String.eqb (mpd_dst_var p) dv ||
+      String.eqb (mpd_src_var p) dv
+  | _ => existsb (Nat.eqb (mpd_vmem_id p)) (mosaic_stmt_vmem_ids st)
+  end.
+
+Fixpoint mosaic_pipeline_dma_stmt (st : mosaic_stmt) {struct st} : mosaic_stmt :=
+  let fix go (pending : list mos_pending_dma) (xs : list mosaic_stmt) {struct xs}
+      : list mosaic_stmt :=
+    match xs with
+    | [] => mos_flush_waits pending
+    | (MsEnqueueDma sem bid bytes sv si dv di rows cols as enq) :: tl =>
+        let to_flush := filter (fun p => mos_pending_conflicts_stmt p enq) pending in
+        let keep := filter (fun p => negb (mos_pending_conflicts_stmt p enq)) pending in
+        match tl with
+        | MsWaitDma sem' :: rest =>
+            if Z.eqb sem sem' then
+              let entry := mk_mos_pending_dma sem bid sv dv in
+              mos_flush_waits to_flush ++ enq :: go (keep ++ [entry]) rest
+            else
+              mos_flush_waits to_flush ++ enq :: go keep tl
+        | _ =>
+            mos_flush_waits to_flush ++ enq :: go keep tl
+        end
+    | MsWaitDma sem :: rest =>
+        mos_flush_waits pending ++ MsWaitDma sem :: go [] rest
+    | (MsFor _ _ _ _ _ as lp) :: rest =>
+        mos_flush_waits pending ++
+        mosaic_pipeline_dma_stmt lp :: go [] rest
+    | s :: rest =>
+        let to_flush := filter (fun p => mos_pending_conflicts_stmt p s) pending in
+        let keep := filter (fun p => negb (mos_pending_conflicts_stmt p s)) pending in
+        mos_flush_waits to_flush ++ s :: go keep rest
+    end in
+  match st with
+  | MsFor iv start stop step body => MsFor iv start stop step (go [] body)
+  | _ => st
+  end.
+
+Fixpoint mosaic_pipeline_dma_go (pending : list mos_pending_dma) (xs : list mosaic_stmt)
+    {struct xs} : list mosaic_stmt :=
+  match xs with
+  | [] => mos_flush_waits pending
+  | (MsEnqueueDma sem bid bytes sv si dv di rows cols as enq) :: tl =>
+      let to_flush := filter (fun p => mos_pending_conflicts_stmt p enq) pending in
+      let keep := filter (fun p => negb (mos_pending_conflicts_stmt p enq)) pending in
+      match tl with
+      | MsWaitDma sem' :: rest =>
+          if Z.eqb sem sem' then
+            let entry := mk_mos_pending_dma sem bid sv dv in
+            mos_flush_waits to_flush ++ enq :: mosaic_pipeline_dma_go (keep ++ [entry]) rest
+          else
+            mos_flush_waits to_flush ++ enq :: mosaic_pipeline_dma_go keep tl
+      | _ =>
+          mos_flush_waits to_flush ++ enq :: mosaic_pipeline_dma_go keep tl
+      end
+  | MsWaitDma sem :: rest =>
+      mos_flush_waits pending ++ MsWaitDma sem :: mosaic_pipeline_dma_go [] rest
+  | (MsFor _ _ _ _ _ as lp) :: rest =>
+      mos_flush_waits pending ++
+      mosaic_pipeline_dma_stmt lp :: mosaic_pipeline_dma_go [] rest
+  | s :: rest =>
+      let to_flush := filter (fun p => mos_pending_conflicts_stmt p s) pending in
+      let keep := filter (fun p => negb (mos_pending_conflicts_stmt p s)) pending in
+      mos_flush_waits to_flush ++ s :: mosaic_pipeline_dma_go keep rest
+  end.
+
+Definition mosaic_pipeline_dma_stmts (xs : list mosaic_stmt) : list mosaic_stmt :=
+  mosaic_pipeline_dma_go [] xs.
+
 Definition lower_tile_program_to_mosaic (_gen : tpu_gen)
     (tp : tile_program) (pl : tpu_tile_placement) : option mosaic_kernel :=
   match map_option lower_hbm_arg_mos (tp_hbm_decls tp),
         lower_stmts_mos pl 0%Z (tp_body tp) with
   | Some args, Some (body', _) =>
-      if tile_stmts_mos_spaces_okb (mosaic_vmem_vars body') (tp_body tp) &&
-         tile_stmts_mos_shapes_okb (mosaic_vmem_shapes body') (tp_body tp) &&
+      let body_pipe := mosaic_pipeline_dma_stmts body' in
+      if tile_stmts_mos_spaces_okb (mosaic_vmem_vars body_pipe) (tp_body tp) &&
+         tile_stmts_mos_shapes_okb (mosaic_vmem_shapes body_pipe) (tp_body tp) &&
          tile_stmts_mos_ivs_okb [] (tp_body tp) then
-        Some (mk_mosaic_kernel (tp_name tp) args body')
+        Some (mk_mosaic_kernel (tp_name tp) args body_pipe)
       else None
   | _, _ => None
   end.
@@ -2015,14 +2415,11 @@ Record mosaic_hw_laws (pol : tile_numerical_policy) (hw : tile_hw_ops) : Prop :=
       thw_lut_op hw lop None y = thw_lut_op hw lop (Some sc) x;
   mhl_uop_square : forall x,
     thw_bin_op hw TileBinMul x x = thw_uop hw TileUnarySquare x;
-  mhl_add_zero_bounded : pol = TilePolicyBounded ->
-    forall z0 x,
-      thw_eval_int hw 0%Z = Some z0 ->
-      thw_bin_op hw TileBinAdd z0 x = Some x;
-  mhl_bcast_row_bounded : pol = TilePolicyBounded ->
-    forall p f g r c,
-      (r < p)%nat -> (c < f)%nat ->
-      thw_bcast_row hw p f g r c = g 0%nat c
+  mhl_uop_copy : forall x,
+    thw_uop hw TileUnaryCopy x = Some x;
+  mhl_bcast_row : forall p f g r c,
+    (r < p)%nat -> (c < f)%nat ->
+    thw_bcast_row hw p f g r c = g 0%nat c
 }.
 
 (** ** 7. Core NKI Semantic Refinement Proof ([lower_stmts_nki_refines]) *)
@@ -2122,6 +2519,58 @@ Proof.
   rewrite eval_lower_slices_nki. reflexivity.
 Qed.
 
+Local Lemma eval_lower_scalar_row_opt_nki : forall hw st o,
+  (match o with Some sc => nki_scalar_space_okb sc | None => true end) = true ->
+  eval_nki_scalar_row_opt hw st (option_map lower_scalar_nki o) = eval_tile_scalar_row_opt hw st o.
+Proof.
+  intros hw st [sc|] Hok; cbn; [rewrite eval_lower_scalar_row_nki by exact Hok |]; reflexivity.
+Qed.
+
+Local Lemma nki_psum_alloc_meta_go_eq : forall meta xs,
+  (fix go (l : list nki_stmt) : bool :=
+     match l with [] => true | s :: r => nki_psum_alloc_meta_okb_stmt meta s && go r end) xs =
+  nki_psum_alloc_meta_okb meta xs.
+Proof.
+  intros meta xs. induction xs as [|s r IH]; cbn; [reflexivity | rewrite IH; reflexivity].
+Qed.
+
+Local Lemma nki_psum_alloc_meta_okb_app : forall meta xs ys,
+  nki_psum_alloc_meta_okb meta (xs ++ ys) =
+  nki_psum_alloc_meta_okb meta xs && nki_psum_alloc_meta_okb meta ys.
+Proof.
+  intros meta xs ys. unfold nki_psum_alloc_meta_okb. apply forallb_app.
+Qed.
+
+Local Fixpoint nki_psum_alloc_meta_okb_subst_stmt (meta : nki_buf_meta_env) (old_iv new_iv : string)
+    (st : nki_stmt) {struct st} :
+  nki_psum_alloc_meta_okb_stmt meta (nki_subst_matmul_iv_stmt old_iv new_iv st) =
+  nki_psum_alloc_meta_okb_stmt meta st.
+Proof.
+  destruct st; cbn [nki_subst_matmul_iv_stmt]; try reflexivity.
+  - destruct (String.eqb ki_var old_iv); reflexivity.
+  - cbn [nki_psum_alloc_meta_okb_stmt]. rewrite !nki_psum_alloc_meta_go_eq.
+    unfold nki_psum_alloc_meta_okb.
+    induction body as [|hd tl IH]; cbn; [reflexivity|].
+    rewrite nki_psum_alloc_meta_okb_subst_stmt, IH. reflexivity.
+  - cbn [nki_psum_alloc_meta_okb_stmt]. rewrite !nki_psum_alloc_meta_go_eq.
+    unfold nki_psum_alloc_meta_okb. f_equal.
+    + clear else_b. induction then_b as [|hd tl IH]; cbn; [reflexivity|].
+      rewrite nki_psum_alloc_meta_okb_subst_stmt, IH. reflexivity.
+    + clear then_b. induction else_b as [|hd tl IH]; cbn; [reflexivity|].
+      rewrite nki_psum_alloc_meta_okb_subst_stmt, IH. reflexivity.
+Qed.
+
+Local Lemma nki_psum_alloc_meta_okb_norm_loop_body : forall meta iv iv_i lo xs,
+  nki_psum_alloc_meta_okb meta (nki_norm_loop_body iv iv_i lo xs) =
+  nki_psum_alloc_meta_okb meta xs.
+Proof.
+  intros meta iv iv_i lo xs. unfold nki_norm_loop_body.
+  destruct (_ && _ && _); [|reflexivity].
+  unfold nki_psum_alloc_meta_okb, nki_subst_matmul_iv_stmts.
+  induction xs as [|hd tl IH]; cbn; [reflexivity|].
+  rewrite nki_psum_alloc_meta_okb_subst_stmt, IH. reflexivity.
+Qed.
+
 Local Lemma nki_alu_to_tile_alu_nki : forall bop op,
   alu_nki bop = Some op -> nki_alu_to_tile op = bop.
 Proof.
@@ -2146,6 +2595,19 @@ Proof.
   intros [] []; cbn; split; intro H; try reflexivity; try discriminate.
 Qed.
 
+Local Lemma nki_dtype_to_tile_dt_nki : forall dt,
+  nki_dtype_to_tile (dt_nki dt) = dt.
+Proof.
+  intros []; reflexivity.
+Qed.
+
+Local Lemma mos_dtype_to_tile_dt_mos : forall dt mdt,
+  dt_mos dt = Some mdt ->
+  mos_dtype_to_tile mdt = dt.
+Proof.
+  intros [] mdt H; cbn in H; try discriminate; injection H as <-; reflexivity.
+Qed.
+
 Local Lemma eval_tile_stmts_preserves_env_pid_local : forall hw v,
   (forall s1 st s1', eval_tile_stmt hw s1 st s1' ->
      (forall ax, tes_pid s1' ax = tes_pid s1 ax) /\
@@ -2168,7 +2630,7 @@ Proof.
     tes_env st' = tes_env st /\ tes_pid st' = tes_pid st).
   { intros st r dims g st' Hw. unfold eval_ref_write in Hw.
     destruct (eval_slices_all (tes_env st) (tes_pid st) (tr_slices r)); [|discriminate].
-    destruct (slices_2d_window l) as [[[? ?] ?] ?].
+    destruct (slices_2d_window_strided (ref_row_stride st (tr_id r)) 0%nat l) as [[[? ?] ?] ?].
     destruct (tr_id r); try discriminate; injection Hw as <-; split; reflexivity. }
   apply (eval_tile_mut_ind hw
     (fun s1 st s1' _ =>
@@ -2280,7 +2742,7 @@ Proof.
   injection Hw as <-.
   unfold eval_ref_write. cbn.
   eexists. split; [reflexivity|].
-  repeat split; try (intro; reflexivity).
+  repeat split; try (intros; reflexivity).
   intros nm i j. unfold sbuf_set, grid_map_set. cbn.
   destruct (String.eqb_spec nm var); [|reflexivity].
   subst. rewrite !Nat.sub_0_r, String.eqb_refl. unfold tile_grid_zero.
@@ -2380,15 +2842,16 @@ Proof.
     injection H as <-. cbn. f_equal. apply IH. reflexivity.
 Qed.
 
-Local Lemma slices_2d_window_len_ge2 : forall axs,
+Local Lemma slices_2d_window_strided_len_ge2 : forall r_stride f_stride axs,
   (2 <= length axs)%nat ->
-  exists r0 c0 rl cl, slices_2d_window axs = (r0, c0, Some rl, Some cl).
+  exists r0 c0 rl cl, slices_2d_window_strided r_stride f_stride axs = (r0, c0, Some rl, Some cl).
 Proof.
-  intros [|[r0 rl] [|[c0 cl] [|[c1 cl1] rest]]] Hlen; cbn in Hlen; try lia.
-  - unfold slices_2d_window, slices_2d_window_strided. repeat eexists.
-  - unfold slices_2d_window, slices_2d_window_strided.
+  intros r_stride f_stride [|[r0 rl] [|[c0 cl] [|[c1 cl1] rest]]] Hlen; cbn in Hlen; try lia.
+  - unfold slices_2d_window_strided. repeat eexists.
+  - unfold slices_2d_window_strided.
     destruct rest as [|hd tl].
-    + destruct (Nat.eqb cl 1%nat); [repeat eexists|].
+    + destruct (Nat.eqb rl 1%nat && negb (Nat.eqb r_stride 0%nat)); [repeat eexists|].
+      destruct (Nat.eqb cl 1%nat); [repeat eexists|].
       destruct (Nat.eqb rl 1%nat); repeat eexists.
     + repeat eexists.
 Qed.
@@ -2408,8 +2871,8 @@ Proof.
   - destruct (H0 eq_refl) as [-> ->]. exact Hw.
   - specialize (H1 eq_refl). subst f2.
     destruct axs as [|[r0 rl] [|? ?]]; cbn in Hlen; try lia.
-    cbn [slices_2d_window slices_2d_window_strided] in *. exact Hw.
-  - destruct (slices_2d_window_len_ge2 axs ltac:(cbn in Hlen; lia))
+    cbn [slices_2d_window_strided] in *. exact Hw.
+  - destruct (slices_2d_window_strided_len_ge2 (ref_row_stride st (tr_id r)) 0%nat axs ltac:(cbn in Hlen; lia))
       as [r0 [c0 [rl [cl Hwin]]]].
     rewrite Hwin in *. exact Hw.
 Qed.
@@ -2445,7 +2908,7 @@ Local Lemma eval_nki_ref_write_preserves_env : forall sp st r dims g st',
 Proof.
   intros sp st r dims g st' H. unfold eval_nki_ref_write in H.
   destruct (eval_nki_slices (tes_env st) (tes_pid st) (ntr_slices r)); [|discriminate].
-  destruct (slices_2d_window _) as [[[? ?] ?] ?].
+  destruct (slices_2d_window_strided _ _ _) as [[[? ?] ?] ?].
   injection H as <-. destruct sp; reflexivity.
 Qed.
 
@@ -2471,7 +2934,7 @@ Proof.
     (fun iv k rem body st st' _ =>
        String.eqb v iv = false -> nki_stmts_binds_var v body = false ->
        tes_env st' v = tes_env st v));
-    intros; cbn [nki_stmt_binds_var tes_env state_env_set] in *; try reflexivity;
+    intros; cbn [nki_stmt_binds_var tes_env state_env_set sbuf_alloc_state hbm_set] in *; try reflexivity;
     repeat match goal with
            | H : eval_nki_ref_write _ _ _ _ _ = Some _ |- _ =>
                rewrite (eval_nki_ref_write_preserves_env _ _ _ _ _ _ H)
@@ -2782,24 +3245,250 @@ Proof.
   cbn in Hlt. destruct Hin as [<- | Hin]; [lia | apply IH; [lia | exact Hin]].
 Qed.
 
+Definition sbuf_dt_meta_ok (meta : nki_buf_meta_env) (known : list string)
+    (st : tile_exec_state) : Prop :=
+  forall v bm, In v known -> meta v = Some bm -> tes_sbuf_dt st v = nbm_dt bm.
+
+Local Lemma tile_stmt_drain_dst_alloced_step_go_eq : forall k xs,
+  (fix go (k0 : list string) (l : list tile_stmt) : option (list string) :=
+     match l with
+     | [] => Some k0
+     | s :: rest =>
+         match tile_stmt_drain_dst_alloced_step k0 s with
+         | Some k' => go k' rest
+         | None => None
+         end
+     end) k xs = tile_stmts_drain_dst_alloced_step k xs.
+Proof.
+  intros k xs. revert k. induction xs as [|s rest IH]; intro k; cbn; [reflexivity|].
+  destruct (tile_stmt_drain_dst_alloced_step k s) as [k'|]; [exact (IH k') | reflexivity].
+Qed.
+
+Local Lemma tile_stmt_drain_dst_alloced_mono : forall s k k',
+  tile_stmt_drain_dst_alloced_step k s = Some k' ->
+  forall v, In v k -> In v k'.
+Proof.
+  destruct s; intros kn kn' H v Hin; cbn in H;
+    try (injection H as <-; exact Hin).
+  - injection H as <-. right. exact Hin.
+  - rewrite tile_stmt_drain_dst_alloced_step_go_eq in H.
+    destruct (tile_stmts_drain_dst_alloced_step kn body); [injection H as <-; exact Hin | discriminate].
+  - rewrite tile_stmt_drain_dst_alloced_step_go_eq in H.
+    destruct (tile_stmts_drain_dst_alloced_step kn then_b); [|discriminate].
+    cbn in H. rewrite tile_stmt_drain_dst_alloced_step_go_eq in H.
+    destruct (tile_stmts_drain_dst_alloced_step kn else_b);
+      [injection H as <-; exact Hin | discriminate].
+  - destruct (existsb (String.eqb (tile_buf_ref_name (tr_id dst))) kn);
+      [injection H as <-; exact Hin | discriminate].
+Qed.
+
+Local Lemma tile_stmts_drain_dst_alloced_mono : forall xs k k',
+  tile_stmts_drain_dst_alloced_step k xs = Some k' ->
+  forall v, In v k -> In v k'.
+Proof.
+  induction xs as [|s rest IH]; intros k k' H v Hin; cbn in H.
+  - injection H as <-. exact Hin.
+  - destruct (tile_stmt_drain_dst_alloced_step k s) as [k1|] eqn:Hs; [|discriminate].
+    apply (IH k1 k' H). eapply tile_stmt_drain_dst_alloced_mono; eassumption.
+Qed.
+
+Local Lemma eval_ref_write_preserves_sbuf_dt_local : forall st r dims g st',
+  eval_ref_write st r dims g = Some st' ->
+  tes_sbuf_dt st' = tes_sbuf_dt st.
+Proof.
+  intros st r dims g st' Hw. unfold eval_ref_write in Hw.
+  destruct (eval_slices_all (tes_env st) (tes_pid st) (tr_slices r)); [|discriminate].
+  destruct (slices_2d_window_strided (ref_row_stride st (tr_id r)) 0%nat l) as [[[? ?] ?] ?].
+  destruct (tr_id r); try discriminate; injection Hw as <-; reflexivity.
+Qed.
+
+Local Lemma sbuf_alloc_sbuf_dt_meta_ok : forall meta st known nm dt z bm_a,
+  meta nm = Some bm_a ->
+  nbm_dt bm_a = dt ->
+  sbuf_dt_meta_ok meta known st ->
+  sbuf_dt_meta_ok meta (nm :: known) (sbuf_alloc_state st nm dt z).
+Proof.
+  intros meta st known nm dt z bm_a Hma Hdt Hok v bm Hin Hmv.
+  unfold sbuf_alloc_state, sbuf_dt_set. cbn [tes_sbuf_dt]. cbv beta.
+  destruct (String.eqb_spec v nm) as [-> | Hne].
+  - rewrite Hma in Hmv. injection Hmv as <-. symmetry. exact Hdt.
+  - destruct Hin as [Heq | Hin']; [congruence | exact (Hok v bm Hin' Hmv)].
+Qed.
+
+Local Lemma eval_tile_mut_sbuf_dt_meta_preserves : forall hw meta,
+  (forall st s st', eval_tile_stmt hw st s st' ->
+     forall known known',
+       tile_stmt_nki_meta_okb meta s = true ->
+       tile_stmt_drain_dst_alloced_step known s = Some known' ->
+       sbuf_dt_meta_ok meta known st ->
+       sbuf_dt_meta_ok meta known' st') /\
+  (forall st ss st', eval_tile_stmts hw st ss st' ->
+     forall known known',
+       forallb (tile_stmt_nki_meta_okb meta) ss = true ->
+       tile_stmts_drain_dst_alloced_step known ss = Some known' ->
+       sbuf_dt_meta_ok meta known st ->
+       sbuf_dt_meta_ok meta known' st') /\
+  (forall iv l s k rem body st st', eval_tile_for_iter hw iv l s k rem body st st' ->
+     forall known k_body,
+       forallb (tile_stmt_nki_meta_okb meta) body = true ->
+       tile_stmts_drain_dst_alloced_step known body = Some k_body ->
+       sbuf_dt_meta_ok meta known st ->
+       sbuf_dt_meta_ok meta known st').
+Proof.
+  intros hw meta.
+  apply (eval_tile_mut_ind hw
+    (fun st s st' _ =>
+       forall known known',
+         tile_stmt_nki_meta_okb meta s = true ->
+         tile_stmt_drain_dst_alloced_step known s = Some known' ->
+         sbuf_dt_meta_ok meta known st ->
+         sbuf_dt_meta_ok meta known' st')
+    (fun st ss st' _ =>
+       forall known known',
+         forallb (tile_stmt_nki_meta_okb meta) ss = true ->
+         tile_stmts_drain_dst_alloced_step known ss = Some known' ->
+         sbuf_dt_meta_ok meta known st ->
+         sbuf_dt_meta_ok meta known' st')
+    (fun iv l s k rem body st st' _ =>
+       forall known k_body,
+         forallb (tile_stmt_nki_meta_okb meta) body = true ->
+         tile_stmts_drain_dst_alloced_step known body = Some k_body ->
+         sbuf_dt_meta_ok meta known st ->
+         sbuf_dt_meta_ok meta known st'));
+    intros;
+    try (match goal with
+         | Hdr : tile_stmt_drain_dst_alloced_step ?k (TsAllocTile ?tid ?nm ?p ?f ?dt ?z) = Some ?k',
+           Hm : tile_stmt_nki_meta_okb meta (TsAllocTile _ _ _ _ _ _) = true,
+           Hok : sbuf_dt_meta_ok meta ?k ?st |- _ =>
+             cbn [tile_stmt_drain_dst_alloced_step] in Hdr; injection Hdr as <-;
+             cbn [tile_stmt_nki_meta_okb] in Hm;
+             destruct (meta nm) as [bm_a|] eqn:Hma; [|discriminate];
+             apply tile_dtype_eqb_eq in Hm;
+             exact (sbuf_alloc_sbuf_dt_meta_ok meta st k nm dt z bm_a Hma Hm Hok)
+         end);
+    try (match goal with
+         | Hdr : tile_stmt_drain_dst_alloced_step ?kn (TsAccumDrain ?dst _ _ _ _ _ _) = Some ?kn',
+           Hok : sbuf_dt_meta_ok meta ?kn ?st |- _ =>
+             cbn [tile_stmt_drain_dst_alloced_step] in Hdr;
+             destruct (existsb (String.eqb (tile_buf_ref_name (tr_id dst))) kn);
+               [injection Hdr as <- | discriminate];
+             intros v_nm bm_v Hin_v Hmv_v;
+             repeat match goal with
+                    | Hw : eval_ref_write _ _ _ _ = Some _ |- _ =>
+                        rewrite (eval_ref_write_preserves_sbuf_dt_local _ _ _ _ _ Hw); clear Hw
+                    end;
+             exact (Hok v_nm bm_v Hin_v Hmv_v)
+         end);
+    try (match goal with
+         | Hdr : tile_stmt_drain_dst_alloced_step ?kn _ = Some ?kn',
+           Hok : sbuf_dt_meta_ok meta ?kn ?st |- _ =>
+             cbn [tile_stmt_drain_dst_alloced_step] in Hdr; injection Hdr as <-;
+             intros v_nm bm_v Hin_v Hmv_v;
+             repeat match goal with
+                    | Hw : eval_ref_write _ _ _ _ = Some _ |- _ =>
+                        rewrite (eval_ref_write_preserves_sbuf_dt_local _ _ _ _ _ Hw); clear Hw
+                    end;
+             exact (Hok v_nm bm_v Hin_v Hmv_v)
+         end).
+  - (* EvalFor *)
+    lazymatch goal with
+    | IH : forall known k_body, _ -> _ -> sbuf_dt_meta_ok meta known _ -> sbuf_dt_meta_ok meta known _,
+      Hm : tile_stmt_nki_meta_okb meta (TsFor _ _ _ _ _ ?body) = true,
+      Hdr : tile_stmt_drain_dst_alloced_step ?k (TsFor _ _ _ _ _ ?body) = Some ?k',
+      Hok : sbuf_dt_meta_ok meta ?k _ |- _ =>
+        cbn [tile_stmt_nki_meta_okb] in Hm;
+        cbn [tile_stmt_drain_dst_alloced_step] in Hdr;
+        rewrite tile_stmt_drain_dst_alloced_step_go_eq in Hdr;
+        destruct (tile_stmts_drain_dst_alloced_step k body) as [kb|] eqn:Hkb;
+          [injection Hdr as <- | discriminate];
+        exact (IH k kb Hm Hkb Hok)
+    end.
+  - (* EvalIfTrue *)
+    lazymatch goal with
+    | IH : forall known known', _ -> _ -> sbuf_dt_meta_ok meta known _ -> sbuf_dt_meta_ok meta known' _,
+      Hm : tile_stmt_nki_meta_okb meta (TsIf _ ?tb ?eb) = true,
+      Hdr : tile_stmt_drain_dst_alloced_step ?k (TsIf _ ?tb ?eb) = Some ?k',
+      Hok : sbuf_dt_meta_ok meta ?k _ |- _ =>
+        cbn [tile_stmt_nki_meta_okb] in Hm;
+        apply Bool.andb_true_iff in Hm as [Hm_tb _];
+        cbn [tile_stmt_drain_dst_alloced_step] in Hdr;
+        rewrite tile_stmt_drain_dst_alloced_step_go_eq in Hdr;
+        destruct (tile_stmts_drain_dst_alloced_step k tb) as [ktb|] eqn:Hktb; [|discriminate];
+        cbn in Hdr; rewrite tile_stmt_drain_dst_alloced_step_go_eq in Hdr;
+        destruct (tile_stmts_drain_dst_alloced_step k eb) as [keb|] eqn:Hkeb; [injection Hdr as <- | discriminate];
+        intros v bm Hin Hmv;
+        exact (IH k ktb Hm_tb Hktb Hok v bm (tile_stmts_drain_dst_alloced_mono tb k ktb Hktb v Hin) Hmv)
+    end.
+  - (* EvalIfFalse *)
+    lazymatch goal with
+    | IH : forall known known', _ -> _ -> sbuf_dt_meta_ok meta known _ -> sbuf_dt_meta_ok meta known' _,
+      Hm : tile_stmt_nki_meta_okb meta (TsIf _ ?tb ?eb) = true,
+      Hdr : tile_stmt_drain_dst_alloced_step ?k (TsIf _ ?tb ?eb) = Some ?k',
+      Hok : sbuf_dt_meta_ok meta ?k _ |- _ =>
+        cbn [tile_stmt_nki_meta_okb] in Hm;
+        apply Bool.andb_true_iff in Hm as [_ Hm_eb];
+        cbn [tile_stmt_drain_dst_alloced_step] in Hdr;
+        rewrite tile_stmt_drain_dst_alloced_step_go_eq in Hdr;
+        destruct (tile_stmts_drain_dst_alloced_step k tb) as [ktb|] eqn:Hktb; [|discriminate];
+        cbn in Hdr; rewrite tile_stmt_drain_dst_alloced_step_go_eq in Hdr;
+        destruct (tile_stmts_drain_dst_alloced_step k eb) as [keb|] eqn:Hkeb; [injection Hdr as <- | discriminate];
+        intros v bm Hin Hmv;
+        exact (IH k keb Hm_eb Hkeb Hok v bm (tile_stmts_drain_dst_alloced_mono eb k keb Hkeb v Hin) Hmv)
+    end.
+  - (* EvalStmtsNil *)
+    lazymatch goal with
+    | Hdr : tile_stmts_drain_dst_alloced_step ?k [] = Some ?k',
+      Hok : sbuf_dt_meta_ok meta ?k _ |- _ =>
+        cbn in Hdr; injection Hdr as <-; exact Hok
+    end.
+  - (* EvalStmtsCons *)
+    lazymatch goal with
+    | IH1 : forall k k', _ -> _ -> sbuf_dt_meta_ok meta k _ -> sbuf_dt_meta_ok meta k' _,
+      IH2 : forall k k', _ -> _ -> sbuf_dt_meta_ok meta k _ -> sbuf_dt_meta_ok meta k' _,
+      Hm : forallb _ (_ :: _) = true,
+      Hdr : tile_stmts_drain_dst_alloced_step ?k (?s :: ?r) = Some ?k',
+      Hok : sbuf_dt_meta_ok meta ?k _ |- _ =>
+        cbn in Hm, Hdr; apply Bool.andb_true_iff in Hm as [Hm1 Hm2];
+        destruct (tile_stmt_drain_dst_alloced_step k s) as [k1|] eqn:Hk1; [|discriminate];
+        exact (IH2 k1 k' Hm2 Hdr (IH1 k k1 Hm1 Hk1 Hok))
+    end.
+  - (* EvalForDone *)
+    intros; assumption.
+  - (* EvalForStep *)
+    lazymatch goal with
+    | IHb : forall k0 k1, _ -> _ -> sbuf_dt_meta_ok meta k0 _ -> sbuf_dt_meta_ok meta k1 _,
+      IHr : forall k0 kb0, _ -> _ -> sbuf_dt_meta_ok meta k0 _ -> sbuf_dt_meta_ok meta k0 _,
+      Hm : forallb _ ?body = true,
+      Hkb : tile_stmts_drain_dst_alloced_step ?kn ?body = Some ?knb,
+      Hok : sbuf_dt_meta_ok meta ?kn _ |- _ =>
+        eapply IHr; [exact Hm | exact Hkb|];
+        intros v bm Hin Hmv;
+        exact (IHb kn knb Hm Hkb Hok v bm (tile_stmts_drain_dst_alloced_mono body kn knb Hkb v Hin) Hmv)
+    end.
+Qed.
+
 Local Lemma eval_tile_stmt_nki_refines_aux :
-  forall pol pl meta hw skip (s : tile_stmt),
+  forall pol pl meta hw skip (s : tile_stmt) known known',
     nki_hw_laws pol hw ->
     (pol = TilePolicyExact -> tile_stmt_exact_okb s = true) ->
     (tile_stmt_has_unary_negb s = false \/ hw_neg_nan_match hw) ->
     (forall v, In v (nki_synth_vars_stmt s) -> In v skip) ->
     (forall v, In v skip -> tile_stmt_mentions_var v s = false) ->
     tile_stmt_nki_meta_okb meta s = true ->
+    tile_stmt_drain_dst_alloced_step known s = Some known' ->
     forall idx ns idx', lower_stmt_nki_idx pl idx s = Some (ns, idx') ->
+    nki_psum_alloc_meta_okb meta ns = true ->
     forall st st_nki st_t,
       tile_state_agree_except_list skip st st_t ->
+      sbuf_dt_meta_ok meta known st ->
       eval_nki_stmts meta hw st ns st_nki ->
       exists st_t',
         eval_tile_stmt hw st_t s st_t' /\
-        tile_state_agree_except_list skip st_nki st_t'.
+        tile_state_agree_except_list skip st_nki st_t' /\
+        sbuf_dt_meta_ok meta known' st_nki.
 Proof.
-  intros pol pl meta hw skip s0.
-  assert (Hmain : forall depth (s : tile_stmt),
+  intros pol pl meta hw skip s0 known0 known0'.
+  assert (Hmain : forall depth (s : tile_stmt) known known',
     (tile_stmt_depth s < depth)%nat ->
     nki_hw_laws pol hw ->
     (pol = TilePolicyExact -> tile_stmt_exact_okb s = true) ->
@@ -2807,26 +3496,39 @@ Proof.
     (forall v, In v (nki_synth_vars_stmt s) -> In v skip) ->
     (forall v, In v skip -> tile_stmt_mentions_var v s = false) ->
     tile_stmt_nki_meta_okb meta s = true ->
+    tile_stmt_drain_dst_alloced_step known s = Some known' ->
     forall idx ns idx', lower_stmt_nki_idx pl idx s = Some (ns, idx') ->
+    nki_psum_alloc_meta_okb meta ns = true ->
     forall st st_nki st_t,
       tile_state_agree_except_list skip st st_t ->
+      sbuf_dt_meta_ok meta known st ->
       eval_nki_stmts meta hw st ns st_nki ->
       exists st_t',
         eval_tile_stmt hw st_t s st_t' /\
-        tile_state_agree_except_list skip st_nki st_t').
-  { induction depth as [|depth IHstmt]; intros s Hdep Hlaws Hpol Hneg_nan Hsub Hfresh Hmeta idx ns idx' Hlow st st_nki st_t Hag Hev;
+        tile_state_agree_except_list skip st_nki st_t' /\
+        sbuf_dt_meta_ok meta known' st_nki).
+  { induction depth as [|depth IHstmt];
+      intros s known known' Hdep Hlaws Hpol Hneg_nan Hsub Hfresh Hmeta Hdr idx ns idx' Hlow Hpm st st_nki st_t Hag Hdt0 Hev;
       [lia|].
     assert (Hext : tile_hw_extensional hw) by exact (nhl_ext pol hw Hlaws).
-  (* Helper to transport an exact tile_stmt evaluation from [st] to [st_t] across [Hag]. *)
+  (* Helper to transport an exact tile_stmt evaluation from [st] to [st_t] across [Hag]
+     and propagate [sbuf_dt_meta_ok] automatically. *)
   assert (Hlift : forall st_mid,
     eval_tile_stmt hw st s st_mid ->
     tile_state_agree_except_list skip st_nki st_mid ->
-    exists st_t', eval_tile_stmt hw st_t s st_t' /\ tile_state_agree_except_list skip st_nki st_t').
+    exists st_t',
+      eval_tile_stmt hw st_t s st_t' /\
+      tile_state_agree_except_list skip st_nki st_t' /\
+      sbuf_dt_meta_ok meta known' st_nki).
   { intros st_mid Hts Hmid.
     destruct (proj1 (eval_tile_mut_agree_except_list hw skip Hext) _ _ _ Hts Hfresh st_t Hag)
       as [st_t' [Ht' Hag']].
     exists st_t'. split; [exact Ht'|].
-    exact (tile_state_agree_except_list_trans skip st_nki st_mid st_t' Hmid Hag'). }
+    split; [exact (tile_state_agree_except_list_trans skip st_nki st_mid st_t' Hmid Hag')|].
+    intros v bm Hin Hmv.
+    destruct Hmid as [_ [_ [_ [_ [_ [Hdt_mid _]]]]]].
+    rewrite (Hdt_mid v).
+    exact (proj1 (eval_tile_mut_sbuf_dt_meta_preserves hw meta) _ _ _ Hts known known' Hmeta Hdr Hdt0 v bm Hin Hmv). }
   destruct s; cbn [lower_stmt_nki_idx] in Hlow.
   - (* TsAllocTile *)
     destruct (lookup_trn_placement pl tid) as [rect|]; [|discriminate].
@@ -2834,10 +3536,10 @@ Proof.
       injection Hlow as <- <-;
       inversion Hev as [|? ? ? st1 ? Hs1 Hr1]; subst;
       inversion Hr1; subst;
-      (destruct zeroed; inversion Hs1; subst;
-       [ apply (Hlift (sbuf_set st name tile_grid_zero));
+      (destruct zeroed; inversion Hs1; subst; rewrite nki_dtype_to_tile_dt_nki in *;
+       [ apply (Hlift (sbuf_alloc_state st name dt true));
            [apply EvalAllocTileTrue | apply tile_state_agree_except_list_refl]
-       | apply (Hlift st_nki);
+       | apply (Hlift (sbuf_alloc_state st name dt false));
            [apply EvalAllocTileFalse | apply tile_state_agree_except_list_refl] ]).
   - (* TsZeroTile *)
     injection Hlow as <- <-.
@@ -2872,15 +3574,31 @@ Proof.
     destruct (lower_stmts_nki_idx pl idx body) as [[[|b0 brest] idx_b]|] eqn:Hbody_low;
       [discriminate | | discriminate].
     set (body' := b0 :: brest) in *.
+    assert (Hpm_body : nki_psum_alloc_meta_okb meta body' = true).
+    { destruct (nki_is_unit_zero_loopb lo step).
+      - injection Hlow as <- _. cbn [nki_psum_alloc_meta_okb forallb nki_psum_alloc_meta_okb_stmt] in Hpm.
+        rewrite nki_psum_alloc_meta_go_eq, Bool.andb_true_r in Hpm. exact Hpm.
+      - destruct (tix_eval_const step); [|discriminate].
+        cbv zeta in Hlow. destruct (_ && _); [|discriminate].
+        injection Hlow as <- _. cbn [nki_psum_alloc_meta_okb forallb nki_psum_alloc_meta_okb_stmt] in Hpm.
+        rewrite nki_psum_alloc_meta_go_eq in Hpm. cbn [nki_psum_alloc_meta_okb forallb nki_psum_alloc_meta_okb_stmt andb] in Hpm.
+        rewrite Bool.andb_true_r in Hpm.
+        rewrite nki_psum_alloc_meta_okb_norm_loop_body in Hpm. exact Hpm. }
+    cbn [tile_stmt_drain_dst_alloced_step] in Hdr.
+    rewrite tile_stmt_drain_dst_alloced_step_go_eq in Hdr.
+    destruct (tile_stmts_drain_dst_alloced_step known body) as [k_body|] eqn:Hk_body;
+      [injection Hdr as <- | discriminate].
     (* Helper lifting [eval_nki_stmts ... body'] to [eval_tile_stmts ... body] *)
     assert (Hbody_ref :
       forall s_n s_n' s_t0,
         tile_state_agree_except_list skip s_n s_t0 ->
+        sbuf_dt_meta_ok meta known s_n ->
         eval_nki_stmts meta hw s_n body' s_n' ->
         exists s_t1,
           eval_tile_stmts hw s_t0 body s_t1 /\
-          tile_state_agree_except_list skip s_n' s_t1).
-    { clear Hlift Hlow Hev Hag st st_nki st_t.
+          tile_state_agree_except_list skip s_n' s_t1 /\
+          sbuf_dt_meta_ok meta known s_n').
+    { clear Hlift Hlow Hpm Hev Hag Hdt0 st st_nki st_t.
       cbn [tile_stmt_nki_meta_okb] in Hmeta.
       cbn [nki_synth_vars_stmt] in Hsub. rewrite nki_synth_vars_go_eq in Hsub.
       assert (Hpol_body : pol = TilePolicyExact -> forallb tile_stmt_exact_okb body = true)
@@ -2905,34 +3623,61 @@ Proof.
       { cbn [tile_stmt_depth] in Hdep. apply tile_stmt_depth_go_lt. lia. }
       clear Hsub Hfresh Hpol Hneg_nan Hdep.
       clearbody body'. clear b0 brest.
-      revert idx body' idx_b Hbody_low Hmeta Hpol_body Hneg_body Hsub_body Hfresh_body Hdep_body.
-      induction body as [|hd tl IH]; intros i0 b_nki i' Hbl Hbm Hpb Hnb Hsb Hfb Hdb s_n s_n' s_t0 Hag0 Hev0.
-      - cbn in Hbl. injection Hbl as <- <-. inversion Hev0; subst.
-        exists s_t0. split; [constructor | exact Hag0].
-      - cbn in Hbl.
-        destruct (lower_stmt_nki_idx pl i0 hd) as [[ys i1]|] eqn:Hhd; [|discriminate].
-        destruct (lower_stmts_nki_idx pl i1 tl) as [[zs i2]|] eqn:Htl; [|discriminate].
-        injection Hbl as <- <-.
-        apply eval_nki_stmts_app in Hev0 as [s_n1 [Hev_hd Hev_tl]].
-        cbn in Hbm. apply Bool.andb_true_iff in Hbm as [Hbm_hd Hbm_tl].
-        assert (Hpb_hd : pol = TilePolicyExact -> tile_stmt_exact_okb hd = true)
-          by (intro Hp; specialize (Hpb Hp); cbn in Hpb; apply Bool.andb_true_iff in Hpb; tauto).
-        assert (Hpb_tl : pol = TilePolicyExact -> forallb tile_stmt_exact_okb tl = true)
-          by (intro Hp; specialize (Hpb Hp); cbn in Hpb; apply Bool.andb_true_iff in Hpb; tauto).
-        assert (Hnb_hd : tile_stmt_has_unary_negb hd = false \/ hw_neg_nan_match hw)
-          by (destruct Hnb as [Hn|Hn]; [left; cbn in Hn; apply Bool.orb_false_iff in Hn; tauto | right; exact Hn]).
-        assert (Hnb_tl : tile_stmts_has_unary_negb tl = false \/ hw_neg_nan_match hw)
-          by (destruct Hnb as [Hn|Hn]; [left; cbn in Hn; apply Bool.orb_false_iff in Hn; tauto | right; exact Hn]).
-        assert (Hsb_hd : forall v, In v (nki_synth_vars_stmt hd) -> In v skip)
-          by (intros v Hv; apply Hsb; cbn; apply in_or_app; left; exact Hv).
-        assert (Hsb_tl : forall v, In v (nki_synth_vars tl) -> In v skip)
-          by (intros v Hv; apply Hsb; cbn; apply in_or_app; right; exact Hv).
-        destruct (tile_stmts_mentions_var_agree_sub skip hd tl Hfb) as [Hfb_hd Hfb_tl].
-        destruct (IHstmt hd (Hdb hd (or_introl eq_refl)) Hlaws Hpb_hd Hnb_hd Hsb_hd Hfb_hd Hbm_hd i0 ys i1 Hhd s_n s_n1 s_t0 Hag0 Hev_hd)
-          as [s_t1 [Ht_hd Hag1]].
-        destruct (IH i1 zs i2 Htl Hbm_tl Hpb_tl Hnb_tl Hsb_tl Hfb_tl (fun x Hx => Hdb x (or_intror Hx)) s_n1 s_n' s_t1 Hag1 Hev_tl)
-          as [s_t2 [Ht_tl Hag2]].
-        exists s_t2. split; [econstructor; eassumption | exact Hag2]. }
+      assert (Hgen : forall k0 k1 i0 b_nki i',
+        lower_stmts_nki_idx pl i0 body = Some (b_nki, i') ->
+        nki_psum_alloc_meta_okb meta b_nki = true ->
+        forallb (tile_stmt_nki_meta_okb meta) body = true ->
+        tile_stmts_drain_dst_alloced_step k0 body = Some k1 ->
+        (pol = TilePolicyExact -> forallb tile_stmt_exact_okb body = true) ->
+        (tile_stmts_has_unary_negb body = false \/ hw_neg_nan_match hw) ->
+        (forall v, In v (nki_synth_vars body) -> In v skip) ->
+        (forall v, In v skip -> tile_stmts_mentions_var v body = false) ->
+        (forall s0, In s0 body -> (tile_stmt_depth s0 < depth)%nat) ->
+        forall s_n s_n' s_t0,
+          tile_state_agree_except_list skip s_n s_t0 ->
+          sbuf_dt_meta_ok meta k0 s_n ->
+          eval_nki_stmts meta hw s_n b_nki s_n' ->
+          exists s_t1,
+            eval_tile_stmts hw s_t0 body s_t1 /\
+            tile_state_agree_except_list skip s_n' s_t1 /\
+            sbuf_dt_meta_ok meta k1 s_n').
+      { clear idx body' idx_b k_body Hbody_low Hpm_body Hmeta Hk_body Hpol_body Hneg_body Hsub_body Hfresh_body Hdep_body.
+        induction body as [|hd tl IH]; intros k0 k1 i0 b_nki i' Hbl Hpmb Hbm Hkb Hpb Hnb Hsb Hfb Hdb s_n s_n' s_t0 Hag0 Hdt_n Hev0.
+        - cbn in Hbl, Hkb. injection Hbl as <- <-. injection Hkb as <-. inversion Hev0; subst.
+          exists s_t0. split; [constructor | split; [exact Hag0 | exact Hdt_n]].
+        - cbn in Hbl, Hkb.
+          destruct (lower_stmt_nki_idx pl i0 hd) as [[ys i1]|] eqn:Hhd; [|discriminate].
+          destruct (lower_stmts_nki_idx pl i1 tl) as [[zs i2]|] eqn:Htl; [|discriminate].
+          destruct (tile_stmt_drain_dst_alloced_step k0 hd) as [k_hd|] eqn:Hkd; [|discriminate].
+          injection Hbl as <- <-.
+          rewrite nki_psum_alloc_meta_okb_app in Hpmb.
+          apply Bool.andb_true_iff in Hpmb as [Hpm_hd Hpm_tl].
+          apply eval_nki_stmts_app in Hev0 as [s_n1 [Hev_hd Hev_tl]].
+          cbn in Hbm. apply Bool.andb_true_iff in Hbm as [Hbm_hd Hbm_tl].
+          assert (Hpb_hd : pol = TilePolicyExact -> tile_stmt_exact_okb hd = true)
+            by (intro Hp; specialize (Hpb Hp); cbn in Hpb; apply Bool.andb_true_iff in Hpb; tauto).
+          assert (Hpb_tl : pol = TilePolicyExact -> forallb tile_stmt_exact_okb tl = true)
+            by (intro Hp; specialize (Hpb Hp); cbn in Hpb; apply Bool.andb_true_iff in Hpb; tauto).
+          assert (Hnb_hd : tile_stmt_has_unary_negb hd = false \/ hw_neg_nan_match hw)
+            by (destruct Hnb as [Hn|Hn]; [left; cbn in Hn; apply Bool.orb_false_iff in Hn; tauto | right; exact Hn]).
+          assert (Hnb_tl : tile_stmts_has_unary_negb tl = false \/ hw_neg_nan_match hw)
+            by (destruct Hnb as [Hn|Hn]; [left; cbn in Hn; apply Bool.orb_false_iff in Hn; tauto | right; exact Hn]).
+          assert (Hsb_hd : forall v, In v (nki_synth_vars_stmt hd) -> In v skip)
+            by (intros v Hv; apply Hsb; cbn; apply in_or_app; left; exact Hv).
+          assert (Hsb_tl : forall v, In v (nki_synth_vars tl) -> In v skip)
+            by (intros v Hv; apply Hsb; cbn; apply in_or_app; right; exact Hv).
+          destruct (tile_stmts_mentions_var_agree_sub skip hd tl Hfb) as [Hfb_hd Hfb_tl].
+          destruct (IHstmt hd k0 k_hd (Hdb hd (or_introl eq_refl)) Hlaws Hpb_hd Hnb_hd Hsb_hd Hfb_hd Hbm_hd Hkd i0 ys i1 Hhd Hpm_hd s_n s_n1 s_t0 Hag0 Hdt_n Hev_hd)
+            as [s_t1 [Ht_hd [Hag1 Hdt1]]].
+          destruct (IH k_hd k1 i1 zs i2 Htl Hpm_tl Hbm_tl Hkb Hpb_tl Hnb_tl Hsb_tl Hfb_tl (fun x Hx => Hdb x (or_intror Hx)) s_n1 s_n' s_t1 Hag1 Hdt1 Hev_tl)
+            as [s_t2 [Ht_tl [Hag2 Hdt2]]].
+          exists s_t2. split; [econstructor; eassumption | split; [exact Hag2 | exact Hdt2]]. }
+      intros s_n s_n' s_t0 Hag0 Hdt_n Hev0.
+      destruct (Hgen known k_body idx body' idx_b Hbody_low Hpm_body Hmeta Hk_body Hpol_body Hneg_body Hsub_body Hfresh_body Hdep_body s_n s_n' s_t0 Hag0 Hdt_n Hev0)
+        as [s_t1 [Ht1 [Hag1 Hdt1]]].
+      exists s_t1. split; [exact Ht1 | split; [exact Hag1|]].
+      intros v bm Hin Hmv.
+      exact (Hdt1 v bm (tile_stmts_drain_dst_alloced_mono body known k_body Hk_body v Hin) Hmv). }
     (* Now inspect whether unit-step 0-based or general normalized loop. *)
     assert (Hfresh_parts :
       (forall v, In v skip -> v <> iv) /\
@@ -2972,11 +3717,13 @@ Proof.
         forall rem k s_n s_n' s_t0,
           eval_nki_for_iter meta hw iv k rem body' s_n s_n' ->
           tile_state_agree_except_list skip s_n s_t0 ->
+          sbuf_dt_meta_ok meta known s_n ->
           exists s_t1,
             eval_tile_for_iter hw iv 0%Z 1%Z k rem body s_t0 s_t1 /\
-            tile_state_agree_except_list skip s_n' s_t1).
-      { induction rem as [|rem' IHr]; intros k0 sn sn' st0 Hrun Hag0.
-        - inversion Hrun; subst. exists st0. split; [apply EvalForDone | exact Hag0].
+            tile_state_agree_except_list skip s_n' s_t1 /\
+            sbuf_dt_meta_ok meta known s_n').
+      { induction rem as [|rem' IHr]; intros k0 sn sn' st0 Hrun Hag0 Hdt_n.
+        - inversion Hrun; subst. exists st0. split; [apply EvalForDone | split; [exact Hag0 | exact Hdt_n]].
         - inversion Hrun as [|? ? ? ? ? sn1 ? Hbn Hrn]; subst.
           assert (Hag_k : tile_state_agree_except_list skip
                             (state_env_set sn iv (Z.of_nat k0))
@@ -2984,11 +3731,11 @@ Proof.
           { replace (0 + Z.of_nat k0 * 1)%Z with (Z.of_nat k0) by lia.
             apply state_env_set_agree_except_list;
               [intros Hin; exact (Hf_iv iv Hin eq_refl) | exact Hag0]. }
-          destruct (Hbody_ref _ _ _ Hag_k Hbn) as [st1 [Hb1 Hag1]].
-          destruct (IHr (S k0) _ _ _ Hrn Hag1) as [st2 [Hr2 Hag2]].
-          exists st2. split; [eapply EvalForStep; eassumption | exact Hag2]. }
-      destruct (Hiter_ref _ 0%nat st st_nki st_t Hiter_u Hag) as [st_t' [Ht_iter Hag']].
-      exists st_t'. split; [|exact Hag'].
+          destruct (Hbody_ref _ _ _ Hag_k Hdt_n Hbn) as [st1 [Hb1 [Hag1 Hdt1]]].
+          destruct (IHr (S k0) _ _ _ Hrn Hag1 Hdt1) as [st2 [Hr2 [Hag2 Hdt2]]].
+          exists st2. split; [eapply EvalForStep; eassumption | split; [exact Hag2 | exact Hdt2]]. }
+      destruct (Hiter_ref _ 0%nat st st_nki st_t Hiter_u Hag Hdt0) as [st_t' [Ht_iter [Hag' Hdt']]].
+      exists st_t'. split; [|split; [exact Hag' | exact Hdt']].
       eapply EvalFor;
         [exact Hlo_t | exact Hhi_t | exact Hstep_t | lia
         | rewrite <- nki_trip_count_unit_zero; exact Ht_iter].
@@ -3050,12 +3797,14 @@ Proof.
           eval_nki_for_iter meta hw iv_i k rem
             (NsLetIndex iv (lower_tix_nki (tix_simplify iv_raw)) :: nki_norm_loop_body iv iv_i lo body') s_n s_n' ->
           tile_state_agree_except_list skip s_n s_t0 ->
+          sbuf_dt_meta_ok meta known s_n ->
           eval_tix (tes_env s_t0) (tes_pid s_t0) lo = Some l ->
           exists s_t1,
             eval_tile_for_iter hw iv l s k rem body s_t0 s_t1 /\
-            tile_state_agree_except_list skip s_n' s_t1).
-      { induction rem as [|rem' IHr]; intros k0 sn sn' st0 Hrun Hag0 Hlo0.
-        - inversion Hrun; subst. exists st0. split; [apply EvalForDone | exact Hag0].
+            tile_state_agree_except_list skip s_n' s_t1 /\
+            sbuf_dt_meta_ok meta known s_n').
+      { induction rem as [|rem' IHr]; intros k0 sn sn' st0 Hrun Hag0 Hdt_n Hlo0.
+        - inversion Hrun; subst. exists st0. split; [apply EvalForDone | split; [exact Hag0 | exact Hdt_n]].
         - inversion Hrun as [| ? ? ? ? ? sn_1 ? Hstep_b Hrest_n]; subst.
           inversion Hstep_b as [| ? ? ? sn_iv ? Hlet Hbody_n]; subst.
           inversion Hlet; subst.
@@ -3065,7 +3814,7 @@ Proof.
           end.
           rewrite eval_lower_tix_nki, eval_tix_simplify_exact in Hiv_e by exact Hnzm_iv.
           assert (Hag_k : tile_state_agree_except_list skip (state_env_set sn iv_i (Z.of_nat k0)) st0).
-          { destruct Hag0 as [He [Hp [Hh [Hs Hps]]]].
+          { destruct Hag0 as [He [Hp [Hh [Hs [Hps [Hdt Hst]]]]]].
             repeat split; cbn; try assumption.
             intros v Hv. unfold env_set. destruct (String.eqb_spec v iv_i);
               [subst; contradiction | exact (He v Hv)]. }
@@ -3084,7 +3833,7 @@ Proof.
                              (state_env_set st0 iv (l + Z.of_nat k0 * s)%Z))
             by (apply state_env_set_agree_except_list;
                 [intros Hin; exact (Hf_iv iv Hin eq_refl) | exact Hag_k]).
-          destruct (Hbody_ref _ _ _ Hag_iv Hbody_n) as [st1 [Ht_b Hag1]].
+          destruct (Hbody_ref _ _ _ Hag_iv Hdt_n Hbody_n) as [st1 [Ht_b [Hag1 Hdt1]]].
           assert (Hlo1 : eval_tix (tes_env st1) (tes_pid st1) lo = Some l).
           { rewrite (eval_tix_pid_agree_local _ _ (tes_pid (state_env_set st0 iv (l + Z.of_nat k0 * s)%Z)) lo
                        (proj1 (proj1 (proj2 (eval_tile_stmts_preserves_env_pid_local hw ""%string)) _ _ _ Ht_b))).
@@ -3093,10 +3842,10 @@ Proof.
             destruct (tix_vars_free_of_bodyb_spec iv body lo v Hfree_lo Hv) as [Hv_ne Hv_ub].
             rewrite (proj2 (proj1 (proj2 (eval_tile_stmts_preserves_env_pid_local hw v)) _ _ _ Ht_b) Hv_ub).
             cbn. unfold env_set. destruct (String.eqb_spec v iv); [congruence | reflexivity]. }
-          destruct (IHr (S k0) sn_1 sn' st1 Hrest_n Hag1 Hlo1) as [st2 [Ht_r Hag2]].
-          exists st2. split; [eapply EvalForStep; [exact Ht_b | exact Ht_r] | exact Hag2]. }
-      destruct (Hiter_ref _ 0%nat st st_nki st_t Hiter_g Hag Hlo_t) as [st_t' [Ht_iter Hag']].
-      exists st_t'. split; [|exact Hag'].
+          destruct (IHr (S k0) sn_1 sn' st1 Hrest_n Hag1 Hdt1 Hlo1) as [st2 [Ht_r [Hag2 Hdt2]]].
+          exists st2. split; [eapply EvalForStep; [exact Ht_b | exact Ht_r] | split; [exact Hag2 | exact Hdt2]]. }
+      destruct (Hiter_ref _ 0%nat st st_nki st_t Hiter_g Hag Hdt0 Hlo_t) as [st_t' [Ht_iter [Hag' Hdt']]].
+      exists st_t'. split; [|split; [exact Hag' | exact Hdt']].
       eapply EvalFor; [exact Hlo_t | exact Hhi_t | exact Hstep_t | exact Hs_pos|].
       rewrite <- tile_for_trip_count_norm by exact Hs_pos.
       rewrite <- nki_trip_count_unit_zero.
@@ -3109,6 +3858,9 @@ Proof.
     rewrite lower_stmt_nki_idx_go_eq in Hlow.
     destruct (lower_stmts_nki_idx pl idx1 else_b) as [[eb' idx2]|] eqn:Heb_low; [|discriminate].
     injection Hlow as <- <-.
+    cbn [nki_psum_alloc_meta_okb forallb nki_psum_alloc_meta_okb_stmt] in Hpm.
+    rewrite !nki_psum_alloc_meta_go_eq, Bool.andb_true_r in Hpm.
+    apply Bool.andb_true_iff in Hpm as [Hpm_tb Hpm_eb].
     inversion Hev as [|? ? ? st1 ? Hs1 Hr1]; subst.
     inversion Hr1; subst.
     cbn [tile_stmt_nki_meta_okb] in Hmeta.
@@ -3146,33 +3898,54 @@ Proof.
     { destruct Hneg_nan as [Hn|Hn]; [left | right; exact Hn].
       cbn [tile_stmt_has_unary_negb] in Hn. rewrite !tile_stmt_has_unary_negb_go_eq in Hn.
       apply Bool.orb_false_iff in Hn; tauto. }
-    assert (Hlist_ref : forall xs i0 xs_n i',
+    cbn [tile_stmt_drain_dst_alloced_step] in Hdr.
+    rewrite tile_stmt_drain_dst_alloced_step_go_eq in Hdr.
+    destruct (tile_stmts_drain_dst_alloced_step known then_b) as [k_tb|] eqn:Hk_tb; [|discriminate].
+    cbn in Hdr. rewrite tile_stmt_drain_dst_alloced_step_go_eq in Hdr.
+    destruct (tile_stmts_drain_dst_alloced_step known else_b) as [k_eb|] eqn:Hk_eb; [|discriminate].
+    injection Hdr as <-.
+    assert (Hlist_ref : forall xs k0 k1 i0 xs_n i',
       lower_stmts_nki_idx pl i0 xs = Some (xs_n, i') ->
+      nki_psum_alloc_meta_okb meta xs_n = true ->
+      tile_stmts_drain_dst_alloced_step k0 xs = Some k1 ->
       (forall s0, In s0 xs ->
-         forall j0 ns0 j1, lower_stmt_nki_idx pl j0 s0 = Some (ns0, j1) ->
+         forall j0 ns0 j1 ka kb, lower_stmt_nki_idx pl j0 s0 = Some (ns0, j1) ->
+         nki_psum_alloc_meta_okb meta ns0 = true ->
          (pol = TilePolicyExact -> tile_stmt_exact_okb s0 = true) ->
          (tile_stmt_has_unary_negb s0 = false \/ hw_neg_nan_match hw) ->
          (forall v, In v (nki_synth_vars_stmt s0) -> In v skip) ->
          (forall v, In v skip -> tile_stmt_mentions_var v s0 = false) ->
          tile_stmt_nki_meta_okb meta s0 = true ->
+         tile_stmt_drain_dst_alloced_step ka s0 = Some kb ->
          forall a b c, tile_state_agree_except_list skip a c ->
+         sbuf_dt_meta_ok meta ka a ->
          eval_nki_stmts meta hw a ns0 b ->
-         exists c', eval_tile_stmt hw c s0 c' /\ tile_state_agree_except_list skip b c') ->
+         exists c',
+           eval_tile_stmt hw c s0 c' /\
+           tile_state_agree_except_list skip b c' /\
+           sbuf_dt_meta_ok meta kb b) ->
       (pol = TilePolicyExact -> forallb tile_stmt_exact_okb xs = true) ->
       (tile_stmts_has_unary_negb xs = false \/ hw_neg_nan_match hw) ->
       forallb (tile_stmt_nki_meta_okb meta) xs = true ->
       (forall v, In v (nki_synth_vars xs) -> In v skip) ->
       (forall v, In v skip -> tile_stmts_mentions_var v xs = false) ->
       forall a b c, tile_state_agree_except_list skip a c ->
+      sbuf_dt_meta_ok meta k0 a ->
       eval_nki_stmts meta hw a xs_n b ->
-      exists c', eval_tile_stmts hw c xs c' /\ tile_state_agree_except_list skip b c').
-    { induction xs as [|hd tl IHx]; intros i0 xs_n i' Hxl Hstep Hxp Hxn Hxm Hxs Hxf a b c Hag0 Hev0.
-      - cbn in Hxl. injection Hxl as <- <-. inversion Hev0; subst.
-        exists c. split; [constructor | exact Hag0].
-      - cbn in Hxl.
+      exists c',
+        eval_tile_stmts hw c xs c' /\
+        tile_state_agree_except_list skip b c' /\
+        sbuf_dt_meta_ok meta k1 b).
+    { induction xs as [|hd tl IHx]; intros k0 k1 i0 xs_n i' Hxl Hxpm Hxk Hstep Hxp Hxn Hxm Hxs Hxf a b c Hag0 Hdt_a Hev0.
+      - cbn in Hxl, Hxk. injection Hxl as <- <-. injection Hxk as <-. inversion Hev0; subst.
+        exists c. split; [constructor | split; [exact Hag0 | exact Hdt_a]].
+      - cbn in Hxl, Hxk.
         destruct (lower_stmt_nki_idx pl i0 hd) as [[ys i1]|] eqn:Hhd; [|discriminate].
         destruct (lower_stmts_nki_idx pl i1 tl) as [[zs i2]|] eqn:Htl; [|discriminate].
+        destruct (tile_stmt_drain_dst_alloced_step k0 hd) as [k_hd|] eqn:Hk_hd; [|discriminate].
         injection Hxl as <- <-.
+        rewrite nki_psum_alloc_meta_okb_app in Hxpm.
+        apply Bool.andb_true_iff in Hxpm as [Hpm_hd Hpm_tl].
         apply eval_nki_stmts_app in Hev0 as [b1 [Hb_hd Hb_tl]].
         cbn in Hxm. apply Bool.andb_true_iff in Hxm as [Hxm_hd Hxm_tl].
         assert (Hxp_hd : pol = TilePolicyExact -> tile_stmt_exact_okb hd = true)
@@ -3184,13 +3957,13 @@ Proof.
         assert (Hxn_tl : tile_stmts_has_unary_negb tl = false \/ hw_neg_nan_match hw)
           by (destruct Hxn as [Hn|Hn]; [left; cbn in Hn; apply Bool.orb_false_iff in Hn; tauto | right; exact Hn]).
         destruct (tile_stmts_mentions_var_agree_sub skip hd tl Hxf) as [Hxf_hd Hxf_tl].
-        destruct (Hstep hd (or_introl eq_refl) i0 ys i1 Hhd Hxp_hd Hxn_hd
-                    (fun v Hv => Hxs v (in_or_app _ _ _ (or_introl Hv))) Hxf_hd Hxm_hd
-                    a b1 c Hag0 Hb_hd) as [c1 [Hc1 Hag1]].
-        destruct (IHx i1 zs i2 Htl (fun s0 Hin => Hstep s0 (or_intror Hin)) Hxp_tl Hxn_tl Hxm_tl
+        destruct (Hstep hd (or_introl eq_refl) i0 ys i1 k0 k_hd Hhd Hpm_hd Hxp_hd Hxn_hd
+                    (fun v Hv => Hxs v (in_or_app _ _ _ (or_introl Hv))) Hxf_hd Hxm_hd Hk_hd
+                    a b1 c Hag0 Hdt_a Hb_hd) as [c1 [Hc1 [Hag1 Hdt1]]].
+        destruct (IHx k_hd k1 i1 zs i2 Htl Hpm_tl Hxk (fun s0 Hin => Hstep s0 (or_intror Hin)) Hxp_tl Hxn_tl Hxm_tl
                     (fun v Hv => Hxs v (in_or_app _ _ _ (or_intror Hv))) Hxf_tl
-                    b1 b c1 Hag1 Hb_tl) as [c2 [Hc2 Hag2]].
-        exists c2. split; [econstructor; eassumption | exact Hag2]. }
+                    b1 b c1 Hag1 Hdt1 Hb_tl) as [c2 [Hc2 [Hag2 Hdt2]]].
+        exists c2. split; [econstructor; eassumption | split; [exact Hag2 | exact Hdt2]]. }
     assert (Hdep_tb : forall s0, In s0 then_b -> (tile_stmt_depth s0 < depth)%nat).
     { cbn [tile_stmt_depth] in Hdep. apply tile_stmt_depth_go_lt. lia. }
     assert (Hdep_eb : forall s0, In s0 else_b -> (tile_stmt_depth s0 < depth)%nat).
@@ -3205,19 +3978,24 @@ Proof.
                 rewrite <- (eval_tcond_agree_except_list_local skip _ _ _ _ cond Hf_c Henv Hpid); exact Hc);
           assert (Hstep_tb :
             forall s0, In s0 then_b ->
-            forall j0 ns0 j1, lower_stmt_nki_idx pl j0 s0 = Some (ns0, j1) ->
+            forall j0 ns0 j1 ka kb, lower_stmt_nki_idx pl j0 s0 = Some (ns0, j1) ->
+            nki_psum_alloc_meta_okb meta ns0 = true ->
             (pol = TilePolicyExact -> tile_stmt_exact_okb s0 = true) ->
             (tile_stmt_has_unary_negb s0 = false \/ hw_neg_nan_match hw) ->
             (forall v, In v (nki_synth_vars_stmt s0) -> In v skip) ->
             (forall v, In v skip -> tile_stmt_mentions_var v s0 = false) ->
             tile_stmt_nki_meta_okb meta s0 = true ->
+            tile_stmt_drain_dst_alloced_step ka s0 = Some kb ->
             forall a b c, tile_state_agree_except_list skip a c ->
+            sbuf_dt_meta_ok meta ka a ->
             eval_nki_stmts meta hw a ns0 b ->
-            exists c', eval_tile_stmt hw c s0 c' /\ tile_state_agree_except_list skip b c')
+            exists c', eval_tile_stmt hw c s0 c' /\ tile_state_agree_except_list skip b c' /\ sbuf_dt_meta_ok meta kb b)
             by (intros s1 Hin1; intros; eapply IHstmt; [exact (Hdep_tb s1 Hin1) | exact Hlaws | eassumption..]);
-          destruct (Hlist_ref then_b idx (tb0 :: tbr) idx1 Htb_low Hstep_tb Hpol_tb Hneg_tb Hm_tb Hsub_tb Hf_tb st st_nki st_t Hag Hb)
-            as [st_t' [Htb' Hag']];
-          exists st_t'; split; [apply EvalIfTrue; assumption | exact Hag']
+          destruct (Hlist_ref then_b known k_tb idx (tb0 :: tbr) idx1 Htb_low Hpm_tb Hk_tb Hstep_tb Hpol_tb Hneg_tb Hm_tb Hsub_tb Hf_tb st st_nki st_t Hag Hdt0 Hb)
+            as [st_t' [Htb' [Hag' Hdt']]];
+          exists st_t'; split; [apply EvalIfTrue; assumption | split; [exact Hag'|]];
+          intros v bm Hin Hmv;
+          exact (Hdt' v bm (tile_stmts_drain_dst_alloced_mono then_b known k_tb Hk_tb v Hin) Hmv)
       end.
     + lazymatch goal with
       | Hc : eval_nki_cond _ _ _ = Some false,
@@ -3228,19 +4006,24 @@ Proof.
                 rewrite <- (eval_tcond_agree_except_list_local skip _ _ _ _ cond Hf_c Henv Hpid); exact Hc);
           assert (Hstep_eb :
             forall s0, In s0 else_b ->
-            forall j0 ns0 j1, lower_stmt_nki_idx pl j0 s0 = Some (ns0, j1) ->
+            forall j0 ns0 j1 ka kb, lower_stmt_nki_idx pl j0 s0 = Some (ns0, j1) ->
+            nki_psum_alloc_meta_okb meta ns0 = true ->
             (pol = TilePolicyExact -> tile_stmt_exact_okb s0 = true) ->
             (tile_stmt_has_unary_negb s0 = false \/ hw_neg_nan_match hw) ->
             (forall v, In v (nki_synth_vars_stmt s0) -> In v skip) ->
             (forall v, In v skip -> tile_stmt_mentions_var v s0 = false) ->
             tile_stmt_nki_meta_okb meta s0 = true ->
+            tile_stmt_drain_dst_alloced_step ka s0 = Some kb ->
             forall a b c, tile_state_agree_except_list skip a c ->
+            sbuf_dt_meta_ok meta ka a ->
             eval_nki_stmts meta hw a ns0 b ->
-            exists c', eval_tile_stmt hw c s0 c' /\ tile_state_agree_except_list skip b c')
+            exists c', eval_tile_stmt hw c s0 c' /\ tile_state_agree_except_list skip b c' /\ sbuf_dt_meta_ok meta kb b)
             by (intros s1 Hin1; intros; eapply IHstmt; [exact (Hdep_eb s1 Hin1) | exact Hlaws | eassumption..]);
-          destruct (Hlist_ref else_b idx1 eb' idx2 Heb_low Hstep_eb Hpol_eb Hneg_eb Hm_eb Hsub_eb Hf_eb st st_nki st_t Hag Hb)
-            as [st_t' [Heb' Hag']];
-          exists st_t'; split; [apply EvalIfFalse; assumption | exact Hag']
+          destruct (Hlist_ref else_b known k_eb idx1 eb' idx2 Heb_low Hpm_eb Hk_eb Hstep_eb Hpol_eb Hneg_eb Hm_eb Hsub_eb Hf_eb st st_nki st_t Hag Hdt0 Hb)
+            as [st_t' [Heb' [Hag' Hdt']]];
+          exists st_t'; split; [apply EvalIfFalse; assumption | split; [exact Hag'|]];
+          intros v bm Hin Hmv;
+          exact (Hdt' v bm (tile_stmts_drain_dst_alloced_mono else_b known k_eb Hk_eb v Hin) Hmv)
       end.
   - (* TsHbmLoad *)
     destruct (is_hbm_refb src && is_tile_refb dst) eqn:Hsp; [|discriminate].
@@ -3370,22 +4153,33 @@ Proof.
   - (* TsAccumDrain *)
     destruct (is_tile_refb dst) eqn:Hdst_t; [|discriminate].
     cbn [negb] in Hlow.
-    cbn [tile_stmt_nki_meta_okb] in Hmeta. unfold nki_meta_dims_eqb in Hmeta.
+    cbn [tile_stmt_nki_meta_okb] in Hmeta.
+    apply Bool.andb_true_iff in Hmeta as [Hm_acc Hm_dst].
+    unfold nki_meta_dims_eqb in Hm_acc.
     destruct (meta acc_name) as [bm_p|] eqn:Hbp; [|discriminate].
-    apply Bool.andb_true_iff in Hmeta as [Hm_eq Hn_eq].
+    apply Bool.andb_true_iff in Hm_acc as [Hm_eq Hn_eq].
     apply Nat.eqb_eq in Hm_eq. apply Nat.eqb_eq in Hn_eq.
+    cbn [tile_stmt_drain_dst_alloced_step] in Hdr.
+    destruct (existsb (String.eqb (tile_buf_ref_name (tr_id dst))) known) eqn:Hdin; [|discriminate].
+    apply existsb_exists in Hdin as [v_in [Hv_in Hv_eq]].
+    apply String.eqb_eq in Hv_eq. subst v_in.
     destruct scale_opt as [sc|].
     + destruct use_se; [discriminate|].
       destruct (nki_scalar_space_okb sc) eqn:Hsc_sp; [|discriminate].
       injection Hlow as <- <-.
-      inversion Hev as [|? ? ? st1 ? Hdr Hnil]; subst.
-      inversion Hnil; subst. inversion Hdr; subst.
+      inversion Hev as [|? ? ? st1 ? Hdr_ev Hnil]; subst.
+      inversion Hnil; subst. inversion Hdr_ev; subst.
       lazymatch goal with
       | Hm : meta acc_name = Some _,
+        Hmd : meta (ntr_var (lower_ref_nki dst)) = Some ?bm_d,
         Hsc : eval_nki_scalar _ _ _ = Some _,
         Hpw : grid_pointwise_ok _ _ _,
         Hw : eval_nki_ref_write NmsSbuf _ _ _ _ = Some _ |- _ =>
           rewrite Hbp in Hm; injection Hm as <-;
+          cbn [ntr_var lower_ref_nki] in Hmd;
+          pose proof (Hdt0 (tile_buf_ref_name (tr_id dst)) bm_d Hv_in Hmd) as Hdst_dt;
+          change (tile_buf_ref_name (tr_id dst)) with (tile_ref_name dst) in Hdst_dt;
+          rewrite <- Hdst_dt in Hpw;
           try rewrite Hm_eq in Hpw, Hw; try rewrite Hn_eq in Hpw, Hw;
           rewrite eval_lower_scalar_nki in Hsc by exact Hsc_sp;
           rewrite eval_lower_ref_write_nki_sbuf in Hw by exact Hdst_t;
@@ -3393,38 +4187,60 @@ Proof.
             [eapply EvalAccumDrainScaled; eassumption | apply tile_state_agree_except_list_refl]
       end.
     + injection Hlow as <- <-.
-      inversion Hev as [|? ? ? st1 ? Hdr Hnil]; subst.
-      inversion Hnil; subst. inversion Hdr; subst.
+      inversion Hev as [|? ? ? st1 ? Hdr_ev Hnil]; subst.
+      inversion Hnil; subst. inversion Hdr_ev; subst.
       lazymatch goal with
       | Hm : meta acc_name = Some _,
+        Hmd : meta (ntr_var (lower_ref_nki dst)) = Some ?bm_d,
+        Hpw : grid_pointwise_ok _ _ _,
         Hw : eval_nki_ref_write NmsSbuf _ _ _ _ = Some _ |- _ =>
           rewrite Hbp in Hm; injection Hm as <-;
-          try rewrite Hm_eq in Hw; try rewrite Hn_eq in Hw;
+          cbn [ntr_var lower_ref_nki] in Hmd;
+          pose proof (Hdt0 (tile_buf_ref_name (tr_id dst)) bm_d Hv_in Hmd) as Hdst_dt;
+          change (tile_buf_ref_name (tr_id dst)) with (tile_ref_name dst) in Hdst_dt;
+          rewrite <- Hdst_dt in Hpw;
+          try rewrite Hm_eq in Hpw, Hw; try rewrite Hn_eq in Hpw, Hw;
           rewrite eval_lower_ref_write_nki_sbuf in Hw by exact Hdst_t;
           apply (Hlift st_nki);
             [eapply EvalAccumDrainNoScale; eassumption | apply tile_state_agree_except_list_refl]
       end.
   - (* TsTranspose *)
-    destruct (is_tile_refb dst && is_tile_refb src) eqn:Hsp; [|discriminate].
-    apply Bool.andb_true_iff in Hsp as [Hdst_t Hsrc_t].
-    cbn [tile_stmt_nki_meta_okb] in Hmeta. unfold nki_meta_full_eqb in Hmeta.
-    destruct (meta (tile_buf_ref_name (tr_id src))) as [bm_s|] eqn:Hbs; [|discriminate].
+    set (dim_lim := if bit_exact then 32%nat else 128%nat) in Hlow.
+    destruct (is_tile_refb dst && is_tile_refb src &&
+              (0 <? rows)%nat && (0 <? cols)%nat &&
+              (rows <=? dim_lim)%nat && (cols <=? dim_lim)%nat) eqn:Hsp; [|discriminate].
+    repeat rewrite Bool.andb_true_iff in Hsp.
+    destruct Hsp as [[[[[Hdst_t Hsrc_t] _] _] _] _].
+    cbn [tile_stmt_nki_meta_okb] in Hmeta.
     repeat rewrite Bool.andb_true_iff in Hmeta.
-    destruct Hmeta as [[Hr_eq Hc_eq] Hdt_eq].
-    apply Nat.eqb_eq in Hr_eq. apply Nat.eqb_eq in Hc_eq.
-    apply tile_dtype_eqb_eq in Hdt_eq.
+    destruct Hmeta as [[[[[_ _] _] _] Hsrc_meta] _].
+    assert (Hbs_dt : exists bm_s, meta (tile_buf_ref_name (tr_id src)) = Some bm_s /\ nbm_dt bm_s = dt).
+    { unfold nki_meta_ref_dims_okb in Hsrc_meta.
+      destruct (meta (tile_buf_ref_name (tr_id src))) as [bm_s|] eqn:Hbs; [|discriminate].
+      repeat rewrite Bool.andb_true_iff in Hsrc_meta.
+      destruct Hsrc_meta as [[[Hdt_eq _] _] _].
+      apply tile_dtype_eqb_eq in Hdt_eq. exists bm_s; auto. }
+    destruct Hbs_dt as [bm_s [Hbs Hdt_eq]].
     injection Hlow as <- <-.
+    cbn [nki_psum_alloc_meta_okb forallb nki_psum_alloc_meta_okb_stmt] in Hpm.
+    rewrite !Bool.andb_true_r in Hpm.
+    unfold nki_meta_dims_eqb in Hpm.
+    destruct (meta (nki_transpose_site_name idx)) as [bm_pt0|] eqn:Hpt; [|discriminate].
+    apply Bool.andb_true_iff in Hpm as [Hpt_c Hpt_r].
+    apply Nat.eqb_eq in Hpt_c. apply Nat.eqb_eq in Hpt_r.
     inversion Hev as [|? ? ? st1 ? Hpa Hrest]; subst.
     inversion Hpa; subst.
     inversion Hrest as [|? ? ? st2 ? Htr Hnil]; subst.
     inversion Hnil; subst. inversion Htr; subst.
     lazymatch goal with
-    | Hm : meta _ = Some _,
+    | Hmp : meta (nki_transpose_site_name idx) = Some _,
+      Hms : meta (ntr_var (lower_ref_nki src)) = Some _,
       Hr : eval_nki_ref_read NmsSbuf _ _ = Some _,
       Ht : thw_transpose _ _ _ _ _ _ = Some _,
       Hw : eval_nki_ref_write NmsSbuf _ _ _ _ = Some _ |- _ =>
-        cbn in Hm; rewrite Hbs in Hm; injection Hm as <-;
-        try rewrite Hr_eq in Ht, Hw; try rewrite Hc_eq in Ht, Hw;
+        rewrite Hpt in Hmp; injection Hmp as <-;
+        cbn in Hms; rewrite Hbs in Hms; injection Hms as <-;
+        try rewrite Hpt_c in Ht, Hw; try rewrite Hpt_r in Ht, Hw;
         try rewrite Hdt_eq in Ht, Hw; rewrite Bool.negb_involutive in Ht;
         rewrite eval_lower_ref_read_nki_sbuf in Hr by exact Hsrc_t;
         rewrite eval_lower_ref_write_nki_sbuf in Hw by exact Hdst_t;
@@ -3559,7 +4375,8 @@ Proof.
        end) = Some (ns, idx') ->
       exists st_t',
         eval_tile_stmt hw st_t (TsElemScalar dst src op0 c0 op1_opt use_se dims_opt) st_t' /\
-        tile_state_agree_except_list skip st_nki st_t').
+        tile_state_agree_except_list skip st_nki st_t' /\
+        sbuf_dt_meta_ok meta known' st_nki).
     { intro Hn.
       destruct (alu_nki op0) as [a0|] eqn:Ha0; [|discriminate].
       destruct op1_opt as [[op1 c1]|].
@@ -3606,31 +4423,30 @@ Proof.
               NkiActCopy (Some (lower_scalar_nki c0))] ->
       exists st_t',
         eval_tile_stmt hw st_t (TsElemScalar dst src op0 c0 op1_opt use_se dims_opt) st_t' /\
-        tile_state_agree_except_list skip st_nki st_t').
+        tile_state_agree_except_list skip st_nki st_t' /\
+        sbuf_dt_meta_ok meta known' st_nki).
     { intros -> -> Hnotref ->.
       inversion Hev as [|? ? ? st1 ? Hact Hnil]; subst.
       inversion Hnil; subst. inversion Hact; subst.
       lazymatch goal with
       | Hr : eval_nki_ref_read NmsSbuf _ _ = Some ?gs,
-        Hso : eval_nki_scalar_opt _ _ _ = Some _,
+        Hso : eval_nki_scalar_row_opt _ _ _ = Some _,
         Hpw0 : grid_pointwise_ok _ _ ?go,
         Hw : eval_nki_ref_write NmsSbuf _ _ _ _ = Some _ |- _ =>
           cbn [ntr_var lower_ref_nki] in Hpw0, Hw; try rewrite <- Hmeta in Hpw0, Hw;
-          cbn [eval_nki_scalar_opt] in Hso;
-          destruct (eval_nki_scalar hw st (lower_scalar_nki c0)) as [v|] eqn:Hv; [|discriminate];
+          cbn [eval_nki_scalar_row_opt] in Hso;
+          destruct (eval_nki_scalar_row hw st (lower_scalar_nki c0)) as [sc_row|] eqn:Hv; [|discriminate];
           injection Hso as <-;
-          rewrite eval_lower_scalar_nki in Hv by exact Hc0_sp;
+          rewrite eval_lower_scalar_row_nki in Hv by exact Hc0_sp;
           rewrite eval_lower_ref_read_nki_sbuf in Hr by exact Hsrc_t;
           rewrite eval_lower_ref_write_nki_sbuf in Hw by exact Hdst_t;
-          assert (Hs0 : eval_tile_scalar_row hw st c0 = Some (fun _ => v))
-            by (destruct c0; try contradiction; cbn in Hv |- *; rewrite Hv; reflexivity);
           assert (Hpw : grid_pointwise_ok (nki_meta_dims meta (tile_buf_ref_name (tr_id dst)))
-                          (fun r c => thw_bin_op hw TileBinMul (gs r c) v) go)
+                          (fun r c => thw_bin_op hw TileBinMul (gs r c) (sc_row r)) go)
             by (destruct (nki_meta_dims meta (tile_buf_ref_name (tr_id dst))) as [[p f]|];
                 [intros r c Hr0 Hc0; rewrite <- (nhl_act_copy_scale pol hw Hlaws); exact (Hpw0 r c Hr0 Hc0)
                 | intros r c; rewrite <- (nhl_act_copy_scale pol hw Hlaws); exact (Hpw0 r c)]);
           apply (Hlift st_nki);
-            [eapply EvalElemScalar1; [exact Hr | exact Hs0 | exact Hpw | exact Hw]
+            [eapply EvalElemScalar1; [exact Hr | exact Hv | exact Hpw | exact Hw]
             | apply tile_state_agree_except_list_refl]
       end. }
     destruct op0; try (apply Hts_branch; exact Hlow).
@@ -3648,7 +4464,8 @@ Proof.
       opt_dims_eqb dims_opt (nki_meta_dims meta (tile_buf_ref_name (tr_id dst))) = true ->
       exists st_t',
         eval_tile_stmt hw st_t (TsFillScalar dst c0 dims_opt) st_t' /\
-        tile_state_agree_except_list skip st_nki st_t').
+        tile_state_agree_except_list skip st_nki st_t' /\
+        sbuf_dt_meta_ok meta known' st_nki).
     { intros -> Hmd. apply opt_dims_eqb_eq in Hmd.
       inversion Hev as [|? ? ? st1 ? Hms Hnil]; subst.
       inversion Hnil; subst. inversion Hms; subst.
@@ -3675,7 +4492,7 @@ Proof.
             eapply Hlift;
               [eapply EvalFillScalar; [exact Hev0 | exact Hw0]
               | apply tile_state_equiv_to_agree_except_list;
-                repeat split; try (intro; reflexivity);
+                repeat split; try (intros; reflexivity);
                 intros nm i j; unfold sbuf_set, grid_map_set; cbn;
                 destruct (String.eqb_spec nm var); reflexivity]
           | injection Hlow as <- <-;
@@ -3688,25 +4505,28 @@ Proof.
     repeat rewrite Bool.andb_true_iff in Hsp.
     destruct Hsp as [[Hdst_t Hsrc_t] Hsc_sp].
     cbn [negb] in Hlow.
-    cbn [tile_stmt_nki_meta_okb] in Hmeta. apply opt_dims_eqb_eq in Hmeta.
+    cbn [tile_stmt_nki_meta_okb] in Hmeta.
+    apply Bool.andb_true_iff in Hmeta as [Hmeta _].
+    apply opt_dims_eqb_eq in Hmeta.
     assert (Hact_lut :
       ns = [NsActivation (lower_ref_nki dst) (lower_ref_nki src)
               (lut_act_nki lop) (option_map lower_scalar_nki scale_opt)] ->
       exists st_t',
         eval_tile_stmt hw st_t (TsElemLut dst src lop scale_opt domain_opt use_ve_recip dims_opt) st_t' /\
-        tile_state_agree_except_list skip st_nki st_t').
+        tile_state_agree_except_list skip st_nki st_t' /\
+        sbuf_dt_meta_ok meta known' st_nki).
     { intros ->.
       inversion Hev as [|? ? ? st1 ? Hlut Hnil]; subst.
       inversion Hnil; subst. inversion Hlut; subst.
       lazymatch goal with
       | Hr : eval_nki_ref_read NmsSbuf _ _ = Some _,
-        Hso : eval_nki_scalar_opt _ _ _ = Some _,
+        Hso : eval_nki_scalar_row_opt _ _ _ = Some _,
         Hpw : grid_pointwise_ok _ _ _,
         Hw : eval_nki_ref_write NmsSbuf _ _ _ _ = Some _ |- _ =>
           cbn [ntr_var lower_ref_nki] in Hpw, Hw; try rewrite <- Hmeta in Hpw, Hw;
           rewrite eval_lower_ref_read_nki_sbuf in Hr by exact Hsrc_t;
           rewrite eval_lower_ref_write_nki_sbuf in Hw by exact Hdst_t;
-          rewrite eval_lower_scalar_opt_nki in Hso by exact Hsc_sp;
+          rewrite eval_lower_scalar_row_opt_nki in Hso by exact Hsc_sp;
           assert (Hpol_b : pol = TilePolicyBounded)
             by (destruct pol; [exfalso; specialize (Hpol eq_refl); discriminate | reflexivity]);
           apply (Hlift st_nki); [|apply tile_state_agree_except_list_refl];
@@ -3741,13 +4561,13 @@ Proof.
         inversion Hnil; subst; inversion Hu; subst.
       * lazymatch goal with
         | Hr : eval_nki_ref_read NmsSbuf _ _ = Some ?gs,
-          Hso : eval_nki_scalar_opt _ _ _ = Some _,
+          Hso : eval_nki_scalar_row_opt _ _ _ = Some _,
           Hpw : grid_pointwise_ok _ _ _,
           Hw : eval_nki_ref_write NmsSbuf _ _ _ _ = Some _ |- _ =>
             cbn [ntr_var lower_ref_nki] in Hpw, Hw; try rewrite <- Hmeta in Hpw, Hw;
             rewrite eval_lower_ref_read_nki_sbuf in Hr by exact Hsrc_t;
             rewrite eval_lower_ref_write_nki_sbuf in Hw by exact Hdst_t;
-            cbn [eval_nki_scalar_opt eval_nki_scalar] in Hso;
+            cbn [eval_nki_scalar_row_opt eval_nki_scalar_row eval_nki_scalar] in Hso;
             destruct (thw_eval_int hw (-1)%Z) as [neg1|] eqn:Hneg; [|discriminate];
             injection Hso as <-;
             apply (Hlift st_nki); [|apply tile_state_agree_except_list_refl];
@@ -3797,11 +4617,11 @@ Proof.
       inversion Hnil; subst. inversion Hu; subst.
       lazymatch goal with
       | Hr : eval_nki_ref_read NmsSbuf _ _ = Some _,
-        Hso : eval_nki_scalar_opt _ _ _ = Some _,
+        Hso : eval_nki_scalar_row_opt _ _ _ = Some _,
         Hpw : grid_pointwise_ok _ _ _,
         Hw : eval_nki_ref_write NmsSbuf _ _ _ _ = Some _ |- _ =>
           cbn [ntr_var lower_ref_nki] in Hpw, Hw; try rewrite <- Hmeta in Hpw, Hw;
-          cbn [eval_nki_scalar_opt] in Hso; injection Hso as <-;
+          cbn [eval_nki_scalar_row_opt] in Hso; injection Hso as <-;
           rewrite eval_lower_ref_read_nki_sbuf in Hr by exact Hsrc_t;
           rewrite eval_lower_ref_write_nki_sbuf in Hw by exact Hdst_t;
           apply (Hlift st_nki); [|apply tile_state_agree_except_list_refl];
@@ -3817,11 +4637,11 @@ Proof.
       inversion Hnil; subst. inversion Hu; subst.
       lazymatch goal with
       | Hr : eval_nki_ref_read NmsSbuf _ _ = Some _,
-        Hso : eval_nki_scalar_opt _ _ _ = Some _,
+        Hso : eval_nki_scalar_row_opt _ _ _ = Some _,
         Hpw : grid_pointwise_ok _ _ _,
         Hw : eval_nki_ref_write NmsSbuf _ _ _ _ = Some _ |- _ =>
           cbn [ntr_var lower_ref_nki] in Hpw, Hw; try rewrite <- Hmeta in Hpw, Hw;
-          cbn [eval_nki_scalar_opt] in Hso; injection Hso as <-;
+          cbn [eval_nki_scalar_row_opt] in Hso; injection Hso as <-;
           rewrite eval_lower_ref_read_nki_sbuf in Hr by exact Hsrc_t;
           rewrite eval_lower_ref_write_nki_sbuf in Hw by exact Hdst_t;
           apply (Hlift st_nki); [|apply tile_state_agree_except_list_refl];
@@ -3983,7 +4803,7 @@ Proof.
     inversion Hev as [|? ? ? st1 ? Hcb Hnil]; subst.
     inversion Hnil; subst. inversion Hcb; subst.
     eapply Hlift; [apply EvalCoreBarrier | apply tile_state_agree_except_list_refl]. }
-  exact (Hmain (S (tile_stmt_depth s0)) s0 (Nat.lt_succ_diag_r _)).
+  exact (Hmain (S (tile_stmt_depth s0)) s0 known0 known0' (Nat.lt_succ_diag_r _)).
 Qed.
 
 Transparent tix_simplify.
@@ -4014,13 +4834,13 @@ Proof.
     inversion Hnil; subst; inversion Hu; subst.
   - lazymatch goal with
     | Hr : eval_nki_ref_read NmsSbuf _ _ = Some ?gs,
-      Hso : eval_nki_scalar_opt _ _ _ = Some _,
+      Hso : eval_nki_scalar_row_opt _ _ _ = Some _,
       Hpw : grid_pointwise_ok _ _ _,
       Hw : eval_nki_ref_write NmsSbuf _ _ _ _ = Some _ |- _ =>
         cbn [ntr_var lower_ref_nki] in Hpw, Hw; try rewrite <- Hmeta in Hpw, Hw;
         rewrite eval_lower_ref_read_nki_sbuf in Hr by exact Hsrc_t;
         rewrite eval_lower_ref_write_nki_sbuf in Hw by exact Hdst_t;
-        cbn [eval_nki_scalar_opt eval_nki_scalar] in Hso;
+        cbn [eval_nki_scalar_row_opt eval_nki_scalar_row eval_nki_scalar] in Hso;
         destruct (thw_eval_int hw (-1)%Z) as [neg1|] eqn:Hneg; [|discriminate];
         injection Hso as <-;
         eapply EvalElemUnaryExact; [exact Hr | | exact Hw];
@@ -4057,30 +4877,37 @@ Proof.
 Qed.
 
 Local Lemma lower_stmts_nki_refines_gen :
-  forall pol pl meta hw skip stmts idx nki_stmts idx',
+  forall pol pl meta hw skip stmts known known' idx nki_stmts idx',
     nki_hw_laws pol hw ->
     tile_stmts_policy_okb pol stmts = true ->
     nki_neg_nan_ok hw stmts ->
     lower_stmts_nki_idx pl idx stmts = Some (nki_stmts, idx') ->
     tile_stmts_nki_meta_okb meta stmts = true ->
+    nki_psum_alloc_meta_okb meta nki_stmts = true ->
+    tile_stmts_drain_dst_alloced_step known stmts = Some known' ->
     (forall v, In v (nki_synth_vars stmts) -> In v skip) ->
     (forall v, In v skip -> tile_stmts_mentions_var v stmts = false) ->
     forall st st_nki st_t,
       tile_state_agree_except_list skip st st_t ->
+      sbuf_dt_meta_ok meta known st ->
       eval_nki_stmts meta hw st nki_stmts st_nki ->
       exists st_t',
         eval_tile_stmts hw st_t stmts st_t' /\
-        tile_state_agree_except_list skip st_nki st_t'.
+        tile_state_agree_except_list skip st_nki st_t' /\
+        sbuf_dt_meta_ok meta known' st_nki.
 Proof.
   intros pol pl meta hw skip stmts.
   induction stmts as [|s rest IH];
-    intros idx nki_stmts idx' Hlaws Hpol Hneg_nan Hlow Hmeta Hsub Hfresh st st_nki st_t Hag Hev.
-  - cbn in Hlow. injection Hlow as <- <-. inversion Hev; subst.
-    exists st_t. split; [constructor | exact Hag].
-  - cbn in Hlow.
+    intros known known' idx nki_stmts idx' Hlaws Hpol Hneg_nan Hlow Hmeta Hpm Hdr Hsub Hfresh st st_nki st_t Hag Hdt0 Hev.
+  - cbn in Hlow, Hdr. injection Hlow as <- <-. injection Hdr as <-. inversion Hev; subst.
+    exists st_t. split; [constructor | split; [exact Hag | exact Hdt0]].
+  - cbn in Hlow, Hdr.
     destruct (lower_stmt_nki_idx pl idx s) as [[ys idx1]|] eqn:Hs; [|discriminate].
     destruct (lower_stmts_nki_idx pl idx1 rest) as [[zs idx2]|] eqn:Hr; [|discriminate].
+    destruct (tile_stmt_drain_dst_alloced_step known s) as [k1|] eqn:Hks; [|discriminate].
     injection Hlow as <- <-.
+    rewrite nki_psum_alloc_meta_okb_app in Hpm.
+    apply Bool.andb_true_iff in Hpm as [Hpm_s Hpm_r].
     apply eval_nki_stmts_app in Hev as [st_n1 [Hev_s Hev_r]].
     unfold tile_stmts_nki_meta_okb in Hmeta. cbn in Hmeta.
     apply Bool.andb_true_iff in Hmeta as [Hm_s Hm_r].
@@ -4097,11 +4924,11 @@ Proof.
       by (intros v Hv; apply Hsub; cbn; apply in_or_app; left; exact Hv).
     assert (Hsub_r : forall v, In v (nki_synth_vars rest) -> In v skip)
       by (intros v Hv; apply Hsub; cbn; apply in_or_app; right; exact Hv).
-    destruct (eval_tile_stmt_nki_refines_aux pol pl meta hw skip s Hlaws Hpol_s Hneg_s
-                Hsub_s Hf_s Hm_s idx ys idx1 Hs st st_n1 st_t Hag Hev_s) as [st_t1 [Ht_s Hag1]].
-    destruct (IH idx1 zs idx2 Hlaws Hpol_r Hneg_r Hr Hm_r Hsub_r Hf_r st_n1 st_nki st_t1 Hag1 Hev_r)
-      as [st_t2 [Ht_r Hag2]].
-    exists st_t2. split; [econstructor; eassumption | exact Hag2].
+    destruct (eval_tile_stmt_nki_refines_aux pol pl meta hw skip s known k1 Hlaws Hpol_s Hneg_s
+                Hsub_s Hf_s Hm_s Hks idx ys idx1 Hs Hpm_s st st_n1 st_t Hag Hdt0 Hev_s) as [st_t1 [Ht_s [Hag1 Hdt1]]].
+    destruct (IH k1 known' idx1 zs idx2 Hlaws Hpol_r Hneg_r Hr Hm_r Hpm_r Hdr Hsub_r Hf_r st_n1 st_nki st_t1 Hag1 Hdt1 Hev_r)
+      as [st_t2 [Ht_r [Hag2 Hdt2]]].
+    exists st_t2. split; [econstructor; eassumption | split; [exact Hag2 | exact Hdt2]].
 Qed.
 
 Theorem lower_stmts_nki_refines :
@@ -4111,26 +4938,67 @@ Theorem lower_stmts_nki_refines :
     nki_neg_nan_ok hw stmts ->
     lower_stmts_nki pl stmts = Some nki_stmts ->
     tile_stmts_nki_meta_okb meta stmts = true ->
+    nki_psum_alloc_meta_okb meta nki_stmts = true ->
     nki_synth_vars_freshb stmts = true ->
+    tile_stmts_drain_dst_alloced_okb stmts = true ->
     eval_nki_stmts meta hw st nki_stmts st' ->
     exists st_t,
       eval_tile_stmts hw st stmts st_t /\
       tile_state_agree_except_list (nki_synth_vars stmts) st' st_t.
 Proof.
-  intros pol pl meta hw stmts nki_stmts st st' Hlaws Hpol Hneg_nan Hlow Hmeta Hfresh Hev.
+  intros pol pl meta hw stmts nki_stmts st st' Hlaws Hpol Hneg_nan Hlow Hmeta Hpm Hfresh Hdr Hev.
   unfold lower_stmts_nki in Hlow.
   destruct (lower_stmts_nki_idx pl 0%nat stmts) as [[ns' idx']|] eqn:Hlow_idx; [|discriminate].
   cbn in Hlow. injection Hlow as <-.
-  eapply (lower_stmts_nki_refines_gen pol pl meta hw (nki_synth_vars stmts) stmts 0%nat ns' idx'
-            Hlaws Hpol Hneg_nan Hlow_idx Hmeta (fun v Hv => Hv));
-    [| apply tile_state_agree_except_list_refl | exact Hev].
-  intros v Hv. unfold nki_synth_vars_freshb in Hfresh.
-  apply Bool.andb_true_iff in Hfresh as [Hfresh _].
-  rewrite forallb_forall in Hfresh.
-  specialize (Hfresh v Hv). apply Bool.negb_true_iff in Hfresh. exact Hfresh.
+  unfold tile_stmts_drain_dst_alloced_okb in Hdr.
+  destruct (tile_stmts_drain_dst_alloced_step [] stmts) as [k_end|] eqn:Hke; [|discriminate].
+  destruct (lower_stmts_nki_refines_gen pol pl meta hw (nki_synth_vars stmts) stmts [] k_end 0%nat ns' idx'
+              Hlaws Hpol Hneg_nan Hlow_idx Hmeta Hpm Hke (fun v Hv => Hv)
+              ltac:(intros v Hv; unfold nki_synth_vars_freshb in Hfresh;
+                    apply Bool.andb_true_iff in Hfresh as [Hfresh _];
+                    rewrite forallb_forall in Hfresh;
+                    specialize (Hfresh v Hv); apply Bool.negb_true_iff in Hfresh; exact Hfresh)
+              st st' st (tile_state_agree_except_list_refl _ _)
+              (fun _ _ Hin => match Hin with end) Hev)
+    as [st_t [Ht [Hag _]]].
+  exists st_t. split; [exact Ht | exact Hag].
 Qed.
 
 (** ** 8. Core Mosaic Semantic Refinement Proof ([lower_stmts_mos_refines]) *)
+
+Local Lemma tix_affine_fold_sound : forall env pid e v_opt d,
+  tix_affine_fold e = Some (v_opt, d) ->
+  match v_opt with
+  | None => eval_tix env pid e = Some d
+  | Some iv => eval_tix env pid e = option_map (fun v => (v + d)%Z) (env iv)
+  end.
+Proof.
+  intros env pid e. induction e; intros v_opt d H; cbn [tix_affine_fold] in H.
+  - injection H as <- <-. reflexivity.
+  - injection H as <- <-. cbn [eval_tix].
+    destruct (env v) as [z|]; cbn; [f_equal; lia | reflexivity].
+  - destruct (tix_affine_fold e1) as [[v1 x1]|] eqn:E1; [|discriminate].
+    destruct (tix_affine_fold e2) as [[v2 x2]|] eqn:E2; [|destruct v1; discriminate].
+    specialize (IHe1 v1 x1 eq_refl). specialize (IHe2 v2 x2 eq_refl).
+    destruct v1 as [iv1|], v2 as [iv2|]; try discriminate; injection H as <- <-;
+      cbn [eval_tix]; rewrite IHe1, IHe2.
+    + destruct (env iv1) as [z|]; cbn; [f_equal; lia | reflexivity].
+    + destruct (env iv2) as [z|]; cbn; [f_equal; lia | reflexivity].
+    + f_equal; lia.
+  - destruct (tix_affine_fold e1) as [[v1 x1]|] eqn:E1; [|discriminate].
+    destruct (tix_affine_fold e2) as [[v2 x2]|] eqn:E2; [|destruct v1; discriminate].
+    specialize (IHe1 v1 x1 eq_refl). specialize (IHe2 v2 x2 eq_refl).
+    destruct v2; [discriminate|].
+    injection H as <- <-. destruct v1 as [iv1|]; cbn [eval_tix]; rewrite IHe1, IHe2;
+      [destruct (env iv1) as [z|]; cbn; [f_equal; lia | reflexivity] | f_equal; lia].
+  - destruct (tix_eval_const (TixMul e1 e2)) as [zc|] eqn:Ec; [|discriminate].
+    injection H as <- <-. apply tix_eval_const_sound. exact Ec.
+  - destruct (tix_eval_const (TixFloorDiv e1 e2)) as [zc|] eqn:Ec; [|discriminate].
+    injection H as <- <-. apply tix_eval_const_sound. exact Ec.
+  - destruct (tix_eval_const (TixMin e1 e2)) as [zc|] eqn:Ec; [|discriminate].
+    injection H as <- <-. apply tix_eval_const_sound. exact Ec.
+  - discriminate.
+Qed.
 
 Local Lemma tix_to_affine_opt_sound : forall env pid e v_opt d,
   tix_to_affine_opt e = Some (v_opt, d) ->
@@ -4143,35 +5011,8 @@ Proof.
   unfold tix_to_affine_opt in H.
   destruct (tix_no_zero_mulb e) eqn:Hnzm; [|discriminate].
   cbn [negb] in H.
-  pose proof (eval_tix_simplify_exact env pid e Hnzm) as Hsimp.
-  destruct v_opt as [iv0|]; rewrite <- Hsimp;
-    destruct (tix_simplify e) as [z | iv | a b | a b | a b | a b | a b | ax] eqn:Es.
-  all: try discriminate.
-  - injection H as ? ?; subst. cbn [eval_tix]. destruct (env _) as [v|]; cbn; [f_equal; lia | reflexivity].
-  - destruct a as [za | iva | | | | | |]; destruct b as [zb | ivb | | | | | |];
-      try (injection H as ? ?; subst; cbn [eval_tix]; destruct (env _) as [v|]; cbn; [f_equal; lia | reflexivity]);
-      try (destruct (tix_eval_const _) as [zc|]; discriminate).
-  - destruct a as [za | iva | | | | | |]; destruct b as [zb | ivb | | | | | |];
-      try (injection H as ? ?; subst; cbn [eval_tix]; destruct (env _) as [v|]; cbn; [f_equal; lia | reflexivity]);
-      try (destruct (tix_eval_const _) as [zc|]; discriminate).
-  - destruct (tix_eval_const _); discriminate.
-  - destruct (tix_eval_const _); discriminate.
-  - destruct (tix_eval_const _); discriminate.
-  - injection H as <-. reflexivity.
-  - destruct a as [za | iva | | | | | |]; destruct b as [zb | ivb | | | | | |];
-      try discriminate;
-      (destruct (tix_eval_const _) as [zc|] eqn:Ec; [|discriminate];
-       injection H as <-; apply tix_eval_const_sound; exact Ec).
-  - destruct a as [za | iva | | | | | |]; destruct b as [zb | ivb | | | | | |];
-      try discriminate;
-      (destruct (tix_eval_const _) as [zc|] eqn:Ec; [|discriminate];
-       injection H as <-; apply tix_eval_const_sound; exact Ec).
-  - destruct (tix_eval_const _) as [zc|] eqn:Ec; [|discriminate].
-    injection H as <-. apply tix_eval_const_sound. exact Ec.
-  - destruct (tix_eval_const _) as [zc|] eqn:Ec; [|discriminate].
-    injection H as <-. apply tix_eval_const_sound. exact Ec.
-  - destruct (tix_eval_const _) as [zc|] eqn:Ec; [|discriminate].
-    injection H as <-. apply tix_eval_const_sound. exact Ec.
+  rewrite <- (eval_tix_simplify_exact env pid e Hnzm).
+  exact (tix_affine_fold_sound env pid (tix_simplify e) v_opt d H).
 Qed.
 
 Local Lemma eval_lower_tix_mos_sound : forall env pid e mi z,
@@ -4250,22 +5091,23 @@ Local Lemma eval_tile_slices_mos_sound : forall env pid ss p f idxs offs,
   exists axs,
     eval_slices_all env pid ss = Some axs /\
     let '(r0, c0) := mosaic_idx_2d_offset offs in
-    let '(tr0, tc0, rl_opt, cl_opt) := slices_2d_window axs in
-    tr0 = r0 /\ tc0 = c0 /\
-    (match rl_opt with Some rl => rl = p | None => True end) /\
-    (match cl_opt with Some cl => cl = Nat.max 1%nat f | None => True end).
+    forall r_stride,
+      let '(tr0, tc0, rl_opt, cl_opt) := slices_2d_window_strided r_stride 0%nat axs in
+      tr0 = r0 /\ tc0 = c0 /\
+      (match rl_opt with Some rl => rl = p | None => True end) /\
+      (match cl_opt with Some cl => cl = Nat.max 1%nat f | None => True end).
 Proof.
   intros env pid ss p f idxs offs Hmatch Hmap Hev.
   destruct ss as [|s0 [|s1 [|s2 sr]]]; try discriminate.
   - cbn in Hmap. injection Hmap as <-. cbn in Hev. injection Hev as <-.
-    exists []. cbn. auto.
+    exists []. split; [reflexivity | intro r_stride; cbn; auto].
   - cbn in Hmatch, Hmap.
     destruct (lower_slice_mos s0) as [m0|] eqn:Hm0; [|discriminate].
     injection Hmap as <-.
     destruct (eval_mosaic_idx_list_cons env m0 [] offs Hev) as [r0 [rest [-> [Hev0 Hrest]]]].
     cbn in Hrest. injection Hrest as <-.
     pose proof (eval_tile_slice_mos_sound env pid s0 p m0 r0 Hmatch Hm0 Hev0) as Hs0.
-    exists [(r0, p)]. cbn. rewrite Hs0. auto.
+    exists [(r0, p)]. split; [cbn; rewrite Hs0; reflexivity | intro r_stride; cbn; auto].
   - cbn in Hmatch, Hmap. apply Bool.andb_true_iff in Hmatch as [Hm0 Hm1].
     destruct (lower_slice_mos s0) as [m0|] eqn:Hm0'; [|discriminate].
     destruct (lower_slice_mos s1) as [m1|] eqn:Hm1'; [|discriminate].
@@ -4275,7 +5117,8 @@ Proof.
     cbn in Hrest2. injection Hrest2 as <-.
     pose proof (eval_tile_slice_mos_sound env pid s0 p m0 r0 Hm0 Hm0' Hev0) as Hs0.
     pose proof (eval_tile_slice_mos_sound env pid s1 (Nat.max 1%nat f) m1 c0 Hm1 Hm1' Hev1) as Hs1.
-    exists [(r0, p); (c0, Nat.max 1%nat f)]. cbn. rewrite Hs0, Hs1. auto.
+    exists [(r0, p); (c0, Nat.max 1%nat f)].
+    split; [cbn; rewrite Hs0, Hs1; reflexivity | intro r_stride; cbn; auto].
 Qed.
 
 Local Lemma eval_vmem_idx_mos_sound : forall env pid r p f idxs offs,
@@ -4285,16 +5128,18 @@ Local Lemma eval_vmem_idx_mos_sound : forall env pid r p f idxs offs,
   exists axs,
     eval_slices_all env pid (tr_slices r) = Some axs /\
     let '(r0, c0) := mosaic_idx_2d_offset offs in
-    let '(tr0, tc0, rl_opt, cl_opt) := slices_2d_window axs in
-    tr0 = r0 /\ tc0 = c0 /\
-    (match rl_opt with Some rl => rl = p | None => True end) /\
-    (match cl_opt with Some cl => cl = Nat.max 1%nat f | None => True end).
+    forall r_stride,
+      let '(tr0, tc0, rl_opt, cl_opt) := slices_2d_window_strided r_stride 0%nat axs in
+      tr0 = r0 /\ tc0 = c0 /\
+      (match rl_opt with Some rl => rl = p | None => True end) /\
+      (match cl_opt with Some cl => cl = Nat.max 1%nat f | None => True end).
 Proof.
   intros env pid r p f idxs offs Hmatch Hlow Hev.
   unfold lower_vmem_idx_mos in Hlow.
   destruct (tr_slices r) as [|s0 slr] eqn:Esls.
   - injection Hlow as <-.
-    destruct (Nat.eqb f 0%nat); cbn in Hev; injection Hev as <-; exists []; cbn; auto.
+    destruct (Nat.eqb f 0%nat); cbn in Hev; injection Hev as <-;
+      exists []; (split; [reflexivity | intro r_stride; cbn; auto]).
   - eapply eval_tile_slices_mos_sound; [exact Hmatch | exact Hlow | exact Hev].
 Qed.
 
@@ -4403,10 +5248,34 @@ Local Lemma mosaic_write_window_ref_write_equiv : forall st tid v dims_opt g,
 Proof.
   intros st tid v dims_opt g. unfold eval_ref_write. cbn.
   eexists. split; [reflexivity|].
-  repeat split; try (intro; reflexivity).
+  repeat split; try (intros; reflexivity).
   intros nm i j. unfold sbuf_set, grid_map_set, mosaic_write_window. cbn.
   destruct (String.eqb_spec nm v); [|reflexivity].
   destruct dims_opt as [[p f]|]; reflexivity.
+Qed.
+
+Local Lemma mosaic_write_window_ref_write_equiv_ext : forall st tid v dims_opt g g_tgt,
+  (forall r c,
+     (match dims_opt with Some (p, f) => (r < p)%nat /\ (c < f)%nat | None => True end) ->
+     g r c = g_tgt r c) ->
+  exists st_mid,
+    eval_ref_write st (mk_tile_ref (TbrTile tid v) []) dims_opt g_tgt = Some st_mid /\
+    tile_state_equiv
+      (sbuf_set st v (mosaic_write_window (tes_sbuf st v) g 0%nat 0%nat dims_opt))
+      st_mid.
+Proof.
+  intros st tid v dims_opt g g_tgt Hext.
+  unfold eval_ref_write. cbn [tr_slices tr_id eval_slices_all slices_2d_window_strided ref_row_stride].
+  eexists. split; [reflexivity|].
+  repeat split; try (intros; reflexivity).
+  intros nm i j. unfold sbuf_set, grid_map_set, mosaic_write_window. cbn [tes_sbuf].
+  destruct (String.eqb_spec nm v); [|reflexivity].
+  destruct dims_opt as [[p f]|].
+  - rewrite !Nat.add_0_l, !Nat.sub_0_r.
+    destruct (i <? p)%nat eqn:Hi, (j <? f)%nat eqn:Hj; cbn; try reflexivity.
+    apply Nat.ltb_lt in Hi. apply Nat.ltb_lt in Hj.
+    exact (Hext i j (conj Hi Hj)).
+  - cbn. rewrite !Nat.sub_0_r. exact (Hext i j I).
 Qed.
 
 Local Lemma mosaic_write_window_twice_ref_write_equiv : forall st tid v dims_opt g1 g2,
@@ -4420,9 +5289,9 @@ Local Lemma mosaic_write_window_twice_ref_write_equiv : forall st tid v dims_opt
       st_mid.
 Proof.
   intros st tid v dims_opt g1 g2.
-  unfold eval_ref_write. cbn [tr_slices tr_id eval_slices_all slices_2d_window].
+  unfold eval_ref_write. cbn [tr_slices tr_id eval_slices_all slices_2d_window_strided ref_row_stride].
   eexists. split; [reflexivity|].
-  repeat split; try (intro; reflexivity).
+  repeat split; try (intros; reflexivity).
   intros nm i j. unfold sbuf_set, grid_map_set, mosaic_write_window. cbn [tes_sbuf].
   destruct (String.eqb_spec nm v); [|reflexivity].
   rewrite String.eqb_refl.
@@ -4444,9 +5313,9 @@ Local Lemma mosaic_write_window_twice_ref_write_equiv_ext : forall st tid v dims
       st_mid.
 Proof.
   intros st tid v dims_opt g1 g2 g_tgt Hext.
-  unfold eval_ref_write. cbn [tr_slices tr_id eval_slices_all slices_2d_window].
+  unfold eval_ref_write. cbn [tr_slices tr_id eval_slices_all slices_2d_window_strided ref_row_stride].
   eexists. split; [reflexivity|].
-  repeat split; try (intro; reflexivity).
+  repeat split; try (intros; reflexivity).
   intros nm i j. unfold sbuf_set, grid_map_set, mosaic_write_window. cbn [tes_sbuf].
   destruct (String.eqb_spec nm v); [|reflexivity].
   rewrite String.eqb_refl.
@@ -4666,14 +5535,15 @@ Proof.
   destruct s; cbn [lower_stmt_mos] in Hlow; try discriminate.
   - (* TsAllocTile *)
     destruct (lookup_tpu_placement pl tid) as [buf|]; [|discriminate].
-    destruct (dt_mos dt) as [mdt|]; [|discriminate].
+    destruct (dt_mos dt) as [mdt|] eqn:Hmdt; [|discriminate].
     injection Hlow as <- <-.
     inversion Hev as [|? ? ? st1 ? Hs1 Hnil]; subst.
     inversion Hnil; subst.
     destruct zeroed; inversion Hs1; subst;
-      [ apply (Hlift (sbuf_set st name tile_grid_zero));
+      rewrite (mos_dtype_to_tile_dt_mos dt mdt Hmdt) in *;
+      [ apply (Hlift (sbuf_alloc_state st name dt true));
           [apply EvalAllocTileTrue | apply tile_state_equiv_refl | exact Hnn]
-      | apply (Hlift st_mos);
+      | apply (Hlift (sbuf_alloc_state st name dt false));
           [apply EvalAllocTileFalse | apply tile_state_equiv_refl | exact Hnn] ].
   - (* TsZeroTile *)
     injection Hlow as <- <-.
@@ -4768,7 +5638,7 @@ Proof.
         assert (Heq_k : tile_state_equiv
                           (state_env_set sm iv (l + Z.of_nat k0 * s)%Z)
                           (state_env_set st0 iv (l + Z.of_nat k0 * s)%Z)).
-        { destruct Heq0 as [He1 [He2 [He3 [He4 He5]]]].
+        { destruct Heq0 as [He1 [He2 [He3 [He4 [He5 [He6 He7]]]]]].
           repeat split; cbn; try assumption.
           intro v. unfold env_set. destruct (String.eqb v iv); [reflexivity | apply He1]. }
         assert (Hnn_k : forall v, In v (iv :: ivs) ->
@@ -4835,7 +5705,10 @@ Proof.
                       (mk_tile_ref (TbrTile dtid dv) []) p_len f_len dst_idx do0
                       Hsl_dst Hdst_idx Hd_il) as [d_axs [Hd_ev Hd_win]];
           rewrite Hs_off in Hs_win; rewrite Hd_off in Hd_win;
-          destruct (slices_2d_window s_axs) as [[[sr0' sc0'] srl] scl] eqn:Esw;
+          specialize (Hs_win (tes_hbm_row_stride st hbm_v));
+          specialize (Hd_win 0%nat);
+          destruct (slices_2d_window_strided (tes_hbm_row_stride st hbm_v) 0%nat s_axs)
+            as [[[sr0' sc0'] srl] scl] eqn:Esw;
           destruct Hs_win as [-> [-> [Hsrl Hscl]]];
           cbn in Hd_ev; injection Hd_ev as <-; cbn in Hd_win;
           destruct Hd_win as [<- [<- _]];
@@ -4849,7 +5722,7 @@ Proof.
             by reflexivity;
           eapply Hlift;
             [ eapply EvalHbmLoadZeroPad; [exact Hr_src | exact Hw_dst]
-            | repeat split; try (intro; reflexivity);
+            | repeat split; try (intros; reflexivity);
               intros nm i j; unfold sbuf_set, grid_map_set, mosaic_write_window, tile_grid_zero;
               cbn [tes_sbuf tes_hbm];
               destruct (String.eqb_spec nm dv); [|reflexivity];
@@ -4874,9 +5747,12 @@ Proof.
                       (mk_tile_ref (TbrTile dtid dv) dst_sls) p_len f_len dst_idx do0
                       Hsl_dst Hdst_idx Hd_il) as [d_axs [Hd_ev Hd_win]];
           rewrite Hs_off in Hs_win; rewrite Hd_off in Hd_win;
-          destruct (slices_2d_window s_axs) as [[[sr0' sc0'] srl] scl] eqn:Esw;
+          specialize (Hs_win (tes_hbm_row_stride st hbm_v));
+          specialize (Hd_win 0%nat);
+          destruct (slices_2d_window_strided (tes_hbm_row_stride st hbm_v) 0%nat s_axs)
+            as [[[sr0' sc0'] srl] scl] eqn:Esw;
           destruct Hs_win as [-> [-> [Hsrl Hscl]]];
-          destruct (slices_2d_window d_axs) as [[[dr0' dc0'] drl] dcl] eqn:Edw;
+          destruct (slices_2d_window_strided 0%nat 0%nat d_axs) as [[[dr0' dc0'] drl] dcl] eqn:Edw;
           destruct Hd_win as [-> [-> [Hdrl Hdcl]]];
           set (g_src := fun i j =>
                  let in_r := match srl with Some rl => (i <? rl)%nat | None => true end in
@@ -4895,7 +5771,7 @@ Proof.
                       st_mid)
             by (cbn [tr_slices] in Hd_ev; unfold eval_ref_write; cbn; rewrite Hd_ev, Edw;
                 eexists; split; [reflexivity|];
-                repeat split; try (intro; reflexivity);
+                repeat split; try (intros; reflexivity);
                 intros nm i j; unfold sbuf_set, grid_map_set; cbn;
                 destruct (String.eqb_spec nm dv); [|reflexivity];
                 apply (mosaic_dma_write_equiv (tes_sbuf st dv) g_src
@@ -4944,9 +5820,12 @@ Proof.
         destruct (eval_tile_slices_mos_sound (tes_env st) (tes_pid st) dst_sls p_len f_len
                     dst_idx do0 Hsl_dst Hdst_idx Hd_il) as [d_axs [Hd_ev Hd_win]];
         rewrite Hs_off in Hs_win; rewrite Hd_off in Hd_win;
-        destruct (slices_2d_window s_axs) as [[[sr0' sc0'] srl] scl] eqn:Esw;
+        specialize (Hs_win 0%nat);
+        specialize (Hd_win (tes_hbm_row_stride st hbm_v));
+        destruct (slices_2d_window_strided 0%nat 0%nat s_axs) as [[[sr0' sc0'] srl] scl] eqn:Esw;
         destruct Hs_win as [-> [-> [Hsrl Hscl]]];
-        destruct (slices_2d_window d_axs) as [[[dr0' dc0'] drl] dcl] eqn:Edw;
+        destruct (slices_2d_window_strided (tes_hbm_row_stride st hbm_v) 0%nat d_axs)
+          as [[[dr0' dc0'] drl] dcl] eqn:Edw;
         destruct Hd_win as [-> [-> [Hdrl Hdcl]]];
         set (g_src := fun i j =>
                let in_r := match srl with Some rl => (i <? rl)%nat | None => true end in
@@ -4965,7 +5844,7 @@ Proof.
                     st_mid)
           by (unfold eval_ref_write; cbn; rewrite Hd_ev, Edw;
               eexists; split; [reflexivity|];
-              repeat split; try (intro; reflexivity);
+              repeat split; try (intros; reflexivity);
               intros nm i j; unfold hbm_set, grid_map_set; cbn;
               destruct (String.eqb_spec nm hbm_v); [|reflexivity];
               apply (mosaic_dma_write_equiv (tes_hbm st hbm_v) g_src
@@ -5046,40 +5925,24 @@ Proof.
     destruct sid as [|stid sv| |], ssls; try discriminate.
     destruct did as [|dtid dv| |], dsls; try discriminate.
     cbn [tile_ref_unsliced_tile_id_name tr_id tr_slices] in Hlow.
-    destruct (String.eqb sv dv) eqn:Hne; [cbn [negb] in Hlow; discriminate|].
-    apply String.eqb_neq in Hne.
-    cbn [negb] in Hlow.
     injection Hlow as <- <-.
-    assert (Hpol_b : pol = TilePolicyBounded)
-      by (destruct pol; [exfalso; destruct (Hpol eq_refl) as [_ H2]; discriminate | reflexivity]).
     cbn [tile_stmt_mos_shapes_okb tr_id tile_buf_ref_name] in Hsh.
-    apply Bool.andb_true_iff in Hsh as [Hsh_dv Hsh_sv].
-    inversion Hev as [|? ? ? st1 ? Hfill Hrest]; subst.
-    inversion Hrest as [|? ? ? st2 ? Hbin Hnil]; subst.
-    inversion Hnil; subst.
-    inversion Hfill; subst. inversion Hbin; subst.
+    inversion Hev as [|? ? ? st1 ? Hun Hnil]; subst.
+    inversion Hnil; subst. inversion Hun; subst.
     lazymatch goal with
-    | Hf : eval_mosaic_float hw (MfltInt 0%Z) = Some ?z0,
-      Hpw : grid_pointwise_ok (Some (p, f)) _ ?g2 |- _ =>
-        assert (Hg2_eq : forall r c, (r < p)%nat /\ (c < f)%nat ->
-                  g2 r c = thw_bcast_row hw p f (tes_sbuf st sv) r c)
+    | Hpw : grid_pointwise_ok (Some (p, f)) _ ?go |- _ =>
+        assert (Hgo_eq : forall r c, (r < p)%nat /\ (c < f)%nat ->
+                  go r c = thw_bcast_row hw p f (tes_sbuf st sv) r c)
           by (intros r c [Hr Hc];
               specialize (Hpw r c Hr Hc); cbn beta in Hpw;
-              cbn [mosaic_bin_to_tile] in Hpw;
-              rewrite (mos_shape_no_bcast_read_eq shapes (Some (p, f)) dv _ r c Hsh_dv (conj Hr Hc)) in Hpw;
-              rewrite (mos_shape_row_vec_read_eq shapes (Some (p, f)) sv _ r c Hsh_sv (conj Hr Hc)) in Hpw;
-              unfold sbuf_set, grid_map_set, mosaic_write_window in Hpw;
-              cbn [tes_sbuf] in Hpw;
-              rewrite String.eqb_refl, (proj2 (String.eqb_neq sv dv) Hne) in Hpw;
-              rewrite !Nat.add_0_l, (proj2 (Nat.ltb_lt r p) Hr), (proj2 (Nat.ltb_lt c f) Hc) in Hpw;
-              cbn in Hpw;
-              cbn [eval_mosaic_float] in Hf;
-              rewrite (mhl_add_zero_bounded TilePolicyBounded hw Hlaws eq_refl z0 (tes_sbuf st sv 0%nat c) Hf) in Hpw;
+              cbn [eval_mosaic_unary_op] in Hpw;
+              rewrite (mos_shape_row_vec_read_eq shapes (Some (p, f)) sv _ r c Hsh (conj Hr Hc)) in Hpw;
+              rewrite (mhl_uop_copy pol hw Hlaws) in Hpw;
               injection Hpw as Hpw_eq;
               rewrite <- Hpw_eq;
-              symmetry; exact (mhl_bcast_row_bounded TilePolicyBounded hw Hlaws eq_refl p f (tes_sbuf st sv) r c Hr Hc));
-        destruct (mosaic_write_window_twice_ref_write_equiv_ext st dtid dv (Some (p, f))
-                    (fun _ _ => z0) g2 (thw_bcast_row hw p f (tes_sbuf st sv)) Hg2_eq)
+              symmetry; exact (mhl_bcast_row pol hw Hlaws p f (tes_sbuf st sv) r c Hr Hc));
+        destruct (mosaic_write_window_ref_write_equiv_ext st dtid dv (Some (p, f))
+                    go (thw_bcast_row hw p f (tes_sbuf st sv)) Hgo_eq)
           as [st_mid [Hw_m Heq_m]];
         apply (Hlift st_mid);
           [ eapply EvalBroadcastRow; [reflexivity | exact Hw_m]
@@ -5216,52 +6079,30 @@ Proof.
       destruct r_sc as [sid ssls].
       destruct sid as [|stid sv| |], ssls; try discriminate.
       cbn [tile_ref_unsliced_tile_id_name tr_id tr_slices] in Hlow.
-    destruct (String.eqb sv dv) eqn:Hne; [cbn [negb] in Hlow; discriminate|].
-      apply String.eqb_neq in Hne.
-      cbn [negb] in Hlow.
       injection Hlow as <- <-.
-      assert (Hpol_b : pol = TilePolicyBounded)
-        by (destruct pol; [exfalso; destruct (Hpol eq_refl) as [_ H2]; discriminate | reflexivity]).
       cbn [tile_stmt_mos_shapes_okb tr_id tile_buf_ref_name] in Hsh.
-      apply Bool.andb_true_iff in Hsh as [Hsh_dv Hsh_sv].
-      inversion Hev as [|? ? ? st1 ? Hfill Hrest]; subst.
-      inversion Hrest as [|? ? ? st2 ? Hbin Hnil]; subst.
-      inversion Hnil; subst.
-      inversion Hfill; subst. inversion Hbin; subst.
+      inversion Hev as [|? ? ? st1 ? Hun Hnil]; subst.
+      inversion Hnil; subst. inversion Hun; subst.
       lazymatch goal with
-      | Hf : eval_mosaic_float hw (MfltInt 0%Z) = Some ?z0,
-        Hpw : grid_pointwise_ok dims_opt _ ?g2 |- _ =>
-          assert (Hg2_eq : forall r c,
+      | Hpw : grid_pointwise_ok dims_opt _ ?go |- _ =>
+          assert (Hgo_eq : forall r c,
                     (match dims_opt with Some (p, f) => (r < p)%nat /\ (c < f)%nat | None => True end) ->
-                    g2 r c = tes_sbuf st sv 0%nat 0%nat)
+                    go r c = tes_sbuf st sv 0%nat 0%nat)
             by (destruct dims_opt as [[p f]|];
                 [ intros r c [Hr Hc];
                   specialize (Hpw r c Hr Hc); cbn beta in Hpw;
-                  cbn [mosaic_bin_to_tile] in Hpw;
-                  rewrite (mos_shape_no_bcast_read_eq shapes (Some (p, f)) dv _ r c Hsh_dv (conj Hr Hc)) in Hpw;
-                  rewrite (mos_shape_scalar_read_eq shapes (Some (p, f)) sv _ r c Hsh_sv (conj Hr Hc)) in Hpw;
-                  unfold sbuf_set, grid_map_set, mosaic_write_window in Hpw;
-                  cbn [tes_sbuf] in Hpw;
-                  rewrite String.eqb_refl, (proj2 (String.eqb_neq sv dv) Hne) in Hpw;
-                  rewrite !Nat.add_0_l, (proj2 (Nat.ltb_lt r p) Hr), (proj2 (Nat.ltb_lt c f) Hc) in Hpw;
-                  cbn in Hpw;
-                  cbn [eval_mosaic_float] in Hf;
-                  rewrite (mhl_add_zero_bounded TilePolicyBounded hw Hlaws eq_refl z0 (tes_sbuf st sv 0%nat 0%nat) Hf) in Hpw;
+                  cbn [eval_mosaic_unary_op] in Hpw;
+                  rewrite (mos_shape_scalar_read_eq shapes (Some (p, f)) sv _ r c Hsh (conj Hr Hc)) in Hpw;
+                  rewrite (mhl_uop_copy pol hw Hlaws) in Hpw;
                   injection Hpw as Hpw_eq; symmetry; exact Hpw_eq
                 | intros r c _;
                   specialize (Hpw r c); cbn beta in Hpw;
-                  cbn [mosaic_bin_to_tile] in Hpw;
-                  rewrite (mos_shape_no_bcast_read_eq shapes None dv _ r c Hsh_dv I) in Hpw;
-                  rewrite (mos_shape_scalar_read_eq shapes None sv _ r c Hsh_sv I) in Hpw;
-                  unfold sbuf_set, grid_map_set, mosaic_write_window in Hpw;
-                  cbn [tes_sbuf] in Hpw;
-                  rewrite String.eqb_refl, (proj2 (String.eqb_neq sv dv) Hne) in Hpw;
-                  cbn in Hpw;
-                  cbn [eval_mosaic_float] in Hf;
-                  rewrite (mhl_add_zero_bounded TilePolicyBounded hw Hlaws eq_refl z0 (tes_sbuf st sv 0%nat 0%nat) Hf) in Hpw;
+                  cbn [eval_mosaic_unary_op] in Hpw;
+                  rewrite (mos_shape_scalar_read_eq shapes None sv _ r c Hsh I) in Hpw;
+                  rewrite (mhl_uop_copy pol hw Hlaws) in Hpw;
                   injection Hpw as Hpw_eq; symmetry; exact Hpw_eq ]);
-          destruct (mosaic_write_window_twice_ref_write_equiv_ext st dtid dv dims_opt
-                      (fun _ _ => z0) g2 (fun _ _ => tes_sbuf st sv 0%nat 0%nat) Hg2_eq)
+          destruct (mosaic_write_window_ref_write_equiv_ext st dtid dv dims_opt
+                      go (fun _ _ => tes_sbuf st sv 0%nat 0%nat) Hgo_eq)
             as [st_mid [Hw_m Heq_m]];
           apply (Hlift st_mid);
             [ eapply EvalFillScalar; [reflexivity | exact Hw_m]
@@ -5278,6 +6119,7 @@ Proof.
       by (destruct pol; [exfalso; destruct (Hpol eq_refl) as [H1 _]; discriminate | reflexivity]).
     assert (Hmuop_eval : forall x, eval_mosaic_unary_op hw muop x = thw_lut_op hw lop None x).
     { destruct lop; cbn in Hmuop; try discriminate; injection Hmuop as <-; intro; reflexivity. }
+    cbn [tile_stmt_mos_shapes_okb tr_id tile_buf_ref_name] in Hsh.
     destruct scale_opt as [sc|].
     + destruct (lower_scalar_mos sc) as [mf|] eqn:Hmf; [|discriminate].
       assert (Hpol_sc : pol = TilePolicyExact -> tile_scalar_mos_exact_okb sc = true)
@@ -5298,7 +6140,8 @@ Proof.
                               (fun r c => thw_lut_op hw lop (Some v1) (tes_sbuf st sv r c)) g2)
             by (destruct dims_opt as [[p f]|];
                 [ intros r c Hr Hc;
-                  specialize (Hpw1 r c Hr Hc); specialize (Hpw2 r c Hr Hc);
+                  specialize (Hpw1 r c Hr Hc); specialize (Hpw2 r c Hr Hc); cbn beta in Hpw2;
+                  rewrite (mos_shape_no_bcast_read_eq shapes (Some (p, f)) dv _ r c Hsh (conj Hr Hc)) in Hpw2;
                   unfold sbuf_set, grid_map_set, mosaic_write_window in Hpw2;
                   cbn [tes_sbuf] in Hpw2; rewrite !Nat.add_0_l, String.eqb_refl in Hpw2;
                   apply Nat.ltb_lt in Hr; apply Nat.ltb_lt in Hc;
@@ -5306,15 +6149,18 @@ Proof.
                   rewrite <- (mhl_lut_prescale TilePolicyBounded hw Hlaws eq_refl lop v1 (tes_sbuf st sv r c) (g1 r c) Hpw1);
                   exact Hpw2
                 | intros r c;
-                  specialize (Hpw1 r c); specialize (Hpw2 r c);
+                  specialize (Hpw1 r c); specialize (Hpw2 r c); cbn beta in Hpw2;
+                  rewrite (mos_shape_no_bcast_read_eq shapes None dv _ r c Hsh I) in Hpw2;
                   unfold sbuf_set, grid_map_set, mosaic_write_window in Hpw2;
                   cbn in Hpw2; rewrite String.eqb_refl, !Nat.sub_0_r, Hmuop_eval in Hpw2;
                   rewrite <- (mhl_lut_prescale TilePolicyBounded hw Hlaws eq_refl lop v1 (tes_sbuf st sv r c) (g1 r c) Hpw1);
                   exact Hpw2 ]);
           destruct (mosaic_write_window_twice_ref_write_equiv st dtid dv dims_opt g1 g2)
             as [st_mid [Hw_m Heq_m]];
+          assert (Hsc_row : eval_tile_scalar_row_opt hw st (Some sc) = Some (fun _ => Some v1))
+            by (destruct sc; try discriminate; cbn in Hf1 |- *; rewrite Hf1; reflexivity);
           apply (Hlift st_mid);
-            [ eapply EvalElemLut; [reflexivity | cbn; rewrite Hf1; reflexivity | exact Hpw_all | exact Hw_m]
+            [ eapply EvalElemLut; [reflexivity | exact Hsc_row | exact Hpw_all | exact Hw_m]
             | exact Heq_m
             | exact Hnn ]
       end.
@@ -5326,8 +6172,14 @@ Proof.
           assert (Hpw : grid_pointwise_ok dims_opt
                           (fun r c => thw_lut_op hw lop None (tes_sbuf st sv r c)) g1)
             by (destruct dims_opt as [[p f]|];
-                [intros r c Hr Hc; rewrite <- Hmuop_eval; exact (Hpw1 r c Hr Hc)
-                | intros r c; rewrite <- Hmuop_eval; exact (Hpw1 r c)]);
+                [intros r c Hr Hc;
+                 specialize (Hpw1 r c Hr Hc); cbn beta in Hpw1;
+                 rewrite (mos_shape_no_bcast_read_eq shapes (Some (p, f)) sv _ r c Hsh (conj Hr Hc)) in Hpw1;
+                 rewrite <- Hmuop_eval; exact Hpw1
+                | intros r c;
+                  specialize (Hpw1 r c); cbn beta in Hpw1;
+                  rewrite (mos_shape_no_bcast_read_eq shapes None sv _ r c Hsh I) in Hpw1;
+                  rewrite <- Hmuop_eval; exact Hpw1]);
           destruct (mosaic_write_window_ref_write_equiv st dtid dv dims_opt g1) as [st_mid [Hw_m Heq_m]];
           apply (Hlift st_mid);
             [ eapply EvalElemLut; [reflexivity | reflexivity | exact Hpw | exact Hw_m]
@@ -5338,6 +6190,7 @@ Proof.
     destruct src as [sid ssls], dst as [did dsls].
     destruct sid as [|stid sv| |], ssls; try discriminate.
     destruct did as [|dtid dv| |], dsls; try discriminate.
+    cbn [tile_stmt_mos_shapes_okb tr_id tile_buf_ref_name] in Hsh.
     destruct uop as [| | | | |[]]; cbn in Hlow; try discriminate;
       injection Hlow as <- <-;
       inversion Hev as [|? ? ? st1 ? Hu Hnil]; subst;
@@ -5347,18 +6200,15 @@ Proof.
           destruct (mosaic_write_window_ref_write_equiv st dtid dv dims_opt go) as [st_mid [Hw_m Heq_m]];
           apply (Hlift st_mid); [|exact Heq_m | exact Hnn];
           eapply EvalElemUnaryExact; [reflexivity | | exact Hw_m];
-          first
-            [ exact Hpw
-            | cbn [tile_stmt_mos_shapes_okb tr_id tile_buf_ref_name] in Hsh;
-              destruct dims_opt as [[p f]|];
-                [ intros r c Hr Hc;
-                  specialize (Hpw r c Hr Hc); cbn beta in Hpw;
-                  rewrite (mos_shape_no_bcast_read_eq shapes (Some (p, f)) sv _ r c Hsh (conj Hr Hc)) in Hpw;
-                  rewrite <- (mhl_uop_square pol hw Hlaws); exact Hpw
-                | intros r c;
-                  specialize (Hpw r c); cbn beta in Hpw;
-                  rewrite (mos_shape_no_bcast_read_eq shapes None sv _ r c Hsh I) in Hpw;
-                  rewrite <- (mhl_uop_square pol hw Hlaws); exact Hpw ] ]
+          destruct dims_opt as [[p f]|];
+            [ intros r c Hr Hc;
+              specialize (Hpw r c Hr Hc); cbn beta in Hpw;
+              rewrite (mos_shape_no_bcast_read_eq shapes (Some (p, f)) sv _ r c Hsh (conj Hr Hc)) in Hpw;
+              try rewrite <- (mhl_uop_square pol hw Hlaws); exact Hpw
+            | intros r c;
+              specialize (Hpw r c); cbn beta in Hpw;
+              rewrite (mos_shape_no_bcast_read_eq shapes None sv _ r c Hsh I) in Hpw;
+              try rewrite <- (mhl_uop_square pol hw Hlaws); exact Hpw ]
       end. }
   exact (Hmain (S (tile_stmt_depth s0)) s0 (Nat.lt_succ_diag_r _)).
 Qed.
@@ -5435,6 +6285,657 @@ Proof.
   exists st_t. split; assumption.
 Qed.
 
+Local Lemma mosaic_strip_waits_flush : forall ps,
+  mosaic_strip_waits (mos_flush_waits ps) = [].
+Proof.
+  induction ps as [|p rest IH]; cbn; [reflexivity | exact IH].
+Qed.
+
+Local Lemma mosaic_pipeline_dma_go_strip_of_stmt : forall xs,
+  (forall s, In s xs ->
+     mosaic_strip_waits_stmt (mosaic_pipeline_dma_stmt s) = mosaic_strip_waits_stmt s) ->
+  forall pending,
+    mosaic_strip_waits (mosaic_pipeline_dma_go pending xs) = mosaic_strip_waits xs.
+Proof.
+  intro xs.
+  assert (Hlen : forall n xs0,
+            (length xs0 <= n)%nat ->
+            (forall s, In s xs0 ->
+               mosaic_strip_waits_stmt (mosaic_pipeline_dma_stmt s) = mosaic_strip_waits_stmt s) ->
+            forall pending,
+              mosaic_strip_waits (mosaic_pipeline_dma_go pending xs0) = mosaic_strip_waits xs0).
+  { induction n as [|n IH]; intros [|s1 tl] Hle Hall pending;
+      [apply mosaic_strip_waits_flush | cbn in Hle; lia | apply mosaic_strip_waits_flush |].
+    cbn in Hle.
+    destruct s1;
+      try (cbn [mosaic_pipeline_dma_go];
+           rewrite mosaic_strip_waits_app, mosaic_strip_waits_flush; cbn [app mosaic_strip_waits];
+           rewrite (IH tl ltac:(lia) (fun s Hs => Hall s (or_intror Hs))); reflexivity).
+    - (* MsEnqueueDma *)
+      cbn [mosaic_pipeline_dma_go]. cbv zeta.
+      destruct tl as [|s2 rest]; cbv iota.
+      + rewrite mosaic_strip_waits_app, mosaic_strip_waits_flush;
+          cbn [app mosaic_strip_waits mosaic_pipeline_dma_go].
+        rewrite mosaic_strip_waits_flush. reflexivity.
+      + cbn [length] in Hle.
+        destruct s2; cbv iota;
+          try (rewrite mosaic_strip_waits_app, mosaic_strip_waits_flush; cbn [app mosaic_strip_waits];
+               rewrite (IH (_ :: rest) ltac:(cbn [length]; lia) (fun s Hs => Hall s (or_intror Hs))); reflexivity).
+        match goal with
+        | |- context [Z.eqb ?a ?b] => destruct (Z.eqb a b)
+        end.
+        * rewrite mosaic_strip_waits_app, mosaic_strip_waits_flush;
+            cbn [app mosaic_strip_waits mosaic_strip_waits_stmt].
+          rewrite (IH rest ltac:(lia) (fun s Hs => Hall s (or_intror (or_intror Hs)))).
+          reflexivity.
+        * rewrite mosaic_strip_waits_app, mosaic_strip_waits_flush; cbn [app mosaic_strip_waits].
+          rewrite (IH (_ :: rest) ltac:(cbn [length]; lia) (fun s Hs => Hall s (or_intror Hs))).
+          reflexivity.
+    - (* MsFor *)
+      cbn [mosaic_pipeline_dma_go].
+      rewrite mosaic_strip_waits_app, mosaic_strip_waits_flush; cbn [app mosaic_strip_waits].
+      rewrite (Hall _ (or_introl eq_refl)).
+      rewrite (IH tl ltac:(lia) (fun s Hs => Hall s (or_intror Hs))).
+      reflexivity. }
+  exact (Hlen (length xs) xs (Nat.le_refl _)).
+Qed.
+
+Local Lemma mosaic_pipeline_dma_go_eq : forall pending xs,
+  (fix go (p0 : list mos_pending_dma) (l : list mosaic_stmt) {struct l} : list mosaic_stmt :=
+     match l with
+     | [] => mos_flush_waits p0
+     | (MsEnqueueDma sem bid bytes sv si dv di rows cols as enq) :: tl =>
+         let to_flush := filter (fun p => mos_pending_conflicts_stmt p enq) p0 in
+         let keep := filter (fun p => negb (mos_pending_conflicts_stmt p enq)) p0 in
+         match tl with
+         | MsWaitDma sem' :: rest =>
+             if Z.eqb sem sem' then
+               let entry := mk_mos_pending_dma sem bid sv dv in
+               mos_flush_waits to_flush ++ enq :: go (keep ++ [entry]) rest
+             else
+               mos_flush_waits to_flush ++ enq :: go keep tl
+         | _ => mos_flush_waits to_flush ++ enq :: go keep tl
+         end
+     | MsWaitDma sem :: rest =>
+         mos_flush_waits p0 ++ MsWaitDma sem :: go [] rest
+     | (MsFor _ _ _ _ _ as lp) :: rest =>
+         mos_flush_waits p0 ++ mosaic_pipeline_dma_stmt lp :: go [] rest
+     | s :: rest =>
+         let to_flush := filter (fun p => mos_pending_conflicts_stmt p s) p0 in
+         let keep := filter (fun p => negb (mos_pending_conflicts_stmt p s)) p0 in
+         mos_flush_waits to_flush ++ s :: go keep rest
+     end) pending xs =
+  mosaic_pipeline_dma_go pending xs.
+Proof.
+  intros pending xs. reflexivity.
+Qed.
+
+Local Lemma mosaic_strip_waits_go_eq : forall xs,
+  (fix go (l : list mosaic_stmt) : list mosaic_stmt :=
+     match l with [] => [] | s :: r => mosaic_strip_waits_stmt s ++ go r end) xs =
+  mosaic_strip_waits xs.
+Proof.
+  induction xs as [|s r IH]; cbn; [reflexivity | rewrite IH; reflexivity].
+Qed.
+
+Local Fixpoint mosaic_pipeline_dma_stmt_strip_waits (s : mosaic_stmt) {struct s} :
+  mosaic_strip_waits_stmt (mosaic_pipeline_dma_stmt s) = mosaic_strip_waits_stmt s.
+Proof.
+  destruct s; cbn [mosaic_pipeline_dma_stmt]; try reflexivity.
+  rewrite mosaic_pipeline_dma_go_eq.
+  cbn [mosaic_strip_waits_stmt].
+  rewrite !mosaic_strip_waits_go_eq.
+  f_equal. f_equal.
+  apply mosaic_pipeline_dma_go_strip_of_stmt.
+  induction body as [|hd tl IH]; intros x Hin; [inversion Hin|].
+  destruct Hin as [<- | Hin]; [apply mosaic_pipeline_dma_stmt_strip_waits | exact (IH x Hin)].
+Qed.
+
+Theorem mosaic_pipeline_dma_strip_waits : forall xs,
+  mosaic_strip_waits (mosaic_pipeline_dma_stmts xs) = mosaic_strip_waits xs.
+Proof.
+  intro xs. unfold mosaic_pipeline_dma_stmts.
+  apply mosaic_pipeline_dma_go_strip_of_stmt.
+  intros s _. apply mosaic_pipeline_dma_stmt_strip_waits.
+Qed.
+
+Theorem eval_mosaic_stmts_pipeline_dma_iff :
+  forall is_vmem shapes hw st xs st',
+    eval_mosaic_stmts is_vmem shapes hw st (mosaic_pipeline_dma_stmts xs) st' <->
+    eval_mosaic_stmts is_vmem shapes hw st xs st'.
+Proof.
+  intros is_vmem shapes hw st xs st'.
+  rewrite <- eval_mosaic_stmts_strip_waits_iff, mosaic_pipeline_dma_strip_waits,
+          eval_mosaic_stmts_strip_waits_iff.
+  reflexivity.
+Qed.
+
+(** ** 8b. TPU Async DMA Wait-Multiplicity Preservation & Hazard-Freedom Proofs *)
+
+Definition mos_stmt_is_atomic (s : mosaic_stmt) : Prop :=
+  match s with
+  | MsEnqueueDma _ _ _ _ _ _ _ _ _ | MsWaitDma _ | MsFor _ _ _ _ _ => False
+  | _ => True
+  end.
+
+Lemma mos_pending_no_conflict_enqueue :
+  forall p sem bid bytes sv si dv di rows cols,
+    mos_pending_conflicts_stmt p
+      (MsEnqueueDma sem bid bytes sv si dv di rows cols) = false ->
+    mpd_sem p <> sem /\
+    mpd_vmem_id p <> bid /\
+    mpd_dst_var p <> sv /\
+    mpd_dst_var p <> dv /\
+    mpd_src_var p <> dv.
+Proof.
+  intros p sem bid bytes sv si dv di rows cols H.
+  cbn [mos_pending_conflicts_stmt] in H.
+  repeat rewrite Bool.orb_false_iff in H.
+  destruct H as [[[[Hsem Hbid] Hraw] Hwaw] Hwar].
+  repeat split.
+  - intro E; subst; rewrite Z.eqb_refl in Hsem; discriminate.
+  - intro E; subst; rewrite Nat.eqb_refl in Hbid; discriminate.
+  - intro E; subst; rewrite String.eqb_refl in Hraw; discriminate.
+  - intro E; subst; rewrite String.eqb_refl in Hwaw; discriminate.
+  - intro E; subst; rewrite String.eqb_refl in Hwar; discriminate.
+Qed.
+
+Lemma mos_pending_no_conflict_atomic :
+  forall p s,
+    mos_stmt_is_atomic s ->
+    mos_pending_conflicts_stmt p s = false ->
+    ~ In (mpd_vmem_id p) (mosaic_stmt_vmem_ids s).
+Proof.
+  intros p s Hat Hc Hin.
+  assert (Hex : existsb (Nat.eqb (mpd_vmem_id p)) (mosaic_stmt_vmem_ids s) = true).
+  { apply existsb_exists. exists (mpd_vmem_id p). split; [exact Hin | apply Nat.eqb_refl]. }
+  destruct s; try contradiction;
+    unfold mos_pending_conflicts_stmt in Hc;
+    rewrite Hex in Hc; discriminate.
+Qed.
+
+(** Per-semaphore [MsWaitDma] multiplicity counter (proving that
+    [mosaic_pipeline_dma_stmts] never silently erases duplicate waits). *)
+Fixpoint mosaic_count_waits_sem_stmt (sem : Z) (st : mosaic_stmt) {struct st} : nat :=
+  let fix go (xs : list mosaic_stmt) {struct xs} : nat :=
+    match xs with
+    | [] => 0%nat
+    | s :: r => (mosaic_count_waits_sem_stmt sem s + go r)%nat
+    end in
+  match st with
+  | MsWaitDma s => if Z.eqb s sem then 1%nat else 0%nat
+  | MsFor _ _ _ _ body => go body
+  | _ => 0%nat
+  end.
+
+Fixpoint mosaic_count_waits_sem (sem : Z) (xs : list mosaic_stmt) : nat :=
+  match xs with
+  | [] => 0%nat
+  | s :: r => (mosaic_count_waits_sem_stmt sem s + mosaic_count_waits_sem sem r)%nat
+  end.
+
+Fixpoint mos_pending_count_sem (sem : Z) (ps : list mos_pending_dma) : nat :=
+  match ps with
+  | [] => 0%nat
+  | p :: r => ((if Z.eqb (mpd_sem p) sem then 1%nat else 0%nat) + mos_pending_count_sem sem r)%nat
+  end.
+
+Local Lemma mosaic_count_waits_sem_go_eq : forall sem xs,
+  (fix go (l : list mosaic_stmt) : nat :=
+     match l with [] => 0%nat | s :: r => (mosaic_count_waits_sem_stmt sem s + go r)%nat end) xs =
+  mosaic_count_waits_sem sem xs.
+Proof.
+  intros sem xs. induction xs as [|s r IH]; cbn; [reflexivity | rewrite IH; reflexivity].
+Qed.
+
+Local Lemma mosaic_count_waits_sem_app : forall sem xs ys,
+  mosaic_count_waits_sem sem (xs ++ ys) =
+  (mosaic_count_waits_sem sem xs + mosaic_count_waits_sem sem ys)%nat.
+Proof.
+  intros sem xs ys. induction xs as [|s r IH]; cbn; [reflexivity | rewrite IH; lia].
+Qed.
+
+Local Lemma mosaic_count_waits_sem_flush : forall sem ps,
+  mosaic_count_waits_sem sem (mos_flush_waits ps) = mos_pending_count_sem sem ps.
+Proof.
+  intros sem ps. unfold mos_flush_waits.
+  induction ps as [|p r IH]; cbn; [reflexivity | rewrite IH; reflexivity].
+Qed.
+
+Local Lemma mos_pending_count_sem_app : forall sem ps1 ps2,
+  mos_pending_count_sem sem (ps1 ++ ps2) =
+  (mos_pending_count_sem sem ps1 + mos_pending_count_sem sem ps2)%nat.
+Proof.
+  intros sem ps1 ps2. induction ps1 as [|p r IH]; cbn; [reflexivity | rewrite IH; lia].
+Qed.
+
+Local Lemma mos_pending_count_sem_filter_split : forall sem f ps,
+  (mos_pending_count_sem sem (filter f ps) +
+   mos_pending_count_sem sem (filter (fun p => negb (f p)) ps))%nat =
+  mos_pending_count_sem sem ps.
+Proof.
+  intros sem f ps. induction ps as [|p r IH]; cbn; [reflexivity|].
+  destruct (f p); cbn; lia.
+Qed.
+
+Local Lemma mosaic_pipeline_dma_go_count_waits_sem : forall sem xs,
+  (forall s, In s xs ->
+     mosaic_count_waits_sem_stmt sem (mosaic_pipeline_dma_stmt s) =
+     mosaic_count_waits_sem_stmt sem s) ->
+  forall pending,
+    mosaic_count_waits_sem sem (mosaic_pipeline_dma_go pending xs) =
+    (mos_pending_count_sem sem pending + mosaic_count_waits_sem sem xs)%nat.
+Proof.
+  intros sem xs.
+  assert (Hlen : forall n xs0,
+            (length xs0 <= n)%nat ->
+            (forall s, In s xs0 ->
+               mosaic_count_waits_sem_stmt sem (mosaic_pipeline_dma_stmt s) =
+               mosaic_count_waits_sem_stmt sem s) ->
+            forall pending,
+              mosaic_count_waits_sem sem (mosaic_pipeline_dma_go pending xs0) =
+              (mos_pending_count_sem sem pending + mosaic_count_waits_sem sem xs0)%nat).
+  { induction n as [|n IH]; intros [|s1 tl] Hle Hall pending;
+      [cbn [mosaic_pipeline_dma_go mosaic_count_waits_sem]; rewrite mosaic_count_waits_sem_flush; lia
+      | cbn in Hle; lia
+      | cbn [mosaic_pipeline_dma_go mosaic_count_waits_sem]; rewrite mosaic_count_waits_sem_flush; lia |].
+    cbn [length] in Hle.
+    destruct s1;
+      try (cbn [mosaic_pipeline_dma_go];
+           rewrite mosaic_count_waits_sem_app, mosaic_count_waits_sem_flush;
+           cbn [mosaic_count_waits_sem mosaic_count_waits_sem_stmt];
+           rewrite (IH tl ltac:(lia) (fun s Hs => Hall s (or_intror Hs)));
+           match goal with
+           | |- context [filter (fun p => mos_pending_conflicts_stmt p ?e) pending] =>
+               pose proof (mos_pending_count_sem_filter_split sem
+                             (fun p => mos_pending_conflicts_stmt p e) pending);
+               lia
+           end).
+    - (* MsEnqueueDma *)
+      cbn [mosaic_pipeline_dma_go]. cbv zeta.
+      match goal with
+      | |- context [filter (fun p => mos_pending_conflicts_stmt p ?e) pending] =>
+          pose proof (mos_pending_count_sem_filter_split sem
+                        (fun p => mos_pending_conflicts_stmt p e) pending) as Hsp
+      end.
+      destruct tl as [|s2 rest]; cbv iota.
+      + rewrite mosaic_count_waits_sem_app, mosaic_count_waits_sem_flush.
+        cbn [mosaic_count_waits_sem mosaic_count_waits_sem_stmt mosaic_pipeline_dma_go].
+        rewrite mosaic_count_waits_sem_flush. lia.
+      + cbn [length] in Hle.
+        destruct s2; cbv iota;
+          try (rewrite mosaic_count_waits_sem_app, mosaic_count_waits_sem_flush;
+               cbn [mosaic_count_waits_sem mosaic_count_waits_sem_stmt];
+               rewrite (IH (_ :: rest) ltac:(cbn [length]; lia) (fun s Hs => Hall s (or_intror Hs)));
+               cbn [mosaic_count_waits_sem mosaic_count_waits_sem_stmt]; lia).
+        match goal with
+        | |- context [Z.eqb ?a ?b] => destruct (Z.eqb a b) eqn:Eeq
+        end.
+        * apply Z.eqb_eq in Eeq. subst.
+          rewrite mosaic_count_waits_sem_app, mosaic_count_waits_sem_flush.
+          cbn [mosaic_count_waits_sem mosaic_count_waits_sem_stmt].
+          rewrite (IH rest ltac:(lia) (fun s Hs => Hall s (or_intror (or_intror Hs)))).
+          rewrite mos_pending_count_sem_app. cbn [mos_pending_count_sem mpd_sem]. lia.
+        * rewrite mosaic_count_waits_sem_app, mosaic_count_waits_sem_flush.
+          cbn [mosaic_count_waits_sem mosaic_count_waits_sem_stmt].
+          rewrite (IH (_ :: rest) ltac:(cbn [length]; lia) (fun s Hs => Hall s (or_intror Hs))).
+          cbn [mosaic_count_waits_sem mosaic_count_waits_sem_stmt]. lia.
+    - (* MsWaitDma *)
+      cbn [mosaic_pipeline_dma_go].
+      rewrite mosaic_count_waits_sem_app, mosaic_count_waits_sem_flush.
+      cbn [mosaic_count_waits_sem mosaic_count_waits_sem_stmt].
+      rewrite (IH tl ltac:(lia) (fun s Hs => Hall s (or_intror Hs)) []).
+      cbn [mos_pending_count_sem]. lia.
+    - (* MsFor *)
+      cbn [mosaic_pipeline_dma_go].
+      rewrite mosaic_count_waits_sem_app, mosaic_count_waits_sem_flush.
+      cbn [mosaic_count_waits_sem].
+      rewrite (Hall _ (or_introl eq_refl)).
+      rewrite (IH tl ltac:(lia) (fun s Hs => Hall s (or_intror Hs)) []).
+      cbn [mos_pending_count_sem]. lia. }
+  exact (Hlen (length xs) xs (Nat.le_refl _)).
+Qed.
+
+Local Fixpoint mosaic_pipeline_dma_stmt_count_waits_sem (sem : Z) (s : mosaic_stmt) {struct s} :
+  mosaic_count_waits_sem_stmt sem (mosaic_pipeline_dma_stmt s) =
+  mosaic_count_waits_sem_stmt sem s.
+Proof.
+  destruct s; cbn [mosaic_pipeline_dma_stmt]; try reflexivity.
+  rewrite mosaic_pipeline_dma_go_eq.
+  cbn [mosaic_count_waits_sem_stmt].
+  rewrite !mosaic_count_waits_sem_go_eq.
+  rewrite (mosaic_pipeline_dma_go_count_waits_sem sem body).
+  - cbn [mos_pending_count_sem]. reflexivity.
+  - induction body as [|hd tl IH]; intros x Hin; [inversion Hin|].
+    destruct Hin as [<- | Hin];
+      [apply mosaic_pipeline_dma_stmt_count_waits_sem | exact (IH x Hin)].
+Qed.
+
+Theorem mosaic_pipeline_dma_count_waits_sem : forall sem xs,
+  mosaic_count_waits_sem sem (mosaic_pipeline_dma_stmts xs) =
+  mosaic_count_waits_sem sem xs.
+Proof.
+  intros sem xs. unfold mosaic_pipeline_dma_stmts.
+  rewrite mosaic_pipeline_dma_go_count_waits_sem;
+    [cbn [mos_pending_count_sem]; reflexivity | intros s _; apply mosaic_pipeline_dma_stmt_count_waits_sem].
+Qed.
+
+(** Structural invariant satisfied by all lowered Mosaic statement lists from
+    [lower_stmts_mos]: every [MsEnqueueDma sem ...] is immediately paired with
+    its matching [MsWaitDma sem], and recursively inside every [MsFor] body. *)
+Inductive mosaic_dma_paired_stmts : list mosaic_stmt -> Prop :=
+| MdpNil : mosaic_dma_paired_stmts []
+| MdpDmaPair : forall sem bid bytes sv si dv di rows cols rest,
+    mosaic_dma_paired_stmts rest ->
+    mosaic_dma_paired_stmts
+      (MsEnqueueDma sem bid bytes sv si dv di rows cols :: MsWaitDma sem :: rest)
+| MdpFor : forall iv start stop step body rest,
+    mosaic_dma_paired_stmts body ->
+    mosaic_dma_paired_stmts rest ->
+    mosaic_dma_paired_stmts (MsFor iv start stop step body :: rest)
+| MdpAtomic : forall s rest,
+    mos_stmt_is_atomic s ->
+    mosaic_dma_paired_stmts rest ->
+    mosaic_dma_paired_stmts (s :: rest).
+
+(** Explicit async-DMA non-interference / HBM+VMEM+semaphore hazard-freedom
+    predicate over an emitted Mosaic statement list:
+    - [MadsNil]: zero leaked in-flight DMAs at block exit ([pending = []]);
+    - [MadsEnqueue]: zero semaphore reuse, zero VMEM collision, and zero
+      HBM/VMEM RAW/WAR/WAW hazard with any in-flight DMA in [pending] (only
+      HBM-to-HBM RAR loads on distinct VMEMs & semaphores can overlap), then
+      adds the new DMA to [pending];
+    - [MadsWait]: retires an actual in-flight DMA matching semaphore [sem];
+    - [MadsFor]: flushes all in-flight DMAs ([pending = []]) before entering
+      the loop, and both loop body and continuation satisfy the invariant;
+    - [MadsAtomic]: zero VMEM RAW/WAR/WAW hazard between any compute / VMEM
+      operation and any in-flight DMA in [pending]. *)
+Inductive mosaic_async_dma_safe_stmts : list mos_pending_dma -> list mosaic_stmt -> Prop :=
+| MadsNil :
+    mosaic_async_dma_safe_stmts [] []
+| MadsEnqueue : forall pending sem bid bytes sv si dv di rows cols rest,
+    let enq := MsEnqueueDma sem bid bytes sv si dv di rows cols in
+    Forall (fun p => mos_pending_conflicts_stmt p enq = false) pending ->
+    mosaic_async_dma_safe_stmts (pending ++ [mk_mos_pending_dma sem bid sv dv]) rest ->
+    mosaic_async_dma_safe_stmts pending (enq :: rest)
+| MadsWait : forall pre pd post rest,
+    mosaic_async_dma_safe_stmts (pre ++ post) rest ->
+    mosaic_async_dma_safe_stmts (pre ++ pd :: post) (MsWaitDma (mpd_sem pd) :: rest)
+| MadsFor : forall iv start stop step body rest,
+    mosaic_async_dma_safe_stmts [] body ->
+    mosaic_async_dma_safe_stmts [] rest ->
+    mosaic_async_dma_safe_stmts [] (MsFor iv start stop step body :: rest)
+| MadsAtomic : forall pending s rest,
+    mos_stmt_is_atomic s ->
+    Forall (fun p => mos_pending_conflicts_stmt p s = false) pending ->
+    mosaic_async_dma_safe_stmts pending rest ->
+    mosaic_async_dma_safe_stmts pending (s :: rest).
+
+Local Lemma mosaic_async_dma_safe_flush_filter_acc :
+  forall (f : mos_pending_dma -> bool) pending acc rest,
+    mosaic_async_dma_safe_stmts (acc ++ filter (fun p => negb (f p)) pending) rest ->
+    mosaic_async_dma_safe_stmts (acc ++ pending)
+      (mos_flush_waits (filter f pending) ++ rest).
+Proof.
+  intros f pending. induction pending as [|p tl IH]; intros acc rest H; cbn [filter] in *.
+  - cbn [mos_flush_waits map app] in *. exact H.
+  - destruct (f p) eqn:Hfp; cbn [negb] in *.
+    + cbn [mos_flush_waits map app]. apply MadsWait. exact (IH acc rest H).
+    + replace (acc ++ p :: tl) with ((acc ++ [p]) ++ tl)
+        by (rewrite <- app_assoc; reflexivity).
+      apply IH. rewrite <- app_assoc. exact H.
+Qed.
+
+Local Lemma mosaic_async_dma_safe_flush_filter :
+  forall (f : mos_pending_dma -> bool) pending rest,
+    mosaic_async_dma_safe_stmts (filter (fun p => negb (f p)) pending) rest ->
+    mosaic_async_dma_safe_stmts pending
+      (mos_flush_waits (filter f pending) ++ rest).
+Proof.
+  intros f pending rest H.
+  exact (mosaic_async_dma_safe_flush_filter_acc f pending [] rest H).
+Qed.
+
+Local Lemma filter_true_id : forall (A : Type) (xs : list A),
+  filter (fun _ => true) xs = xs.
+Proof.
+  intros A xs. induction xs as [|x r IH]; cbn; [reflexivity | rewrite IH; reflexivity].
+Qed.
+
+Local Lemma filter_false_nil : forall (A : Type) (xs : list A),
+  filter (fun _ => false) xs = [].
+Proof.
+  intros A xs. induction xs as [|x r IH]; cbn; [reflexivity | exact IH].
+Qed.
+
+Local Lemma mosaic_async_dma_safe_flush_all :
+  forall pending rest,
+    mosaic_async_dma_safe_stmts [] rest ->
+    mosaic_async_dma_safe_stmts pending (mos_flush_waits pending ++ rest).
+Proof.
+  intros pending rest H.
+  pose proof (mosaic_async_dma_safe_flush_filter (fun _ => true) pending rest) as Hf.
+  cbn [negb] in Hf. rewrite filter_true_id, filter_false_nil in Hf.
+  exact (Hf H).
+Qed.
+
+Local Lemma forall_filter_negb_false :
+  forall (A : Type) (f : A -> bool) (xs : list A),
+    Forall (fun x => f x = false) (filter (fun x => negb (f x)) xs).
+Proof.
+  intros A f xs. apply Forall_forall. intros x Hin.
+  apply filter_In in Hin as [_ Hneg].
+  apply Bool.negb_true_iff in Hneg. exact Hneg.
+Qed.
+
+Local Lemma mosaic_pipeline_dma_go_async_safe :
+  forall ss,
+    mosaic_dma_paired_stmts ss ->
+    forall pending,
+      mosaic_async_dma_safe_stmts pending (mosaic_pipeline_dma_go pending ss).
+Proof.
+  intros ss Hpair. induction Hpair; intro pending.
+  - cbn [mosaic_pipeline_dma_go].
+    rewrite <- (app_nil_r (mos_flush_waits pending)).
+    apply mosaic_async_dma_safe_flush_all. apply MadsNil.
+  - cbn [mosaic_pipeline_dma_go]. rewrite Z.eqb_refl.
+    apply mosaic_async_dma_safe_flush_filter.
+    apply MadsEnqueue.
+    + apply forall_filter_negb_false.
+    + apply IHHpair.
+  - cbn [mosaic_pipeline_dma_go mosaic_pipeline_dma_stmt].
+    rewrite mosaic_pipeline_dma_go_eq.
+    apply mosaic_async_dma_safe_flush_all.
+    apply MadsFor; [apply IHHpair1 | apply IHHpair2].
+  - destruct s; try contradiction;
+      (cbn [mosaic_pipeline_dma_go];
+       apply mosaic_async_dma_safe_flush_filter;
+       apply MadsAtomic;
+       [exact I | apply forall_filter_negb_false | apply IHHpair]).
+Qed.
+
+Theorem mosaic_pipeline_dma_stmts_async_safe :
+  forall ss,
+    mosaic_dma_paired_stmts ss ->
+    mosaic_async_dma_safe_stmts [] (mosaic_pipeline_dma_stmts ss).
+Proof.
+  intros ss Hpair. unfold mosaic_pipeline_dma_stmts.
+  apply mosaic_pipeline_dma_go_async_safe. exact Hpair.
+Qed.
+
+Local Lemma mosaic_dma_paired_stmts_app : forall xs ys,
+  mosaic_dma_paired_stmts xs ->
+  mosaic_dma_paired_stmts ys ->
+  mosaic_dma_paired_stmts (xs ++ ys).
+Proof.
+  intros xs ys Hx Hy. induction Hx; cbn [app];
+    [exact Hy | apply MdpDmaPair; exact IHHx
+    | apply MdpFor; assumption | apply MdpAtomic; assumption].
+Qed.
+
+Local Lemma lower_scalar_step_mos_atomic :
+  forall sid sv did dv op c dims s,
+    lower_scalar_step_mos sid sv did dv op c dims = Some s ->
+    mos_stmt_is_atomic s.
+Proof.
+  intros sid sv did dv op c dims s H.
+  unfold lower_scalar_step_mos in H.
+  destruct (lower_scalar_mos c).
+  - injection H as <-. exact I.
+  - destruct c; try discriminate.
+    destruct (tile_ref_unsliced_tile_id_name ref) as [[rid rv]|]; [|discriminate].
+    injection H as <-. exact I.
+Qed.
+
+Local Fixpoint lower_stmt_mos_dma_paired (pl : tpu_tile_placement) (st : tile_stmt) {struct st} :
+  forall sem ys sem',
+    lower_stmt_mos pl sem st = Some (ys, sem') ->
+    mosaic_dma_paired_stmts ys.
+Proof.
+  destruct st; intros sem ys sem' H; cbn [lower_stmt_mos] in H; try discriminate.
+  - (* TsAllocTile *)
+    destruct (lookup_tpu_placement pl tid), (dt_mos dt); try discriminate.
+    injection H as <- _. apply MdpAtomic; [exact I | apply MdpNil].
+  - (* TsZeroTile *)
+    injection H as <- _. apply MdpAtomic; [exact I | apply MdpNil].
+  - (* TsFreeTile *)
+    injection H as <- _. apply MdpAtomic; [exact I | apply MdpNil].
+  - (* TsAllocAccum *)
+    injection H as <- _. apply MdpNil.
+  - (* TsFor *)
+    destruct (tix_eval_const lo), (tix_eval_const hi), (tix_eval_const step); try discriminate.
+    rewrite lower_stmt_mos_go_eq in H.
+    destruct (lower_stmts_mos pl sem body) as [[body' sn']|] eqn:Hb; [|discriminate].
+    destruct body' as [|b0 br]; [discriminate|].
+    destruct ((0 <=? z)%Z && (0 <? z1)%Z); [|discriminate].
+    injection H as <- _.
+    apply MdpFor; [|apply MdpNil].
+    assert (Hgo : forall xs s0 zs s1,
+              (forall x, In x xs -> forall a b c, lower_stmt_mos pl a x = Some (b, c) -> mosaic_dma_paired_stmts b) ->
+              lower_stmts_mos pl s0 xs = Some (zs, s1) ->
+              mosaic_dma_paired_stmts zs).
+    { induction xs as [|hd tl IH]; intros s0 zs s1 Hall Hls; cbn in Hls.
+      - injection Hls as <- _. apply MdpNil.
+      - destruct (lower_stmt_mos pl s0 hd) as [[y1 sn1]|] eqn:Hhd; [|discriminate].
+        destruct (lower_stmts_mos pl sn1 tl) as [[y2 sn2]|] eqn:Htl; [|discriminate].
+        injection Hls as <- _.
+        apply mosaic_dma_paired_stmts_app.
+        + exact (Hall hd (or_introl eq_refl) _ _ _ Hhd).
+        + exact (IH _ _ _ (fun x Hx => Hall x (or_intror Hx)) Htl). }
+    eapply Hgo; [|exact Hb].
+    clear Hb. induction body as [|hd tl IH]; intros x Hx; [inversion Hx|].
+    destruct Hx as [<- | Hx]; [apply lower_stmt_mos_dma_paired | exact (IH x Hx)].
+  - (* TsHbmLoad *)
+    destruct (negb (is_hbm_refb src)); [discriminate|].
+    destruct (zero_pad && negb match tr_slices dst with [] => true | _ => false end); [discriminate|].
+    destruct (negb (tile_slices_match_dims_mosb (tr_slices src) p_len f_len &&
+                    tile_slices_match_dims_mosb (tr_slices dst) p_len f_len)); [discriminate|].
+    destruct (tile_ref_tile_id_name dst) as [[dtid dv]|]; [|discriminate].
+    destruct (lookup_tpu_placement pl dtid), (map_option lower_slice_mos (tr_slices src)),
+             (lower_vmem_idx_mos dst f_len); try discriminate.
+    injection H as <- _. destruct zero_pad; cbn [app].
+    + apply MdpAtomic; [exact I | apply MdpDmaPair; apply MdpNil].
+    + apply MdpDmaPair; apply MdpNil.
+  - (* TsHbmStore *)
+    destruct (negb (is_hbm_refb dst)); [discriminate|].
+    destruct (negb (tile_slices_match_dims_mosb (tr_slices src) p_len f_len &&
+                    tile_slices_match_dims_mosb (tr_slices dst) p_len f_len)); [discriminate|].
+    destruct (tile_ref_tile_id_name src) as [[stid sv]|]; [|discriminate].
+    destruct (lookup_tpu_placement pl stid), (lower_vmem_idx_mos src f_len),
+             (map_option lower_slice_mos (tr_slices dst)); try discriminate.
+    injection H as <- _. apply MdpDmaPair; apply MdpNil.
+  - (* TsContraction *)
+    destruct (negb (tile_dtype_eqb in_dt TileBF16 && negb double_row)); [discriminate|].
+    destruct (tile_ref_unsliced_tile_id_name lhs) as [[lid lv]|],
+             (tile_ref_unsliced_tile_id_name rhs) as [[rid rv]|],
+             (tile_ref_unsliced_tile_id_name acc_ref) as [[aid av]|]; try discriminate.
+    injection H as <- _. apply MdpAtomic; [exact I | apply MdpNil].
+  - (* TsTranspose *)
+    destruct (dt_mos dt), (tile_ref_unsliced_tile_id_name src) as [[sid sv]|],
+             (tile_ref_unsliced_tile_id_name dst) as [[did dv]|]; try discriminate.
+    injection H as <- _. apply MdpAtomic; [exact I | apply MdpNil].
+  - (* TsRowReduce *)
+    destruct (negb (Nat.eqb axis 0%nat || Nat.eqb axis 1%nat)); [discriminate|].
+    destruct (tile_ref_unsliced_tile_id_name src) as [[sid sv]|],
+             (tile_ref_unsliced_tile_id_name dst) as [[did dv]|]; try discriminate.
+    injection H as <- _. apply MdpAtomic; [exact I | apply MdpNil].
+  - (* TsBroadcastRow *)
+    destruct (dt_mos dt), (tile_ref_unsliced_tile_id_name src) as [[sid sv]|],
+             (tile_ref_unsliced_tile_id_name dst) as [[did dv]|]; try discriminate.
+    injection H as <- _. apply MdpAtomic; [exact I | apply MdpNil].
+  - (* TsElemBinary *)
+    destruct (tile_ref_unsliced_tile_id_name lhs) as [[lid lv]|],
+             (tile_ref_unsliced_tile_id_name rhs) as [[rid rv]|],
+             (tile_ref_unsliced_tile_id_name dst) as [[did dv]|]; try discriminate.
+    injection H as <- _. apply MdpAtomic; [exact I | apply MdpNil].
+  - (* TsElemScalar *)
+    destruct (tile_ref_unsliced_tile_id_name src) as [[sid sv]|],
+             (tile_ref_unsliced_tile_id_name dst) as [[did dv]|]; try discriminate.
+    destruct (lower_scalar_step_mos sid sv did dv op0 c0 dims_opt) as [st0|] eqn:Hs0; [|discriminate].
+    destruct op1_opt as [[op1 c1]|].
+    + destruct (match c1 with TscRef r1 => negb (String.eqb dv (tile_buf_ref_name (tr_id r1))) | _ => true end);
+        [|discriminate].
+      destruct (lower_scalar_step_mos did dv did dv op1 c1 dims_opt) as [st1|] eqn:Hs1; [|discriminate].
+      injection H as <- _.
+      apply MdpAtomic; [eapply lower_scalar_step_mos_atomic; exact Hs0|].
+      apply MdpAtomic; [eapply lower_scalar_step_mos_atomic; exact Hs1 | apply MdpNil].
+    + injection H as <- _.
+      apply MdpAtomic; [eapply lower_scalar_step_mos_atomic; exact Hs0 | apply MdpNil].
+  - (* TsFillScalar *)
+    destruct (tile_ref_unsliced_tile_id_name dst) as [[did dv]|]; [|discriminate].
+    destruct (lower_scalar_mos c0).
+    + injection H as <- _. apply MdpAtomic; [exact I | apply MdpNil].
+    + destruct c0; try discriminate.
+      destruct (tile_ref_unsliced_tile_id_name ref) as [[sid sv]|]; [|discriminate].
+      injection H as <- _. apply MdpAtomic; [exact I | apply MdpNil].
+  - (* TsElemLut *)
+    destruct (tile_ref_unsliced_tile_id_name src) as [[sid sv]|],
+             (tile_ref_unsliced_tile_id_name dst) as [[did dv]|],
+             (lut_mos lop), (lower_dom_mos domain_opt); try discriminate.
+    destruct scale_opt as [sc|].
+    + destruct (lower_scalar_mos sc); [|discriminate].
+      injection H as <- _.
+      apply MdpAtomic; [exact I | apply MdpAtomic; [exact I | apply MdpNil]].
+    + injection H as <- _. apply MdpAtomic; [exact I | apply MdpNil].
+  - (* TsElemUnaryExact *)
+    destruct (tile_ref_unsliced_tile_id_name src) as [[sid sv]|],
+             (tile_ref_unsliced_tile_id_name dst) as [[did dv]|]; try discriminate.
+    destruct uop; try (destruct (uop_mos _); try discriminate);
+      (injection H as <- _; apply MdpAtomic; [exact I | apply MdpNil]).
+Qed.
+
+Theorem lower_stmts_mos_dma_paired :
+  forall pl sem stmts ys sem',
+    lower_stmts_mos pl sem stmts = Some (ys, sem') ->
+    mosaic_dma_paired_stmts ys.
+Proof.
+  intros pl sem stmts. revert sem.
+  induction stmts as [|s rest IH]; intros sem ys sem' H; cbn in H.
+  - injection H as <- _. apply MdpNil.
+  - destruct (lower_stmt_mos pl sem s) as [[y1 sn1]|] eqn:Hs; [|discriminate].
+    destruct (lower_stmts_mos pl sn1 rest) as [[y2 sn2]|] eqn:Hr; [|discriminate].
+    injection H as <- _.
+    apply mosaic_dma_paired_stmts_app.
+    + eapply lower_stmt_mos_dma_paired; exact Hs.
+    + eapply IH; exact Hr.
+Qed.
+
+Theorem lower_tile_program_to_mosaic_async_safe :
+  forall gen tp pl mk,
+    lower_tile_program_to_mosaic gen tp pl = Some mk ->
+    mosaic_async_dma_safe_stmts [] (mk_body mk).
+Proof.
+  intros gen tp pl mk H.
+  unfold lower_tile_program_to_mosaic in H.
+  destruct (map_option lower_hbm_arg_mos (tp_hbm_decls tp)); [|discriminate].
+  destruct (lower_stmts_mos pl 0%Z (tp_body tp)) as [[body' sem']|] eqn:Hlow; [|discriminate].
+  destruct (tile_stmts_mos_spaces_okb _ _ && tile_stmts_mos_shapes_okb _ _ &&
+            tile_stmts_mos_ivs_okb _ _); [|discriminate].
+  injection H as <-. cbn [mk_body].
+  apply mosaic_pipeline_dma_stmts_async_safe.
+  eapply lower_stmts_mos_dma_paired; exact Hlow.
+Qed.
+
 (** ** 9. Closed Master Soundness Theorems (Zero Axioms, Zero [Admitted]) *)
 
 Local Lemma finalize_nki_artifact_sound :
@@ -5475,15 +6976,36 @@ Proof.
   intros ->. reflexivity.
 Qed.
 
-Local Lemma eval_nki_stmts_hbm_allocs_noop : forall meta hw decls st st',
-  eval_nki_stmts meta hw st (lower_output_hbm_decls_nki decls) st' ->
-  st' = st.
+(** State frame induced by [NsHbmAlloc] declarations for write-only output
+    HBM buffers: every non-allocated HBM buffer (and all env/pid/sbuf/psum/
+    dtype/stride state) is preserved identically, while each allocated output
+    buffer receives an arbitrary fresh grid [g_fresh]. *)
+Definition hbm_alloc_frame (alloc_names : list string) (s1 s2 : tile_exec_state) : Prop :=
+  (forall v, tes_env s1 v = tes_env s2 v) /\
+  (forall ax, tes_pid s1 ax = tes_pid s2 ax) /\
+  (forall nm r c, ~ In nm alloc_names -> tes_hbm s1 nm r c = tes_hbm s2 nm r c) /\
+  (forall nm r c, tes_sbuf s1 nm r c = tes_sbuf s2 nm r c) /\
+  (forall nm r c, tes_psum s1 nm r c = tes_psum s2 nm r c) /\
+  (forall nm, tes_sbuf_dt s1 nm = tes_sbuf_dt s2 nm) /\
+  (forall nm, tes_hbm_row_stride s1 nm = tes_hbm_row_stride s2 nm).
+
+Local Lemma eval_nki_stmts_hbm_allocs_frame : forall meta hw params decls st st',
+  eval_nki_stmts meta hw st (lower_output_hbm_decls_nki params decls) st' ->
+  hbm_alloc_frame (nki_hbm_alloc_names params decls) st st'.
 Proof.
-  intros meta hw decls. induction decls as [|d rest IH]; intros st st' Hev; cbn in Hev.
-  - inversion Hev; reflexivity.
-  - destruct (thd_is_output d).
+  intros meta hw params decls. induction decls as [|d rest IH]; intros st st' Hev; cbn in Hev.
+  - inversion Hev; subst. repeat split; intros; reflexivity.
+  - unfold nki_hbm_alloc_names. cbn [filter map].
+    destruct (nki_hbm_is_fresh_alloc params d).
     + inversion Hev as [|? ? ? st1 ? Hs Hr]; subst.
-      inversion Hs; subst. exact (IH _ _ Hr).
+      inversion Hs; subst.
+      destruct (IH _ _ Hr) as [Henv [Hpid [Hhbm [Hsbuf [Hpsum [Hdt Hstr]]]]]].
+      repeat split; try assumption.
+      intros nm r c Hnin.
+      rewrite <- Hhbm by (intro Hin; apply Hnin; right; exact Hin).
+      unfold hbm_set, grid_map_set. cbn [tes_hbm].
+      destruct (String.eqb_spec nm (thd_name d)) as [Heq | _];
+        [exfalso; apply Hnin; left; symmetry; exact Heq | reflexivity].
     + exact (IH st st' Hev).
 Qed.
 
@@ -5559,12 +7081,16 @@ Theorem compile_tile_program_to_artifact_sound :
              forall b, trn_psum_bank_validb b = true -> tls_psum_banks st_end b = PsumEmpty) /\
         nki_lifecycle_run_stmts gen (nki_target_sbuf_bytes gen) [] (nk_body nk)
           trn_lifecycle_init = Some st_s /\
+        tile_stmts_hbm_reads_disjointb
+          (nki_hbm_alloc_names (tp_param_names tp) (tp_hbm_decls tp)) (tp_body tp) = true /\
         (forall hw st st',
            nki_hw_laws pol hw ->
            nki_neg_nan_ok hw (tp_body tp) ->
            eval_nki_stmts (nki_meta_of_stmts (nk_body nk)) hw st (nk_body nk) st' ->
-           exists st_t,
-             eval_tile_stmts hw st (tp_body tp) st_t /\
+           exists st0_alloc st_t,
+             hbm_alloc_frame (nki_hbm_alloc_names (tp_param_names tp) (tp_hbm_decls tp))
+               st st0_alloc /\
+             eval_tile_stmts hw st0_alloc (tp_body tp) st_t /\
              tile_state_agree_except_list (nki_synth_vars (tp_body tp)) st' st_t))
      \/
      (cta_backend art = "mosaic-tpu"%string /\
@@ -5593,13 +7119,22 @@ Proof.
   destruct (nki_target_gen target) as [gen|] eqn:Hgen, pl as [tpl|mpl]; try discriminate.
   - (* AWS Trainium NKI branch *)
     unfold lower_tile_program_to_nki in Hc.
-    destruct (nki_synth_vars_freshb (tp_body tp)) eqn:Hfresh; [|discriminate].
+    destruct (nki_synth_vars_freshb (tp_body tp) &&
+              tile_program_nki_hbm_okb tp &&
+              tile_stmts_drain_dst_alloced_okb (tp_body tp)) eqn:Hpre; [|discriminate].
     cbn [negb] in Hc.
+    apply Bool.andb_true_iff in Hpre as [Hpre1 Hdr_ok].
+    apply Bool.andb_true_iff in Hpre1 as [Hfresh Hhbm_ok].
+    unfold tile_program_nki_hbm_okb in Hhbm_ok.
+    apply Bool.andb_true_iff in Hhbm_ok as [Hhbm_ok1 _].
+    apply Bool.andb_true_iff in Hhbm_ok1 as [Hdisj _].
     destruct (lower_stmts_nki tpl (tp_body tp)) as [body'|] eqn:Hlow; [|discriminate].
-    set (hbm_allocs := lower_output_hbm_decls_nki (tp_hbm_decls tp)) in *.
+    set (hbm_allocs := lower_output_hbm_decls_nki (tp_param_names tp) (tp_hbm_decls tp)) in *.
     set (full_body := fold_nki_alloc_zero_stmts (hbm_allocs ++ body')) in *.
-    destruct (tile_stmts_nki_meta_okb (nki_meta_of_stmts full_body) (tp_body tp)) eqn:Hmeta;
+    destruct (tile_stmts_nki_meta_okb (nki_meta_of_stmts full_body) (tp_body tp) &&
+              nki_psum_alloc_meta_okb (nki_meta_of_stmts full_body) body') eqn:Hmeta_all;
       [|discriminate].
+    apply Bool.andb_true_iff in Hmeta_all as [Hmeta Hpm].
     set (nk := mk_nki_kernel (tp_name tp) (tp_param_names tp) (tp_return_names tp)
                  (tp_sbuf_ssa_unpin tp) (tp_lnc_cores tp) full_body) in *.
     apply finalize_nki_artifact_sound in Hc as [Hbe [Hpol [Hlnc [Hdisc [Hemit Hex]]]]].
@@ -5617,8 +7152,11 @@ Proof.
     unfold full_body in Hev.
     apply (proj1 (fold_nki_alloc_zero_sound _ _ _ _ _)) in Hev.
     apply eval_nki_stmts_app in Hev as [st1 [Hhbm Hbody_ev]].
-    pose proof (eval_nki_stmts_hbm_allocs_noop _ _ _ _ _ Hhbm) as ->.
-    eapply lower_stmts_nki_refines; eassumption.
+    pose proof (eval_nki_stmts_hbm_allocs_frame _ _ _ _ _ _ Hhbm) as Hframe.
+    destruct (lower_stmts_nki_refines pol tpl meta hw (tp_body tp) body' st1 st'
+                Hlaws Htpol Hneg_nan Hlow Hmeta Hpm Hfresh Hdr_ok Hbody_ev)
+      as [st_t [Ht Hag]].
+    exists st1, st_t. split; [exact Hframe | split; [exact Ht | exact Hag]].
   - (* Google TPU Mosaic branch *)
     destruct (mosaic_target_gen target) as [gen|] eqn:Hgen_m; [|discriminate].
     destruct (match pol with TilePolicyBounded => true | TilePolicyExact => forallb tile_stmt_mos_exact_okb (tp_body tp) end) eqn:Hmos_ex;
@@ -5626,13 +7164,14 @@ Proof.
     unfold lower_tile_program_to_mosaic in Hc.
     destruct (map_option lower_hbm_arg_mos (tp_hbm_decls tp)) as [args|]; [|discriminate].
     destruct (lower_stmts_mos mpl 0%Z (tp_body tp)) as [[body' sem']|] eqn:Hlow; [|discriminate].
-    destruct (tile_stmts_mos_spaces_okb (mosaic_vmem_vars body') (tp_body tp) &&
-              tile_stmts_mos_shapes_okb (mosaic_vmem_shapes body') (tp_body tp) &&
+    set (body_pipe := mosaic_pipeline_dma_stmts body') in *.
+    destruct (tile_stmts_mos_spaces_okb (mosaic_vmem_vars body_pipe) (tp_body tp) &&
+              tile_stmts_mos_shapes_okb (mosaic_vmem_shapes body_pipe) (tp_body tp) &&
               tile_stmts_mos_ivs_okb [] (tp_body tp)) eqn:Hsp_ivs;
       [|discriminate].
     apply Bool.andb_true_iff in Hsp_ivs as [Hsp_sh Hivs].
     apply Bool.andb_true_iff in Hsp_sh as [Hsp Hsh].
-    set (mk := mk_mosaic_kernel (tp_name tp) args body') in *.
+    set (mk := mk_mosaic_kernel (tp_name tp) args body_pipe) in *.
     apply finalize_mosaic_artifact_sound in Hc as [Hbe [Hpol [Hlnc [Hdisc [Hemit Hex]]]]].
     destruct (emit_verified_mosaic_all_paths_sound _ _ _ _ Hemit)
       as [gen1 [st_s [Hgen1 [Hgeom [Hrun [_ Hpaths]]]]]].
@@ -5643,6 +7182,7 @@ Proof.
     repeat split; try assumption.
     intros hw st st' Hlaws Hev.
     unfold mk in Hev. cbn [mk_body] in Hev.
+    apply (proj1 (eval_mosaic_stmts_pipeline_dma_iff _ _ _ _ _ _)) in Hev.
     eapply lower_stmts_mos_refines;
       [exact Hlaws | exact Htpol | intro Hp; subst pol; exact Hmos_ex
       | exact Hlow | exact Hsp | exact Hsh | exact Hivs | exact Hev].

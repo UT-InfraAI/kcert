@@ -971,7 +971,15 @@ def validate_mosaic_mlir(
                 uop = attrs.get("op")
                 if uop not in _VALID_UNARY_OPS:
                     raise MosaicValidationError(f"line {ln}: invalid vpu_unary op {uop!r}")
-                if src_ty.shape != dst_ty.shape:
+                if uop == "copy":
+                    if len(src_ty.shape) != len(dst_ty.shape) or any(
+                        sd != dd and sd != 1 for sd, dd in zip(src_ty.shape, dst_ty.shape)
+                    ):
+                        raise MosaicValidationError(
+                            f"line {ln}: tpu.vpu_unary op='copy' shape mismatch "
+                            f"({src_ty.shape} cannot broadcast to {dst_ty.shape})"
+                        )
+                elif src_ty.shape != dst_ty.shape:
                     raise MosaicValidationError(
                         f"line {ln}: tpu.vpu_unary shape mismatch ({src_ty.shape} vs {dst_ty.shape})"
                     )
@@ -1020,7 +1028,7 @@ def validate_mosaic_mlir(
                             f"line {ln}: tpu.vpu_unary requires domain_lo < domain_hi, "
                             f"got [{attrs['domain_lo']}, {attrs['domain_hi']}]"
                         )
-                _validate_vpu_slice_attrs("tpu.vpu_unary", attrs, src_ty.shape, ln)
+                _validate_vpu_slice_attrs("tpu.vpu_unary", attrs, dst_ty.shape, ln)
 
             elif op == "tpu.vpu_binary":
                 lhs, rhs, dst = stmt.operands

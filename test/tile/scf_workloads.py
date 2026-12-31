@@ -1218,12 +1218,17 @@ def make_mamba_scan_program(
     dtype: str = "f32",
     out_dtype: str | None = None,
     exp_scale: float | None = None,
+    zero_init: bool = True,
 ) -> tuple[str, dict[str, Any]]:
     """Build a single-stage Mamba selective affine scan ``@pipeline`` program.
 
     Matches ``BoundAffineScan`` in ``TileSourceBinders.v``:
-      - ``state_dim > 1``: 3-loop ``(d, s, t)`` scan accumulating into ``%y``
-        (contract role ``"state"``).
+      - ``state_dim > 1`` and ``zero_init=True`` (default): leading 2D zero-init
+        loop followed by the 3-loop ``(d, s, t)`` scan (UB-free and semantically
+        independent of initial ``%y``; contract role ``"state"`` because the
+        subsequent scan reads ``%y``).
+      - ``state_dim > 1`` and ``zero_init=False``: 3-loop ``(d, s, t)`` scan
+        accumulating into caller's initial ``%y`` (contract role ``"state"``).
       - ``state_dim == 1``: 2-loop ``(d, t)`` scan writing directly into ``%y``
         (contract role ``"output"``).
     When ``exp_scale`` is given, computes ``dA = exp(exp_scale * delta * a)``,
@@ -1260,6 +1265,18 @@ def make_mamba_scan_program(
         lines.append(f"    %exp_scale = arith.constant {_fmt_f32(exp_scale)} : f32")
 
     if state_dim > 1:
+        if zero_init:
+            lines.extend([
+                "    scf.for %diz = %c0 to %cd step %c1 {",
+                "      %d_lz = arith.muli %diz, %cl : index",
+                "      scf.for %tz = %c0 to %cl step %c1 {",
+                "        %dtz = arith.addi %d_lz, %tz : index",
+            ])
+            lines.extend(_store_from_f32("%zero", "%y", "%dtz", dl, eff_out_dtype, "        "))
+            lines.extend([
+                "      }",
+                "    }",
+            ])
         lines.extend([
             "    scf.for %di = %c0 to %cd step %c1 {",
             "      %d_l = arith.muli %di, %cl : index",
@@ -1368,6 +1385,7 @@ def make_rmsnorm_matmul_pipeline(
     eps: float = 1e-6,
     in_dtype: str = "bf16",
     out_dtype: str = "bf16",
+    weight_dtype: str | None = None,
 ) -> tuple[str, dict[str, Any]]:
     """Build a 2-stage ``[rmsnorm, gemm]`` or 3-stage ``[add, rmsnorm, gemm]`` pipeline."""
     m = _check_pos_int("m", m)
@@ -1377,10 +1395,16 @@ def make_rmsnorm_matmul_pipeline(
         raise ValueError(f"eps must be > 0, got {eps!r}")
     in_dtype = _check_dtype("in_dtype", in_dtype)
     out_dtype = _check_dtype("out_dtype", out_dtype)
+    eff_w_dtype = (
+        ("bf16" if in_dtype == "f32" else in_dtype)
+        if weight_dtype is None
+        else _check_dtype("weight_dtype", weight_dtype)
+    )
 
     x_ty = f"memref<{m * k}x{in_dtype}>"
     w_rms_ty = f"memref<{k}x{in_dtype}>"
-    w_mat_ty = f"memref<{k * n}x{in_dtype}>"
+    t_norm_ty = f"memref<{m * k}x{eff_w_dtype}>"
+    w_mat_ty = f"memref<{k * n}x{eff_w_dtype}>"
     out_ty = f"memref<{m * n}x{out_dtype}>"
 
     if has_residual_add:
@@ -1391,16 +1415,16 @@ def make_rmsnorm_matmul_pipeline(
             ("%w_mat", w_mat_ty),
             ("%out", out_ty),
         ]
-        allocs = [("%t_sum", x_ty), ("%t_norm", x_ty)]
+        allocs = [("%t_sum", x_ty), ("%t_norm", t_norm_ty)]
         calls = [
             ("add", "stage_add", [("%a", x_ty), ("%b", x_ty), ("%t_sum", x_ty)]),
-            ("rmsnorm", "stage_rmsnorm", [("%t_sum", x_ty), ("%w_rms", w_rms_ty), ("%t_norm", x_ty)]),
-            ("gemm", "stage_gemm", [("%t_norm", x_ty), ("%w_mat", w_mat_ty), ("%out", out_ty)]),
+            ("rmsnorm", "stage_rmsnorm", [("%t_sum", x_ty), ("%w_rms", w_rms_ty), ("%t_norm", t_norm_ty)]),
+            ("gemm", "stage_gemm", [("%t_norm", t_norm_ty), ("%w_mat", w_mat_ty), ("%out", out_ty)]),
         ]
         funcs = [
             _add_stage_fn("stage_add", m, k, lhs_dtype=in_dtype, rhs_dtype=in_dtype, out_dtype=in_dtype),
-            _rmsnorm_stage_fn("stage_rmsnorm", m, k, eps=eps, in_dtype=in_dtype, out_dtype=in_dtype),
-            _gemm_stage_fn("stage_gemm", m, n, k, in_dtype=in_dtype, out_dtype=out_dtype),
+            _rmsnorm_stage_fn("stage_rmsnorm", m, k, eps=eps, in_dtype=in_dtype, out_dtype=eff_w_dtype),
+            _gemm_stage_fn("stage_gemm", m, n, k, in_dtype=eff_w_dtype, out_dtype=out_dtype),
         ]
         roles = ["input", "input", "input", "input", "output"]
     else:
@@ -1410,14 +1434,14 @@ def make_rmsnorm_matmul_pipeline(
             ("%w_mat", w_mat_ty),
             ("%out", out_ty),
         ]
-        allocs = [("%t_norm", x_ty)]
+        allocs = [("%t_norm", t_norm_ty)]
         calls = [
-            ("rmsnorm", "stage_rmsnorm", [("%x", x_ty), ("%w_rms", w_rms_ty), ("%t_norm", x_ty)]),
-            ("gemm", "stage_gemm", [("%t_norm", x_ty), ("%w_mat", w_mat_ty), ("%out", out_ty)]),
+            ("rmsnorm", "stage_rmsnorm", [("%x", x_ty), ("%w_rms", w_rms_ty), ("%t_norm", t_norm_ty)]),
+            ("gemm", "stage_gemm", [("%t_norm", t_norm_ty), ("%w_mat", w_mat_ty), ("%out", out_ty)]),
         ]
         funcs = [
-            _rmsnorm_stage_fn("stage_rmsnorm", m, k, eps=eps, in_dtype=in_dtype, out_dtype=in_dtype),
-            _gemm_stage_fn("stage_gemm", m, n, k, in_dtype=in_dtype, out_dtype=out_dtype),
+            _rmsnorm_stage_fn("stage_rmsnorm", m, k, eps=eps, in_dtype=in_dtype, out_dtype=eff_w_dtype),
+            _gemm_stage_fn("stage_gemm", m, n, k, in_dtype=eff_w_dtype, out_dtype=out_dtype),
         ]
         roles = ["input", "input", "input", "output"]
 

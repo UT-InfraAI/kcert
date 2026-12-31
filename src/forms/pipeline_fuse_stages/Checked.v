@@ -258,11 +258,13 @@ Lemma void_for_equiv_joint_completion :
   forall first_fuel second_fuel iw (first second : typed_loop_body runtime_binding)
          lower upper step index m1 m2 out final other last (invariant : byte_memory -> Prop),
     0 < step ->
-    lower <= index ->
+    (exists k, 0 <= k /\ index = lower + k * step) ->
     invariant m1 ->
     byte_memory_equiv m1 m2 ->
     (forall i current next written,
-       i >= lower -> i < upper -> invariant current ->
+       lower <= i < upper ->
+       (exists k, 0 <= k /\ i = lower + k * step) ->
+       invariant current ->
        first i [] current = Returned (next, written) ->
        next = [] /\ invariant written) ->
     (forall i c1 c2 vs w2,
@@ -270,7 +272,9 @@ Lemma void_for_equiv_joint_completion :
        second i [] c2 = Returned (vs, w2) ->
        exists w1, second i [] c1 = Returned (vs, w1) /\ byte_memory_equiv w2 w1) ->
     (forall i current first_out first_memory second_out second_memory,
-       i >= lower -> i < upper -> invariant current ->
+       lower <= i < upper ->
+       (exists k, 0 <= k /\ i = lower + k * step) ->
+       invariant current ->
        first i [] current = Returned (first_out, first_memory) ->
        second i [] current = Returned (second_out, second_memory) ->
        first_out = second_out /\ byte_memory_equiv first_memory second_memory) ->
@@ -280,7 +284,7 @@ Lemma void_for_equiv_joint_completion :
 Proof.
   intros first_fuel; induction first_fuel as [|first_fuel IH];
     intros second_fuel iw first second lower upper step index m1 m2 out final other last invariant
-      Hpos Hlo Hinv Heq Hpres Htrans Hbodies First Second;
+      Hpos [k [Hk Hlo]] Hinv Heq Hpres Htrans Hbodies First Second;
     unfold run_runtime_for in First, Second;
     destruct (index <? upper) eqn:Active.
   - cbn [run_typed_for] in First; rewrite Active in First; discriminate.
@@ -292,14 +296,14 @@ Proof.
     destruct (signed_index_rangeb iw (index + step)); [|discriminate].
     unfold check_runtime_region_result, check_typed_region_result in First, Second.
     destruct (first index [] m1) as [[next written]|r| |r|r] eqn:Head; cbn [bind_execution] in First; try discriminate.
-    destruct (Hpres index m1 next written ltac:(lia) (proj1 (Z.ltb_lt _ _) Active) Hinv Head) as [-> Written].
+    destruct (Hpres index m1 next written ltac:(apply Z.ltb_lt in Active; nia) ltac:(exists k; split; assumption) Hinv Head) as [-> Written].
     cbn [runtime_arguments_check bind_execution] in First.
     destruct (second index [] m2) as [[after changed]|r| |r|r] eqn:Other; cbn [bind_execution] in Second; try discriminate.
     destruct (Htrans index m1 m2 after changed Heq Other) as [shifted [Shifted EqShift]].
-    destruct (Hbodies index m1 [] written after shifted ltac:(lia) (proj1 (Z.ltb_lt _ _) Active) Hinv Head Shifted) as [<- EqBody].
+    destruct (Hbodies index m1 [] written after shifted ltac:(apply Z.ltb_lt in Active; nia) ltac:(exists k; split; assumption) Hinv Head Shifted) as [<- EqBody].
     cbn [runtime_arguments_check bind_execution] in Second.
     eapply (IH second_fuel iw first second lower upper step (index + step) written changed out final other last invariant);
-      try assumption; try lia.
+      try assumption; [exists (k + 1); nia|].
     eapply byte_memory_equiv_trans; [exact EqBody | apply byte_memory_equiv_sym; exact EqShift].
   - rewrite (run_typed_for_zero_iterations runtime_binding (runtime_arguments_check iw []) (S first_fuel) iw first index upper step [] m1 (proj1 (Z.ltb_ge _ _) Active)) in First.
     rewrite (run_typed_for_zero_iterations runtime_binding (runtime_arguments_check iw []) second_fuel iw second index upper step [] m2 (proj1 (Z.ltb_ge _ _) Active)) in Second.
@@ -310,7 +314,7 @@ Definition equiv_enclosing_void_loop iw scope parameters schema expected facts b
     lower upper step induction body candidate following geometry localfacts
     (Geometry : check_mapped_loop_geometry iw facts lower upper step geometry = true)
     (Induction : admission_bind facts induction
-                   (AdmissionIndex (geometry_lower geometry) (geometry_upper_bound geometry)) = Some localfacts)
+                   (AdmissionIndex (geometry_lower geometry) (loop_induction_upper_bound facts lower geometry)) = Some localfacts)
     (nested : equiv_region_rewrite iw scope parameters schema YieldExit localfacts (induction :: bound) [] body candidate) :
     equiv_region_rewrite iw scope parameters schema expected facts bound types
       (RegionDo (ForInstruction lower upper step induction [] [] [] [] body) following)
@@ -338,18 +342,21 @@ Proof.
   rewrite (signed_nonnegative_index iw lo ltac:(lia)),
           (signed_nonnegative_index iw hi ltac:(lia)),
           (signed_nonnegative_index iw (geometry_step geometry) ltac:(lia)) in Left, Right.
-  assert (Entry : forall i, geometry_lower geometry <= i < hi ->
+  assert (Entry : forall i, lo <= i < hi ->
+    (exists k, 0 <= k /\ i = lo + k * geometry_step geometry) ->
     exists benv,
       bind_runtime_values env [induction] [ScalarBinding (make_bits iw Index i)] = Returned benv /\
       admission_environment_models iw cfg (execution_access_context context) base localfacts benv /\
       contract_environment iw parameters schema cfg benv /\
       env_bounded_by (induction :: bound) benv).
-  { intros i Hrng.
+  { intros i Hrng Hstep_k.
+    pose proof (loop_induction_upper_bound_stepped _ _ _ _ _ _ _ _ _ _ lo hi i Geometry Models Lo (proj2 Upper) Hrng Hstep_k) as Htight.
+    pose proof (loop_induction_upper_bound_le facts lower geometry) as Hle_ub.
     assert (Valid : value_well_formed iw (Bits Index i)) by (unfold value_well_formed; pose proof (index_half_modulus iw); lia).
     assert (Value : admission_binding_models iw cfg (execution_access_context context) base
-      (AdmissionIndex (geometry_lower geometry) (geometry_upper_bound geometry))
+      (AdmissionIndex (geometry_lower geometry) (loop_induction_upper_bound facts lower geometry))
       (ScalarBinding (make_bits iw Index i))).
-    { exists i; unfold make_bits; rewrite (normalize_bits_small _ _ _ Valid); split; [reflexivity | split; [exact Valid | lia]]. }
+    { exists i; unfold make_bits; rewrite (normalize_bits_small _ _ _ Valid); split; [reflexivity | split; [exact Valid | exact Htight]]. }
     destruct (admission_bind_sound _ _ _ _ _ _ _ _ _ _ Induction Models Value) as [benv [Bind Bound]].
     exists benv; repeat split.
     - cbn [bind_runtime_values]; rewrite Bind; reflexivity.
@@ -357,11 +364,13 @@ Proof.
     - eapply contract_environment_preserved; [exact Caller | eapply bind_fresh_preserves_existing; exact Bind].
     - eapply bind_fresh_bounded_by; [exact Bounded | exact Bind]. }
   assert (Hpres : forall i current next written,
-    i >= geometry_lower geometry -> i < hi -> memory_initialized_extension base current ->
+    lo <= i < hi ->
+    (exists k, 0 <= k /\ i = lo + k * geometry_step geometry) ->
+    memory_initialized_extension base current ->
     ordinary_terminal_loop_body first_fuel iw cfg context env induction [] [] body i [] current = Returned (next, written) ->
     next = [] /\ memory_initialized_extension base written).
-  { intros i current next written HloI HhiI Hinit Run.
-    destruct (Entry i ltac:(lia)) as [benv [Bind _]].
+  { intros i current next written Hrng Hstep_k Hinit Run.
+    destruct (Entry i Hrng Hstep_k) as [benv [Bind _]].
     unfold ordinary_terminal_loop_body in Run; rewrite Bind in Run; cbn [bind_execution] in Run.
     split.
     - eapply eval_region_returns_nil; exact Run.
@@ -378,18 +387,20 @@ Proof.
       cbn [bind_execution] in Run |- *; try discriminate.
     eapply region_memory_equiv; [apply byte_memory_equiv_sym; exact Heqc | exact Run]. }
   assert (Hbodies : forall i current first_out first_memory second_out second_memory,
-    i >= geometry_lower geometry -> i < hi -> memory_initialized_extension base current ->
+    lo <= i < hi ->
+    (exists k, 0 <= k /\ i = lo + k * geometry_step geometry) ->
+    memory_initialized_extension base current ->
     ordinary_terminal_loop_body first_fuel iw cfg context env induction [] [] body i [] current = Returned (first_out, first_memory) ->
     ordinary_terminal_loop_body second_fuel iw cfg context env induction [] [] candidate i [] current = Returned (second_out, second_memory) ->
     first_out = second_out /\ byte_memory_equiv first_memory second_memory).
-  { intros i current first_out first_memory second_out second_memory HloI HhiI Hinit RunA RunB.
-    destruct (Entry i ltac:(lia)) as [benv [Bind [Bmodels [Bcaller Bbound]]]].
+  { intros i current first_out first_memory second_out second_memory Hrng Hstep_k Hinit RunA RunB.
+    destruct (Entry i Hrng Hstep_k) as [benv [Bind [Bmodels [Bcaller Bbound]]]].
     unfold ordinary_terminal_loop_body in RunA, RunB; rewrite Bind in RunA, RunB; cbn [bind_execution] in RunA, RunB.
     eapply (equiv_region_joint _ _ _ _ _ _ _ _ _ _ nested); eassumption. }
   destruct (void_for_equiv_joint_completion first_fuel second_fuel iw _ _
-              (geometry_lower geometry) hi (geometry_step geometry) lo memory memory
+              lo hi (geometry_step geometry) lo memory memory
               left mA right mB (memory_initialized_extension base)
-              ltac:(lia) ltac:(lia) Init (byte_memory_equiv_refl memory) Hpres Htrans Hbodies Left Right)
+              ltac:(lia) ltac:(exists 0; lia) Init (byte_memory_equiv_refl memory) Hpres Htrans Hbodies Left Right)
     as [Hlr HeqAB].
   subst right; rewrite BindLeft in BindRight; injection BindRight as <-.
   destruct (region_memory_equiv iw cfg context first_fuel expected types following localA mA mB out final HeqAB First)
@@ -930,7 +941,7 @@ Proof.
       destruct (structured_region_eq_dec followingA followingF) as [<-|]; [|exact None].
       destruct (derive_loop_geometry facts loA hiA stA) as [geometry|]; [|exact None].
       destruct (check_mapped_loop_geometry iw facts loA hiA stA geometry) eqn:Hgeom; [|exact None].
-      destruct (admission_bind facts ivA (AdmissionIndex (geometry_lower geometry) (geometry_upper_bound geometry)))
+      destruct (admission_bind facts ivA (AdmissionIndex (geometry_lower geometry) (loop_induction_upper_bound facts loA geometry)))
         as [localfacts|] eqn:Hind; [|exact None].
       destruct (certify_fuse_tile_stages_path iw scope parameters schema checker
                   YieldExit localfacts (ivA :: bound) [] (sub_hd :: sub_tl) bodyA bodyF)
