@@ -31,6 +31,22 @@ Definition admit_dynamic_typed_bounded_loop iw facts lower upper step induction 
       inductionfacts localfacts resultfacts Hgeometry Einduction Earguments Eresults Hinitial
       (lift_value_region_admission iw (fun _=>True) YieldExit localfacts types body checked)).
 
+Definition dynamic_loop_induction_upper_bound := loop_induction_upper_bound.
+
+Definition admit_dynamic_stepped_typed_bounded_loop iw facts lower upper step induction arguments initial results types body geometry
+  inductionfacts localfacts resultfacts
+  (Hgeometry:check_mapped_loop_geometry iw facts lower upper step geometry=true)
+  (Einduction:admission_bind facts induction
+    (AdmissionIndex (geometry_lower geometry) (dynamic_loop_induction_upper_bound facts lower geometry))=Some inductionfacts)
+  (Earguments:admission_bind_typed inductionfacts arguments types=Some localfacts)
+  (Eresults:admission_bind_typed facts results types=Some resultfacts)
+  (Hinitial:admission_runtime_operands_check facts initial types=true)
+  (checked:value_region_admission iw YieldExit localfacts types body) :=
+  unscoped_contextual_instruction iw facts _
+    (contextual_stepped_typed_bounded_loop iw (fun _=>True) facts lower upper step induction arguments initial results types body geometry
+      inductionfacts localfacts resultfacts Hgeometry Einduction Earguments Eresults Hinitial
+      (lift_value_region_admission iw (fun _=>True) YieldExit localfacts types body checked)).
+
 Definition admit_dynamic_empty_typed_loop iw facts lower upper step induction arguments initial results types body geometry resultfacts
   (Hgeometry:check_mapped_loop_geometry iw facts lower upper step geometry=true)
   (Hempty:(geometry_upper_bound geometry<=geometry_lower geometry)%Z)

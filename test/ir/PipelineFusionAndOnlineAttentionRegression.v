@@ -19,8 +19,9 @@ From Kcert.Spec.ir Require Import Scalar ScalarOps RuntimeBinding RuntimeTypes
   FloatingCompute FloatingOps StructuredIR SequenceAdmission.
 From Kcert.Spec.machine Require Import ByteEncoding Memref.
 From Kcert.Spec.problem Require Import InputContract.
-From Kcert.Analyses Require Import admission.LaunchAdmission base.ContractArguments
-  fusion.TileStageFusion.
+From Kcert.Analyses Require Import admission.LaunchAdmission admission.AdmissionRegistry
+  admission.PreciseContextualAdmission contextual.ContextualValueAdmission
+  base.ContractArguments fusion.TileStageFusion.
 From Kcert.Forms.loop_tile_serial Require Import Extension.
 From Kcert.Forms.loop_narrow_causal_domain Require Import Rewrite Checked Extension.
 From Kcert.Forms.pipeline_fuse_stages Require Import Rewrite Checked Extension.
@@ -430,6 +431,158 @@ Example tile_footprint_accepts_multidim_pattern3 :
     md_body = true.
 Proof. vm_compute; reflexivity. Qed.
 
+(* Ordinary [0 to 4 step 2] tiled 2D row-major producer-consumer AND sibling fusion
+   on exact [memref<16xf32>] (4x4): tests BOTH [source_region_admission] and
+   [certify_fuse_tile_stages_path] without any [N - T + 1] upper-bound workaround! *)
+Definition tiled2d_4x4_stage (iv dr r row c idx val src_v dst_v : nat) : structured_region :=
+  RegionDo (ForInstruction 3%nat 6%nat 4%nat dr [] [] [] []
+    (RegionDo (ScalarInstruction r add_idx_op [iv; dr])
+      (RegionDo (ScalarInstruction row mul_idx_op [r; 5%nat])
+        (RegionDo (ForInstruction 3%nat 5%nat 4%nat c [] [] [] []
+          (RegionDo (ScalarInstruction idx add_idx_op [row; c])
+            (RegionDo (LoadInstruction val src_v [idx])
+              (RegionDo (StoreInstruction dst_v val [idx])
+                (RegionEnd YieldExit [])))))
+          (RegionEnd YieldExit [])))))
+    (RegionEnd YieldExit []).
+
+Definition fuse_pc_0_to_4_step_2_src : structured_region :=
+  RegionDo (ForInstruction 3%nat 5%nat 6%nat 20%nat [] [] [] []
+    (tiled2d_4x4_stage 20%nat 21%nat 22%nat 23%nat 24%nat 25%nat 26%nat 0%nat 1%nat))
+  (RegionDo (ForInstruction 3%nat 5%nat 6%nat 30%nat [] [] [] []
+    (tiled2d_4x4_stage 30%nat 31%nat 32%nat 33%nat 34%nat 35%nat 36%nat 1%nat 2%nat))
+    (RegionEnd ReturnExit [])).
+
+Definition fuse_pc_0_to_4_step_2_cand : structured_region :=
+  RegionDo (ForInstruction 3%nat 5%nat 6%nat 20%nat [] [] [] []
+    (append_yield_region
+      (tiled2d_4x4_stage 20%nat 21%nat 22%nat 23%nat 24%nat 25%nat 26%nat 0%nat 1%nat)
+      (tiled2d_4x4_stage 20%nat 41%nat 42%nat 43%nat 44%nat 45%nat 46%nat 1%nat 2%nat)))
+    (RegionEnd ReturnExit []).
+
+Definition fuse_sib_0_to_4_step_2_src : structured_region :=
+  RegionDo (ForInstruction 3%nat 5%nat 6%nat 20%nat [] [] [] []
+    (tiled2d_4x4_stage 20%nat 21%nat 22%nat 23%nat 24%nat 25%nat 26%nat 0%nat 1%nat))
+  (RegionDo (ForInstruction 3%nat 5%nat 6%nat 30%nat [] [] [] []
+    (tiled2d_4x4_stage 30%nat 31%nat 32%nat 33%nat 34%nat 35%nat 36%nat 0%nat 2%nat))
+    (RegionEnd ReturnExit [])).
+
+Definition fuse_sib_0_to_4_step_2_cand : structured_region :=
+  RegionDo (ForInstruction 3%nat 5%nat 6%nat 20%nat [] [] [] []
+    (append_yield_region
+      (tiled2d_4x4_stage 20%nat 21%nat 22%nat 23%nat 24%nat 25%nat 26%nat 0%nat 1%nat)
+      (tiled2d_4x4_stage 20%nat 41%nat 42%nat 43%nat 44%nat 45%nat 46%nat 0%nat 2%nat)))
+    (RegionEnd ReturnExit []).
+
+(* Ordinary [0 to 8 step 4] tiled 1D producer-consumer AND sibling fusion on exact
+   [memref<8xf32>] (tile width 4): exercises [lo + ((8 - 1 - 0) / 4) * 4 + 1 = 5]. *)
+Definition fuse_f32_8_type : runtime_type :=
+  FloatingMemrefType Binary32
+    {| constraint_element := Store32; constraint_space := GlobalSpace;
+       constraint_offset := Some 0; constraint_extents := [Some 8];
+       constraint_strides := [Some 1]; constraint_identity := true |}.
+
+Definition fuse_params_8 : list (nat * runtime_type) :=
+  [(0%nat, fuse_f32_8_type); (1%nat, fuse_f32_8_type); (2%nat, fuse_f32_8_type)].
+
+Definition fuse_facts_8 : admission_facts :=
+  [(0%nat, AdmissionFloatingView Binary32 8 true false);
+   (1%nat, AdmissionFloatingView Binary32 8 true true);
+   (2%nat, AdmissionFloatingView Binary32 8 true true);
+   (3%nat, AdmissionIndex 0 1);   (* c0 *)
+   (4%nat, AdmissionIndex 1 2);   (* c1 *)
+   (5%nat, AdmissionIndex 4 5);   (* c4 *)
+   (7%nat, AdmissionIndex 8 9)].  (* c8 *)
+
+Definition tiled1d_8_step4_stage (iv dm idx val src_v dst_v : nat) : structured_region :=
+  RegionDo (ForInstruction 3%nat 5%nat 4%nat dm [] [] [] []
+    (RegionDo (ScalarInstruction idx add_idx_op [iv; dm])
+      (RegionDo (LoadInstruction val src_v [idx])
+        (RegionDo (StoreInstruction dst_v val [idx])
+          (RegionEnd YieldExit [])))))
+    (RegionEnd YieldExit []).
+
+Definition fuse_pc_0_to_8_step_4_src : structured_region :=
+  RegionDo (ForInstruction 3%nat 7%nat 5%nat 20%nat [] [] [] []
+    (tiled1d_8_step4_stage 20%nat 21%nat 22%nat 23%nat 0%nat 1%nat))
+  (RegionDo (ForInstruction 3%nat 7%nat 5%nat 30%nat [] [] [] []
+    (tiled1d_8_step4_stage 30%nat 31%nat 32%nat 33%nat 1%nat 2%nat))
+    (RegionEnd ReturnExit [])).
+
+Definition fuse_pc_0_to_8_step_4_cand : structured_region :=
+  RegionDo (ForInstruction 3%nat 7%nat 5%nat 20%nat [] [] [] []
+    (append_yield_region
+      (tiled1d_8_step4_stage 20%nat 21%nat 22%nat 23%nat 0%nat 1%nat)
+      (tiled1d_8_step4_stage 20%nat 41%nat 42%nat 43%nat 1%nat 2%nat)))
+    (RegionEnd ReturnExit []).
+
+Definition fuse_sib_0_to_8_step_4_src : structured_region :=
+  RegionDo (ForInstruction 3%nat 7%nat 5%nat 20%nat [] [] [] []
+    (tiled1d_8_step4_stage 20%nat 21%nat 22%nat 23%nat 0%nat 1%nat))
+  (RegionDo (ForInstruction 3%nat 7%nat 5%nat 30%nat [] [] [] []
+    (tiled1d_8_step4_stage 30%nat 31%nat 32%nat 33%nat 0%nat 2%nat))
+    (RegionEnd ReturnExit [])).
+
+Definition fuse_sib_0_to_8_step_4_cand : structured_region :=
+  RegionDo (ForInstruction 3%nat 7%nat 5%nat 20%nat [] [] [] []
+    (append_yield_region
+      (tiled1d_8_step4_stage 20%nat 21%nat 22%nat 23%nat 0%nat 1%nat)
+      (tiled1d_8_step4_stage 20%nat 41%nat 42%nat 43%nat 0%nat 2%nat)))
+    (RegionEnd ReturnExit []).
+
+Definition region_admittedb (facts : admission_facts) (r : structured_region) : bool :=
+  match source_region_admission Index64 ReturnExit facts r with
+  | AdmissionAccepted _ => true
+  | AdmissionRejected _ => false
+  end.
+
+Example ordinary_stepped_loops_admitted_and_fused :
+  [region_admittedb fuse_facts fuse_pc_0_to_4_step_2_src;
+   region_admittedb fuse_facts fuse_pc_0_to_4_step_2_cand;
+   match certify_fuse_tile_stages_path Index64 (fun _ => True) fuse_params fuse_schema_sep
+     (serial_tile_primitive_checker Index64) ReturnExit fuse_facts [0%nat; 1%nat; 2%nat; 3%nat; 4%nat; 5%nat; 6%nat]
+     [] [0%nat] fuse_pc_0_to_4_step_2_src fuse_pc_0_to_4_step_2_cand with Some _ => true | None => false end;
+   region_admittedb fuse_facts fuse_sib_0_to_4_step_2_src;
+   region_admittedb fuse_facts fuse_sib_0_to_4_step_2_cand;
+   match certify_fuse_tile_stages_path Index64 (fun _ => True) fuse_params fuse_schema_sep
+     (serial_tile_primitive_checker Index64) ReturnExit fuse_facts [0%nat; 1%nat; 2%nat; 3%nat; 4%nat; 5%nat; 6%nat]
+     [] [0%nat] fuse_sib_0_to_4_step_2_src fuse_sib_0_to_4_step_2_cand with Some _ => true | None => false end;
+   region_admittedb fuse_facts_8 fuse_pc_0_to_8_step_4_src;
+   region_admittedb fuse_facts_8 fuse_pc_0_to_8_step_4_cand;
+   match certify_fuse_tile_stages_path Index64 (fun _ => True) fuse_params_8 fuse_schema_sep
+     (serial_tile_primitive_checker Index64) ReturnExit fuse_facts_8 [0%nat; 1%nat; 2%nat; 3%nat; 4%nat; 5%nat; 7%nat]
+     [] [0%nat] fuse_pc_0_to_8_step_4_src fuse_pc_0_to_8_step_4_cand with Some _ => true | None => false end;
+   region_admittedb fuse_facts_8 fuse_sib_0_to_8_step_4_src;
+   region_admittedb fuse_facts_8 fuse_sib_0_to_8_step_4_cand;
+   match certify_fuse_tile_stages_path Index64 (fun _ => True) fuse_params_8 fuse_schema_sep
+     (serial_tile_primitive_checker Index64) ReturnExit fuse_facts_8 [0%nat; 1%nat; 2%nat; 3%nat; 4%nat; 5%nat; 7%nat]
+     [] [0%nat] fuse_sib_0_to_8_step_4_src fuse_sib_0_to_8_step_4_cand with Some _ => true | None => false end] =
+  [true; true; true; true; true; true; true; true; true; true; true; true].
+Proof. vm_compute; reflexivity. Qed.
+
+(* Nested stepped inner column tile loop [c0 = 0 to 4 step 2; dc = 0 to 2 step 1] inside
+   outer row tile [r0 = 0 to 4 step 2]: exercises stepped [inner_loop_iv_info]. *)
+Definition nested_2d_stepped_body : structured_region :=
+  RegionDo (ForInstruction 3%nat 6%nat 4%nat 21%nat [] [] [] []
+    (RegionDo (ScalarInstruction 22%nat add_idx_op [20%nat; 21%nat])
+      (RegionDo (ScalarInstruction 23%nat mul_idx_op [22%nat; 5%nat])
+        (RegionDo (ForInstruction 3%nat 5%nat 6%nat 24%nat [] [] [] []
+          (RegionDo (ForInstruction 3%nat 6%nat 4%nat 25%nat [] [] [] []
+            (RegionDo (ScalarInstruction 26%nat add_idx_op [24%nat; 25%nat])
+              (RegionDo (ScalarInstruction 27%nat add_idx_op [23%nat; 26%nat])
+                (RegionDo (LoadInstruction 28%nat 0%nat [27%nat])
+                  (RegionDo (StoreInstruction 1%nat 28%nat [27%nat])
+                    (RegionEnd YieldExit []))))))
+            (RegionEnd YieldExit [])))
+          (RegionEnd YieldExit [])))))
+    (RegionEnd YieldExit []).
+
+Example tile_footprint_accepts_nested_stepped_inner_loop :
+  check_region_tile_footprint Index64 3 2 [(1%nat, TvFlat 4)]
+    [(20%nat, TiOuterOff 0 0); (3%nat, TiConst 0); (4%nat, TiConst 1); (5%nat, TiConst 4); (6%nat, TiConst 2)]
+    nested_2d_stepped_body = true.
+Proof. vm_compute; reflexivity. Qed.
+
 (* Concrete 2-kernel [tile_stage_kernel_check] with OVERLAPPING local SSA IDs 0, 1, 2, 3, 4, 5 *)
 Definition k2_paramsA : list (nat * runtime_type) :=
   [(0%nat, fuse_f32_16_type); (1%nat, fuse_f32_16_type)].
@@ -651,3 +804,9 @@ Check online_attention_pass_refines.
 Check online_attention_causal_masked_pass_refines.
 Check narrow_causal_domain_extension.
 Check fuse_tile_stages_extension.
+
+Print Assumptions contextual_stepped_typed_bounded_loop.
+Print Assumptions source_region_admission.
+Print Assumptions certify_precise_contextual_instruction.
+Print Assumptions fuse_tile_stages_extension.
+Print Assumptions narrow_causal_domain_extension.

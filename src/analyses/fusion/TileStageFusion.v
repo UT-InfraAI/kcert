@@ -1145,17 +1145,26 @@ Fixpoint lookup_owned_view (owned : list (nat * tile_view_kind)) (v : nat) : opt
   | (k, kind) :: rest => if Nat.eqb v k then Some kind else lookup_owned_view rest v
   end.
 
-Definition inner_loop_iv_info (half max_t : Z) (tenv : tile_env) (lo hi : nat) : option tile_index_info :=
+Definition inner_loop_iv_info (half max_t : Z) (tenv : tile_env) (lo hi st : nat) : option tile_index_info :=
   match tile_env_lookup tenv lo, tile_env_lookup tenv hi with
   | Some ilo, Some ihi =>
-      match tile_info_bounded ilo, tile_info_bounded ihi with
-      | Some (l1, _), Some (_, h2) =>
-          if (0 <=? l1) && (h2 <=? half) then Some (TiBounded l1 (h2 - 1)) else None
-      | _, _ =>
-          match ilo, ihi with
-          | TiOuterOff rlo _, TiOuterOff _ rhi =>
-              if (0 <=? rlo) && (max_t + rhi <=? half) then Some (TiOuterOff rlo (rhi - 1)) else None
-          | _, _ => None
+      match ilo, tile_info_bounded ihi, tile_env_lookup tenv st with
+      | TiConst l1, Some (_, h2), Some (TiConst s) =>
+          if (0 <=? l1) && (h2 <=? half) then
+            if (l1 <? h2) && (0 <? s) then
+              Some (TiBounded l1 (l1 + ((h2 - 1 - l1) / s) * s))
+            else Some (TiBounded l1 (h2 - 1))
+          else None
+      | _, _, _ =>
+          match tile_info_bounded ilo, tile_info_bounded ihi with
+          | Some (l1, _), Some (_, h2) =>
+              if (0 <=? l1) && (h2 <=? half) then Some (TiBounded l1 (h2 - 1)) else None
+          | _, _ =>
+              match ilo, ihi with
+              | TiOuterOff rlo _, TiOuterOff _ rhi =>
+                  if (0 <=? rlo) && (max_t + rhi <=? half) then Some (TiOuterOff rlo (rhi - 1)) else None
+              | _, _ => None
+              end
           end
       end
   | _, _ => None
@@ -1199,9 +1208,9 @@ with check_instr_tile_footprint (iw : index_width) (max_t step : Z)
   | IfInstruction _ _ _ yes no =>
       check_region_tile_footprint iw max_t step owned tenv yes &&
       check_region_tile_footprint iw max_t step owned tenv no
-  | ForInstruction lo hi _ iv _ _ _ _ body =>
+  | ForInstruction lo hi st iv _ _ _ _ body =>
       let tenv_body :=
-        match inner_loop_iv_info (scalar_half iw Index) max_t tenv lo hi with
+        match inner_loop_iv_info (scalar_half iw Index) max_t tenv lo hi st with
         | Some info => (iv, info) :: tenv
         | None => tenv
         end in
@@ -1275,23 +1284,25 @@ Proof.
     [rewrite Z.geb_leb in Eg; apply Z.leb_le in Eg; lia | reflexivity].
 Qed.
 
-Lemma inner_loop_iv_info_sound : forall iw max_t t tenv env lo hi info lo_v hi_v iv,
+Lemma inner_loop_iv_info_sound : forall iw max_t t tenv env lo hi st info lo_v hi_v st_v iv,
   0 <= t <= max_t ->
   tile_env_models iw t tenv env ->
-  inner_loop_iv_info (scalar_half iw Index) max_t tenv lo hi = Some info ->
+  inner_loop_iv_info (scalar_half iw Index) max_t tenv lo hi st = Some info ->
   lookup_scalar env lo = Returned (Bits Index lo_v) ->
   lookup_scalar env hi = Returned (Bits Index hi_v) ->
+  lookup_scalar env st = Returned (Bits Index st_v) ->
   signed_bits iw Index lo_v <= iv < signed_bits iw Index hi_v ->
+  (exists k, 0 <= k /\ iv = signed_bits iw Index lo_v + k * signed_bits iw Index st_v) ->
   tile_info_models iw t info (ScalarBinding (make_bits iw Index iv)).
 Proof.
-  intros iw max_t t tenv env lo hi info lo_v hi_v iv Ht Hm Hinfo Hlo Hhi Hiv.
+  intros iw max_t t tenv env lo hi st info lo_v hi_v st_v iv Ht Hm Hinfo Hlo Hhi Hst Hiv [k [Hk Hstep_eq]].
   pose proof (index_half_modulus iw) as Hhalf.
   unfold inner_loop_iv_info in Hinfo.
   destruct (tile_env_lookup tenv lo) as [ilo|] eqn:Elo; [|discriminate].
   destruct (tile_env_lookup tenv hi) as [ihi|] eqn:Ehi; [|discriminate].
   destruct (Hm lo ilo Elo) as [vlo [Evlo Hmlo]].
   destruct (Hm hi ihi Ehi) as [vhi [Evhi Hmhi]].
-  unfold lookup_scalar in Hlo, Hhi; rewrite Evlo in Hlo; rewrite Evhi in Hhi.
+  unfold lookup_scalar in Hlo, Hhi, Hst; rewrite Evlo in Hlo; rewrite Evhi in Hhi.
   destruct vlo as [[ty1 z1|ty1]| | |]; try contradiction; destruct ty1; try contradiction.
   destruct vhi as [[ty2 z2|ty2]| | |]; try contradiction; destruct ty2; try contradiction.
   injection Hlo as ->; injection Hhi as ->.
@@ -1300,17 +1311,79 @@ Proof.
     make_bits iw Index z = Bits Index z /\ value_well_formed iw (Bits Index z)).
   { intros z Hz; assert (Hwf : value_well_formed iw (Bits Index z)) by (unfold value_well_formed; lia).
     unfold make_bits; rewrite normalize_bits_small by exact Hwf; split; [reflexivity | exact Hwf]. }
+  assert (Hstep_const : forall l h s,
+    0 <= l -> h <= scalar_half iw Index ->
+    lo_v = l -> hi_v <= h -> 0 <= lo_v < scalar_half iw Index -> 0 <= hi_v < scalar_half iw Index ->
+    tile_env_lookup tenv st = Some (TiConst s) ->
+    (if (l <? h) && (0 <? s) then Some (TiBounded l (l + ((h - 1 - l) / s) * s))
+     else Some (TiBounded l (h - 1))) = Some info ->
+    tile_info_models iw t info (ScalarBinding (make_bits iw Index iv))).
+  { intros l h s Hl Hh Hz1 Hz2 Hz1r Hz2r Est_lk Hcase.
+    destruct (Hm st (TiConst s) Est_lk) as [vst [Evst Hmst]].
+    rewrite Evst in Hst; destruct vst as [[ty3 z3|ty3]| | |]; try contradiction; destruct ty3; try contradiction.
+    injection Hst as ->; destruct Hmst as [Hwf3 [Hz3 Hs_r]]; subst lo_v st_v.
+    rewrite !signed_nonnegative_index in Hiv, Hstep_eq by lia.
+    destruct ((l <? h) && (0 <? s)) eqn:Estep.
+    - apply Bool.andb_true_iff in Estep as [Hlh Hspos]; apply Z.ltb_lt in Hlh, Hspos.
+      injection Hcase as <-.
+      pose proof (Z.div_mod (h - 1 - l) s ltac:(lia)) as Hdm.
+      pose proof (Z.mod_pos_bound (h - 1 - l) s ltac:(lia)) as Hmod.
+      assert (Hkle : k <= (h - 1 - l) / s) by nia.
+      assert (Hhi_lt : l + ((h - 1 - l) / s) * s < scalar_half iw Index) by nia.
+      destruct (Hnorm iv ltac:(lia)) as [-> Hwf]; cbn; repeat split; nia.
+    - injection Hcase as <-.
+      destruct (Hnorm iv ltac:(lia)) as [-> Hwf]; cbn; repeat split; lia. }
   destruct ilo, ihi; cbn [tile_info_bounded] in Hinfo; try discriminate.
-  - destruct ((0 <=? c) && (c0 <=? scalar_half iw Index)) eqn:Ec; [|discriminate].
-    apply Bool.andb_true_iff in Ec as [E1 E2]; apply Z.leb_le in E1, E2; injection Hinfo as <-.
-    destruct Hmlo as [-> Hc1], Hmhi as [-> Hc2].
-    rewrite !signed_nonnegative_index in Hiv by lia.
-    destruct (Hnorm iv ltac:(lia)) as [-> Hwf]; cbn; repeat split; lia.
-  - destruct ((0 <=? c) && (hi0 <=? scalar_half iw Index)) eqn:Ec; [|discriminate].
-    apply Bool.andb_true_iff in Ec as [E1 E2]; apply Z.leb_le in E1, E2; injection Hinfo as <-.
-    destruct Hmlo as [-> Hc1], Hmhi as [Hb1 [Hb2 Hb3]].
-    rewrite !signed_nonnegative_index in Hiv by lia.
-    destruct (Hnorm iv ltac:(lia)) as [-> Hwf]; cbn; repeat split; lia.
+  - destruct (tile_env_lookup tenv st) as [[s| | |]|] eqn:Est_lk.
+    + destruct ((0 <=? c) && (c0 <=? scalar_half iw Index)) eqn:Ec; [|discriminate].
+      apply Bool.andb_true_iff in Ec as [E1 E2]; apply Z.leb_le in E1, E2.
+      destruct Hmlo as [-> Hc1], Hmhi as [-> Hc2].
+      eapply Hstep_const with (l := c) (h := c0) (s := s); try assumption; try reflexivity; lia.
+    + destruct ((0 <=? c) && (c0 <=? scalar_half iw Index)) eqn:Ec; [|discriminate].
+      apply Bool.andb_true_iff in Ec as [E1 E2]; apply Z.leb_le in E1, E2; injection Hinfo as <-.
+      destruct Hmlo as [-> Hc1], Hmhi as [-> Hc2].
+      rewrite !signed_nonnegative_index in Hiv by lia.
+      destruct (Hnorm iv ltac:(lia)) as [-> Hwf]; cbn; repeat split; lia.
+    + destruct ((0 <=? c) && (c0 <=? scalar_half iw Index)) eqn:Ec; [|discriminate].
+      apply Bool.andb_true_iff in Ec as [E1 E2]; apply Z.leb_le in E1, E2; injection Hinfo as <-.
+      destruct Hmlo as [-> Hc1], Hmhi as [-> Hc2].
+      rewrite !signed_nonnegative_index in Hiv by lia.
+      destruct (Hnorm iv ltac:(lia)) as [-> Hwf]; cbn; repeat split; lia.
+    + destruct ((0 <=? c) && (c0 <=? scalar_half iw Index)) eqn:Ec; [|discriminate].
+      apply Bool.andb_true_iff in Ec as [E1 E2]; apply Z.leb_le in E1, E2; injection Hinfo as <-.
+      destruct Hmlo as [-> Hc1], Hmhi as [-> Hc2].
+      rewrite !signed_nonnegative_index in Hiv by lia.
+      destruct (Hnorm iv ltac:(lia)) as [-> Hwf]; cbn; repeat split; lia.
+    + destruct ((0 <=? c) && (c0 <=? scalar_half iw Index)) eqn:Ec; [|discriminate].
+      apply Bool.andb_true_iff in Ec as [E1 E2]; apply Z.leb_le in E1, E2; injection Hinfo as <-.
+      destruct Hmlo as [-> Hc1], Hmhi as [-> Hc2].
+      rewrite !signed_nonnegative_index in Hiv by lia.
+      destruct (Hnorm iv ltac:(lia)) as [-> Hwf]; cbn; repeat split; lia.
+  - destruct (tile_env_lookup tenv st) as [[s| | |]|] eqn:Est_lk.
+    + destruct ((0 <=? c) && (hi0 <=? scalar_half iw Index)) eqn:Ec; [|discriminate].
+      apply Bool.andb_true_iff in Ec as [E1 E2]; apply Z.leb_le in E1, E2.
+      destruct Hmlo as [-> Hc1], Hmhi as [Hb1 [Hb2 Hb3]].
+      eapply Hstep_const with (l := c) (h := hi0) (s := s); try assumption; try reflexivity; lia.
+    + destruct ((0 <=? c) && (hi0 <=? scalar_half iw Index)) eqn:Ec; [|discriminate].
+      apply Bool.andb_true_iff in Ec as [E1 E2]; apply Z.leb_le in E1, E2; injection Hinfo as <-.
+      destruct Hmlo as [-> Hc1], Hmhi as [Hb1 [Hb2 Hb3]].
+      rewrite !signed_nonnegative_index in Hiv by lia.
+      destruct (Hnorm iv ltac:(lia)) as [-> Hwf]; cbn; repeat split; lia.
+    + destruct ((0 <=? c) && (hi0 <=? scalar_half iw Index)) eqn:Ec; [|discriminate].
+      apply Bool.andb_true_iff in Ec as [E1 E2]; apply Z.leb_le in E1, E2; injection Hinfo as <-.
+      destruct Hmlo as [-> Hc1], Hmhi as [Hb1 [Hb2 Hb3]].
+      rewrite !signed_nonnegative_index in Hiv by lia.
+      destruct (Hnorm iv ltac:(lia)) as [-> Hwf]; cbn; repeat split; lia.
+    + destruct ((0 <=? c) && (hi0 <=? scalar_half iw Index)) eqn:Ec; [|discriminate].
+      apply Bool.andb_true_iff in Ec as [E1 E2]; apply Z.leb_le in E1, E2; injection Hinfo as <-.
+      destruct Hmlo as [-> Hc1], Hmhi as [Hb1 [Hb2 Hb3]].
+      rewrite !signed_nonnegative_index in Hiv by lia.
+      destruct (Hnorm iv ltac:(lia)) as [-> Hwf]; cbn; repeat split; lia.
+    + destruct ((0 <=? c) && (hi0 <=? scalar_half iw Index)) eqn:Ec; [|discriminate].
+      apply Bool.andb_true_iff in Ec as [E1 E2]; apply Z.leb_le in E1, E2; injection Hinfo as <-.
+      destruct Hmlo as [-> Hc1], Hmhi as [Hb1 [Hb2 Hb3]].
+      rewrite !signed_nonnegative_index in Hiv by lia.
+      destruct (Hnorm iv ltac:(lia)) as [-> Hwf]; cbn; repeat split; lia.
   - destruct ((0 <=? lo0) && (c <=? scalar_half iw Index)) eqn:Ec; [|discriminate].
     apply Bool.andb_true_iff in Ec as [E1 E2]; apply Z.leb_le in E1, E2; injection Hinfo as <-.
     destruct Hmlo as [Ha1 [Ha2 Ha3]], Hmhi as [-> Hc2].
@@ -1328,11 +1401,49 @@ Proof.
     destruct (Hnorm iv ltac:(lia)) as [-> Hwf]; cbn; repeat split; lia.
 Qed.
 
+Lemma run_typed_for_footprint_ok_from :
+  forall fuel iw types (R W : nat -> Z -> Prop) (body : typed_loop_body runtime_binding)
+         base_lo lo_val upper step carried m1 m2 out m1',
+    (forall iv vals c1 c2 res s1,
+       base_lo <= iv < upper ->
+       (exists k, 0 <= k /\ iv = base_lo + k * step) ->
+       memory_agree_on R c1 c2 ->
+       body iv vals c1 = Returned (res, s1) ->
+       exists s2, body iv vals c2 = Returned (res, s2) /\ same_memory_effect W c1 s1 c2 s2) ->
+    0 < step ->
+    (exists k, 0 <= k /\ lo_val = base_lo + k * step) ->
+    memory_agree_on R m1 m2 ->
+    run_typed_for fuel iw (runtime_arguments_check iw types) body lo_val upper step carried m1 = Returned (out, m1') ->
+    exists m2',
+      run_typed_for fuel iw (runtime_arguments_check iw types) body lo_val upper step carried m2 = Returned (out, m2') /\
+      same_memory_effect W m1 m1' m2 m2'.
+Proof.
+  induction fuel as [|fuel IH]; intros iw types R W body base_lo lo_val upper step carried m1 m2 out m1'
+    Hbody Hstep [k [Hk Hlo]] Hag Hrun; cbn [run_typed_for] in Hrun |- *.
+  - destruct (lo_val <? upper); [discriminate|].
+    injection Hrun as <- <-; exists m2; split; [reflexivity | apply same_memory_effect_refl; exact (proj1 Hag)].
+  - destruct (lo_val <? upper) eqn:Elt.
+    + destruct (signed_index_rangeb iw (lo_val + step)); [|discriminate].
+      unfold check_typed_region_result in Hrun |- *.
+      destruct (body lo_val carried m1) as [[vs mid1]|r| |r|r] eqn:Estep; cbn [bind_execution] in Hrun; try discriminate.
+      destruct (Hbody lo_val carried m1 m2 vs mid1 ltac:(apply Z.ltb_lt in Elt; nia) ltac:(exists k; split; assumption) Hag Estep)
+        as [mid2 [Estep2 Heff1]].
+      rewrite Estep2; cbn [bind_execution].
+      destruct (runtime_arguments_check iw types vs); cbn [bind_execution] in Hrun |- *; [|discriminate].
+      pose proof (memory_agree_after_same_effect _ _ _ _ _ _ Hag Heff1) as Hag'.
+      destruct (IH iw types R W body base_lo (lo_val + step) upper step vs mid1 mid2 out m1'
+                  Hbody Hstep ltac:(exists (k + 1); nia) Hag' Hrun)
+        as [m2' [Hrun2 Heff2]].
+      exists m2'; split; [exact Hrun2 | eapply same_memory_effect_trans; eassumption].
+    + injection Hrun as <- <-; exists m2; split; [reflexivity | apply same_memory_effect_refl; exact (proj1 Hag)].
+Qed.
+
 Lemma run_typed_for_footprint_ok :
   forall fuel iw types (R W : nat -> Z -> Prop) (body : typed_loop_body runtime_binding)
          lo_val upper step carried m1 m2 out m1',
     (forall iv vals c1 c2 res s1,
        lo_val <= iv < upper ->
+       (exists k, 0 <= k /\ iv = lo_val + k * step) ->
        memory_agree_on R c1 c2 ->
        body iv vals c1 = Returned (res, s1) ->
        exists s2, body iv vals c2 = Returned (res, s2) /\ same_memory_effect W c1 s1 c2 s2) ->
@@ -1343,24 +1454,8 @@ Lemma run_typed_for_footprint_ok :
       run_typed_for fuel iw (runtime_arguments_check iw types) body lo_val upper step carried m2 = Returned (out, m2') /\
       same_memory_effect W m1 m1' m2 m2'.
 Proof.
-  induction fuel as [|fuel IH]; intros iw types R W body lo_val upper step carried m1 m2 out m1'
-    Hbody Hstep Hag Hrun; cbn [run_typed_for] in Hrun |- *.
-  - destruct (lo_val <? upper); [discriminate|].
-    injection Hrun as <- <-; exists m2; split; [reflexivity | apply same_memory_effect_refl; exact (proj1 Hag)].
-  - destruct (lo_val <? upper) eqn:Elt.
-    + destruct (signed_index_rangeb iw (lo_val + step)); [|discriminate].
-      unfold check_typed_region_result in Hrun |- *.
-      destruct (body lo_val carried m1) as [[vs mid1]|r| |r|r] eqn:Estep; cbn [bind_execution] in Hrun; try discriminate.
-      destruct (Hbody lo_val carried m1 m2 vs mid1 ltac:(apply Z.ltb_lt in Elt; lia) Hag Estep)
-        as [mid2 [Estep2 Heff1]].
-      rewrite Estep2; cbn [bind_execution].
-      destruct (runtime_arguments_check iw types vs); cbn [bind_execution] in Hrun |- *; [|discriminate].
-      pose proof (memory_agree_after_same_effect _ _ _ _ _ _ Hag Heff1) as Hag'.
-      destruct (IH iw types R W body (lo_val + step) upper step vs mid1 mid2 out m1'
-                  (fun iv v c1 c2 res s1 Hrng => Hbody iv v c1 c2 res s1 ltac:(lia)) Hstep Hag' Hrun)
-        as [m2' [Hrun2 Heff2]].
-      exists m2'; split; [exact Hrun2 | eapply same_memory_effect_trans; eassumption].
-    + injection Hrun as <- <-; exists m2; split; [reflexivity | apply same_memory_effect_refl; exact (proj1 Hag)].
+  intros fuel iw types R W body lo_val upper step carried m1 m2 out m1' Hbody Hstep Hag Hrun.
+  eapply run_typed_for_footprint_ok_from; [exact Hbody | exact Hstep | exists 0; lia | exact Hag | exact Hrun].
 Qed.
 
 (** Main soundness theorem for the decidable tile-footprint checker over
@@ -1519,9 +1614,9 @@ Proof.
         destruct lo as [tlo vlo|tlo], hi as [thi vhi|thi], st as [tst vst|tst]; try discriminate.
         destruct (0 <? signed_bits iw Index vst) eqn:Hpos; [|discriminate].
         apply Z.ltb_lt in Hpos.
-        assert (Hty_idx : tlo = Index /\ thi = Index).
-        { apply Bool.andb_true_iff in Eargs as [Esc _]; unfold scalar_arguments_check in Esc; destruct tlo, thi; cbn in Esc; repeat rewrite Bool.andb_true_iff in Esc; intuition congruence. }
-        destruct Hty_idx as [-> ->].
+        assert (Hty_idx : tlo = Index /\ thi = Index /\ tst = Index).
+        { apply Bool.andb_true_iff in Eargs as [Esc _]; unfold scalar_arguments_check in Esc; destruct tlo, thi, tst; cbn in Esc; repeat rewrite Bool.andb_true_iff in Esc; intuition congruence. }
+        destruct Hty_idx as [-> [-> ->]].
         destruct (run_typed_for fuel iw (runtime_arguments_check iw types0) _
                     (signed_bits iw Index vlo) (signed_bits iw Index vhi) (signed_bits iw Index vst)
                     init_vs m1) as [[out fm1]|r| |r|r] eqn:Efor; cbn [bind_execution] in Estep; try discriminate.
@@ -1531,6 +1626,7 @@ Proof.
             split; [apply in_or_app; left; exact Hv | exact Rest]. }
         assert (Hbody_ok : forall iv carried c1 c2 res s1,
           signed_bits iw Index vlo <= iv < signed_bits iw Index vhi ->
+          (exists k, 0 <= k /\ iv = signed_bits iw Index vlo + k * signed_bits iw Index vst) ->
           memory_agree_on (views_tile_footprint (region_load_views body) owned env step t) c1 c2 ->
           bind_execution (bind_runtime_values env (induction :: arguments) (ScalarBinding (make_bits iw Index iv) :: carried))
             (fun local0 => eval_region_in_context fuel iw cfg context YieldExit types0 body local0 c1) = Returned (res, s1) ->
@@ -1538,21 +1634,21 @@ Proof.
             bind_execution (bind_runtime_values env (induction :: arguments) (ScalarBinding (make_bits iw Index iv) :: carried))
               (fun local0 => eval_region_in_context fuel iw cfg context YieldExit types0 body local0 c2) = Returned (res, s2) /\
             same_memory_effect (views_tile_footprint (region_store_views body) owned env step t) c1 s1 c2 s2).
-        { intros iv carried c1 c2 res s1 Hrng Hcag Hiter.
+        { intros iv carried c1 c2 res s1 Hrng Hstep_k Hcag Hiter.
           destruct (bind_runtime_values env (induction :: arguments) (ScalarBinding (make_bits iw Index iv) :: carried))
             as [benv|r| |r|r] eqn:Ebrv; cbn [bind_execution] in Hiter |- *; try discriminate.
           pose proof (bind_runtime_values_preserves_existing _ _ _ _ Ebrv) as Hbenv_pres.
           assert (Hbm : tile_env_models iw t
-            (match inner_loop_iv_info (scalar_half iw Index) max_t tenv lower upper with
+            (match inner_loop_iv_info (scalar_half iw Index) max_t tenv lower upper step0 with
              | Some info => (induction, info) :: tenv
              | None => tenv end) benv).
-          { destruct (inner_loop_iv_info (scalar_half iw Index) max_t tenv lower upper) as [info|] eqn:Eii.
+          { destruct (inner_loop_iv_info (scalar_half iw Index) max_t tenv lower upper step0) as [info|] eqn:Eii.
             - eapply tile_env_models_cons.
               + cbn [bind_runtime_values] in Ebrv.
                 destruct (bind_fresh env induction (ScalarBinding (make_bits iw Index iv))) as [m_env|r| |r|r] eqn:Ebf;
                   cbn [bind_execution] in Ebrv; try discriminate.
                 eapply bind_runtime_values_preserves_existing; [exact Ebrv | eapply bind_fresh_lookup; exact Ebf].
-              + eapply inner_loop_iv_info_sound; [exact Ht | exact Hm | exact Eii | exact Elo | exact Ehi | exact Hrng].
+              + eapply inner_loop_iv_info_sound; [exact Ht | exact Hm | exact Eii | exact Elo | exact Ehi | exact Est | exact Hrng | exact Hstep_k].
               + eapply tile_env_models_preserved; [exact Hbenv_pres | exact Hm].
             - eapply tile_env_models_preserved; [exact Hbenv_pres | exact Hm]. }
           assert (Hcag' : memory_agree_on (views_tile_footprint (region_load_views body) owned benv step t) c1 c2).
@@ -5629,9 +5725,9 @@ Fixpoint infer_view_flat_stride_region (v : nat) (tenv : tile_env) (iw : index_w
             | Some c => Some c
             | None => infer_view_flat_stride_region v tenv iw max_t no
             end
-        | ForInstruction lo hi _ iv _ _ _ _ inner =>
+        | ForInstruction lo hi st iv _ _ _ _ inner =>
             let tenv' :=
-              match inner_loop_iv_info (scalar_half iw Index) max_t tenv lo hi with
+              match inner_loop_iv_info (scalar_half iw Index) max_t tenv lo hi st with
               | Some info => (iv, info) :: tenv
               | None => tenv
               end in

@@ -13,11 +13,15 @@
     the exact real attention mean under [fp32-online-attention/v1], with no bounded logit-span
     restriction and arbitrary integer value radius [value_radius >= 1].
 
-    Scope boundary: this module provides the target-agnostic numerical decision procedure and
-    refinement theorems ([online_attention_validate], [online_attention_validate_sound],
-    [online_attention_pass_refines], [online_attention_causal_masked_pass_refines]). The
-    [StructuredIR] expression-bridge lowering and [source_core] extraction wiring are deferred
-    to Tier 2 / cutover (PR 4--PR 5). *)
+    Scope boundary: this module is a Rocq-only target-agnostic numerical decision procedure
+    and refinement proof library ([online_attention_validate], [online_attention_validate_sound],
+    [online_attention_pass_refines], [online_attention_causal_masked_pass_refines]) cataloged
+    in [PipelinePassCatalog.v]. Unlike [OnlineSoftmaxRegisteredPass.v] (whose validator is
+    consumed by the Layer-7 GPU kernel emitter [OnlineSoftmaxKernel.v] and exposed in
+    [source_core] under the subgraph lowering [attention.online_softmax]),
+    [pipeline.online_attention] is not extracted in [Export.v] or wired into [source_core] /
+    [kcert]; runtime attention lowering is handled by [attention.fused_online_sdpa] on GPU
+    and [tile.compile] on Trainium/TPU. *)
 From Stdlib Require Import ZArith.ZArith Reals.Reals Lia Lra Psatz Strings.String Bool.Bool.
 From Flocq.Core Require Import Core.
 From Kcert.Spec.numerics Require Import FloatingExpInput FloatingApproxRounding

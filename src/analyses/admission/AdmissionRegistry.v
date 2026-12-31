@@ -111,7 +111,7 @@ Proof.
     destruct (check_mapped_loop_geometry iw facts lower upper step geometry) eqn:Hgeometry;
       [|exact (reject_admission prefix position "invalid-loop-geometry")].
     destruct (admission_bind facts induction
-      (AdmissionIndex (geometry_lower geometry) (geometry_upper_bound geometry))) as [inductionfacts|] eqn:Einduction;
+      (AdmissionIndex (geometry_lower geometry) (dynamic_loop_induction_upper_bound facts lower geometry))) as [inductionfacts|] eqn:Einduction;
       [|exact (reject_admission prefix position "loop-induction-is-not-fresh")].
     destruct (admission_bind_typed inductionfacts arguments types) as [localfacts|] eqn:Earguments;
       [|exact (reject_admission prefix position "loop-argument-type-arity-or-freshness")].
@@ -128,7 +128,7 @@ Proof.
       exact (AdmissionAccepted (admit_value_sequence iw expected facts value_types _ following first rest)).
     + destruct (certify_value_region rules iw YieldExit localfacts types (prefix++[position])%list 0 body) as [checked|failure];
       [|exact (AdmissionRejected failure)].
-    pose (first:=admit_dynamic_typed_bounded_loop iw facts lower upper step induction arguments initial results types body geometry
+    pose (first:=admit_dynamic_stepped_typed_bounded_loop iw facts lower upper step induction arguments initial results types body geometry
       inductionfacts localfacts resultfacts Hgeometry Einduction Earguments Eresults Hinitial checked).
     destruct (certify_value_region rules iw expected resultfacts value_types prefix (S position) following) as [rest|failure];
       [|exact (AdmissionRejected failure)].

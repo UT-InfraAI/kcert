@@ -65,6 +65,10 @@ From Kcert.Forms.tf32_row_conv_epilogue Require Import Extension.
 From Kcert.Forms.tf32_row_conv_interleave Require Import Extension.
 From Kcert.Forms.ordered_conv_tail Require Import Extension.
 From Kcert.Forms.loop_map_group_pipeline Require Import GroupPipelineClosed.
+From Kcert.Forms.loop_specialize_aligned Require Import Extension.
+From Kcert.Forms.loop_interchange Require Import Extension.
+From Kcert.Forms.loop_hoist_invariant Require Import Extension.
+From Kcert.Forms.loop_unroll_and_jam Require Import Extension.
 From Kcert.Forms.loop_narrow_causal_domain Require Import Extension.
 From Kcert.Forms.pipeline_fuse_stages Require Import Extension.
 From Kcert.Core Require Import OwnedUnrollRule OwnedOperandRule OwnedScheduleRule OwnedHalf2Rule OwnedInt4PairRule OwnedRawInt4Rule OwnedFp16VectorLoadRule OwnedTernaryDotRule OwnedConstantLookupRule OwnedPackedDot4Rule OwnedOrderedSharedTreeRule OwnedReadonlyCacheRule CacheHintEmission.
@@ -155,6 +159,10 @@ Definition kdsl_strict_base_passes:list kdsl_pass:=[
   exact_pass "conv.depthwise_nhwc" depthwise_nhwc_extension None;
   exact_pass "memory.cache_hint" cache_hint_extension
     (Some(fun _ _ _ _ context=>owned_cache_hint_rule context));
+  exact_pass "loop.specialize_aligned" specialize_aligned_extension None;
+  exact_pass "loop.interchange" loop_interchange_extension None;
+  exact_pass "loop.hoist_invariant" loop_hoist_invariant_extension None;
+  exact_pass "loop.unroll_and_jam" loop_unroll_and_jam_extension None;
   exact_pass "loop.narrow_causal_domain" narrow_causal_domain_extension None;
   exact_pass "pipeline.fuse_tile_stages" fuse_tile_stages_extension None].
 

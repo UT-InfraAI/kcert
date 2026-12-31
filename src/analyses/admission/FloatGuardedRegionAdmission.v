@@ -9,7 +9,7 @@ From Kcert.Spec.ir Require Import Scalar ScalarSemantics ExecutionOutcome Runtim
 From Kcert.Spec.machine Require Import ByteMemory MemoryTotality LaunchContext.
 From Kcert.Analyses Require Import memory.RankOneAccess admission.AdmissionCertificate admission.LoopAdmission
   admission.MappedLoopAdmission admission.ValueRegionAdmission admission.ProgramAdmission
-  admission.ConditionalAdmission admission.FloatToIntegerAdmission.
+  admission.ConditionalAdmission admission.FloatToIntegerAdmission contextual.ContextualValueAdmission.
 Import ListNotations.
 Open Scope Z_scope.
 
@@ -186,7 +186,7 @@ Defined.
 Definition fg_admit_bounded_loop iw facts ffacts lower upper step induction arguments initial results types body geometry
   inductionfacts localfacts resultfacts
   (Hgeo : check_mapped_loop_geometry iw facts lower upper step geometry = true)
-  (Eind : admission_bind facts induction (AdmissionIndex (geometry_lower geometry) (geometry_upper_bound geometry)) = Some inductionfacts)
+  (Eind : admission_bind facts induction (AdmissionIndex (geometry_lower geometry) (loop_induction_upper_bound facts lower geometry)) = Some inductionfacts)
   (Eargs : admission_bind_typed inductionfacts arguments types = Some localfacts)
   (Eres : admission_bind_typed facts results types = Some resultfacts)
   (Hinit : admission_runtime_operands_check facts initial types = true)
@@ -210,17 +210,20 @@ Proof.
   pose (inv := fun (carried : list runtime_binding) (m : byte_memory) =>
     Forall2 (defined_runtime_value iw) types carried /\ memory_initialized_extension base m).
   assert (Hiter : forall current carried state,
-    geometry_lower geometry <= current < au ->
+    al <= current < au ->
+    (exists k, 0 <= k /\ current = al + k * geometry_step geometry) ->
     runtime_arguments_check iw types carried = true -> inv carried state ->
     exists next final, runner current carried state = Returned (next, final) /\
       runtime_arguments_check iw types next = true /\ inv next final).
-  { intros current carried state Hcur _ [Hcar Hst_m].
+  { intros current carried state Hcur Hstep_k _ [Hcar Hst_m].
+    pose proof (loop_induction_upper_bound_stepped _ _ _ _ _ _ _ _ _ _ al au current Hgeo Henv Elo (proj2 Hhib) Hcur Hstep_k) as Htight.
+    pose proof (loop_induction_upper_bound_le facts lower geometry) as Hle_ub.
     assert (Hiv_wf : value_well_formed iw (Bits Index current)).
     { unfold value_well_formed; pose proof (index_half_modulus iw); lia. }
     assert (Hiv_mod : admission_binding_models iw cfg (execution_access_context context) base
-      (AdmissionIndex (geometry_lower geometry) (geometry_upper_bound geometry))
+      (AdmissionIndex (geometry_lower geometry) (loop_induction_upper_bound facts lower geometry))
       (ScalarBinding (make_bits iw Index current))).
-    { exists current; unfold make_bits; rewrite (normalize_bits_small _ _ _ Hiv_wf); split; [reflexivity | split; [exact Hiv_wf | lia]]. }
+    { exists current; unfold make_bits; rewrite (normalize_bits_small _ _ _ Hiv_wf); split; [reflexivity | split; [exact Hiv_wf | exact Htight]]. }
     destruct (admission_bind_sound _ _ _ _ _ _ _ _ _ _ Eind Henv Hiv_mod) as [env1 [Eenv1 Henv1]].
     destruct (admission_bind_typed_sound _ _ _ _ _ _ _ _ _ _ Eargs Hcar Henv1) as [env2 [Eenv2 Henv2]].
     assert (Hff2 : float_env_models env2 ffacts).
@@ -239,9 +242,9 @@ Proof.
       (N.to_nat (Z.to_N (Z.max 0 (geometry_upper_bound geometry - geometry_lower geometry)) + 1)%N)).
     unfold loop_budget; lia. }
   pose proof (index_half_modulus iw) as Hwidth.
-  destruct (run_typed_for_total runtime_binding fuel iw (runtime_arguments_check iw types) runner inv
-    (geometry_lower geometry) au (geometry_step geometry) al init_vals memory
-    ltac:(lia) ltac:(lia) ltac:(lia) ltac:(lia) Hloop_budget
+  destruct (run_typed_for_stepped_total runtime_binding fuel iw (runtime_arguments_check iw types) runner inv
+    al au (geometry_step geometry) al init_vals memory
+    ltac:(lia) ltac:(lia) ltac:(lia) ltac:(exists 0; lia) Hloop_budget
     (defined_runtime_arguments_checked _ _ _ Hinit_vals)
     (conj Hinit_vals Hmemory) Hiter) as [out_vals [final [Erun [_ [Hout_vals Hfinal]]]]].
   destruct (admission_bind_typed_sound _ _ _ _ _ _ _ _ _ _ Eres Hout_vals Henv) as [local [Elocal Hlocal]].
@@ -311,7 +314,7 @@ Proof.
     + (* ForInstruction *)
       destruct (derive_loop_geometry facts lower upper step) as [geometry|] eqn:Egeo; [|exact None].
       destruct (check_mapped_loop_geometry iw facts lower upper step geometry) eqn:Hgeo; [|exact None].
-      destruct (admission_bind facts induction (AdmissionIndex (geometry_lower geometry) (geometry_upper_bound geometry)))
+      destruct (admission_bind facts induction (AdmissionIndex (geometry_lower geometry) (loop_induction_upper_bound facts lower geometry)))
         as [inductionfacts|] eqn:Eind; [|exact None].
       destruct (admission_bind_typed inductionfacts arguments types) as [localfacts|] eqn:Eargs; [|exact None].
       destruct (admission_bind_typed facts results types) as [resultfacts|] eqn:Eres; [|exact None].
