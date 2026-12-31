@@ -2434,6 +2434,33 @@ Definition tc16_emit_gemm_tile_stmts (is_bf16 : bool) (k_steps : nat)
              kmgpu_line ind2 ("scf.yield " ++ iter_yield ++ " : " ++ iter_types))];
        MsSyncAtom (SaGpuSettle SettleCta)] in
     (stmts1, "%" ++ tag ++ "_res#")
+  else if Nat.eqb k_steps 2 then
+    let zero_inits :=
+      kmgpu_concat
+        (map (fun i =>
+           kmgpu_line indent ("%" ++ tag ++ "_z_" ++ kmgpu_nat i ++ " = arith.constant 0.000000e+00 : f32"))
+         (seq 0 32)) in
+    let stmts2 :=
+      [MsRawLocal
+         (tc16_emit_cp_async_stage indent a_ptr_ssa "%c0_i64" "%c0_i64" "%c0_i64" "%c0_i64" (tag ++ "_pro0") ++
+          kmgpu_line indent "nvvm.cp.async.wait.group 0");
+       MsSyncAtom (SaGpuSettle SettleCta);
+       MsRawLocal
+         (zero_inits ++
+          tc16_emit_ksub is_bf16 0 indent (tag ++ "_k0") "%c0_i64" "%c0_i64"
+            ("%" ++ tag ++ "_z_") ("%" ++ tag ++ "_s0a_") ++
+          tc16_emit_cp_async_stage indent a_ptr_ssa "%c256_i64" "%c256_i64" "%c4_i64" "%cB_kstep1" (tag ++ "_pf1") ++
+          tc16_emit_ksub is_bf16 1 indent (tag ++ "_k0") "%c0_i64" "%c0_i64"
+            ("%" ++ tag ++ "_s0a_") ("%" ++ tag ++ "_s0_") ++
+          kmgpu_line indent "nvvm.cp.async.wait.group 0");
+       MsSyncAtom (SaGpuSettle SettleCta);
+       MsRawLocal
+         (tc16_emit_ksub is_bf16 0 indent (tag ++ "_k1") "%c256_i64" "%c256_i64"
+            ("%" ++ tag ++ "_s0_") ("%" ++ tag ++ "_s1a_") ++
+          tc16_emit_ksub is_bf16 1 indent (tag ++ "_k1") "%c256_i64" "%c256_i64"
+            ("%" ++ tag ++ "_s1a_") ("%" ++ tag ++ "_s1_"));
+       MsSyncAtom (SaGpuSettle SettleCta)] in
+    (stmts2, "%" ++ tag ++ "_s1_")
   else
     let iter_types := tp_fp32_acc_types 32 ++ ", i64, i64, i64, i64, i64, i64" in
     let iter_inits := tp_fp32_acc_inits 32 (tag ++ "_acc_") "%zero_f32" ++
@@ -3292,98 +3319,490 @@ Theorem tp_allgather_gemm_bf16_tc_rejects_W1 :
   tp_allgather_gemm_bf16_tc_labelled_text 1 128 128 128 8 = (MgpuRejected, "").
 Proof. reflexivity. Qed.
 
-(** Single-source-of-truth AST correspondence theorems for all 6 fused emitters:
-    every certified [(mlir, manifest)] pair renders its MLIR and extracts its
-    sync manifest from the EXACT SAME [list mlir_stmt] AST. *)
+(** Protocol-required sync-atom presence theorems for all 6 fused emitters:
+    deleting ANY required acquire, release, settle, or exit bracket atom from
+    the emitted body AST causes these Rocq theorems to fail! *)
+
+Theorem tp_gemm_rs_tf32_bk32_manifest_complete : forall W M N K BM BN blocks,
+  tp_gemm_rs_tf32_bk32_gateb W M N K BM BN blocks = true ->
+  let m := extract_sync_manifest (tp_gemm_rs_tf32_bk32_body_stmts W M N K BM BN blocks) in
+  manifest_has_gpu_settle_scope SettleCta m = true /\
+  manifest_has_gpu_settle m = true /\
+  manifest_has_sys_release m = true /\
+  manifest_has_sys_acquire m = true /\
+  manifest_has_exit_release m = true /\
+  manifest_has_exit_acquire m = true.
+Proof.
+  intros W M N K BM BN blocks Hg.
+  unfold tp_gemm_rs_tf32_bk32_gateb in Hg.
+  repeat rewrite Bool.andb_true_iff in Hg.
+  destruct Hg as [[[[[[[[[[HW1 _] _] _] _] _] _] _] _] _] _].
+  apply Nat.leb_le in HW1.
+  cbn zeta. unfold tp_gemm_rs_tf32_bk32_body_stmts.
+  destruct (bk32_emit_gemm_tile_stmts BM BN (K / bk32_stage_k BM BN) "        " "g" "%A_ptr")
+    as [gemm_stmts gemm_res_pfx].
+  repeat match goal with |- _ /\ _ => split end.
+  - do 3 apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_for.
+    do 2 apply manifest_has_extract_cons_tail. apply manifest_has_extract_atom.
+    reflexivity.
+  - apply (manifest_has_gpu_settle_of_scope SettleCta).
+    do 3 apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_for.
+    do 2 apply manifest_has_extract_cons_tail. apply manifest_has_extract_atom.
+    reflexivity.
+  - apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_for.
+    apply manifest_has_extract_app_r. apply manifest_has_extract_app_r.
+    apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_if_else.
+    do 2 apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_if_then.
+    destruct (Nat.eqb W 2);
+      (apply manifest_has_extract_cons_tail; apply manifest_has_extract_atom; reflexivity).
+  - apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_for.
+    apply manifest_has_extract_app_r. apply manifest_has_extract_app_r.
+    apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_if_then.
+    apply manifest_has_extract_app_l.
+    apply tp_owner_acquires_has_sys_acquire. lia.
+  - apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_for.
+    apply manifest_has_extract_app_r. apply manifest_has_extract_app_r.
+    apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_if_then.
+    apply manifest_has_extract_app_r.
+    do 3 apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_if_then.
+    destruct (Nat.eqb W 2);
+      (apply manifest_has_extract_cons_tail; apply manifest_has_extract_atom; reflexivity).
+  - do 3 apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_for.
+    apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_if_then.
+    destruct (Nat.eqb W 2);
+      (apply manifest_has_extract_cons_tail; apply manifest_has_extract_atom; reflexivity).
+Qed.
+
+Theorem tp_allgather_gemm_tf32_manifest_complete : forall W M N K BM BN BK blocks,
+  tp_allgather_gemm_tf32_gateb W M N K BM BN BK blocks = true ->
+  let m := extract_sync_manifest (tp_allgather_gemm_tf32_body_stmts W M N K BM BN blocks) in
+  manifest_has_gpu_settle_scope SettleCta m = true /\
+  manifest_has_gpu_settle m = true /\
+  manifest_has_sys_release m = true /\
+  manifest_has_sys_acquire m = true /\
+  manifest_has_exit_release m = true /\
+  manifest_has_exit_acquire m = true.
+Proof.
+  intros W M N K BM BN BK blocks Hg.
+  unfold tp_allgather_gemm_tf32_gateb in Hg.
+  repeat rewrite Bool.andb_true_iff in Hg.
+  destruct Hg as [[[[[[[[[[[HW1 _] _] _] _] _] _] _] _] _] _] _].
+  apply Nat.leb_le in HW1.
+  cbn zeta. unfold tp_allgather_gemm_tf32_body_stmts.
+  destruct (bk32_emit_gemm_tile_stmts BM BN (K / bk32_stage_k BM BN) "        " "gu" "%a_cur_ptr")
+    as [gemm_u_stmts gemm_u_pfx].
+  repeat match goal with |- _ /\ _ => split end.
+  - do 5 apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_for.
+    do 2 apply manifest_has_extract_cons_tail. apply manifest_has_extract_atom.
+    reflexivity.
+  - apply (manifest_has_gpu_settle_of_scope SettleCta).
+    do 5 apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_for.
+    do 2 apply manifest_has_extract_cons_tail. apply manifest_has_extract_atom.
+    reflexivity.
+  - apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_for.
+    do 2 apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_if_then.
+    apply manifest_has_extract_cons_tail. apply manifest_has_extract_atom.
+    reflexivity.
+  - do 3 apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_for.
+    apply manifest_has_extract_app_l.
+    apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_if_then. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_if_then. apply manifest_has_extract_cons_tail.
+    apply manifest_has_extract_atom. reflexivity.
+  - do 3 apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_for.
+    apply manifest_has_extract_app_r. apply manifest_has_extract_app_r.
+    apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_if_then.
+    apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_if_then.
+    apply manifest_has_extract_cons_tail. apply manifest_has_extract_atom.
+    reflexivity.
+  - do 5 apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_for.
+    apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_if_then.
+    destruct (Nat.eqb W 2) eqn:HW2.
+    + apply manifest_has_extract_cons_tail. apply manifest_has_extract_atom. reflexivity.
+    + eapply manifest_has_extract_concat_in with (x := 1%nat); [apply in_seq; lia |].
+      apply manifest_has_extract_cons_tail. apply manifest_has_extract_atom. reflexivity.
+Qed.
+
+Theorem tp_gemm_allreduce_rmsnorm_tf32_manifest_complete : forall W M N K blocks,
+  tp_gemm_allreduce_rmsnorm_tf32_gateb W M N K blocks = true ->
+  let m := extract_sync_manifest (tp_gemm_allreduce_rmsnorm_tf32_body_stmts W M N K blocks) in
+  let sc := if Nat.eqb blocks 1 then SettleCta else SettleGrid in
+  manifest_has_gpu_settle_scope sc m = true /\
+  manifest_has_gpu_settle_scope SettleCta m = true /\
+  manifest_has_gpu_settle m = true /\
+  manifest_has_sys_release m = true /\
+  manifest_has_sys_acquire m = true /\
+  manifest_has_exit_release m = true /\
+  manifest_has_exit_acquire m = true.
+Proof.
+  intros W M N K blocks Hg.
+  unfold tp_gemm_allreduce_rmsnorm_tf32_gateb in Hg.
+  repeat rewrite Bool.andb_true_iff in Hg.
+  destruct Hg as [[[[[[[[[[HW1 _] _] _] _] _] _] _] _] _] _].
+  apply Nat.leb_le in HW1.
+  cbn zeta. unfold tp_gemm_allreduce_rmsnorm_tf32_body_stmts.
+  destruct (bk32_emit_gemm_tile_stmts (rmsnorm_bm W M N) (rmsnorm_bn W M N)
+              (K / bk32_stage_k (rmsnorm_bm W M N) (rmsnorm_bn W M N)) "        " "gr" "%A_ptr")
+    as [gemm_stmts gemm_res_pfx].
+  destruct (Nat.eqb W 2); repeat match goal with |- _ /\ _ => split end.
+  - apply manifest_has_extract_app_r. apply manifest_has_extract_app_l.
+    apply manifest_has_extract_cons_tail. apply twoshot_sync_w2_has_settle_scope.
+  - apply manifest_has_extract_app_r. apply manifest_has_extract_app_l.
+    apply manifest_has_extract_cons_tail. apply twoshot_sync_w2_has_settle_cta.
+  - apply (manifest_has_gpu_settle_of_scope SettleCta).
+    apply manifest_has_extract_app_r. apply manifest_has_extract_app_l.
+    apply manifest_has_extract_cons_tail. apply twoshot_sync_w2_has_settle_cta.
+  - apply manifest_has_extract_app_r. apply manifest_has_extract_app_l.
+    apply manifest_has_extract_cons_tail. apply twoshot_sync_w2_has_sys_release.
+  - apply manifest_has_extract_app_r. apply manifest_has_extract_app_l.
+    apply manifest_has_extract_cons_tail. apply twoshot_sync_w2_has_sys_acquire.
+  - apply manifest_has_extract_app_r. apply manifest_has_extract_app_r.
+    apply manifest_has_extract_app_r. apply manifest_has_extract_cons_tail.
+    apply twoshot_sync_w2_has_exit_release.
+  - apply manifest_has_extract_app_r. apply manifest_has_extract_app_r.
+    apply manifest_has_extract_app_r. apply manifest_has_extract_cons_tail.
+    apply twoshot_sync_w2_has_exit_acquire.
+  - apply manifest_has_extract_app_r. apply manifest_has_extract_app_l.
+    apply manifest_has_extract_cons_tail. apply twoshot_sync_gen_has_settle_scope.
+  - apply manifest_has_extract_app_r. apply manifest_has_extract_app_l.
+    apply manifest_has_extract_cons_tail. apply twoshot_sync_gen_has_settle_cta.
+  - apply (manifest_has_gpu_settle_of_scope SettleCta).
+    apply manifest_has_extract_app_r. apply manifest_has_extract_app_l.
+    apply manifest_has_extract_cons_tail. apply twoshot_sync_gen_has_settle_cta.
+  - apply manifest_has_extract_app_r. apply manifest_has_extract_app_l.
+    apply manifest_has_extract_cons_tail. apply twoshot_sync_gen_has_sys_release.
+  - apply manifest_has_extract_app_r. apply manifest_has_extract_app_l.
+    apply manifest_has_extract_cons_tail. apply twoshot_sync_gen_has_sys_acquire. lia.
+  - apply manifest_has_extract_app_r. apply manifest_has_extract_app_r.
+    apply manifest_has_extract_app_r. apply manifest_has_extract_cons_tail.
+    apply twoshot_sync_gen_has_exit_release.
+  - apply manifest_has_extract_app_r. apply manifest_has_extract_app_r.
+    apply manifest_has_extract_app_r. apply manifest_has_extract_cons_tail.
+    apply twoshot_sync_gen_has_exit_acquire. lia.
+Qed.
+
+Lemma tp_gemm_rs_tc16_manifest_complete : forall is_bf16 W M N K blocks,
+  tp_gemm_rs_tc16_gateb W M N K blocks = true ->
+  let m := extract_sync_manifest (tp_gemm_rs_tc16_body_stmts is_bf16 W M N K blocks) in
+  manifest_has_gpu_settle_scope SettleCta m = true /\
+  manifest_has_gpu_settle m = true /\
+  manifest_has_sys_release m = true /\
+  manifest_has_sys_acquire m = true /\
+  manifest_has_exit_release m = true /\
+  manifest_has_exit_acquire m = true.
+Proof.
+  intros is_bf16 W M N K blocks Hg.
+  unfold tp_gemm_rs_tc16_gateb in Hg.
+  repeat rewrite Bool.andb_true_iff in Hg.
+  destruct Hg as [[[[[[[[[HW1 _] _] _] _] _] _] _] _] _].
+  apply Nat.leb_le in HW1.
+  cbn zeta. unfold tp_gemm_rs_tc16_body_stmts.
+  destruct (tc16_emit_gemm_tile_stmts is_bf16 (K / 32) "        " "g" "%A_ptr")
+    as [gemm_stmts gemm_res_pfx].
+  repeat match goal with |- _ /\ _ => split end.
+  - do 3 apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_for.
+    do 2 apply manifest_has_extract_cons_tail. apply manifest_has_extract_atom.
+    reflexivity.
+  - apply (manifest_has_gpu_settle_of_scope SettleCta).
+    do 3 apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_for.
+    do 2 apply manifest_has_extract_cons_tail. apply manifest_has_extract_atom.
+    reflexivity.
+  - apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_for.
+    apply manifest_has_extract_app_r. apply manifest_has_extract_app_r.
+    apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_if_else.
+    do 2 apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_if_then.
+    destruct (Nat.eqb W 2);
+      (apply manifest_has_extract_cons_tail; apply manifest_has_extract_atom; reflexivity).
+  - apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_for.
+    apply manifest_has_extract_app_r. apply manifest_has_extract_app_r.
+    apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_if_then.
+    apply manifest_has_extract_app_l.
+    apply tp_owner_acquires_has_sys_acquire. lia.
+  - apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_for.
+    apply manifest_has_extract_app_r. apply manifest_has_extract_app_r.
+    apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_if_then.
+    apply manifest_has_extract_app_r.
+    do 3 apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_if_then.
+    destruct (Nat.eqb W 2);
+      (apply manifest_has_extract_cons_tail; apply manifest_has_extract_atom; reflexivity).
+  - do 3 apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_for.
+    apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_if_then.
+    destruct (Nat.eqb W 2);
+      (apply manifest_has_extract_cons_tail; apply manifest_has_extract_atom; reflexivity).
+Qed.
+
+Theorem tp_gemm_rs_bf16_tc_manifest_complete : forall W M N K blocks,
+  tp_gemm_rs_tc16_gateb W M N K blocks = true ->
+  let m := extract_sync_manifest (tp_gemm_rs_bf16_tc_body_stmts W M N K blocks) in
+  manifest_has_gpu_settle_scope SettleCta m = true /\
+  manifest_has_gpu_settle m = true /\
+  manifest_has_sys_release m = true /\
+  manifest_has_sys_acquire m = true /\
+  manifest_has_exit_release m = true /\
+  manifest_has_exit_acquire m = true.
+Proof.
+  intros W M N K blocks Hg.
+  apply (tp_gemm_rs_tc16_manifest_complete true W M N K blocks Hg).
+Qed.
+
+Theorem tp_gemm_rs_f16_tc_manifest_complete : forall W M N K blocks,
+  tp_gemm_rs_tc16_gateb W M N K blocks = true ->
+  let m := extract_sync_manifest (tp_gemm_rs_f16_tc_body_stmts W M N K blocks) in
+  manifest_has_gpu_settle_scope SettleCta m = true /\
+  manifest_has_gpu_settle m = true /\
+  manifest_has_sys_release m = true /\
+  manifest_has_sys_acquire m = true /\
+  manifest_has_exit_release m = true /\
+  manifest_has_exit_acquire m = true.
+Proof.
+  intros W M N K blocks Hg.
+  apply (tp_gemm_rs_tc16_manifest_complete false W M N K blocks Hg).
+Qed.
+
+Theorem tp_allgather_gemm_bf16_tc_manifest_complete : forall W M N K blocks,
+  tp_allgather_gemm_bf16_tc_gateb W M N K blocks = true ->
+  let m := extract_sync_manifest (tp_allgather_gemm_bf16_tc_body_stmts W M N K blocks) in
+  manifest_has_gpu_settle_scope SettleCta m = true /\
+  manifest_has_gpu_settle m = true /\
+  manifest_has_sys_release m = true /\
+  manifest_has_sys_acquire m = true /\
+  manifest_has_exit_release m = true /\
+  manifest_has_exit_acquire m = true.
+Proof.
+  intros W M N K blocks Hg.
+  unfold tp_allgather_gemm_bf16_tc_gateb in Hg.
+  repeat rewrite Bool.andb_true_iff in Hg.
+  destruct Hg as [[[[[[[[[HW1 _] _] _] _] _] _] _] _] _].
+  apply Nat.leb_le in HW1.
+  cbn zeta. unfold tp_allgather_gemm_bf16_tc_body_stmts.
+  destruct (tc16_emit_gemm_tile_stmts true (K / 32) "        " "gu" "%a_cur_ptr")
+    as [gemm_u_stmts gemm_u_pfx].
+  repeat match goal with |- _ /\ _ => split end.
+  - do 5 apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_for.
+    do 2 apply manifest_has_extract_cons_tail. apply manifest_has_extract_atom.
+    reflexivity.
+  - apply (manifest_has_gpu_settle_of_scope SettleCta).
+    do 5 apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_for.
+    do 2 apply manifest_has_extract_cons_tail. apply manifest_has_extract_atom.
+    reflexivity.
+  - apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_for.
+    do 2 apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_if_then.
+    apply manifest_has_extract_cons_tail. apply manifest_has_extract_atom.
+    reflexivity.
+  - do 3 apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_for.
+    apply manifest_has_extract_app_l.
+    apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_if_then. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_if_then. apply manifest_has_extract_cons_tail.
+    apply manifest_has_extract_atom. reflexivity.
+  - do 3 apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_for.
+    apply manifest_has_extract_app_r. apply manifest_has_extract_app_r.
+    apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_if_then.
+    apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_if_then.
+    apply manifest_has_extract_cons_tail. apply manifest_has_extract_atom.
+    reflexivity.
+  - do 5 apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_for.
+    apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_if_then.
+    destruct (Nat.eqb W 2) eqn:HW2.
+    + apply manifest_has_extract_cons_tail. apply manifest_has_extract_atom. reflexivity.
+    + eapply manifest_has_extract_concat_in with (x := 1%nat); [apply in_seq; lia |].
+      apply manifest_has_extract_cons_tail. apply manifest_has_extract_atom. reflexivity.
+Qed.
+
+(** Single-source-of-truth AST correspondence + protocol-required sync-atom
+    completeness theorems for all 6 fused emitters: every certified
+    [(mlir, manifest)] pair renders its MLIR and extracts its sync manifest
+    from the EXACT SAME [list mlir_stmt] AST AND contains every protocol-required
+    synchronization atom. *)
 
 Theorem tp_gemm_rs_tf32_bk32_labelled_certified : forall W M N K BM BN blocks mlir manifest,
   tp_gemm_rs_tf32_bk32_labelled W M N K BM BN blocks = (MgpuProtocolCertified, mlir, manifest) ->
+  let m := extract_sync_manifest (tp_gemm_rs_tf32_bk32_body_stmts W M N K BM BN blocks) in
   mlir = kmgpu_wrap_module (tp_gemm_rs_tf32_bk32_header W M N K)
            (render_mlir_stmts (tp_gemm_rs_tf32_bk32_body_stmts W M N K BM BN blocks)) /\
-  manifest = sync_manifest_to_json (extract_sync_manifest (tp_gemm_rs_tf32_bk32_body_stmts W M N K BM BN blocks)) /\
-  tp_gemm_rs_tf32_bk32_labelled_text W M N K BM BN blocks = (MgpuProtocolCertified, mlir).
+  manifest = sync_manifest_to_json m /\
+  tp_gemm_rs_tf32_bk32_labelled_text W M N K BM BN blocks = (MgpuProtocolCertified, mlir) /\
+  manifest_has_gpu_settle_scope SettleCta m = true /\
+  manifest_has_gpu_settle m = true /\
+  manifest_has_sys_release m = true /\
+  manifest_has_sys_acquire m = true /\
+  manifest_has_exit_release m = true /\
+  manifest_has_exit_acquire m = true.
 Proof.
   intros W M N K BM BN blocks mlir manifest Heq.
   unfold tp_gemm_rs_tf32_bk32_labelled in Heq.
   destruct (tp_gemm_rs_tf32_bk32_gateb W M N K BM BN blocks) eqn:Hg; [| discriminate].
   apply mgpu_labelled_triple_eq in Heq. destruct Heq as [<- <-].
+  pose proof (tp_gemm_rs_tf32_bk32_manifest_complete W M N K BM BN blocks Hg) as Hcomp.
+  cbn zeta in *. destruct Hcomp as [H1 [H2 [H3 [H4 [H5 H6]]]]].
   repeat split; unfold tp_gemm_rs_tf32_bk32_labelled_text, tp_gemm_rs_tf32_bk32_print_module;
-    try rewrite Hg; reflexivity.
+    try rewrite Hg; try reflexivity; assumption.
 Qed.
 
 Theorem tp_allgather_gemm_tf32_labelled_certified : forall W M N K BM BN BK blocks mlir manifest,
   tp_allgather_gemm_tf32_labelled W M N K BM BN BK blocks = (MgpuProtocolCertified, mlir, manifest) ->
+  let m := extract_sync_manifest (tp_allgather_gemm_tf32_body_stmts W M N K BM BN blocks) in
   mlir = kmgpu_wrap_module (tp_allgather_gemm_tf32_header W M N K)
            (render_mlir_stmts (tp_allgather_gemm_tf32_body_stmts W M N K BM BN blocks)) /\
-  manifest = sync_manifest_to_json (extract_sync_manifest (tp_allgather_gemm_tf32_body_stmts W M N K BM BN blocks)) /\
-  tp_allgather_gemm_tf32_labelled_text W M N K BM BN BK blocks = (MgpuProtocolCertified, mlir).
+  manifest = sync_manifest_to_json m /\
+  tp_allgather_gemm_tf32_labelled_text W M N K BM BN BK blocks = (MgpuProtocolCertified, mlir) /\
+  manifest_has_gpu_settle_scope SettleCta m = true /\
+  manifest_has_gpu_settle m = true /\
+  manifest_has_sys_release m = true /\
+  manifest_has_sys_acquire m = true /\
+  manifest_has_exit_release m = true /\
+  manifest_has_exit_acquire m = true.
 Proof.
   intros W M N K BM BN BK blocks mlir manifest Heq.
   unfold tp_allgather_gemm_tf32_labelled in Heq.
   destruct (tp_allgather_gemm_tf32_gateb W M N K BM BN BK blocks) eqn:Hg; [| discriminate].
   apply mgpu_labelled_triple_eq in Heq. destruct Heq as [<- <-].
+  pose proof (tp_allgather_gemm_tf32_manifest_complete W M N K BM BN BK blocks Hg) as Hcomp.
+  cbn zeta in *. destruct Hcomp as [H1 [H2 [H3 [H4 [H5 H6]]]]].
   repeat split; unfold tp_allgather_gemm_tf32_labelled_text, tp_allgather_gemm_tf32_print_module;
-    try rewrite Hg; reflexivity.
+    try rewrite Hg; try reflexivity; assumption.
 Qed.
 
 Theorem tp_gemm_allreduce_rmsnorm_tf32_labelled_certified : forall W M N K blocks mlir manifest,
   tp_gemm_allreduce_rmsnorm_tf32_labelled W M N K blocks = (MgpuProtocolCertified, mlir, manifest) ->
+  let m := extract_sync_manifest (tp_gemm_allreduce_rmsnorm_tf32_body_stmts W M N K blocks) in
+  let sc := if Nat.eqb blocks 1 then SettleCta else SettleGrid in
   mlir = kmgpu_wrap_module (tp_gemm_allreduce_rmsnorm_tf32_header W M N K blocks)
            (render_mlir_stmts (tp_gemm_allreduce_rmsnorm_tf32_body_stmts W M N K blocks)) /\
-  manifest = sync_manifest_to_json (extract_sync_manifest (tp_gemm_allreduce_rmsnorm_tf32_body_stmts W M N K blocks)) /\
-  tp_gemm_allreduce_rmsnorm_tf32_labelled_text W M N K blocks = (MgpuProtocolCertified, mlir).
+  manifest = sync_manifest_to_json m /\
+  tp_gemm_allreduce_rmsnorm_tf32_labelled_text W M N K blocks = (MgpuProtocolCertified, mlir) /\
+  manifest_has_gpu_settle_scope sc m = true /\
+  manifest_has_gpu_settle_scope SettleCta m = true /\
+  manifest_has_gpu_settle m = true /\
+  manifest_has_sys_release m = true /\
+  manifest_has_sys_acquire m = true /\
+  manifest_has_exit_release m = true /\
+  manifest_has_exit_acquire m = true.
 Proof.
   intros W M N K blocks mlir manifest Heq.
   unfold tp_gemm_allreduce_rmsnorm_tf32_labelled in Heq.
   destruct (tp_gemm_allreduce_rmsnorm_tf32_gateb W M N K blocks) eqn:Hg; [| discriminate].
   apply mgpu_labelled_triple_eq in Heq. destruct Heq as [<- <-].
+  pose proof (tp_gemm_allreduce_rmsnorm_tf32_manifest_complete W M N K blocks Hg) as Hcomp.
+  cbn zeta in *. destruct Hcomp as [H1 [H2 [H3 [H4 [H5 [H6 H7]]]]]].
   repeat split; unfold tp_gemm_allreduce_rmsnorm_tf32_labelled_text, tp_gemm_allreduce_rmsnorm_tf32_print_module;
-    try rewrite Hg; reflexivity.
+    try rewrite Hg; try reflexivity; assumption.
 Qed.
 
 Theorem tp_gemm_rs_bf16_tc_labelled_certified : forall W M N K blocks mlir manifest,
   tp_gemm_rs_bf16_tc_labelled W M N K blocks = (MgpuProtocolCertified, mlir, manifest) ->
+  let m := extract_sync_manifest (tp_gemm_rs_bf16_tc_body_stmts W M N K blocks) in
   mlir = kmgpu_wrap_module (tp_gemm_rs_tc16_header true W M N K)
            (render_mlir_stmts (tp_gemm_rs_bf16_tc_body_stmts W M N K blocks)) /\
-  manifest = sync_manifest_to_json (extract_sync_manifest (tp_gemm_rs_bf16_tc_body_stmts W M N K blocks)) /\
-  tp_gemm_rs_bf16_tc_labelled_text W M N K blocks = (MgpuProtocolCertified, mlir).
+  manifest = sync_manifest_to_json m /\
+  tp_gemm_rs_bf16_tc_labelled_text W M N K blocks = (MgpuProtocolCertified, mlir) /\
+  manifest_has_gpu_settle_scope SettleCta m = true /\
+  manifest_has_gpu_settle m = true /\
+  manifest_has_sys_release m = true /\
+  manifest_has_sys_acquire m = true /\
+  manifest_has_exit_release m = true /\
+  manifest_has_exit_acquire m = true.
 Proof.
   intros W M N K blocks mlir manifest Heq.
   unfold tp_gemm_rs_bf16_tc_labelled in Heq.
   destruct (tp_gemm_rs_tc16_gateb W M N K blocks) eqn:Hg; [| discriminate].
   apply mgpu_labelled_triple_eq in Heq. destruct Heq as [<- <-].
-  repeat split; unfold tp_gemm_rs_bf16_tc_labelled_text, tp_gemm_rs_tc16_print_module, tp_gemm_rs_bf16_tc_body_stmts;
-    try rewrite Hg; reflexivity.
+  pose proof (tp_gemm_rs_bf16_tc_manifest_complete W M N K blocks Hg) as Hcomp.
+  cbn zeta in *. destruct Hcomp as [H1 [H2 [H3 [H4 [H5 H6]]]]].
+  repeat split; unfold tp_gemm_rs_bf16_tc_labelled_text, tp_gemm_rs_tc16_print_module, tp_gemm_rs_bf16_tc_body_stmts in *;
+    try rewrite Hg; try reflexivity; assumption.
 Qed.
 
 Theorem tp_gemm_rs_f16_tc_labelled_certified : forall W M N K blocks mlir manifest,
   tp_gemm_rs_f16_tc_labelled W M N K blocks = (MgpuProtocolCertified, mlir, manifest) ->
+  let m := extract_sync_manifest (tp_gemm_rs_f16_tc_body_stmts W M N K blocks) in
   mlir = kmgpu_wrap_module (tp_gemm_rs_tc16_header false W M N K)
            (render_mlir_stmts (tp_gemm_rs_f16_tc_body_stmts W M N K blocks)) /\
-  manifest = sync_manifest_to_json (extract_sync_manifest (tp_gemm_rs_f16_tc_body_stmts W M N K blocks)) /\
-  tp_gemm_rs_f16_tc_labelled_text W M N K blocks = (MgpuProtocolCertified, mlir).
+  manifest = sync_manifest_to_json m /\
+  tp_gemm_rs_f16_tc_labelled_text W M N K blocks = (MgpuProtocolCertified, mlir) /\
+  manifest_has_gpu_settle_scope SettleCta m = true /\
+  manifest_has_gpu_settle m = true /\
+  manifest_has_sys_release m = true /\
+  manifest_has_sys_acquire m = true /\
+  manifest_has_exit_release m = true /\
+  manifest_has_exit_acquire m = true.
 Proof.
   intros W M N K blocks mlir manifest Heq.
   unfold tp_gemm_rs_f16_tc_labelled in Heq.
   destruct (tp_gemm_rs_tc16_gateb W M N K blocks) eqn:Hg; [| discriminate].
   apply mgpu_labelled_triple_eq in Heq. destruct Heq as [<- <-].
-  repeat split; unfold tp_gemm_rs_f16_tc_labelled_text, tp_gemm_rs_tc16_print_module, tp_gemm_rs_f16_tc_body_stmts;
-    try rewrite Hg; reflexivity.
+  pose proof (tp_gemm_rs_f16_tc_manifest_complete W M N K blocks Hg) as Hcomp.
+  cbn zeta in *. destruct Hcomp as [H1 [H2 [H3 [H4 [H5 H6]]]]].
+  repeat split; unfold tp_gemm_rs_f16_tc_labelled_text, tp_gemm_rs_tc16_print_module, tp_gemm_rs_f16_tc_body_stmts in *;
+    try rewrite Hg; try reflexivity; assumption.
 Qed.
 
 Theorem tp_allgather_gemm_bf16_tc_labelled_certified : forall W M N K blocks mlir manifest,
   tp_allgather_gemm_bf16_tc_labelled W M N K blocks = (MgpuProtocolCertified, mlir, manifest) ->
+  let m := extract_sync_manifest (tp_allgather_gemm_bf16_tc_body_stmts W M N K blocks) in
   mlir = kmgpu_wrap_module (tp_allgather_gemm_bf16_tc_header W M N K)
            (render_mlir_stmts (tp_allgather_gemm_bf16_tc_body_stmts W M N K blocks)) /\
-  manifest = sync_manifest_to_json (extract_sync_manifest (tp_allgather_gemm_bf16_tc_body_stmts W M N K blocks)) /\
-  tp_allgather_gemm_bf16_tc_labelled_text W M N K blocks = (MgpuProtocolCertified, mlir).
+  manifest = sync_manifest_to_json m /\
+  tp_allgather_gemm_bf16_tc_labelled_text W M N K blocks = (MgpuProtocolCertified, mlir) /\
+  manifest_has_gpu_settle_scope SettleCta m = true /\
+  manifest_has_gpu_settle m = true /\
+  manifest_has_sys_release m = true /\
+  manifest_has_sys_acquire m = true /\
+  manifest_has_exit_release m = true /\
+  manifest_has_exit_acquire m = true.
 Proof.
   intros W M N K blocks mlir manifest Heq.
   unfold tp_allgather_gemm_bf16_tc_labelled in Heq.
   destruct (tp_allgather_gemm_bf16_tc_gateb W M N K blocks) eqn:Hg; [| discriminate].
   apply mgpu_labelled_triple_eq in Heq. destruct Heq as [<- <-].
+  pose proof (tp_allgather_gemm_bf16_tc_manifest_complete W M N K blocks Hg) as Hcomp.
+  cbn zeta in *. destruct Hcomp as [H1 [H2 [H3 [H4 [H5 H6]]]]].
   repeat split; unfold tp_allgather_gemm_bf16_tc_labelled_text, tp_allgather_gemm_bf16_tc_print_module;
-    try rewrite Hg; reflexivity.
+    try rewrite Hg; try reflexivity; assumption.
 Qed.
 
 (** Concrete zero-axiom raw-local sync-hygiene proofs across all 6 fused kernels
@@ -3421,6 +3840,10 @@ Theorem tp_gemm_rs_bf16_tc_raw_sync_free_w2_k32 :
   mlir_stmts_raw_sync_freeb (tp_gemm_rs_bf16_tc_body_stmts 2 128 64 32 4) = true.
 Proof. vm_compute. reflexivity. Qed.
 
+Theorem tp_gemm_rs_bf16_tc_raw_sync_free_w2_k64 :
+  mlir_stmts_raw_sync_freeb (tp_gemm_rs_bf16_tc_body_stmts 2 128 128 64 2) = true.
+Proof. vm_compute. reflexivity. Qed.
+
 Theorem tp_gemm_rs_bf16_tc_raw_sync_free_w4_k64 :
   mlir_stmts_raw_sync_freeb (tp_gemm_rs_bf16_tc_body_stmts 4 256 64 64 4) = true.
 Proof. vm_compute. reflexivity. Qed.
@@ -3429,12 +3852,24 @@ Theorem tp_gemm_rs_f16_tc_raw_sync_free_w2_k64 :
   mlir_stmts_raw_sync_freeb (tp_gemm_rs_f16_tc_body_stmts 2 128 64 64 4) = true.
 Proof. vm_compute. reflexivity. Qed.
 
+Theorem tp_gemm_rs_f16_tc_raw_sync_free_w2_k96 :
+  mlir_stmts_raw_sync_freeb (tp_gemm_rs_f16_tc_body_stmts 2 128 64 96 4) = true.
+Proof. vm_compute. reflexivity. Qed.
+
 Theorem tp_allgather_gemm_bf16_tc_raw_sync_free_w2_k32 :
   mlir_stmts_raw_sync_freeb (tp_allgather_gemm_bf16_tc_body_stmts 2 128 64 32 4) = true.
 Proof. vm_compute. reflexivity. Qed.
 
+Theorem tp_allgather_gemm_bf16_tc_raw_sync_free_w2_k64 :
+  mlir_stmts_raw_sync_freeb (tp_allgather_gemm_bf16_tc_body_stmts 2 128 128 64 2) = true.
+Proof. vm_compute. reflexivity. Qed.
+
 Theorem tp_allgather_gemm_bf16_tc_raw_sync_free_w4_k64 :
   mlir_stmts_raw_sync_freeb (tp_allgather_gemm_bf16_tc_body_stmts 4 256 64 64 4) = true.
+Proof. vm_compute. reflexivity. Qed.
+
+Theorem tp_allgather_gemm_bf16_tc_raw_sync_free_w2_k96 :
+  mlir_stmts_raw_sync_freeb (tp_allgather_gemm_bf16_tc_body_stmts 2 128 64 96 2) = true.
 Proof. vm_compute. reflexivity. Qed.
 
 Theorem tp_gemm_rs_tf32_bk32_raw_sync_free_w2_128x128_k96_odd :

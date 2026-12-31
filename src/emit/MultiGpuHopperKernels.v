@@ -1652,60 +1652,384 @@ Theorem moe_alltoall_f32_rejects_misaligned_dim :
   moe_alltoall_f32_labelled_text 4 64 10 1 128 = (MgpuRejected, "").
 Proof. reflexivity. Qed.
 
-(** ** 8. Single-Source-of-Truth AST-Manifest Correspondence Theorems *)
+(** ** 8. Protocol-Required Sync-Atom Completeness & Single-Source-of-Truth AST Correspondence *)
+
+Theorem hopper_tma_twoshot_allreduce_f32_manifest_complete : forall W N blocks threads,
+  hopper_tma_twoshot_allreduce_f32_gateb W N blocks threads = true ->
+  let m := extract_sync_manifest (hopper_tma_twoshot_allreduce_f32_body_stmts W N blocks) in
+  let sc := if Nat.eqb blocks 1 then SettleCta else SettleGrid in
+  manifest_has_async_fence m = true /\
+  manifest_has_gpu_settle_scope sc m = true /\
+  manifest_has_gpu_settle_scope SettleCta m = true /\
+  manifest_has_gpu_settle m = true /\
+  manifest_has_sys_release m = true /\
+  manifest_has_sys_acquire m = true /\
+  manifest_has_exit_release m = true /\
+  manifest_has_exit_acquire m = true.
+Proof.
+  intros W N blocks threads Hg.
+  unfold hopper_tma_twoshot_allreduce_f32_gateb in Hg.
+  repeat rewrite Bool.andb_true_iff in Hg.
+  destruct Hg as [[[[[[[HW1 _] _] _] _] _] _] _].
+  apply Nat.leb_le in HW1.
+  cbn zeta. unfold hopper_tma_twoshot_allreduce_f32_body_stmts.
+  destruct (Nat.eqb W 2); unfold hopper_tma_sync_w2_stmts, hopper_tma_sync_gen_stmts;
+  repeat match goal with |- _ /\ _ => split end.
+  - apply manifest_has_extract_app_r. apply manifest_has_extract_app_l.
+    apply manifest_has_extract_cons_head. apply manifest_has_extract_atom. reflexivity.
+  - apply manifest_has_extract_app_r. apply manifest_has_extract_app_l.
+    apply manifest_has_extract_cons_tail. apply twoshot_sync_w2_has_settle_scope.
+  - apply manifest_has_extract_app_r. apply manifest_has_extract_app_l.
+    apply manifest_has_extract_cons_tail. apply twoshot_sync_w2_has_settle_cta.
+  - apply (manifest_has_gpu_settle_of_scope SettleCta).
+    apply manifest_has_extract_app_r. apply manifest_has_extract_app_l.
+    apply manifest_has_extract_cons_tail. apply twoshot_sync_w2_has_settle_cta.
+  - apply manifest_has_extract_app_r. apply manifest_has_extract_app_l.
+    apply manifest_has_extract_cons_tail. apply twoshot_sync_w2_has_sys_release.
+  - apply manifest_has_extract_app_r. apply manifest_has_extract_app_l.
+    apply manifest_has_extract_cons_tail. apply twoshot_sync_w2_has_sys_acquire.
+  - apply manifest_has_extract_app_r. apply manifest_has_extract_app_r.
+    apply manifest_has_extract_app_r. apply manifest_has_extract_cons_tail.
+    apply twoshot_sync_w2_has_exit_release.
+  - apply manifest_has_extract_app_r. apply manifest_has_extract_app_r.
+    apply manifest_has_extract_app_r. apply manifest_has_extract_cons_tail.
+    apply twoshot_sync_w2_has_exit_acquire.
+  - apply manifest_has_extract_app_r. apply manifest_has_extract_app_l.
+    apply manifest_has_extract_cons_head. apply manifest_has_extract_atom. reflexivity.
+  - apply manifest_has_extract_app_r. apply manifest_has_extract_app_l.
+    apply manifest_has_extract_cons_tail. apply twoshot_sync_gen_has_settle_scope.
+  - apply manifest_has_extract_app_r. apply manifest_has_extract_app_l.
+    apply manifest_has_extract_cons_tail. apply twoshot_sync_gen_has_settle_cta.
+  - apply (manifest_has_gpu_settle_of_scope SettleCta).
+    apply manifest_has_extract_app_r. apply manifest_has_extract_app_l.
+    apply manifest_has_extract_cons_tail. apply twoshot_sync_gen_has_settle_cta.
+  - apply manifest_has_extract_app_r. apply manifest_has_extract_app_l.
+    apply manifest_has_extract_cons_tail. apply twoshot_sync_gen_has_sys_release.
+  - apply manifest_has_extract_app_r. apply manifest_has_extract_app_l.
+    apply manifest_has_extract_cons_tail. apply twoshot_sync_gen_has_sys_acquire. lia.
+  - apply manifest_has_extract_app_r. apply manifest_has_extract_app_r.
+    apply manifest_has_extract_app_r. apply manifest_has_extract_cons_tail.
+    apply twoshot_sync_gen_has_exit_release.
+  - apply manifest_has_extract_app_r. apply manifest_has_extract_app_r.
+    apply manifest_has_extract_app_r. apply manifest_has_extract_cons_tail.
+    apply twoshot_sync_gen_has_exit_acquire. lia.
+Qed.
+
+Theorem hopper_wgmma_gemm_reducescatter_bf16_manifest_complete : forall W M N K blocks,
+  hopper_wgmma_gemm_reducescatter_bf16_gateb W M N K blocks = true ->
+  let m := extract_sync_manifest (hopper_wgmma_gemm_reducescatter_bf16_body_stmts W M N K) in
+  manifest_has_async_fence m = true /\
+  manifest_has_async_fence_shared m = true /\
+  manifest_has_gpu_settle_scope SettleCta m = true /\
+  manifest_has_gpu_settle m = true /\
+  manifest_has_sys_release m = true /\
+  manifest_has_sys_acquire m = true /\
+  manifest_has_exit_release m = true /\
+  manifest_has_exit_acquire m = true.
+Proof.
+  intros W M N K blocks Hg.
+  unfold hopper_wgmma_gemm_reducescatter_bf16_gateb in Hg.
+  repeat rewrite Bool.andb_true_iff in Hg.
+  destruct Hg as [[[[[[[[[HW1 _] _] _] _] _] _] _] _] _].
+  apply Nat.leb_le in HW1.
+  cbn zeta. unfold hopper_wgmma_gemm_reducescatter_bf16_body_stmts.
+  repeat match goal with |- _ /\ _ => split end.
+  - apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_for.
+    apply manifest_has_extract_app_r. apply manifest_has_extract_app_l.
+    eapply manifest_has_extract_concat_in with (x := 0%nat); [apply in_seq; lia |].
+    apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_if_then.
+    apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_atom. reflexivity.
+  - apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_for.
+    apply manifest_has_extract_app_l.
+    apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_for.
+    apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_atom. reflexivity.
+  - do 3 apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_for.
+    do 2 apply manifest_has_extract_cons_tail. apply manifest_has_extract_atom.
+    reflexivity.
+  - apply (manifest_has_gpu_settle_of_scope SettleCta).
+    do 3 apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_for.
+    do 2 apply manifest_has_extract_cons_tail. apply manifest_has_extract_atom.
+    reflexivity.
+  - apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_for.
+    apply manifest_has_extract_app_r. apply manifest_has_extract_app_l.
+    eapply manifest_has_extract_concat_in with (x := 0%nat); [apply in_seq; lia |].
+    apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_if_then.
+    do 3 apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_if_then.
+    apply manifest_has_extract_cons_tail. apply manifest_has_extract_atom.
+    reflexivity.
+  - apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_for.
+    apply manifest_has_extract_app_r. apply manifest_has_extract_app_r.
+    apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_if_then. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_if_then.
+    eapply manifest_has_extract_concat_in with (x := 0%nat); [apply in_seq; lia |].
+    apply manifest_has_extract_cons_tail. apply manifest_has_extract_atom.
+    reflexivity.
+  - apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_for.
+    apply manifest_has_extract_app_r. apply manifest_has_extract_app_r.
+    apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_if_then.
+    do 4 apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_if_then.
+    apply manifest_has_extract_cons_tail. apply manifest_has_extract_atom.
+    reflexivity.
+  - do 3 apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_for.
+    apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_if_then.
+    apply manifest_has_extract_cons_tail. apply manifest_has_extract_atom.
+    reflexivity.
+Qed.
+
+Lemma twoshot_allreduce_packed16_manifest_complete : forall is_bf16 W N blocks max_abs_sum,
+  (2 <= W)%nat ->
+  let m := extract_sync_manifest (twoshot_allreduce_packed16_body_stmts is_bf16 W N blocks max_abs_sum) in
+  let sc := if Nat.eqb blocks 1 then SettleCta else SettleGrid in
+  manifest_has_gpu_settle_scope sc m = true /\
+  manifest_has_gpu_settle_scope SettleCta m = true /\
+  manifest_has_gpu_settle m = true /\
+  manifest_has_sys_release m = true /\
+  manifest_has_sys_acquire m = true /\
+  manifest_has_exit_release m = true /\
+  manifest_has_exit_acquire m = true.
+Proof.
+  intros is_bf16 W N blocks max_abs_sum HW1.
+  cbn zeta. unfold twoshot_allreduce_packed16_body_stmts.
+  destruct (Nat.eqb W 2); repeat match goal with |- _ /\ _ => split end.
+  - apply manifest_has_extract_app_r. apply manifest_has_extract_app_l.
+    apply twoshot_sync_w2_has_settle_scope.
+  - apply manifest_has_extract_app_r. apply manifest_has_extract_app_l.
+    apply twoshot_sync_w2_has_settle_cta.
+  - apply (manifest_has_gpu_settle_of_scope SettleCta).
+    apply manifest_has_extract_app_r. apply manifest_has_extract_app_l.
+    apply twoshot_sync_w2_has_settle_cta.
+  - apply manifest_has_extract_app_r. apply manifest_has_extract_app_l.
+    apply twoshot_sync_w2_has_sys_release.
+  - apply manifest_has_extract_app_r. apply manifest_has_extract_app_l.
+    apply twoshot_sync_w2_has_sys_acquire.
+  - apply manifest_has_extract_app_r. apply manifest_has_extract_app_r.
+    apply manifest_has_extract_app_r. apply twoshot_sync_w2_has_exit_release.
+  - apply manifest_has_extract_app_r. apply manifest_has_extract_app_r.
+    apply manifest_has_extract_app_r. apply twoshot_sync_w2_has_exit_acquire.
+  - apply manifest_has_extract_app_r. apply manifest_has_extract_app_l.
+    apply twoshot_sync_gen_has_settle_scope.
+  - apply manifest_has_extract_app_r. apply manifest_has_extract_app_l.
+    apply twoshot_sync_gen_has_settle_cta.
+  - apply (manifest_has_gpu_settle_of_scope SettleCta).
+    apply manifest_has_extract_app_r. apply manifest_has_extract_app_l.
+    apply twoshot_sync_gen_has_settle_cta.
+  - apply manifest_has_extract_app_r. apply manifest_has_extract_app_l.
+    apply twoshot_sync_gen_has_sys_release.
+  - apply manifest_has_extract_app_r. apply manifest_has_extract_app_l.
+    apply twoshot_sync_gen_has_sys_acquire. lia.
+  - apply manifest_has_extract_app_r. apply manifest_has_extract_app_r.
+    apply manifest_has_extract_app_r. apply twoshot_sync_gen_has_exit_release.
+  - apply manifest_has_extract_app_r. apply manifest_has_extract_app_r.
+    apply manifest_has_extract_app_r. apply twoshot_sync_gen_has_exit_acquire. lia.
+Qed.
+
+Theorem twoshot_allreduce_bf16_manifest_complete : forall W N blocks threads,
+  twoshot_allreduce_bf16_gateb W N blocks threads = true ->
+  let m := extract_sync_manifest (twoshot_allreduce_bf16_body_stmts W N blocks) in
+  let sc := if Nat.eqb blocks 1 then SettleCta else SettleGrid in
+  manifest_has_gpu_settle_scope sc m = true /\
+  manifest_has_gpu_settle_scope SettleCta m = true /\
+  manifest_has_gpu_settle m = true /\
+  manifest_has_sys_release m = true /\
+  manifest_has_sys_acquire m = true /\
+  manifest_has_exit_release m = true /\
+  manifest_has_exit_acquire m = true.
+Proof.
+  intros W N blocks threads Hg.
+  unfold twoshot_allreduce_bf16_gateb in Hg.
+  repeat rewrite Bool.andb_true_iff in Hg.
+  destruct Hg as [[[[[[[HW1 _] _] _] _] _] _] _].
+  apply Nat.leb_le in HW1.
+  apply (twoshot_allreduce_packed16_manifest_complete true W N blocks 0%Z HW1).
+Qed.
+
+Theorem twoshot_allreduce_f16_manifest_complete : forall W N blocks threads max_abs_sum,
+  twoshot_allreduce_f16_gateb W N blocks threads max_abs_sum = true ->
+  let m := extract_sync_manifest (twoshot_allreduce_f16_body_stmts W N blocks max_abs_sum) in
+  let sc := if Nat.eqb blocks 1 then SettleCta else SettleGrid in
+  manifest_has_gpu_settle_scope sc m = true /\
+  manifest_has_gpu_settle_scope SettleCta m = true /\
+  manifest_has_gpu_settle m = true /\
+  manifest_has_sys_release m = true /\
+  manifest_has_sys_acquire m = true /\
+  manifest_has_exit_release m = true /\
+  manifest_has_exit_acquire m = true.
+Proof.
+  intros W N blocks threads max_abs_sum Hg.
+  unfold twoshot_allreduce_f16_gateb in Hg.
+  repeat rewrite Bool.andb_true_iff in Hg.
+  destruct Hg as [[[[[[[[HW1 _] _] _] _] _] _] _] _].
+  apply Nat.leb_le in HW1.
+  apply (twoshot_allreduce_packed16_manifest_complete false W N blocks max_abs_sum HW1).
+Qed.
+
+Theorem tree_allreduce_f32_manifest_complete : forall W N blocks threads,
+  tree_allreduce_f32_gateb W N blocks threads = true ->
+  let m := extract_sync_manifest (tree_allreduce_f32_body_stmts W N blocks) in
+  let sc := if Nat.eqb blocks 1 then SettleCta else SettleGrid in
+  manifest_has_gpu_settle_scope sc m = true /\
+  manifest_has_gpu_settle_scope SettleCta m = true /\
+  manifest_has_gpu_settle m = true /\
+  manifest_has_sys_release m = true /\
+  manifest_has_sys_acquire m = true /\
+  manifest_has_exit_acquire m = true.
+Proof.
+  intros W N blocks threads Hg.
+  unfold tree_allreduce_f32_gateb in Hg.
+  repeat rewrite Bool.andb_true_iff in Hg.
+  destruct Hg as [[[[[[[[[_ _] _] Hk] _] _] _] _] _] _].
+  apply Nat.leb_le in Hk.
+  cbn zeta. unfold tree_allreduce_f32_body_stmts.
+  repeat match goal with |- _ /\ _ => split end.
+  - apply manifest_has_extract_app_l.
+    apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_atom. cbn. rewrite settle_scope_eqb_refl. reflexivity.
+  - apply manifest_has_extract_app_r. apply manifest_has_extract_app_r.
+    do 2 apply manifest_has_extract_cons_tail. apply manifest_has_extract_atom.
+    reflexivity.
+  - apply (manifest_has_gpu_settle_of_scope SettleCta).
+    apply manifest_has_extract_app_r. apply manifest_has_extract_app_r.
+    do 2 apply manifest_has_extract_cons_tail. apply manifest_has_extract_atom.
+    reflexivity.
+  - apply manifest_has_extract_app_l.
+    do 2 apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_if_then. apply manifest_has_extract_atom.
+    reflexivity.
+  - apply manifest_has_extract_app_r. apply manifest_has_extract_app_l.
+    eapply manifest_has_extract_concat_in with (x := 0%nat); [apply in_seq; lia |].
+    unfold tree_round_stmts.
+    apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_if_then. apply manifest_has_extract_atom.
+    reflexivity.
+  - apply manifest_has_extract_app_r. apply manifest_has_extract_app_r.
+    apply manifest_has_extract_cons_tail. apply manifest_has_extract_cons_head.
+    apply manifest_has_extract_if_then.
+    eapply manifest_has_extract_map_in with (x := 0%nat); [apply in_seq; lia |].
+    apply manifest_has_extract_atom. reflexivity.
+Qed.
+
+Theorem moe_alltoall_f32_manifest_complete : forall W max_tokens hidden_dim blocks threads,
+  moe_alltoall_f32_gateb W max_tokens hidden_dim blocks threads = true ->
+  let m := extract_sync_manifest (moe_alltoall_f32_body_stmts W max_tokens hidden_dim blocks) in
+  let sc := if Nat.eqb blocks 1 then SettleCta else SettleGrid in
+  manifest_has_gpu_settle_scope sc m = true /\
+  manifest_has_gpu_settle_scope SettleCta m = true /\
+  manifest_has_gpu_settle m = true /\
+  manifest_has_exit_release m = true /\
+  manifest_has_exit_acquire m = true.
+Proof.
+  intros W max_tokens hidden_dim blocks threads Hg.
+  unfold moe_alltoall_f32_gateb in Hg.
+  repeat rewrite Bool.andb_true_iff in Hg.
+  destruct Hg as [[[[[[[[HW1 _] _] _] _] _] _] _] _].
+  apply Nat.leb_le in HW1.
+  cbn zeta. unfold moe_alltoall_f32_body_stmts.
+  repeat match goal with |- _ /\ _ => split end.
+  - apply manifest_has_extract_app_r. apply twoshot_sync_gen_has_settle_scope.
+  - apply manifest_has_extract_app_r. apply twoshot_sync_gen_has_settle_cta.
+  - apply (manifest_has_gpu_settle_of_scope SettleCta).
+    apply manifest_has_extract_app_r. apply twoshot_sync_gen_has_settle_cta.
+  - apply manifest_has_extract_app_r. apply twoshot_sync_gen_has_exit_release.
+  - apply manifest_has_extract_app_r. apply twoshot_sync_gen_has_exit_acquire. lia.
+Qed.
 
 Theorem hopper_tma_twoshot_allreduce_f32_labelled_certified :
   forall W N blocks threads mlir manifest,
     hopper_tma_twoshot_allreduce_f32_labelled W N blocks threads =
       (MgpuProtocolCertified, mlir, manifest) ->
+    let m := extract_sync_manifest (hopper_tma_twoshot_allreduce_f32_body_stmts W N blocks) in
+    let sc := if Nat.eqb blocks 1 then SettleCta else SettleGrid in
     mlir = kmgpu_wrap_module (hopper_tma_twoshot_allreduce_f32_header W N blocks)
              (render_mlir_stmts (hopper_tma_twoshot_allreduce_f32_body_stmts W N blocks)) /\
-    manifest = sync_manifest_to_json
-                 (extract_sync_manifest (hopper_tma_twoshot_allreduce_f32_body_stmts W N blocks)) /\
+    manifest = sync_manifest_to_json m /\
     hopper_tma_twoshot_allreduce_f32_labelled_text W N blocks threads =
-      (MgpuProtocolCertified, mlir).
+      (MgpuProtocolCertified, mlir) /\
+    manifest_has_async_fence m = true /\
+    manifest_has_gpu_settle_scope sc m = true /\
+    manifest_has_gpu_settle_scope SettleCta m = true /\
+    manifest_has_gpu_settle m = true /\
+    manifest_has_sys_release m = true /\
+    manifest_has_sys_acquire m = true /\
+    manifest_has_exit_release m = true /\
+    manifest_has_exit_acquire m = true.
 Proof.
   intros W N blocks threads mlir manifest Heq.
   unfold hopper_tma_twoshot_allreduce_f32_labelled in Heq.
   unfold hopper_tma_twoshot_allreduce_f32_labelled_text,
          hopper_tma_twoshot_allreduce_f32_print_module.
   destruct (hopper_tma_twoshot_allreduce_f32_gateb W N blocks threads) eqn:Hg; [| discriminate].
-  apply mgpu_labelled_triple_eq in Heq.
-  destruct Heq as [<- <-].
-  repeat split; reflexivity.
+  apply mgpu_labelled_triple_eq in Heq. destruct Heq as [<- <-].
+  pose proof (hopper_tma_twoshot_allreduce_f32_manifest_complete W N blocks threads Hg) as Hcomp.
+  cbn zeta in *. destruct Hcomp as [H0 [H1 [H2 [H3 [H4 [H5 [H6 H7]]]]]]].
+  repeat split; try reflexivity; assumption.
 Qed.
 
 Theorem hopper_wgmma_gemm_reducescatter_bf16_labelled_certified :
   forall W M N K blocks mlir manifest,
     hopper_wgmma_gemm_reducescatter_bf16_labelled W M N K blocks =
       (MgpuProtocolCertified, mlir, manifest) ->
+    let m := extract_sync_manifest (hopper_wgmma_gemm_reducescatter_bf16_body_stmts W M N K) in
     mlir = kmgpu_wrap_module (hopper_wgmma_gemm_reducescatter_bf16_header W M N K)
              (render_mlir_stmts (hopper_wgmma_gemm_reducescatter_bf16_body_stmts W M N K)) /\
-    manifest = sync_manifest_to_json
-                 (extract_sync_manifest (hopper_wgmma_gemm_reducescatter_bf16_body_stmts W M N K)) /\
+    manifest = sync_manifest_to_json m /\
     hopper_wgmma_gemm_reducescatter_bf16_labelled_text W M N K blocks =
-      (MgpuProtocolCertified, mlir).
+      (MgpuProtocolCertified, mlir) /\
+    manifest_has_async_fence m = true /\
+    manifest_has_async_fence_shared m = true /\
+    manifest_has_gpu_settle_scope SettleCta m = true /\
+    manifest_has_gpu_settle m = true /\
+    manifest_has_sys_release m = true /\
+    manifest_has_sys_acquire m = true /\
+    manifest_has_exit_release m = true /\
+    manifest_has_exit_acquire m = true.
 Proof.
   intros W M N K blocks mlir manifest Heq.
   unfold hopper_wgmma_gemm_reducescatter_bf16_labelled in Heq.
   unfold hopper_wgmma_gemm_reducescatter_bf16_labelled_text,
          hopper_wgmma_gemm_reducescatter_bf16_print_module.
   destruct (hopper_wgmma_gemm_reducescatter_bf16_gateb W M N K blocks) eqn:Hg; [| discriminate].
-  apply mgpu_labelled_triple_eq in Heq.
-  destruct Heq as [<- <-].
-  repeat split; reflexivity.
+  apply mgpu_labelled_triple_eq in Heq. destruct Heq as [<- <-].
+  pose proof (hopper_wgmma_gemm_reducescatter_bf16_manifest_complete W M N K blocks Hg) as Hcomp.
+  cbn zeta in *. destruct Hcomp as [H0 [H1 [H2 [H3 [H4 [H5 [H6 H7]]]]]]].
+  repeat split; try reflexivity; assumption.
 Qed.
 
 Theorem twoshot_allreduce_bf16_labelled_certified :
   forall W N blocks threads mlir manifest,
     twoshot_allreduce_bf16_labelled W N blocks threads =
       (MgpuProtocolCertified, mlir, manifest) ->
+    let m := extract_sync_manifest (twoshot_allreduce_bf16_body_stmts W N blocks) in
+    let sc := if Nat.eqb blocks 1 then SettleCta else SettleGrid in
     mlir = kmgpu_wrap_module (twoshot_allreduce_packed16_header true W N blocks)
              (render_mlir_stmts (twoshot_allreduce_bf16_body_stmts W N blocks)) /\
-    manifest = sync_manifest_to_json
-                 (extract_sync_manifest (twoshot_allreduce_bf16_body_stmts W N blocks)) /\
+    manifest = sync_manifest_to_json m /\
     twoshot_allreduce_bf16_labelled_text W N blocks threads =
-      (MgpuProtocolCertified, mlir).
+      (MgpuProtocolCertified, mlir) /\
+    manifest_has_gpu_settle_scope sc m = true /\
+    manifest_has_gpu_settle_scope SettleCta m = true /\
+    manifest_has_gpu_settle m = true /\
+    manifest_has_sys_release m = true /\
+    manifest_has_sys_acquire m = true /\
+    manifest_has_exit_release m = true /\
+    manifest_has_exit_acquire m = true.
 Proof.
   intros W N blocks threads mlir manifest Heq.
   unfold twoshot_allreduce_bf16_labelled in Heq.
@@ -1713,21 +2037,31 @@ Proof.
          twoshot_allreduce_packed16_print_module,
          twoshot_allreduce_bf16_body_stmts in *.
   destruct (twoshot_allreduce_bf16_gateb W N blocks threads) eqn:Hg; [| discriminate].
-  apply mgpu_labelled_triple_eq in Heq.
-  destruct Heq as [<- <-].
-  repeat split; reflexivity.
+  apply mgpu_labelled_triple_eq in Heq. destruct Heq as [<- <-].
+  pose proof (twoshot_allreduce_bf16_manifest_complete W N blocks threads Hg) as Hcomp.
+  unfold twoshot_allreduce_bf16_body_stmts in Hcomp.
+  cbn zeta in *. destruct Hcomp as [H1 [H2 [H3 [H4 [H5 [H6 H7]]]]]].
+  repeat split; try reflexivity; assumption.
 Qed.
 
 Theorem twoshot_allreduce_f16_labelled_certified :
   forall W N blocks threads max_abs_sum mlir manifest,
     twoshot_allreduce_f16_labelled W N blocks threads max_abs_sum =
       (MgpuProtocolCertified, mlir, manifest) ->
+    let m := extract_sync_manifest (twoshot_allreduce_f16_body_stmts W N blocks max_abs_sum) in
+    let sc := if Nat.eqb blocks 1 then SettleCta else SettleGrid in
     mlir = kmgpu_wrap_module (twoshot_allreduce_packed16_header false W N blocks)
              (render_mlir_stmts (twoshot_allreduce_f16_body_stmts W N blocks max_abs_sum)) /\
-    manifest = sync_manifest_to_json
-                 (extract_sync_manifest (twoshot_allreduce_f16_body_stmts W N blocks max_abs_sum)) /\
+    manifest = sync_manifest_to_json m /\
     twoshot_allreduce_f16_labelled_text W N blocks threads max_abs_sum =
-      (MgpuProtocolCertified, mlir).
+      (MgpuProtocolCertified, mlir) /\
+    manifest_has_gpu_settle_scope sc m = true /\
+    manifest_has_gpu_settle_scope SettleCta m = true /\
+    manifest_has_gpu_settle m = true /\
+    manifest_has_sys_release m = true /\
+    manifest_has_sys_acquire m = true /\
+    manifest_has_exit_release m = true /\
+    manifest_has_exit_acquire m = true.
 Proof.
   intros W N blocks threads max_abs_sum mlir manifest Heq.
   unfold twoshot_allreduce_f16_labelled in Heq.
@@ -1735,49 +2069,66 @@ Proof.
          twoshot_allreduce_packed16_print_module,
          twoshot_allreduce_f16_body_stmts in *.
   destruct (twoshot_allreduce_f16_gateb W N blocks threads max_abs_sum) eqn:Hg; [| discriminate].
-  apply mgpu_labelled_triple_eq in Heq.
-  destruct Heq as [<- <-].
-  repeat split; reflexivity.
+  apply mgpu_labelled_triple_eq in Heq. destruct Heq as [<- <-].
+  pose proof (twoshot_allreduce_f16_manifest_complete W N blocks threads max_abs_sum Hg) as Hcomp.
+  unfold twoshot_allreduce_f16_body_stmts in Hcomp.
+  cbn zeta in *. destruct Hcomp as [H1 [H2 [H3 [H4 [H5 [H6 H7]]]]]].
+  repeat split; try reflexivity; assumption.
 Qed.
 
 Theorem tree_allreduce_f32_labelled_certified :
   forall W N blocks threads mlir manifest,
     tree_allreduce_f32_labelled W N blocks threads =
       (MgpuProtocolCertified, mlir, manifest) ->
+    let m := extract_sync_manifest (tree_allreduce_f32_body_stmts W N blocks) in
+    let sc := if Nat.eqb blocks 1 then SettleCta else SettleGrid in
     mlir = kmgpu_wrap_module (tree_allreduce_f32_header W N blocks)
              (render_mlir_stmts (tree_allreduce_f32_body_stmts W N blocks)) /\
-    manifest = sync_manifest_to_json
-                 (extract_sync_manifest (tree_allreduce_f32_body_stmts W N blocks)) /\
+    manifest = sync_manifest_to_json m /\
     tree_allreduce_f32_labelled_text W N blocks threads =
-      (MgpuProtocolCertified, mlir).
+      (MgpuProtocolCertified, mlir) /\
+    manifest_has_gpu_settle_scope sc m = true /\
+    manifest_has_gpu_settle_scope SettleCta m = true /\
+    manifest_has_gpu_settle m = true /\
+    manifest_has_sys_release m = true /\
+    manifest_has_sys_acquire m = true /\
+    manifest_has_exit_acquire m = true.
 Proof.
   intros W N blocks threads mlir manifest Heq.
   unfold tree_allreduce_f32_labelled in Heq.
   unfold tree_allreduce_f32_labelled_text, tree_allreduce_f32_print_module.
   destruct (tree_allreduce_f32_gateb W N blocks threads) eqn:Hg; [| discriminate].
-  apply mgpu_labelled_triple_eq in Heq.
-  destruct Heq as [<- <-].
-  repeat split; reflexivity.
+  apply mgpu_labelled_triple_eq in Heq. destruct Heq as [<- <-].
+  pose proof (tree_allreduce_f32_manifest_complete W N blocks threads Hg) as Hcomp.
+  cbn zeta in *. destruct Hcomp as [H1 [H2 [H3 [H4 [H5 H6]]]]].
+  repeat split; try reflexivity; assumption.
 Qed.
 
 Theorem moe_alltoall_f32_labelled_certified :
   forall W max_tokens hidden_dim blocks threads mlir manifest,
     moe_alltoall_f32_labelled W max_tokens hidden_dim blocks threads =
       (MgpuProtocolCertified, mlir, manifest) ->
+    let m := extract_sync_manifest (moe_alltoall_f32_body_stmts W max_tokens hidden_dim blocks) in
+    let sc := if Nat.eqb blocks 1 then SettleCta else SettleGrid in
     mlir = kmgpu_wrap_module (moe_alltoall_f32_header W max_tokens hidden_dim blocks)
              (render_mlir_stmts (moe_alltoall_f32_body_stmts W max_tokens hidden_dim blocks)) /\
-    manifest = sync_manifest_to_json
-                 (extract_sync_manifest (moe_alltoall_f32_body_stmts W max_tokens hidden_dim blocks)) /\
+    manifest = sync_manifest_to_json m /\
     moe_alltoall_f32_labelled_text W max_tokens hidden_dim blocks threads =
-      (MgpuProtocolCertified, mlir).
+      (MgpuProtocolCertified, mlir) /\
+    manifest_has_gpu_settle_scope sc m = true /\
+    manifest_has_gpu_settle_scope SettleCta m = true /\
+    manifest_has_gpu_settle m = true /\
+    manifest_has_exit_release m = true /\
+    manifest_has_exit_acquire m = true.
 Proof.
   intros W max_tokens hidden_dim blocks threads mlir manifest Heq.
   unfold moe_alltoall_f32_labelled in Heq.
   unfold moe_alltoall_f32_labelled_text, moe_alltoall_f32_print_module.
   destruct (moe_alltoall_f32_gateb W max_tokens hidden_dim blocks threads) eqn:Hg; [| discriminate].
-  apply mgpu_labelled_triple_eq in Heq.
-  destruct Heq as [<- <-].
-  repeat split; reflexivity.
+  apply mgpu_labelled_triple_eq in Heq. destruct Heq as [<- <-].
+  pose proof (moe_alltoall_f32_manifest_complete W max_tokens hidden_dim blocks threads Hg) as Hcomp.
+  cbn zeta in *. destruct Hcomp as [H1 [H2 [H3 [H4 H5]]]].
+  repeat split; try reflexivity; assumption.
 Qed.
 
 (** ** 9. Raw-Local Sync-Hygiene Verification ([MsRawLocal] Contains Zero Sync Ops) *)

@@ -260,6 +260,306 @@ Proof.
   destruct (extract_sync_manifest tb); destruct (extract_sync_manifest eb); reflexivity.
 Qed.
 
+(** ** 3b. Recursive Decidable Manifest Queries & AST Composition Lemmas
+
+    Checking through [SmLoop] and [SmBranch], these queries let every emitter
+    prove universally (for all gate-accepted parameters) that
+    [extract_sync_manifest (body_stmts ...)] actually contains every
+    protocol-required synchronization atom — making it a Rocq proof error to
+    accidentally drop any required acquire, release, settle, or async fence
+    from the single-source-of-truth AST. *)
+
+Definition settle_scope_eqb (s1 s2 : settle_scope) : bool :=
+  match s1, s2 with
+  | SettleCta, SettleCta => true
+  | SettleGrid, SettleGrid => true
+  | _, _ => false
+  end.
+
+Fixpoint sync_manifest_entry_eqb (e1 e2 : sync_manifest_entry) {struct e1} : bool :=
+  let fix list_eqb (l1 l2 : list sync_manifest_entry) {struct l1} : bool :=
+    match l1, l2 with
+    | [], [] => true
+    | x1 :: r1, x2 :: r2 => andb (sync_manifest_entry_eqb x1 x2) (list_eqb r1 r2)
+    | _, _ => false
+    end in
+  match e1, e2 with
+  | SmAsyncFence, SmAsyncFence => true
+  | SmAsyncFenceShared, SmAsyncFenceShared => true
+  | SmGpuSettle sc1, SmGpuSettle sc2 => settle_scope_eqb sc1 sc2
+  | SmSysRelease, SmSysRelease => true
+  | SmSysAcquire, SmSysAcquire => true
+  | SmExitRelease, SmExitRelease => true
+  | SmExitAcquire, SmExitAcquire => true
+  | SmeIbgdaPutNbi, SmeIbgdaPutNbi => true
+  | SmeIbgdaQuiet, SmeIbgdaQuiet => true
+  | SmeIbgdaSignal, SmeIbgdaSignal => true
+  | SmeIbgdaSysAcquire, SmeIbgdaSysAcquire => true
+  | SmLoop l1, SmLoop l2 => list_eqb l1 l2
+  | SmBranch t1 f1, SmBranch t2 f2 => andb (list_eqb t1 t2) (list_eqb f1 f2)
+  | _, _ => false
+  end.
+
+Fixpoint manifest_entry_has (p : sync_manifest_entry -> bool)
+    (e : sync_manifest_entry) {struct e} : bool :=
+  let fix go (xs : list sync_manifest_entry) {struct xs} : bool :=
+    match xs with
+    | [] => false
+    | x :: rest => orb (manifest_entry_has p x) (go rest)
+    end in
+  match e with
+  | SmLoop es => orb (p e) (go es)
+  | SmBranch te ee => orb (p e) (orb (go te) (go ee))
+  | _ => p e
+  end.
+
+Fixpoint manifest_has (p : sync_manifest_entry -> bool)
+    (ms : list sync_manifest_entry) : bool :=
+  match ms with
+  | [] => false
+  | e :: rest => orb (manifest_entry_has p e) (manifest_has p rest)
+  end.
+
+Definition manifest_has_entry (target : sync_manifest_entry)
+    (ms : list sync_manifest_entry) : bool :=
+  manifest_has (sync_manifest_entry_eqb target) ms.
+
+Definition manifest_has_async_fence (ms : list sync_manifest_entry) : bool :=
+  manifest_has_entry SmAsyncFence ms.
+
+Definition manifest_has_async_fence_shared (ms : list sync_manifest_entry) : bool :=
+  manifest_has_entry SmAsyncFenceShared ms.
+
+Definition manifest_has_gpu_settle_scope (sc : settle_scope)
+    (ms : list sync_manifest_entry) : bool :=
+  manifest_has_entry (SmGpuSettle sc) ms.
+
+Definition manifest_has_gpu_settle (ms : list sync_manifest_entry) : bool :=
+  manifest_has (fun e => match e with SmGpuSettle _ => true | _ => false end) ms.
+
+Definition manifest_has_sys_release (ms : list sync_manifest_entry) : bool :=
+  manifest_has_entry SmSysRelease ms.
+
+Definition manifest_has_sys_acquire (ms : list sync_manifest_entry) : bool :=
+  manifest_has_entry SmSysAcquire ms.
+
+Definition manifest_has_exit_release (ms : list sync_manifest_entry) : bool :=
+  manifest_has_entry SmExitRelease ms.
+
+Definition manifest_has_exit_acquire (ms : list sync_manifest_entry) : bool :=
+  manifest_has_entry SmExitAcquire ms.
+
+Definition manifest_has_ibgda_put (ms : list sync_manifest_entry) : bool :=
+  manifest_has_entry SmeIbgdaPutNbi ms.
+
+Definition manifest_has_ibgda_quiet (ms : list sync_manifest_entry) : bool :=
+  manifest_has_entry SmeIbgdaQuiet ms.
+
+Definition manifest_has_ibgda_signal (ms : list sync_manifest_entry) : bool :=
+  manifest_has_entry SmeIbgdaSignal ms.
+
+Definition manifest_has_ibgda_acquire (ms : list sync_manifest_entry) : bool :=
+  manifest_has_entry SmeIbgdaSysAcquire ms.
+
+Lemma settle_scope_eqb_refl : forall sc, settle_scope_eqb sc sc = true.
+Proof. destruct sc; reflexivity. Qed.
+
+Lemma manifest_entry_has_go_eq : forall p xs,
+  (fix go (l : list sync_manifest_entry) : bool :=
+     match l with
+     | [] => false
+     | x :: rest => orb (manifest_entry_has p x) (go rest)
+     end) xs = manifest_has p xs.
+Proof.
+  intros p xs. induction xs as [|x rest IH]; cbn; [reflexivity | rewrite IH; reflexivity].
+Qed.
+
+Lemma manifest_has_app : forall p m1 m2,
+  manifest_has p (app m1 m2) = orb (manifest_has p m1) (manifest_has p m2).
+Proof.
+  intros p m1 m2. induction m1 as [|e rest IH]; cbn; [reflexivity |].
+  rewrite IH, orb_assoc. reflexivity.
+Qed.
+
+Lemma manifest_has_app_l : forall p m1 m2,
+  manifest_has p m1 = true ->
+  manifest_has p (app m1 m2) = true.
+Proof.
+  intros p m1 m2 H. rewrite manifest_has_app, H. reflexivity.
+Qed.
+
+Lemma manifest_has_app_r : forall p m1 m2,
+  manifest_has p m2 = true ->
+  manifest_has p (app m1 m2) = true.
+Proof.
+  intros p m1 m2 H. rewrite manifest_has_app, H, orb_true_r. reflexivity.
+Qed.
+
+Lemma manifest_has_mono : forall p q ms,
+  (forall e, p e = true -> q e = true) ->
+  manifest_has p ms = true ->
+  manifest_has q ms = true.
+Proof.
+  intros p q ms Himp.
+  assert (Hentry : forall e, manifest_entry_has p e = true -> manifest_entry_has q e = true).
+  { fix IH 1. intros e He.
+    destruct e; cbn in *; try (apply Himp; exact He).
+    - rewrite manifest_entry_has_go_eq in *.
+      apply orb_true_iff in He. apply orb_true_iff.
+      destruct He as [Hp | Hes]; [left; apply Himp; exact Hp | right].
+      clear -IH Hes. induction entries as [|x rest IHr]; cbn in *; [discriminate |].
+      apply orb_true_iff in Hes. apply orb_true_iff.
+      destruct Hes as [Hx | Hrest]; [left; apply IH; exact Hx | right; apply IHr; exact Hrest].
+    - rewrite !manifest_entry_has_go_eq in *.
+      apply orb_true_iff in He. apply orb_true_iff.
+      destruct He as [Hp | Hte]; [left; apply Himp; exact Hp | right].
+      apply orb_true_iff in Hte. apply orb_true_iff.
+      destruct Hte as [Ht | Hee].
+      + left. clear -IH Ht. induction then_e as [|x rest IHr]; cbn in *; [discriminate |].
+        apply orb_true_iff in Ht. apply orb_true_iff.
+        destruct Ht as [Hx | Hrest]; [left; apply IH; exact Hx | right; apply IHr; exact Hrest].
+      + right. clear -IH Hee. induction else_e as [|x rest IHr]; cbn in *; [discriminate |].
+        apply orb_true_iff in Hee. apply orb_true_iff.
+        destruct Hee as [Hx | Hrest]; [left; apply IH; exact Hx | right; apply IHr; exact Hrest]. }
+  induction ms as [|e rest IH]; cbn; [discriminate |].
+  intro H. apply orb_true_iff in H. apply orb_true_iff.
+  destruct H as [He | Hr]; [left; apply Hentry; exact He | right; apply IH; exact Hr].
+Qed.
+
+Lemma manifest_has_gpu_settle_of_scope : forall sc ms,
+  manifest_has_gpu_settle_scope sc ms = true ->
+  manifest_has_gpu_settle ms = true.
+Proof.
+  intros sc ms H. eapply manifest_has_mono; [| exact H].
+  intros e He. destruct e; cbn in He; try discriminate. reflexivity.
+Qed.
+
+Lemma manifest_has_extract_app : forall p s1 s2,
+  manifest_has p (extract_sync_manifest (app s1 s2)) =
+  orb (manifest_has p (extract_sync_manifest s1))
+      (manifest_has p (extract_sync_manifest s2)).
+Proof.
+  intros p s1 s2. rewrite extract_sync_manifest_app, manifest_has_app. reflexivity.
+Qed.
+
+Lemma manifest_has_extract_app_l : forall p s1 s2,
+  manifest_has p (extract_sync_manifest s1) = true ->
+  manifest_has p (extract_sync_manifest (app s1 s2)) = true.
+Proof.
+  intros p s1 s2 H. rewrite manifest_has_extract_app, H. reflexivity.
+Qed.
+
+Lemma manifest_has_extract_app_r : forall p s1 s2,
+  manifest_has p (extract_sync_manifest s2) = true ->
+  manifest_has p (extract_sync_manifest (app s1 s2)) = true.
+Proof.
+  intros p s1 s2 H. rewrite manifest_has_extract_app, H, orb_true_r. reflexivity.
+Qed.
+
+Lemma manifest_has_extract_cons_head : forall p s rest,
+  manifest_has p (extract_sync_manifest [s]) = true ->
+  manifest_has p (extract_sync_manifest (s :: rest)) = true.
+Proof.
+  intros p s rest H.
+  change (s :: rest) with (app [s] rest).
+  apply manifest_has_extract_app_l. exact H.
+Qed.
+
+Lemma manifest_has_extract_cons_tail : forall p s rest,
+  manifest_has p (extract_sync_manifest rest) = true ->
+  manifest_has p (extract_sync_manifest (s :: rest)) = true.
+Proof.
+  intros p s rest H.
+  change (s :: rest) with (app [s] rest).
+  apply manifest_has_extract_app_r. exact H.
+Qed.
+
+Lemma manifest_has_extract_atom : forall p a,
+  manifest_has p (sync_atom_to_manifest a) = true ->
+  manifest_has p (extract_sync_manifest [MsSyncAtom a]) = true.
+Proof.
+  intros p a H. rewrite extract_sync_manifest_atom. exact H.
+Qed.
+
+Lemma manifest_has_extract_for : forall p hdr body,
+  manifest_has p (extract_sync_manifest body) = true ->
+  manifest_has p (extract_sync_manifest [MsFor hdr body]) = true.
+Proof.
+  intros p hdr body H.
+  rewrite extract_sync_manifest_for.
+  destruct (extract_sync_manifest body) as [|e es] eqn:Eb; [discriminate |].
+  cbn [manifest_has manifest_entry_has].
+  rewrite manifest_entry_has_go_eq.
+  cbn [manifest_has] in H.
+  rewrite H, !orb_true_r. reflexivity.
+Qed.
+
+Lemma manifest_has_extract_if_then : forall p hdr tb eb,
+  manifest_has p (extract_sync_manifest tb) = true ->
+  manifest_has p (extract_sync_manifest [MsIf hdr tb eb]) = true.
+Proof.
+  intros p hdr tb eb H.
+  rewrite extract_sync_manifest_if.
+  destruct (extract_sync_manifest tb) as [|e es] eqn:Et; [discriminate |].
+  cbn [manifest_has manifest_entry_has].
+  rewrite !manifest_entry_has_go_eq.
+  cbn [manifest_has] in H.
+  rewrite H. rewrite orb_true_l, orb_true_r. reflexivity.
+Qed.
+
+Lemma manifest_has_extract_if_else : forall p hdr tb eb,
+  manifest_has p (extract_sync_manifest eb) = true ->
+  manifest_has p (extract_sync_manifest [MsIf hdr tb eb]) = true.
+Proof.
+  intros p hdr tb eb H.
+  rewrite extract_sync_manifest_if.
+  destruct (extract_sync_manifest tb) as [|et tes] eqn:Et;
+  destruct (extract_sync_manifest eb) as [|ee ees] eqn:Ee; try discriminate;
+  cbn [manifest_has manifest_entry_has];
+  rewrite !manifest_entry_has_go_eq;
+  cbn [manifest_has] in H;
+  rewrite H, !orb_true_r; reflexivity.
+Qed.
+
+Lemma manifest_has_extract_concat_in : forall (A : Type) p (f : A -> list mlir_stmt) (xs : list A) x,
+  In x xs ->
+  manifest_has p (extract_sync_manifest (f x)) = true ->
+  manifest_has p (extract_sync_manifest (List.concat (map f xs))) = true.
+Proof.
+  intros A p f xs x Hin Hx.
+  induction xs as [|y rest IH]; [contradiction |].
+  cbn [map List.concat].
+  destruct Hin as [<- | Hin'].
+  - apply manifest_has_extract_app_l. exact Hx.
+  - apply manifest_has_extract_app_r. apply IH. exact Hin'.
+Qed.
+
+Lemma manifest_has_extract_map_in : forall (A : Type) p (f : A -> mlir_stmt) (xs : list A) x,
+  In x xs ->
+  manifest_has p (extract_sync_manifest [f x]) = true ->
+  manifest_has p (extract_sync_manifest (map f xs)) = true.
+Proof.
+  intros A p f xs x Hin Hx.
+  induction xs as [|y rest IH]; [contradiction |].
+  cbn [map].
+  destruct Hin as [<- | Hin'].
+  - apply manifest_has_extract_cons_head. exact Hx.
+  - apply manifest_has_extract_cons_tail. apply IH. exact Hin'.
+Qed.
+
+(** Negative self-checks: dropping a required atom flips [manifest_has_*] to [false]. *)
+Theorem manifest_has_sys_release_false_when_missing :
+  manifest_has_sys_release
+    (extract_sync_manifest [MsSyncAtom (SaGpuSettle SettleCta);
+                            MsSyncAtom (SaSysAcquire "%s" "%e")]) = false.
+Proof. reflexivity. Qed.
+
+Theorem manifest_has_async_fence_false_when_missing :
+  manifest_has_async_fence
+    (extract_sync_manifest [MsSyncAtom (SaGpuSettle SettleCta);
+                            MsSyncAtom (SaSysRelease "%s" "%e")]) = false.
+Proof. reflexivity. Qed.
+
 (** ** 4. Clean JSON Serialization of [list sync_manifest_entry] *)
 
 Definition qstr (s : string) : string := """" ++ s ++ """".
@@ -410,7 +710,10 @@ Qed.
 Definition forbidden_raw_sync_tokens : list string :=
   [ "gpu.barrier"
   ; "nvvm.barrier"
+  ; "nvvm.mbarrier"
   ; "bar.sync"
+  ; "bar.cta.sync"
+  ; "bar.warp.sync"
   ; "barrier.sync"
   ; "bar.arrive"
   ; "barrier.arrive"
@@ -426,6 +729,7 @@ Definition forbidden_raw_sync_tokens : list string :=
   ; "ld.acquire.cta"
   ; "ld.relaxed.sys"
   ; "ld.volatile"
+  ; "llvm.fence"
   ; "red.release.sys"
   ; "red.release.gpu"
   ; "atom.add.release.gpu"
@@ -433,6 +737,8 @@ Definition forbidden_raw_sync_tokens : list string :=
   ; "atom.sys"
   ; "atom.gpu"
   ; "fence.proxy.async"
+  ; "fence.acq_rel"
+  ; "fence.sc"
   ; "fence.acq_rel.sys"
   ; "fence.sc.sys"
   ; "fence.acq_rel.gpu"
@@ -780,22 +1086,24 @@ Definition forbidden_tokens_for_char (c : ascii) : list string :=
   match c with
   | "g"%char => ["gpu.barrier"]
   | "n"%char =>
-      ["nvvm.barrier"; "nvshmemx_putmem"; "nvshmem_putmem";
+      ["nvvm.barrier"; "nvvm.mbarrier"; "nvshmemx_putmem"; "nvshmem_putmem";
        "nvshmem_quiet"; "nvshmemx_quiet"; "nvshmemx_signal"]
   | "b"%char =>
-      ["bar.sync"; "barrier.sync"; "bar.arrive"; "barrier.arrive"; "barrier.cluster"]
+      ["bar.sync"; "bar.cta.sync"; "bar.warp.sync";
+       "barrier.sync"; "bar.arrive"; "barrier.arrive"; "barrier.cluster"]
   | "c"%char => ["cp.async.bulk"]
   | "s"%char =>
       ["st.release.sys"; "st.relaxed.sys"; "st.release.gpu";
        "st.release.cta"; "st.relaxed.gpu"]
   | "l"%char =>
       ["ld.acquire.sys"; "ld.acquire.gpu"; "ld.acquire.cta";
-       "ld.relaxed.sys"; "ld.volatile"]
+       "ld.relaxed.sys"; "ld.volatile"; "llvm.fence"]
   | "r"%char => ["red.release.sys"; "red.release.gpu"]
   | "a"%char =>
       ["atom.add.release.gpu"; "atom.add.release.sys"; "atom.sys"; "atom.gpu"]
   | "f"%char =>
-      ["fence.proxy.async"; "fence.acq_rel.sys"; "fence.sc.sys";
+      ["fence.proxy.async"; "fence.acq_rel"; "fence.sc";
+       "fence.acq_rel.sys"; "fence.sc.sys";
        "fence.acq_rel.gpu"; "fence.acq_rel.cta"; "fence.sc.gpu";
        "fence.sc.cta"; "fence.mbarrier_init"]
   | "m"%char => ["membar.sys"; "membar.gl"; "membar.cta"; "mbarrier."]
@@ -911,7 +1219,18 @@ Fixpoint mlir_stmts_raw_sync_freeb (stmts : list mlir_stmt) : bool :=
   | s :: rest => andb (mlir_stmt_raw_sync_freeb s) (mlir_stmts_raw_sync_freeb rest)
   end.
 
-(** Negative self-checks proving boundary splicing and header smuggling are rejected. *)
+Theorem raw_local_code_sync_freeb_fast_sound : forall code tok,
+  raw_local_code_sync_freeb_fast code = true ->
+  In tok forbidden_raw_sync_tokens ->
+  ~ (exists p1 p2 : string, code = p1 ++ tok ++ p2).
+Proof.
+  intros code tok Hfast Hin.
+  rewrite raw_local_code_sync_freeb_fast_eq in Hfast.
+  eapply raw_local_code_sync_freeb_no_token; eassumption.
+Qed.
+
+(** Negative self-checks proving boundary splicing, header smuggling, and newly
+    added sync/fence tokens are rejected. *)
 Theorem mlir_stmts_raw_sync_freeb_rejects_boundary_splice :
   mlir_stmts_raw_sync_freeb [MsRawLocal "gpu."; MsRawLocal "barrier "] = false.
 Proof. reflexivity. Qed.
@@ -922,4 +1241,36 @@ Proof. reflexivity. Qed.
 
 Theorem mlir_stmts_raw_sync_freeb_rejects_if_header_smuggling :
   mlir_stmts_raw_sync_freeb [MsIf "scf.if %c // st.release.sys" [] []] = false.
+Proof. reflexivity. Qed.
+
+Theorem raw_local_code_sync_freeb_rejects_bar_cta_sync :
+  raw_local_code_sync_freeb "bar.cta.sync 0;" = false.
+Proof. reflexivity. Qed.
+
+Theorem mlir_stmts_raw_sync_freeb_rejects_bar_cta_sync :
+  mlir_stmts_raw_sync_freeb [MsRawLocal "llvm.inline_asm ""bar.cta.sync 0;"", ""~{memory}"" "] = false.
+Proof. reflexivity. Qed.
+
+Theorem raw_local_code_sync_freeb_rejects_llvm_fence :
+  raw_local_code_sync_freeb "llvm.fence acq_rel" = false.
+Proof. reflexivity. Qed.
+
+Theorem mlir_stmts_raw_sync_freeb_rejects_llvm_fence :
+  mlir_stmts_raw_sync_freeb [MsRawLocal "llvm.fence acq_rel "] = false.
+Proof. reflexivity. Qed.
+
+Theorem raw_local_code_sync_freeb_rejects_bar_warp_sync :
+  raw_local_code_sync_freeb "bar.warp.sync 0xffffffff;" = false.
+Proof. reflexivity. Qed.
+
+Theorem raw_local_code_sync_freeb_rejects_fence_sc :
+  raw_local_code_sync_freeb "fence.sc.cluster;" = false.
+Proof. reflexivity. Qed.
+
+Theorem raw_local_code_sync_freeb_rejects_fence_acq_rel :
+  raw_local_code_sync_freeb "fence.acq_rel.cluster;" = false.
+Proof. reflexivity. Qed.
+
+Theorem raw_local_code_sync_freeb_rejects_nvvm_mbarrier :
+  raw_local_code_sync_freeb "nvvm.mbarrier.arrive %p" = false.
 Proof. reflexivity. Qed.

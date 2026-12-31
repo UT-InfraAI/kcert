@@ -2609,6 +2609,93 @@ def test_phase9_adv11_ibgda_missing_post_acquire_bar_sync_rejected() -> None:
     assert r_good.ok is True
 
 
+@pytest.mark.parametrize(
+    ("label", "cli_args"),
+    [
+        ("tp_gemm_rs_bf16_tc_k2", ["compile", "tp_gemm_rs_bf16_tc", "2", "128", "128", "64", "2"]),
+        ("tp_gemm_rs_f16_tc_k2", ["compile", "tp_gemm_rs_f16_tc", "2", "128", "128", "64", "2"]),
+        ("tp_allgather_gemm_bf16_tc_k2", ["compile", "tp_allgather_gemm_bf16_tc", "2", "128", "128", "64", "2"]),
+        ("tp_gemm_reducescatter_tf32_64x128_k2", ["compile", "tp_gemm_reducescatter_tf32", "2", "128", "128", "32", "64", "128", "16", "2"]),
+        ("tp_gemm_reducescatter_tf32_64x64_k2", ["compile", "tp_gemm_reducescatter_tf32", "2", "128", "128", "32", "64", "64", "16", "2"]),
+    ],
+)
+@pytest.mark.parametrize("recipe", ["baseline", "opt2"])
+def test_k_steps_2_straightline_ptx_and_sass_sync_tv(
+    tmp_path: Path,
+    label: str,
+    cli_args: list[str],
+    recipe: str,
+) -> None:
+    """PR #39 regression: all four migrated GEMM kernels at k_steps = 2
+    (K = 64 for tc16 BK = 32; K = 32 for tf32 64x128 & 64x64 num_stages = 3)
+    must emit straight-line K-step sync atoms matching LLVM 22.1.8 PTX+SASS
+    under both O3 ('baseline') and O2 ('opt2'), and pass cuobjdump + nvdisasm."""
+    if not MULTIGPU_CORE.is_file():
+        pytest.skip(f"multigpu_core executable not found: {MULTIGPU_CORE}")
+
+    import subprocess
+    from runtime.backend.multigpu_build import _resolve_multigpu_toolchain
+
+    res = invoke_multigpu_core(MULTIGPU_CORE, cli_args)
+    raw_mlir = res.get("mlir") or ""
+    assert raw_mlir
+    sync_manifest = res["sync_manifest"]
+    assert isinstance(sync_manifest, list) and len(sync_manifest) > 0
+
+    # Verify straight-line K-step unrolling: no inner K-loop inside the tile loop.
+    # For tp_gemm_rs_* / tp_gemm_reducescatter_tf32, top-level loops == 2 (tile loop + exit loop).
+    # For tp_allgather_gemm_bf16_tc, top-level loops == 3 (push loop + tile loop + exit loop).
+    _, m_counts = flatten_sync_manifest(sync_manifest)
+    expected_loops = 3 if "allgather" in label else 2
+    assert m_counts["loops"] == expected_loops, (
+        f"{label}: expected {expected_loops} loops (straight-line k_steps=2), got {m_counts['loops']}"
+    )
+
+    dest = tmp_path / f"{label}_{recipe}"
+    receipt = build_multigpu_emission(
+        raw_mlir.encode("utf-8"),
+        dest,
+        binding=dict(res["binding"]),
+        compiler_provenance={
+            "status": res["status"],
+            "protocol_verified": res["protocol_verified"],
+            "compiler_executable_sha256": res["compiler_executable_sha256"],
+            "compiler_executable_path": res["compiler_executable_path"],
+        },
+        profile="a100@v0",
+        optimization_recipe=recipe,
+        disassemble=True,
+        sync_manifest=sync_manifest,
+    )
+    sv = receipt["sync_validation"]
+    assert sv is not None
+    assert sv["ok"] is True
+    assert sv["violations"] == []
+    assert sv["sync_validation_scope"] == "PTX+SASS"
+    assert sv["sass_cfg_blocks"] > 0
+
+    _, _, tools, _, _ = _resolve_multigpu_toolchain(None, "a100@v0")
+    nvdisasm = tools["cuobjdump"].parent / "nvdisasm"
+    if nvdisasm.is_file():
+        cubin_path = Path(receipt["files"]["cubin"]["path"])
+        ptx_text = Path(receipt["files"]["ptx"]["path"]).read_text(encoding="ascii")
+        nv_sass = subprocess.check_output(
+            [str(nvdisasm), "--print-code", str(cubin_path)], text=True
+        )
+        nv_report = assert_emitted_sync_valid(
+            sync_manifest,
+            ptx_text,
+            entry_point=receipt["binding"]["entry_point"],
+            sass_text=nv_sass,
+            resources=receipt["resources"],
+            max_stack_bytes=0,
+        )
+        assert nv_report.ok is True
+        assert nv_report.sync_validation_scope == "PTX+SASS"
+        assert nv_report.sass_cfg_blocks == sv["sass_cfg_blocks"]
+
+
+
 
 
 
