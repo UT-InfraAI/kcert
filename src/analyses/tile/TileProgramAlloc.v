@@ -951,6 +951,116 @@ Definition trn_atomic_ops_dynamic (pl : trn_tile_placement)
   | _ => Some []
   end.
 
+(** ** 4b. Trainium SBUF Operand Liveness (Use-After-Free / Use-Before-Alloc Guard) *)
+
+Definition tile_ref_used_tids (r : tile_ref) : list nat :=
+  match tr_id r with
+  | TbrTile tid _ => [tid]
+  | _ => []
+  end.
+
+Definition tile_ref_opt_used_tids (ro : option tile_ref) : list nat :=
+  match ro with
+  | Some r => tile_ref_used_tids r
+  | None => []
+  end.
+
+Definition tile_scalar_used_tids (sc : tile_scalar) : list nat :=
+  match sc with
+  | TscRef r => tile_ref_used_tids r
+  | _ => []
+  end.
+
+Definition tile_scalar_opt_used_tids (sco : option tile_scalar) : list nat :=
+  match sco with
+  | Some sc => tile_scalar_used_tids sc
+  | None => []
+  end.
+
+Definition tile_op_scalar_opt_used_tids
+    (oso : option (tile_bin_op * tile_scalar)) : list nat :=
+  match oso with
+  | Some (_, sc) => tile_scalar_used_tids sc
+  | None => []
+  end.
+
+Definition tile_dom_opt_used_tids
+    (do : option (tile_scalar * tile_scalar)) : list nat :=
+  match do with
+  | Some (a, b) => tile_scalar_used_tids a ++ tile_scalar_used_tids b
+  | None => []
+  end.
+
+(** Extract every SBUF tile ID ([TbrTile tid _], plus [TsZeroTile]/[TsFreeTile])
+    that must already be live before executing atomic statement [st].
+    [TsAllocTile] creates [tid] (so returns [[]]); [TsCoreBarrier] takes an HBM
+    shared variable (so returns [[]]). *)
+Definition tile_stmt_used_tids (st : tile_stmt) : list nat :=
+  match st with
+  | TsAllocTile _ _ _ _ _ _ => []
+  | TsZeroTile tid _ => [tid]
+  | TsFreeTile tid => [tid]
+  | TsAllocAccum _ _ _ _ => []
+  | TsLet _ _ => []
+  | TsFor _ _ _ _ _ _ => []
+  | TsIf _ _ _ => []
+  | TsHbmLoad dst src _ _ _ => tile_ref_used_tids dst ++ tile_ref_used_tids src
+  | TsHbmStore dst src _ _ => tile_ref_used_tids dst ++ tile_ref_used_tids src
+  | TsContraction _ acc_ref lhs rhs _ _ _ _ _ _ =>
+      tile_ref_used_tids acc_ref ++ tile_ref_used_tids lhs ++ tile_ref_used_tids rhs
+  | TsAccumDrain dst _ _ _ _ scale_opt _ =>
+      tile_ref_used_tids dst ++ tile_scalar_opt_used_tids scale_opt
+  | TsTranspose _ _ dst src _ _ _ _ =>
+      tile_ref_used_tids dst ++ tile_ref_used_tids src
+  | TsRowReduce dst src _ _ _ _ =>
+      tile_ref_used_tids dst ++ tile_ref_used_tids src
+  | TsBroadcastRow dst src _ _ _ =>
+      tile_ref_used_tids dst ++ tile_ref_used_tids src
+  | TsElemBinary dst lhs rhs _ _ =>
+      tile_ref_used_tids dst ++ tile_ref_used_tids lhs ++ tile_ref_used_tids rhs
+  | TsElemScalar dst src _ c0 op1_opt _ _ =>
+      tile_ref_used_tids dst ++ tile_ref_used_tids src ++
+      tile_scalar_used_tids c0 ++ tile_op_scalar_opt_used_tids op1_opt
+  | TsFillScalar dst c0 _ =>
+      tile_ref_used_tids dst ++ tile_scalar_used_tids c0
+  | TsElemLut dst src _ scale_opt domain_opt _ _ =>
+      tile_ref_used_tids dst ++ tile_ref_used_tids src ++
+      tile_scalar_opt_used_tids scale_opt ++ tile_dom_opt_used_tids domain_opt
+  | TsElemUnaryExact dst src _ _ _ =>
+      tile_ref_used_tids dst ++ tile_ref_used_tids src
+  | TsActReduce dst src _ bias_opt _ red_dst _ _ =>
+      tile_ref_used_tids dst ++ tile_ref_used_tids src ++
+      tile_ref_opt_used_tids bias_opt ++ tile_ref_used_tids red_dst
+  | TsCausalMask dst src _ _ on_false =>
+      tile_ref_used_tids dst ++ tile_ref_used_tids src ++
+      tile_scalar_used_tids on_false
+  | TsAffineScan dst a_ref b_ref init_ref _ _ _ _ =>
+      tile_ref_used_tids dst ++ tile_ref_used_tids a_ref ++
+      tile_ref_used_tids b_ref ++ tile_ref_used_tids init_ref
+  | TsCoreBarrier _ => []
+  end.
+
+Definition trn_sbuf_tid_liveb (st : trn_lifecycle_state) (tid : nat) : bool :=
+  sbuf_id_liveb tid (tls_sbuf_live st).
+
+Lemma trn_sbuf_tid_liveb_compat : forall st1 st2 tid,
+  trn_life_compatb st1 st2 = true ->
+  trn_sbuf_tid_liveb st1 tid = trn_sbuf_tid_liveb st2 tid.
+Proof.
+  intros st1 st2 tid Hc.
+  apply trn_life_compatb_spec in Hc as [Hrects _].
+  unfold trn_sbuf_tid_liveb. apply sbuf_id_liveb_rects. exact Hrects.
+Qed.
+
+Lemma trn_sbuf_tids_liveb_compat : forall st1 st2 tids,
+  trn_life_compatb st1 st2 = true ->
+  forallb (trn_sbuf_tid_liveb st1) tids = forallb (trn_sbuf_tid_liveb st2) tids.
+Proof.
+  intros st1 st2 tids Hc.
+  induction tids as [|t rest IH]; cbn; [reflexivity|].
+  rewrite (trn_sbuf_tid_liveb_compat st1 st2 t Hc), IH. reflexivity.
+Qed.
+
 (** Structured, path-sound Trainium lifecycle checker over [tile_stmt]s. *)
 Fixpoint trn_tile_lifecycle_stmt (gen : trn_nc_gen) (limit : Z)
     (pl : trn_tile_placement) (modes : list (string * bool)) (st : tile_stmt)
@@ -990,10 +1100,12 @@ Fixpoint trn_tile_lifecycle_stmt (gen : trn_nc_gen) (limit : Z)
           end
       end
   | _ =>
-      match trn_atomic_ops_static pl modes st with
-      | None => None
-      | Some ops => trn_lifecycle_run gen limit life0 ops
-      end
+      if forallb (trn_sbuf_tid_liveb life0) (tile_stmt_used_tids st) then
+        match trn_atomic_ops_static pl modes st with
+        | None => None
+        | Some ops => trn_lifecycle_run gen limit life0 ops
+        end
+      else None
   end.
 
 Fixpoint trn_tile_lifecycle_stmts (gen : trn_nc_gen) (limit : Z)
@@ -1043,7 +1155,7 @@ Proof.
     cbn [trn_tile_lifecycle_stmt] in H |- *;
     try exact H.
   - (* TsAllocTile *)
-    cbn [trn_atomic_ops_static] in H |- *.
+    cbn [tile_stmt_used_tids forallb trn_atomic_ops_static] in H |- *.
     unfold lookup_trn_placement in *.
     destruct (lookup_tid_assoc pl1 tid) as [r|] eqn:Hlk; [|discriminate].
     rewrite (lookup_tid_assoc_extends pl1 pl2 tid r Hnd Hsub Hlk). exact H.
@@ -1127,7 +1239,8 @@ Local Fixpoint trn_tile_lifecycle_stmt_ncv2_to_ncv3 (l1 l2 : Z)
 Proof.
   destruct st; intros Hle modes life0 life1 H;
     cbn [trn_tile_lifecycle_stmt] in H |- *;
-    try (destruct (trn_atomic_ops_static pl modes _) as [ops|]; [|discriminate];
+    try (destruct (forallb (trn_sbuf_tid_liveb life0) (tile_stmt_used_tids _)); [|discriminate];
+         destruct (trn_atomic_ops_static pl modes _) as [ops|]; [|discriminate];
          eapply trn_lifecycle_run_ncv2_to_ncv3; eassumption).
   - (* TsFor *)
     destruct (loop_iv_modes_pair modes iv lo body) as [[m0 mN]|]; [|discriminate].
@@ -1213,6 +1326,7 @@ Inductive trn_all_paths_stmt (gen : trn_nc_gen) (limit : Z) (pl : trn_tile_place
 | TapAtomic : forall env st_ir st0 ops st1 P,
     trn_is_atomic_stmt st_ir = true ->
     (forall iv expr, st_ir <> TsLet iv expr) ->
+    forallb (trn_sbuf_tid_liveb st0) (tile_stmt_used_tids st_ir) = true ->
     trn_atomic_ops_dynamic pl env st_ir = Some ops ->
     trn_lifecycle_run gen limit st0 ops = Some st1 ->
     trn_lifecycle_inv limit st1 ->
@@ -1304,8 +1418,8 @@ Proof.
     (fun env st st0 P _ => forall P', (forall e s, P e s -> P' e s) -> trn_all_paths_stmt gen limit pl env st st0 P')
     (fun env ss st0 P _ => forall P', (forall e s, P e s -> P' e s) -> trn_all_paths_stmts gen limit pl env ss st0 P')
     (fun env iv l s k rem body st0 P _ => forall P', (forall e st, P e st -> P' e st) -> trn_all_paths_for gen limit pl env iv l s k rem body st0 P')).
-  - intros env st_ir st0 ops st1 P Ha Hnlet Hops Hrun Hinv Hp P' Hw.
-    eapply TapAtomic; [exact Ha | exact Hnlet | exact Hops | exact Hrun | exact Hinv | exact (Hw _ _ Hp)].
+  - intros env st_ir st0 ops st1 P Ha Hnlet Hlive Hops Hrun Hinv Hp P' Hw.
+    eapply TapAtomic; [exact Ha | exact Hnlet | exact Hlive | exact Hops | exact Hrun | exact Hinv | exact (Hw _ _ Hp)].
   - intros env iv expr st0 P Hinv Hp P' Hw.
     apply TapLet; [exact Hinv | intros z Hz; exact (Hw _ _ (Hp z Hz))].
   - intros env cond tb eb st0 P Htb IHtb Heb IHeb P' Hw.
@@ -1339,18 +1453,21 @@ Proof.
     try match goal with
         | |- trn_all_paths_stmt _ _ _ _ (TsLet _ _) _ _ => idtac
         | |- trn_all_paths_stmt _ _ _ _ ?s _ _ =>
+            destruct (forallb (trn_sbuf_tid_liveb life_s) (tile_stmt_used_tids s)) eqn:Hlive; [|discriminate];
             destruct (trn_atomic_ops_static pl modes s) as [ops|] eqn:Hops; [|discriminate];
             destruct (trn_lifecycle_run_compat gen limit ops life_s life_d life_s' Hc Hchk)
               as [st_d' [Hrun_d Hc']];
+            assert (Hlive_d : forallb (trn_sbuf_tid_liveb life_d) (tile_stmt_used_tids s) = true)
+              by (rewrite <- (trn_sbuf_tids_liveb_compat _ _ _ Hc); exact Hlive);
             assert (Hdyn : trn_atomic_ops_dynamic pl env s = Some ops) by (exact Hops);
             assert (Hinv' : trn_lifecycle_inv limit st_d')
               by (eapply trn_lifecycle_run_preserves_inv; eassumption);
             eapply TapAtomic;
-              [reflexivity | intros ? ?; discriminate | exact Hdyn | exact Hrun_d | exact Hinv'
+              [reflexivity | intros ? ?; discriminate | exact Hlive_d | exact Hdyn | exact Hrun_d | exact Hinv'
               | split; [exact Hinv' | split; [exact Hc' | intros ? _; reflexivity]]]
         end.
   - (* TsLet *)
-    cbn [trn_atomic_ops_static] in Hchk.
+    cbn [tile_stmt_used_tids forallb trn_atomic_ops_static] in Hchk.
     destruct (lookup_iv_mode modes iv) eqn:Hlk; [discriminate|].
     cbn [trn_lifecycle_run] in Hchk. injection Hchk as <-.
     apply TapLet; [exact Hinv|].
@@ -1543,11 +1660,19 @@ Proof.
     intros e_end st_end [Hinv_e [Hc_e Hag_e]].
     split; [exact Hinv_e | split; [exact (trn_life_compatb_trans _ _ _ Hjoin Hc_e) | exact Hag_e]].
   - (* TsContraction *)
+    destruct (forallb (trn_sbuf_tid_liveb life_s)
+                (tile_stmt_used_tids
+                   (TsContraction bank acc_ref lhs rhs m k n in_dt acc double_row)))
+      eqn:Hlive; [|discriminate].
     destruct (trn_atomic_ops_static pl modes
                 (TsContraction bank acc_ref lhs rhs m k n in_dt acc double_row))
       as [ops|] eqn:Hops; [|discriminate].
     destruct (trn_lifecycle_run_compat gen limit ops life_s life_d life_s' Hc Hchk)
       as [st_d' [Hrun_d Hc']].
+    assert (Hlive_d : forallb (trn_sbuf_tid_liveb life_d)
+                        (tile_stmt_used_tids
+                           (TsContraction bank acc_ref lhs rhs m k n in_dt acc double_row)) = true)
+      by (rewrite <- (trn_sbuf_tids_liveb_compat _ _ _ Hc); exact Hlive).
     assert (Hdyn : trn_atomic_ops_dynamic pl env
                      (TsContraction bank acc_ref lhs rhs m k n in_dt acc double_row) = Some ops).
     { cbn in Hops |- *. destruct acc; try exact Hops.
@@ -1558,7 +1683,7 @@ Proof.
     assert (Hinv' : trn_lifecycle_inv limit st_d')
       by (eapply trn_lifecycle_run_preserves_inv; eassumption).
     eapply TapAtomic;
-      [reflexivity | intros ? ?; discriminate | exact Hdyn | exact Hrun_d | exact Hinv'
+      [reflexivity | intros ? ?; discriminate | exact Hlive_d | exact Hdyn | exact Hrun_d | exact Hinv'
       | split; [exact Hinv' | split; [exact Hc' | intros ? _; reflexivity]]].
 Qed.
 
@@ -1669,14 +1794,16 @@ Fixpoint trn_alloc_stmt (gen : trn_nc_gen) (limit : Z) (modes : list (string * b
           end
       end
   | _ =>
-      match trn_atomic_ops_static [] modes st with
-      | None => None
-      | Some ops =>
-          match trn_lifecycle_run gen limit (tpas_life pas) ops with
-          | None => None
-          | Some life' => Some (mk_trn_pas life' (tpas_pl_rev pas))
-          end
-      end
+      if forallb (trn_sbuf_tid_liveb (tpas_life pas)) (tile_stmt_used_tids st) then
+        match trn_atomic_ops_static [] modes st with
+        | None => None
+        | Some ops =>
+            match trn_lifecycle_run gen limit (tpas_life pas) ops with
+            | None => None
+            | Some life' => Some (mk_trn_pas life' (tpas_pl_rev pas))
+            end
+        end
+      else None
   end.
 
 Fixpoint trn_alloc_stmts (gen : trn_nc_gen) (limit : Z) (modes : list (string * bool))
@@ -1725,7 +1852,8 @@ Local Fixpoint trn_alloc_stmt_inv (gen : trn_nc_gen) (limit : Z) (st : tile_stmt
 Proof.
   destruct st; intros modes pas pas' [Hnd Hval] Hstep;
     cbn [trn_alloc_stmt] in Hstep;
-    try (destruct (trn_atomic_ops_static [] modes _) as [ops|]; [|discriminate];
+    try (destruct (forallb (trn_sbuf_tid_liveb (tpas_life pas)) (tile_stmt_used_tids _)); [|discriminate];
+         destruct (trn_atomic_ops_static [] modes _) as [ops|]; [|discriminate];
          destruct (trn_lifecycle_run gen limit (tpas_life pas) ops); [|discriminate];
          injection Hstep as <-; repeat split; auto).
   - (* TsAllocTile *)
@@ -1833,7 +1961,8 @@ Proof.
   destruct st; intros modes pas pas' Hnd_full Hinv Hstep Hsub;
     cbn [trn_alloc_stmt trn_tile_lifecycle_stmt] in Hstep |- *;
     try match goal with
-        | |- match trn_atomic_ops_static pl_full modes ?s with _ => _ end = _ =>
+        | |- (if forallb _ (tile_stmt_used_tids ?s) then _ else _) = _ =>
+            destruct (forallb (trn_sbuf_tid_liveb (tpas_life pas)) (tile_stmt_used_tids s)); [|discriminate];
             destruct (trn_atomic_ops_static [] modes s) as [ops|] eqn:Hops; [|discriminate];
             destruct (trn_lifecycle_run gen limit (tpas_life pas) ops) as [life'|] eqn:Hr; [|discriminate];
             injection Hstep as <-;
@@ -1855,7 +1984,7 @@ Proof.
     assert (Hin : In (tid, r) pl_full) by (apply Hsub; left; reflexivity).
     assert (Hlk : lookup_trn_placement pl_full tid = Some r)
       by (apply in_nodup_lookup_tid_assoc; assumption).
-    cbn [trn_atomic_ops_static]. rewrite Hlk. cbn [trn_lifecycle_run]. rewrite Hl. reflexivity.
+    cbn [tile_stmt_used_tids forallb trn_atomic_ops_static]. rewrite Hlk. cbn [trn_lifecycle_run]. rewrite Hl. reflexivity.
   - (* TsFor *)
     destruct (loop_iv_modes_pair modes iv lo body) as [[m0 mN]|]; [|discriminate].
     set (go_a := fix go (m : list (string * bool)) (xs : list tile_stmt) (s0 : trn_prog_alloc_state)
@@ -2057,7 +2186,8 @@ Local Fixpoint trn_alloc_stmt_ncv2_to_ncv3 (l1 l2 : Z) (st : tile_stmt) {struct 
 Proof.
   destruct st; intros Hle modes pas pas' Hstep;
     cbn [trn_alloc_stmt] in *;
-    try (destruct (trn_atomic_ops_static [] modes _) as [ops|]; [|discriminate];
+    try (destruct (forallb (trn_sbuf_tid_liveb (tpas_life pas)) (tile_stmt_used_tids _)); [|discriminate];
+         destruct (trn_atomic_ops_static [] modes _) as [ops|]; [|discriminate];
          destruct (trn_lifecycle_run TrnNCv2 l1 (tpas_life pas) ops) as [life'|] eqn:Hr;
            [|discriminate];
          rewrite (trn_lifecycle_run_ncv2_to_ncv3 l1 l2 ops _ _ Hle Hr); exact Hstep).
@@ -3811,8 +3941,11 @@ Theorem neg_audit_hardening_controls :
           TileBinMul (TscRef (tile_var_ref 2%nat "v"%string)) None true None ]) = None /\
   is_some (allocate_trn_tile_program TrnNCv2
     (mk_test_tp "nc_v2"%string 1
-      [ TsElemScalar (tile_var_ref 0%nat "d"%string) (tile_var_ref 1%nat "s"%string)
-          TileBinMul (TscInt 2) None true None ])) = true.
+      [ TsAllocTile 0%nat "d"%string 128%nat [64%nat] TileF32 false;
+        TsAllocTile 1%nat "s"%string 128%nat [64%nat] TileF32 false;
+        TsElemScalar (tile_var_ref 0%nat "d"%string) (tile_var_ref 1%nat "s"%string)
+          TileBinMul (TscInt 2) None true None;
+        TsFreeTile 1%nat; TsFreeTile 0%nat ])) = true.
 Proof.
   vm_compute. repeat split; reflexivity.
 Qed.
