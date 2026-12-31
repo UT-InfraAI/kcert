@@ -13,7 +13,8 @@
     3. Mosaic big-step operational semantics ([eval_mosaic_idx],
        [eval_mosaic_float], [eval_mosaic_stmt], [eval_mosaic_stmts],
        [eval_mosaic_for_iter]) parameterized by VMEM address-space membership
-       ([mosaic_vmem_vars]).
+       ([mosaic_vmem_vars]) and VMEM buffer shapes ([mosaic_vmem_shapes] /
+       [mosaic_bcast_read]).
     4. Composition and rewrite soundness theorems:
        - [eval_nki_stmts_app]
        - [eval_mosaic_stmts_app]
@@ -39,27 +40,33 @@ Definition tile_state_equiv (s1 s2 : tile_exec_state) : Prop :=
   (forall ax, tes_pid s1 ax = tes_pid s2 ax) /\
   (forall nm r c, tes_hbm s1 nm r c = tes_hbm s2 nm r c) /\
   (forall nm r c, tes_sbuf s1 nm r c = tes_sbuf s2 nm r c) /\
-  (forall nm r c, tes_psum s1 nm r c = tes_psum s2 nm r c).
+  (forall nm r c, tes_psum s1 nm r c = tes_psum s2 nm r c) /\
+  (forall nm, tes_sbuf_dt s1 nm = tes_sbuf_dt s2 nm) /\
+  (forall nm, tes_hbm_row_stride s1 nm = tes_hbm_row_stride s2 nm).
 
 Definition tile_state_agree_except_list (skip : list string) (s1 s2 : tile_exec_state) : Prop :=
   (forall v, ~ In v skip -> tes_env s1 v = tes_env s2 v) /\
   (forall ax, tes_pid s1 ax = tes_pid s2 ax) /\
   (forall nm r c, tes_hbm s1 nm r c = tes_hbm s2 nm r c) /\
   (forall nm r c, tes_sbuf s1 nm r c = tes_sbuf s2 nm r c) /\
-  (forall nm r c, tes_psum s1 nm r c = tes_psum s2 nm r c).
+  (forall nm r c, tes_psum s1 nm r c = tes_psum s2 nm r c) /\
+  (forall nm, tes_sbuf_dt s1 nm = tes_sbuf_dt s2 nm) /\
+  (forall nm, tes_hbm_row_stride s1 nm = tes_hbm_row_stride s2 nm).
 
 Lemma tile_state_equiv_refl : forall s, tile_state_equiv s s.
 Proof. intro s. repeat split; reflexivity. Qed.
 
 Lemma tile_state_equiv_sym : forall s1 s2,
   tile_state_equiv s1 s2 -> tile_state_equiv s2 s1.
-Proof. intros s1 s2 [H1 [H2 [H3 [H4 H5]]]]. repeat split; intros; symmetry; auto. Qed.
+Proof. intros s1 s2 [H1 [H2 [H3 [H4 [H5 [H6 H7]]]]]]. repeat split; intros; symmetry; auto. Qed.
 
 Lemma tile_state_equiv_trans : forall s1 s2 s3,
   tile_state_equiv s1 s2 -> tile_state_equiv s2 s3 -> tile_state_equiv s1 s3.
 Proof.
-  intros s1 s2 s3 [A1 [A2 [A3 [A4 A5]]]] [B1 [B2 [B3 [B4 B5]]]].
-  repeat split; intros; [rewrite A1, B1 | rewrite A2, B2 | rewrite A3, B3 | rewrite A4, B4 | rewrite A5, B5]; reflexivity.
+  intros s1 s2 s3 [A1 [A2 [A3 [A4 [A5 [A6 A7]]]]]] [B1 [B2 [B3 [B4 [B5 [B6 B7]]]]]].
+  repeat split; intros;
+    [rewrite A1, B1 | rewrite A2, B2 | rewrite A3, B3 | rewrite A4, B4
+    | rewrite A5, B5 | rewrite A6, B6 | rewrite A7, B7]; reflexivity.
 Qed.
 
 Lemma tile_state_agree_except_list_refl : forall skip s,
@@ -70,7 +77,7 @@ Lemma tile_state_agree_except_list_sym : forall skip s1 s2,
   tile_state_agree_except_list skip s1 s2 ->
   tile_state_agree_except_list skip s2 s1.
 Proof.
-  intros skip s1 s2 [H1 [H2 [H3 [H4 H5]]]].
+  intros skip s1 s2 [H1 [H2 [H3 [H4 [H5 [H6 H7]]]]]].
   repeat split; intros; symmetry; auto.
 Qed.
 
@@ -79,9 +86,10 @@ Lemma tile_state_agree_except_list_trans : forall skip s1 s2 s3,
   tile_state_agree_except_list skip s2 s3 ->
   tile_state_agree_except_list skip s1 s3.
 Proof.
-  intros skip s1 s2 s3 [A1 [A2 [A3 [A4 A5]]]] [B1 [B2 [B3 [B4 B5]]]].
+  intros skip s1 s2 s3 [A1 [A2 [A3 [A4 [A5 [A6 A7]]]]]] [B1 [B2 [B3 [B4 [B5 [B6 B7]]]]]].
   repeat split; intros;
-    [rewrite A1, B1 by assumption | rewrite A2, B2 | rewrite A3, B3 | rewrite A4, B4 | rewrite A5, B5];
+    [rewrite A1, B1 by assumption | rewrite A2, B2 | rewrite A3, B3 | rewrite A4, B4
+    | rewrite A5, B5 | rewrite A6, B6 | rewrite A7, B7];
     reflexivity.
 Qed.
 
@@ -90,7 +98,7 @@ Lemma tile_state_agree_except_list_mono : forall skip1 skip2 s1 s2,
   tile_state_agree_except_list skip1 s1 s2 ->
   tile_state_agree_except_list skip2 s1 s2.
 Proof.
-  intros skip1 skip2 s1 s2 Hsub [H1 [H2 [H3 [H4 H5]]]].
+  intros skip1 skip2 s1 s2 Hsub [H1 [H2 [H3 [H4 [H5 [H6 H7]]]]]].
   repeat split; auto.
 Qed.
 
@@ -98,13 +106,13 @@ Lemma tile_state_equiv_to_agree_except_list : forall skip s1 s2,
   tile_state_equiv s1 s2 ->
   tile_state_agree_except_list skip s1 s2.
 Proof.
-  intros skip s1 s2 [H1 [H2 [H3 [H4 H5]]]]. repeat split; auto.
+  intros skip s1 s2 [H1 [H2 [H3 [H4 [H5 [H6 H7]]]]]]. repeat split; auto.
 Qed.
 
 Lemma tile_state_agree_except_nil_equiv : forall s1 s2,
   tile_state_agree_except_list [] s1 s2 <-> tile_state_equiv s1 s2.
 Proof.
-  intros s1 s2. split; intros [H1 [H2 [H3 [H4 H5]]]]; repeat split; auto.
+  intros s1 s2. split; intros [H1 [H2 [H3 [H4 [H5 [H6 H7]]]]]]; repeat split; auto.
 Qed.
 
 (** ** 2. Transport of [AtomicTileSemantics] Evaluation Across [tile_state_agree_except_list] *)
@@ -187,12 +195,15 @@ Lemma eval_ref_read_agree_except_list : forall skip s1 s2 r g1,
   eval_ref_read s1 r = Some g1 ->
   exists g2, eval_ref_read s2 r = Some g2 /\ forall i j, g1 i j = g2 i j.
 Proof.
-  intros skip s1 s2 r g1 Hno [Henv [Hpid [Hhbm [Hsbuf Hpsum]]]] Hr1.
+  intros skip s1 s2 r g1 Hno [Henv [Hpid [Hhbm [Hsbuf [Hpsum [Hdt Hstr]]]]]] Hr1.
   unfold eval_ref_read in *.
   rewrite <- (eval_slices_all_agree_except_list skip (tes_env s1) (tes_env s2)
                 (tes_pid s1) (tes_pid s2) (tr_slices r) Hno Henv Hpid).
   destruct (eval_slices_all (tes_env s1) (tes_pid s1) (tr_slices r)) as [axs|]; [|discriminate].
-  destruct (slices_2d_window axs) as [[[r0 c0] rl_opt] cl_opt].
+  assert (Hstride : ref_row_stride s1 (tr_id r) = ref_row_stride s2 (tr_id r))
+    by (destruct (tr_id r); cbn; [apply Hstr | reflexivity | reflexivity | reflexivity]).
+  rewrite Hstride in Hr1.
+  destruct (slices_2d_window_strided (ref_row_stride s2 (tr_id r)) 0%nat axs) as [[[r0 c0] rl_opt] cl_opt].
   injection Hr1 as <-.
   eexists. split; [reflexivity|].
   intros i j. cbv beta zeta.
@@ -210,12 +221,15 @@ Lemma eval_ref_write_agree_except_list : forall skip s1 s2 r dims g1 g2 s1',
   exists s2', eval_ref_write s2 r dims g2 = Some s2' /\
               tile_state_agree_except_list skip s1' s2'.
 Proof.
-  intros skip s1 s2 r dims g1 g2 s1' Hno [Henv [Hpid [Hhbm [Hsbuf Hpsum]]]] Hg Hw1.
+  intros skip s1 s2 r dims g1 g2 s1' Hno [Henv [Hpid [Hhbm [Hsbuf [Hpsum [Hdt Hstr]]]]]] Hg Hw1.
   unfold eval_ref_write in *.
   rewrite <- (eval_slices_all_agree_except_list skip (tes_env s1) (tes_env s2)
                 (tes_pid s1) (tes_pid s2) (tr_slices r) Hno Henv Hpid).
   destruct (eval_slices_all (tes_env s1) (tes_pid s1) (tr_slices r)) as [axs|]; [|discriminate].
-  destruct (slices_2d_window axs) as [[[r0 c0] rl_opt] cl_opt].
+  assert (Hstride : ref_row_stride s1 (tr_id r) = ref_row_stride s2 (tr_id r))
+    by (destruct (tr_id r); cbn; [apply Hstr | reflexivity | reflexivity | reflexivity]).
+  rewrite Hstride in Hw1.
+  destruct (slices_2d_window_strided (ref_row_stride s2 (tr_id r)) 0%nat axs) as [[[r0 c0] rl_opt] cl_opt].
   destruct (tr_id r) as [bid nm | tid nm | bank nm | pid nm]; [| | |discriminate];
     injection Hw1 as <-; eexists;
     (split; [reflexivity|];
@@ -264,7 +278,7 @@ Lemma state_env_set_agree_except_list : forall skip s1 s2 iv z,
   tile_state_agree_except_list skip s1 s2 ->
   tile_state_agree_except_list skip (state_env_set s1 iv z) (state_env_set s2 iv z).
 Proof.
-  intros skip s1 s2 iv z Hni [Henv [Hpid [Hhbm [Hsbuf Hpsum]]]].
+  intros skip s1 s2 iv z Hni [Henv [Hpid [Hhbm [Hsbuf [Hpsum [Hdt Hstr]]]]]].
   repeat split; cbn; auto.
   intros v Hv. unfold env_set. destruct (String.eqb v iv); [reflexivity | apply Henv; exact Hv].
 Qed.
@@ -315,12 +329,16 @@ Proof.
        forall s2, tile_state_agree_except_list skip s1 s2 ->
        exists s2', eval_tile_for_iter hw iv l s k rem body s2 s2' /\
                    tile_state_agree_except_list skip s1' s2')).
-  - intros st tid nm p f dt _ s2 Hag. exists s2. split; [constructor | exact Hag].
-  - intros st tid nm p f dt _ s2 [H1 [H2 [H3 [H4 H5]]]].
-    exists (sbuf_set s2 nm tile_grid_zero). split; [constructor|].
-    repeat split; cbn; auto. intros nm' r c. unfold grid_map_set.
-    destruct (String.eqb nm' nm); auto.
-  - intros st tid nm _ s2 [H1 [H2 [H3 [H4 H5]]]].
+  - intros st tid nm p f dt _ s2 [H1 [H2 [H3 [H4 [H5 [H6 H7]]]]]].
+    exists (sbuf_alloc_state s2 nm dt false). split; [constructor|].
+    repeat split; cbn; auto. intro nm'. unfold sbuf_dt_set.
+    destruct (String.eqb nm' nm); [reflexivity | apply H6].
+  - intros st tid nm p f dt _ s2 [H1 [H2 [H3 [H4 [H5 [H6 H7]]]]]].
+    exists (sbuf_alloc_state s2 nm dt true). split; [constructor|].
+    repeat split; cbn; auto.
+    + intros nm' r c. unfold grid_map_set. destruct (String.eqb nm' nm); auto.
+    + intro nm'. unfold sbuf_dt_set. destruct (String.eqb nm' nm); [reflexivity | apply H6].
+  - intros st tid nm _ s2 [H1 [H2 [H3 [H4 [H5 [H6 H7]]]]]].
     exists (sbuf_set s2 nm tile_grid_zero). split; [constructor|].
     repeat split; cbn; auto. intros nm' r c. unfold grid_map_set.
     destruct (String.eqb nm' nm); auto.
@@ -331,7 +349,7 @@ Proof.
     { intro Hin. specialize (Hno iv Hin). cbn in Hno. rewrite String.eqb_refl in Hno. discriminate. }
     assert (He_no : forall v, In v skip -> tix_has_var v expr = false)
       by (intros v Hv; specialize (Hno v Hv); cbn in Hno; apply Bool.orb_false_iff in Hno; tauto).
-    destruct Hag as [Henv [Hpid [Hhbm [Hsbuf Hpsum]]]].
+    destruct Hag as [Henv [Hpid [Hhbm [Hsbuf [Hpsum [Hdt Hstr]]]]]].
     assert (He2 : eval_tix (tes_env s2) (tes_pid s2) expr = Some z)
       by (rewrite <- (eval_tix_agree_except_list skip _ _ _ _ expr He_no Henv Hpid); exact He).
     exists (state_env_set s2 iv z). split; [constructor; exact He2|].
@@ -348,14 +366,14 @@ Proof.
     assert (Hbody_no : forall v, In v skip -> tile_stmts_mentions_var v body = false).
     { intros v Hv. specialize (Hno v Hv). cbn in Hno. rewrite tile_stmts_mentions_any_eq in Hno.
       repeat rewrite Bool.orb_false_iff in Hno. tauto. }
-    destruct Hag as [Henv [Hpid [Hhbm [Hsbuf Hpsum]]]].
+    destruct Hag as [Henv [Hpid [Hhbm [Hsbuf [Hpsum [Hdt Hstr]]]]]].
     assert (Hlo2 : eval_tix (tes_env s2) (tes_pid s2) lo = Some l)
       by (rewrite <- (eval_tix_agree_except_list skip _ _ _ _ lo Hlo_no Henv Hpid); exact Hlo).
     assert (Hhi2 : eval_tix (tes_env s2) (tes_pid s2) hi = Some h)
       by (rewrite <- (eval_tix_agree_except_list skip _ _ _ _ hi Hhi_no Henv Hpid); exact Hhi).
     assert (Hstep2 : eval_tix (tes_env s2) (tes_pid s2) step = Some s)
       by (rewrite <- (eval_tix_agree_except_list skip _ _ _ _ step Hstep_no Henv Hpid); exact Hstep).
-    destruct (IH Hiv Hbody_no s2 (conj Henv (conj Hpid (conj Hhbm (conj Hsbuf Hpsum)))))
+    destruct (IH Hiv Hbody_no s2 (conj Henv (conj Hpid (conj Hhbm (conj Hsbuf (conj Hpsum (conj Hdt Hstr)))))))
       as [s2' [Hiter2 Hag']].
     exists s2'. split; [econstructor; eassumption | exact Hag'].
   - intros st cond tb eb st' Hc Htb IH Hno s2 Hag.
@@ -364,10 +382,10 @@ Proof.
     assert (Htb_no : forall v, In v skip -> tile_stmts_mentions_var v tb = false)
       by (intros v Hv; specialize (Hno v Hv); cbn in Hno; rewrite !tile_stmts_mentions_any_eq in Hno;
           repeat rewrite Bool.orb_false_iff in Hno; tauto).
-    destruct Hag as [Henv [Hpid [Hhbm [Hsbuf Hpsum]]]].
+    destruct Hag as [Henv [Hpid [Hhbm [Hsbuf [Hpsum [Hdt Hstr]]]]]].
     assert (Hc2 : eval_tcond (tes_env s2) (tes_pid s2) cond = Some true)
       by (rewrite <- (eval_tcond_agree_except_list skip _ _ _ _ cond Hc_no Henv Hpid); exact Hc).
-    destruct (IH Htb_no s2 (conj Henv (conj Hpid (conj Hhbm (conj Hsbuf Hpsum)))))
+    destruct (IH Htb_no s2 (conj Henv (conj Hpid (conj Hhbm (conj Hsbuf (conj Hpsum (conj Hdt Hstr)))))))
       as [s2' [Htb2 Hag']].
     exists s2'. split; [apply EvalIfTrue; assumption | exact Hag'].
   - intros st cond tb eb st' Hc Heb IH Hno s2 Hag.
@@ -376,10 +394,10 @@ Proof.
     assert (Heb_no : forall v, In v skip -> tile_stmts_mentions_var v eb = false)
       by (intros v Hv; specialize (Hno v Hv); cbn in Hno; rewrite !tile_stmts_mentions_any_eq in Hno;
           repeat rewrite Bool.orb_false_iff in Hno; tauto).
-    destruct Hag as [Henv [Hpid [Hhbm [Hsbuf Hpsum]]]].
+    destruct Hag as [Henv [Hpid [Hhbm [Hsbuf [Hpsum [Hdt Hstr]]]]]].
     assert (Hc2 : eval_tcond (tes_env s2) (tes_pid s2) cond = Some false)
       by (rewrite <- (eval_tcond_agree_except_list skip _ _ _ _ cond Hc_no Henv Hpid); exact Hc).
-    destruct (IH Heb_no s2 (conj Henv (conj Hpid (conj Hhbm (conj Hsbuf Hpsum)))))
+    destruct (IH Heb_no s2 (conj Henv (conj Hpid (conj Hhbm (conj Hsbuf (conj Hpsum (conj Hdt Hstr)))))))
       as [s2' [Heb2 Hag']].
     exists s2'. split; [apply EvalIfFalse; assumption | exact Hag'].
   - intros st dst src p f g_src st' Hr Hw Hno s2 Hag.
@@ -435,12 +453,15 @@ Proof.
     destruct (eval_ref_write_agree_except_list skip st s2 acc_ref (Some (m, n)) g_out go2 st' Hacc Hag Hgo Hw)
       as [s2' [Hw2 Hag']].
     exists s2'. split; [eapply EvalContraction; eassumption | exact Hag'].
-  - intros st dst bank acc_name m n use_se st' Hw Hno s2 Hag.
+  - intros st dst bank acc_name m n use_se g_out st' Hpw Hw Hno s2 Hag.
     assert (Hdst : forall v, In v skip -> tile_ref_mentions_var v dst = false)
       by (intros v Hv; specialize (Hno v Hv); cbn in Hno; rewrite Bool.orb_false_r in Hno; exact Hno).
-    assert (Hps : forall i j, tes_psum st acc_name i j = tes_psum s2 acc_name i j)
-      by (destruct Hag as [_ [_ [_ [_ H]]]]; apply H).
-    destruct (eval_ref_write_agree_except_list skip st s2 dst (Some (m, n)) _ _ st' Hdst Hag Hps Hw)
+    assert (Hpw2 : grid_pointwise_ok (Some (m, n))
+              (fun r c => drain_cast_val hw (tes_sbuf_dt s2 (tile_ref_name dst))
+                            (tes_psum s2 acc_name r c)) g_out).
+    { intros r c Hr Hc. destruct Hag as [_ [_ [_ [_ [Hps [Hdt _]]]]]].
+      rewrite <- (Hps acc_name r c), <- (Hdt (tile_ref_name dst)). exact (Hpw r c Hr Hc). }
+    destruct (eval_ref_write_agree_except_list skip st s2 dst (Some (m, n)) g_out g_out st' Hdst Hag (fun _ _ => eq_refl) Hw)
       as [s2' [Hw2 Hag']].
     exists s2'. split; [eapply EvalAccumDrainNoScale; eassumption | exact Hag'].
   - intros st dst bank acc_name m n sc use_se s_val g_out st' Hsc Hpw Hw Hno s2 Hag.
@@ -451,9 +472,13 @@ Proof.
     assert (Hsc2 : eval_tile_scalar hw s2 sc = Some s_val)
       by (rewrite <- (eval_tile_scalar_agree_except_list hw skip st s2 sc Hsc_no Hag); exact Hsc).
     assert (Hpw2 : grid_pointwise_ok (Some (m, n))
-              (fun r c => thw_bin_op hw TileBinMul (tes_psum s2 acc_name r c) s_val) g_out).
-    { intros r c Hr Hc. destruct Hag as [_ [_ [_ [_ Hps]]]].
-      rewrite <- (Hps acc_name r c). exact (Hpw r c Hr Hc). }
+              (fun r c =>
+                 match thw_bin_op hw TileBinMul (tes_psum s2 acc_name r c) s_val with
+                 | Some prod => drain_cast_val hw (tes_sbuf_dt s2 (tile_ref_name dst)) prod
+                 | None => None
+                 end) g_out).
+    { intros r c Hr Hc. destruct Hag as [_ [_ [_ [_ [Hps [Hdt _]]]]]].
+      rewrite <- (Hps acc_name r c), <- (Hdt (tile_ref_name dst)). exact (Hpw r c Hr Hc). }
     destruct (eval_ref_write_agree_except_list skip st s2 dst (Some (m, n)) g_out g_out st' Hdst Hag (fun _ _ => eq_refl) Hw)
       as [s2' [Hw2 Hag']].
     exists s2'. split; [eapply EvalAccumDrainScaled; eassumption | exact Hag'].
@@ -564,7 +589,7 @@ Proof.
     destruct (eval_ref_write_agree_except_list skip st s2 dst dims _ _ st' Hdst Hag (fun _ _ => eq_refl) Hw)
       as [s2' [Hw2 Hag']].
     exists s2'. split; [eapply EvalFillScalar; eassumption | exact Hag'].
-  - intros st dst src lop sc_opt dom_opt ve dims g_src sc_val g_out st' Hr Hsc Hpw Hw Hno s2 Hag.
+  - intros st dst src lop sc_opt dom_opt ve dims g_src sc_fn g_out st' Hr Hsc Hpw Hw Hno s2 Hag.
     assert (Hdst : forall v, In v skip -> tile_ref_mentions_var v dst = false)
       by (intros v Hv; specialize (Hno v Hv); cbn in Hno; repeat rewrite Bool.orb_false_iff in Hno; tauto).
     assert (Hsrc : forall v, In v skip -> tile_ref_mentions_var v src = false)
@@ -572,11 +597,18 @@ Proof.
     assert (Hsc_no : forall v, In v skip -> tile_scalar_opt_mentions_var v sc_opt = false)
       by (intros v Hv; specialize (Hno v Hv); cbn in Hno; repeat rewrite Bool.orb_false_iff in Hno; tauto).
     destruct (eval_ref_read_agree_except_list skip st s2 src g_src Hsrc Hag Hr) as [g2 [Hr2 Hg]].
-    assert (Hsc2 : eval_tile_scalar_opt hw s2 sc_opt = Some sc_val).
-    { destruct sc_opt as [sc|]; cbn in *; [|exact Hsc].
-      rewrite <- (eval_tile_scalar_agree_except_list hw skip st s2 sc Hsc_no Hag). exact Hsc. }
-    assert (Hpw2 : grid_pointwise_ok dims (fun r c => thw_lut_op hw lop sc_val (g2 r c)) g_out).
-    { destruct dims as [[p f]|]; cbn in Hpw |- *; intros r c; rewrite <- Hg; apply Hpw. }
+    assert (Hsc2 : exists sc_fn2, eval_tile_scalar_row_opt hw s2 sc_opt = Some sc_fn2 /\
+                                  forall r, sc_fn r = sc_fn2 r).
+    { destruct sc_opt as [sc|]; cbn in *.
+      - destruct (eval_tile_scalar_row hw st sc) as [f1|] eqn:Ef1; [|discriminate].
+        injection Hsc as <-.
+        destruct (eval_tile_scalar_row_agree_except_list hw skip st s2 sc f1 Hsc_no Hag Ef1)
+          as [f2 [Ef2 Hfeq]].
+        rewrite Ef2. eexists; split; [reflexivity | intro r; rewrite Hfeq; reflexivity].
+      - injection Hsc as <-. eexists; split; [reflexivity | intro; reflexivity]. }
+    destruct Hsc2 as [sc_fn2 [Hsc2 Hfeq]].
+    assert (Hpw2 : grid_pointwise_ok dims (fun r c => thw_lut_op hw lop (sc_fn2 r) (g2 r c)) g_out).
+    { destruct dims as [[p f]|]; cbn in Hpw |- *; intros r c; rewrite <- Hg, <- Hfeq; apply Hpw. }
     destruct (eval_ref_write_agree_except_list skip st s2 dst dims g_out g_out st' Hdst Hag (fun _ _ => eq_refl) Hw)
       as [s2' [Hw2 Hag']].
     exists s2'. split; [eapply EvalElemLut; eassumption | exact Hag'].
@@ -893,13 +925,21 @@ Definition nki_write_space (st : tile_exec_state) (sp : nki_mem_space)
   | NmsPsum => psum_set st nm g
   end.
 
+Definition nki_space_row_stride (st : tile_exec_state) (sp : nki_mem_space) (nm : string)
+    : nat :=
+  match sp with
+  | NmsHbm => tes_hbm_row_stride st nm
+  | NmsSbuf | NmsPsum => 0%nat
+  end.
+
 Definition eval_nki_ref_read (sp : nki_mem_space) (st : tile_exec_state)
     (r : nki_tensor_ref) : option tile_grid :=
   match eval_nki_slices (tes_env st) (tes_pid st) (ntr_slices r) with
   | None => None
   | Some axs =>
       let g := nki_read_space st sp (ntr_var r) in
-      let '(r0, c0, rl_opt, cl_opt) := slices_2d_window axs in
+      let '(r0, c0, rl_opt, cl_opt) :=
+        slices_2d_window_strided (nki_space_row_stride st sp (ntr_var r)) 0%nat axs in
       Some (fun i j =>
         let in_r := match rl_opt with Some rl => (i <? rl)%nat | None => true end in
         let in_c := match cl_opt with Some cl => (j <? cl)%nat | None => true end in
@@ -912,7 +952,8 @@ Definition eval_nki_ref_write (sp : nki_mem_space) (st : tile_exec_state)
   match eval_nki_slices (tes_env st) (tes_pid st) (ntr_slices r) with
   | None => None
   | Some axs =>
-      let '(r0, c0, rl_opt, cl_opt) := slices_2d_window axs in
+      let '(r0, c0, rl_opt, cl_opt) :=
+        slices_2d_window_strided (nki_space_row_stride st sp (ntr_var r)) 0%nat axs in
       let r_lim := match rl_opt, dims_opt with
                    | Some rl, _ => Some rl
                    | None, Some (p, _) => Some p
@@ -973,18 +1014,31 @@ Definition eval_nki_scalar_row (hw : tile_hw_ops) (st : tile_exec_state)
       end
   end.
 
+Definition eval_nki_scalar_row_opt (hw : tile_hw_ops) (st : tile_exec_state)
+    (o : option nki_scalar_val) : option (nat -> option Z) :=
+  match o with
+  | None => Some (fun _ => None)
+  | Some sc =>
+      match eval_nki_scalar_row hw st sc with
+      | Some f => Some (fun r => Some (f r))
+      | None => None
+      end
+  end.
+
 Inductive eval_nki_stmt (meta : nki_buf_meta_env) (hw : tile_hw_ops)
     : tile_exec_state -> nki_stmt -> tile_exec_state -> Prop :=
 | EvalNkiSbufAllocFalse : forall st bid var r dt,
-    eval_nki_stmt meta hw st (NsSbufAlloc bid var r dt false) st
+    eval_nki_stmt meta hw st (NsSbufAlloc bid var r dt false)
+      (sbuf_alloc_state st var (nki_dtype_to_tile dt) false)
 | EvalNkiSbufAllocTrue : forall st bid var r dt,
     eval_nki_stmt meta hw st (NsSbufAlloc bid var r dt true)
-      (sbuf_set st var tile_grid_zero)
+      (sbuf_alloc_state st var (nki_dtype_to_tile dt) true)
 | EvalNkiSbufAllocNdFalse : forall st bid var r fdims dt,
-    eval_nki_stmt meta hw st (NsSbufAllocNd bid var r fdims dt false) st
+    eval_nki_stmt meta hw st (NsSbufAllocNd bid var r fdims dt false)
+      (sbuf_alloc_state st var (nki_dtype_to_tile dt) false)
 | EvalNkiSbufAllocNdTrue : forall st bid var r fdims dt,
     eval_nki_stmt meta hw st (NsSbufAllocNd bid var r fdims dt true)
-      (sbuf_set st var tile_grid_zero)
+      (sbuf_alloc_state st var (nki_dtype_to_tile dt) true)
 | EvalNkiSbufZero : forall st bid var,
     eval_nki_stmt meta hw st (NsSbufZero bid var)
       (sbuf_set st var tile_grid_zero)
@@ -996,8 +1050,9 @@ Inductive eval_nki_stmt (meta : nki_buf_meta_env) (hw : tile_hw_ops)
     eval_nki_stmt meta hw st (NsSbufFree bid) st
 | EvalNkiPsumAlloc : forall st b var p f,
     eval_nki_stmt meta hw st (NsPsumAlloc b var p f) st
-| EvalNkiHbmAlloc : forall st var sh dt shared,
-    eval_nki_stmt meta hw st (NsHbmAlloc var sh dt shared) st
+| EvalNkiHbmAlloc : forall st var sh dt shared g_fresh,
+    eval_nki_stmt meta hw st (NsHbmAlloc var sh dt shared)
+      (hbm_set st var g_fresh)
 | EvalNkiLetIndex : forall st var e z,
     eval_nix (tes_env st) (tes_pid st) e = Some z ->
     eval_nki_stmt meta hw st (NsLetIndex var e) (state_env_set st var z)
@@ -1034,22 +1089,30 @@ Inductive eval_nki_stmt (meta : nki_buf_meta_env) (hw : tile_hw_ops)
     eval_nki_ref_write NmsPsum st (nki_var_ref psum_var)
       (Some (nbm_rows bm_acc, nbm_cols bm_acc)) g_out = Some st' ->
     eval_nki_stmt meta hw st (NsMatmulLoopStep bank ki_var psum_var stat_ref mov_ref dr) st'
-| EvalNkiTranspose : forall st tb pt dst src use_te bm_src g_src g_out st',
+| EvalNkiTranspose : forall st tb pt dst src use_te bm_pt bm_src g_src g_out st',
+    meta pt = Some bm_pt ->
     meta (ntr_var src) = Some bm_src ->
     eval_nki_ref_read NmsSbuf st src = Some g_src ->
-    thw_transpose hw (negb use_te) (nbm_dt bm_src) (nbm_rows bm_src) (nbm_cols bm_src) g_src = Some g_out ->
-    eval_nki_ref_write NmsSbuf st dst (Some (nbm_cols bm_src, nbm_rows bm_src)) g_out = Some st' ->
+    thw_transpose hw (negb use_te) (nbm_dt bm_src) (nbm_cols bm_pt) (nbm_rows bm_pt) g_src = Some g_out ->
+    eval_nki_ref_write NmsSbuf st dst (Some (nbm_rows bm_pt, nbm_cols bm_pt)) g_out = Some st' ->
     eval_nki_stmt meta hw st (NsTranspose tb pt dst src use_te) st'
-| EvalNkiPsumDrain : forall st bank dst psum_src use_se bm_p st',
+| EvalNkiPsumDrain : forall st bank dst psum_src use_se bm_p bm_dst g_out st',
     meta psum_src = Some bm_p ->
-    eval_nki_ref_write NmsSbuf st dst (Some (nbm_rows bm_p, nbm_cols bm_p))
-      (tes_psum st psum_src) = Some st' ->
+    meta (ntr_var dst) = Some bm_dst ->
+    grid_pointwise_ok (Some (nbm_rows bm_p, nbm_cols bm_p))
+      (fun r c => drain_cast_val hw (nbm_dt bm_dst) (tes_psum st psum_src r c)) g_out ->
+    eval_nki_ref_write NmsSbuf st dst (Some (nbm_rows bm_p, nbm_cols bm_p)) g_out = Some st' ->
     eval_nki_stmt meta hw st (NsPsumDrain bank dst psum_src use_se) st'
-| EvalNkiPsumDrainScaled : forall st bank dst psum_src sc bm_p s_val g_out st',
+| EvalNkiPsumDrainScaled : forall st bank dst psum_src sc bm_p bm_dst s_val g_out st',
     meta psum_src = Some bm_p ->
+    meta (ntr_var dst) = Some bm_dst ->
     eval_nki_scalar hw st sc = Some s_val ->
     grid_pointwise_ok (Some (nbm_rows bm_p, nbm_cols bm_p))
-      (fun r c => thw_bin_op hw TileBinMul (tes_psum st psum_src r c) s_val) g_out ->
+      (fun r c =>
+         match thw_bin_op hw TileBinMul (tes_psum st psum_src r c) s_val with
+         | Some prod => drain_cast_val hw (nbm_dt bm_dst) prod
+         | None => None
+         end) g_out ->
     eval_nki_ref_write NmsSbuf st dst (Some (nbm_rows bm_p, nbm_cols bm_p)) g_out = Some st' ->
     eval_nki_stmt meta hw st (NsPsumDrainScaled bank dst psum_src sc) st'
 | EvalNkiSbufCopySameDt : forall st dst src g_src st',
@@ -1104,11 +1167,11 @@ Inductive eval_nki_stmt (meta : nki_buf_meta_env) (hw : tile_hw_ops)
                     (map (fun j => g_src r j) (seq 0 (nbm_cols bm_src)))) g_out ->
     eval_nki_ref_write NmsSbuf st dst (Some (nbm_rows bm_src, 1%nat)) g_out = Some st' ->
     eval_nki_stmt meta hw st (NsTensorReduce dst src op) st'
-| EvalNkiActivation : forall st dst src op sc_opt g_src sc_val g_out st',
+| EvalNkiActivation : forall st dst src op sc_opt g_src sc_fn g_out st',
     eval_nki_ref_read NmsSbuf st src = Some g_src ->
-    eval_nki_scalar_opt hw st sc_opt = Some sc_val ->
+    eval_nki_scalar_row_opt hw st sc_opt = Some sc_fn ->
     grid_pointwise_ok (nki_meta_dims meta (ntr_var dst))
-      (fun r c => thw_act_op hw (nki_act_to_tile op) sc_val None (g_src r c)) g_out ->
+      (fun r c => thw_act_op hw (nki_act_to_tile op) (sc_fn r) None (g_src r c)) g_out ->
     eval_nki_ref_write NmsSbuf st dst (nki_meta_dims meta (ntr_var dst)) g_out = Some st' ->
     eval_nki_stmt meta hw st (NsActivation dst src op sc_opt) st'
 | EvalNkiActivationReduce : forall st dst src op bias_opt red_op rop red_dst
@@ -1271,7 +1334,8 @@ Proof.
     split; intro H.
     + inversion H as [|? ? ? st1 ? H1 Hrest]; subst. inversion H1; subst.
       econstructor; [constructor|].
-      apply (proj1 (Hr1 a b)). cbn [fold_nki_alloc_zero_stmts fold_nki_alloc_zero_stmt].
+      apply (proj1 (Hr1 (sbuf_alloc_state a var (nki_dtype_to_tile dt) false) b)).
+      cbn [fold_nki_alloc_zero_stmts fold_nki_alloc_zero_stmt].
       econstructor; [constructor | exact Hrest].
     + inversion H as [|? ? ? st1 ? H1 Hrest]; subst. inversion H1; subst.
       econstructor; [constructor|].
@@ -1286,7 +1350,8 @@ Proof.
     split; intro H.
     + inversion H as [|? ? ? st1 ? H1 Hrest]; subst. inversion H1; subst.
       econstructor; [constructor|].
-      apply (proj1 (Hr1 a b)). cbn [fold_nki_alloc_zero_stmts fold_nki_alloc_zero_stmt].
+      apply (proj1 (Hr1 (sbuf_alloc_state a var (nki_dtype_to_tile dt) false) b)).
+      cbn [fold_nki_alloc_zero_stmts fold_nki_alloc_zero_stmt].
       econstructor; [constructor | exact Hrest].
     + inversion H as [|? ? ? st1 ? H1 Hrest]; subst. inversion H1; subst.
       econstructor; [constructor|].
@@ -1469,6 +1534,48 @@ Definition mosaic_vmem_vars (stmts : list mosaic_stmt) : string -> bool :=
   let vs := flat_map mosaic_collect_vmem_var_stmt stmts in
   fun v => existsb (String.eqb v) vs.
 
+Definition mosaic_vmem_shape_env : Type := string -> option (nat * nat).
+
+Definition mosaic_shape_to_2d (sh : list nat) : option (nat * nat) :=
+  match sh with
+  | [p; f] => Some (p, f)
+  | [n] => Some (n, 1%nat)
+  | _ => None
+  end.
+
+Fixpoint mosaic_collect_vmem_shapes_stmt (st : mosaic_stmt) {struct st}
+    : list (string * (nat * nat)) :=
+  let fix go (xs : list mosaic_stmt) {struct xs} : list (string * (nat * nat)) :=
+    match xs with [] => [] | s :: r => mosaic_collect_vmem_shapes_stmt s ++ go r end in
+  match st with
+  | MsVmemAlloc _ var sh _ _ _ =>
+      match mosaic_shape_to_2d sh with
+      | Some d => [(var, d)]
+      | None => []
+      end
+  | MsFor _ _ _ _ body => go body
+  | _ => []
+  end.
+
+Fixpoint mosaic_lookup_shape (xs : list (string * (nat * nat))) (v : string)
+    : option (nat * nat) :=
+  match xs with
+  | [] => None
+  | (k, d) :: rest => if String.eqb k v then Some d else mosaic_lookup_shape rest v
+  end.
+
+Definition mosaic_vmem_shapes (stmts : list mosaic_stmt) : mosaic_vmem_shape_env :=
+  let xs := flat_map mosaic_collect_vmem_shapes_stmt stmts in
+  mosaic_lookup_shape xs.
+
+Definition mosaic_bcast_read (sh_opt : option (nat * nat)) (g : tile_grid) (r c : nat) : Z :=
+  match sh_opt with
+  | Some (rp, rf) =>
+      g (if Nat.eqb rp 1%nat then 0%nat else r)
+        (if Nat.eqb rf 1%nat then 0%nat else c)
+  | None => g r c
+  end.
+
 Definition mosaic_bin_to_tile (op : mosaic_binary_op) : tile_bin_op :=
   match op with
   | MbinAdd => TileBinAdd
@@ -1570,20 +1677,29 @@ Definition mosaic_write_window (old src : tile_grid) (r0 c0 : nat)
                 match dims_opt with Some (_, f) => (j <? c0 + f)%nat | None => true end in
     if in_r && in_c then src (i - r0)%nat (j - c0)%nat else old i j.
 
-Inductive eval_mosaic_stmt (is_vmem : string -> bool) (hw : tile_hw_ops)
+Definition mos_dtype_to_tile (dt : mosaic_dtype) : tile_dtype :=
+  match dt with
+  | MosBf16 => TileBF16
+  | MosF32 => TileF32
+  | MosI32 | MosU32 => TileF32
+  end.
+
+Inductive eval_mosaic_stmt (is_vmem : string -> bool) (shapes : mosaic_vmem_shape_env)
+    (hw : tile_hw_ops)
     : tile_exec_state -> mosaic_stmt -> tile_exec_state -> Prop :=
 | EvalMosVmemAllocFalse : forall st bid var sh dt buf,
-    eval_mosaic_stmt is_vmem hw st (MsVmemAlloc bid var sh dt buf false) st
+    eval_mosaic_stmt is_vmem shapes hw st (MsVmemAlloc bid var sh dt buf false)
+      (sbuf_alloc_state st var (mos_dtype_to_tile dt) false)
 | EvalMosVmemAllocTrue : forall st bid var sh dt buf,
-    eval_mosaic_stmt is_vmem hw st (MsVmemAlloc bid var sh dt buf true)
-      (sbuf_set st var tile_grid_zero)
+    eval_mosaic_stmt is_vmem shapes hw st (MsVmemAlloc bid var sh dt buf true)
+      (sbuf_alloc_state st var (mos_dtype_to_tile dt) true)
 | EvalMosVmemZero : forall st bid var,
-    eval_mosaic_stmt is_vmem hw st (MsVmemZero bid var)
+    eval_mosaic_stmt is_vmem shapes hw st (MsVmemZero bid var)
       (sbuf_set st var tile_grid_zero)
 | EvalMosVmemUse : forall st bid req,
-    eval_mosaic_stmt is_vmem hw st (MsVmemUse bid req) st
+    eval_mosaic_stmt is_vmem shapes hw st (MsVmemUse bid req) st
 | EvalMosVmemFree : forall st bid,
-    eval_mosaic_stmt is_vmem hw st (MsVmemFree bid) st
+    eval_mosaic_stmt is_vmem shapes hw st (MsVmemFree bid) st
 | EvalMosDmaLoad : forall st sem bid bytes src_var src_idx dst_var dst_idx rows cols
                           s_offs d_offs sr0 sc0 dr0 dc0,
     is_vmem src_var = false ->
@@ -1592,7 +1708,7 @@ Inductive eval_mosaic_stmt (is_vmem : string -> bool) (hw : tile_hw_ops)
     eval_mosaic_idx_list (tes_env st) dst_idx = Some d_offs ->
     mosaic_idx_2d_offset s_offs = (sr0, sc0) ->
     mosaic_idx_2d_offset d_offs = (dr0, dc0) ->
-    eval_mosaic_stmt is_vmem hw st
+    eval_mosaic_stmt is_vmem shapes hw st
       (MsEnqueueDma sem bid bytes src_var src_idx dst_var dst_idx rows cols)
       (sbuf_set st dst_var
          (mosaic_write_window (tes_sbuf st dst_var)
@@ -1606,51 +1722,53 @@ Inductive eval_mosaic_stmt (is_vmem : string -> bool) (hw : tile_hw_ops)
     eval_mosaic_idx_list (tes_env st) dst_idx = Some d_offs ->
     mosaic_idx_2d_offset s_offs = (sr0, sc0) ->
     mosaic_idx_2d_offset d_offs = (dr0, dc0) ->
-    eval_mosaic_stmt is_vmem hw st
+    eval_mosaic_stmt is_vmem shapes hw st
       (MsEnqueueDma sem bid bytes src_var src_idx dst_var dst_idx rows cols)
       (hbm_set st dst_var
          (mosaic_write_window (tes_hbm st dst_var)
             (fun i j => tes_sbuf st src_var (sr0 + i)%nat (sc0 + j)%nat)
             dr0 dc0 (Some (rows, Nat.max 1%nat cols))))
 | EvalMosWaitDma : forall st sem,
-    eval_mosaic_stmt is_vmem hw st (MsWaitDma sem) st
+    eval_mosaic_stmt is_vmem shapes hw st (MsWaitDma sem) st
 | EvalMosMatmul : forall st lid rid aid lv rv av m n k am is_acc g_out,
     eval_mosaic_accum (tes_env st) am = Some is_acc ->
     thw_matmul hw TileBF16 false m k n
       (tes_sbuf st lv) (tes_sbuf st rv) (tes_sbuf st av) is_acc = Some g_out ->
-    eval_mosaic_stmt is_vmem hw st (MsMatmul lid rid aid lv rv av m n k am)
+    eval_mosaic_stmt is_vmem shapes hw st (MsMatmul lid rid aid lv rv av m n k am)
       (sbuf_set st av
          (mosaic_write_window (tes_sbuf st av) g_out 0%nat 0%nat (Some (m, n))))
 | EvalMosXluTranspose : forall st sid did sv dv rows cols g_out,
     thw_transpose hw true TileF32 rows cols (tes_sbuf st sv) = Some g_out ->
-    eval_mosaic_stmt is_vmem hw st (MsXluTranspose sid did sv dv rows cols)
+    eval_mosaic_stmt is_vmem shapes hw st (MsXluTranspose sid did sv dv rows cols)
       (sbuf_set st dv
          (mosaic_write_window (tes_sbuf st dv) g_out 0%nat 0%nat (Some (cols, rows))))
 | EvalMosVpuReduceAxis1 : forall st sid did sv dv op rows cols g_out,
     grid_pointwise_ok (Some (rows, 1%nat))
       (fun r _ => eval_reduce_list (thw_red_step hw (mosaic_red_to_tile op))
                     (map (fun j => tes_sbuf st sv r j) (seq 0 cols))) g_out ->
-    eval_mosaic_stmt is_vmem hw st (MsVpuReduce sid did sv dv op 1%nat rows cols)
+    eval_mosaic_stmt is_vmem shapes hw st (MsVpuReduce sid did sv dv op 1%nat rows cols)
       (sbuf_set st dv
          (mosaic_write_window (tes_sbuf st dv) g_out 0%nat 0%nat (Some (rows, 1%nat))))
 | EvalMosVpuReduceAxis0 : forall st sid did sv dv op rows cols g_out,
     grid_pointwise_ok (Some (1%nat, cols))
       (fun _ c => eval_reduce_list (thw_red_step hw (mosaic_red_to_tile op))
                     (map (fun i => tes_sbuf st sv i c) (seq 0 rows))) g_out ->
-    eval_mosaic_stmt is_vmem hw st (MsVpuReduce sid did sv dv op 0%nat rows cols)
+    eval_mosaic_stmt is_vmem shapes hw st (MsVpuReduce sid did sv dv op 0%nat rows cols)
       (sbuf_set st dv
          (mosaic_write_window (tes_sbuf st dv) g_out 0%nat 0%nat (Some (1%nat, cols))))
 | EvalMosVpuUnary : forall st sid did sv dv op dom_opt dims_opt g_out,
     grid_pointwise_ok dims_opt
-      (fun r c => eval_mosaic_unary_op hw op (tes_sbuf st sv r c)) g_out ->
-    eval_mosaic_stmt is_vmem hw st (MsVpuUnary sid did sv dv op dom_opt dims_opt)
+      (fun r c => eval_mosaic_unary_op hw op
+                    (mosaic_bcast_read (shapes sv) (tes_sbuf st sv) r c)) g_out ->
+    eval_mosaic_stmt is_vmem shapes hw st (MsVpuUnary sid did sv dv op dom_opt dims_opt)
       (sbuf_set st dv
          (mosaic_write_window (tes_sbuf st dv) g_out 0%nat 0%nat dims_opt))
 | EvalMosVpuBinary : forall st lid rid did lv rv dv op dims_opt g_out,
     grid_pointwise_ok dims_opt
       (fun r c => thw_bin_op hw (mosaic_bin_to_tile op)
-                    (tes_sbuf st lv r c) (tes_sbuf st rv r c)) g_out ->
-    eval_mosaic_stmt is_vmem hw st (MsVpuBinary lid rid did lv rv dv op dims_opt)
+                    (mosaic_bcast_read (shapes lv) (tes_sbuf st lv) r c)
+                    (mosaic_bcast_read (shapes rv) (tes_sbuf st rv) r c)) g_out ->
+    eval_mosaic_stmt is_vmem shapes hw st (MsVpuBinary lid rid did lv rv dv op dims_opt)
       (sbuf_set st dv
          (mosaic_write_window (tes_sbuf st dv) g_out 0%nat 0%nat dims_opt))
 | EvalMosVpuScalarOp : forall st sid sv did dv op bop val dims_opt v g_out,
@@ -1658,44 +1776,47 @@ Inductive eval_mosaic_stmt (is_vmem : string -> bool) (hw : tile_hw_ops)
     eval_mosaic_float hw val = Some v ->
     grid_pointwise_ok dims_opt
       (fun r c => thw_bin_op hw bop (tes_sbuf st sv r c) v) g_out ->
-    eval_mosaic_stmt is_vmem hw st (MsVpuScalar (Some (sid, sv)) did dv op val dims_opt)
+    eval_mosaic_stmt is_vmem shapes hw st (MsVpuScalar (Some (sid, sv)) did dv op val dims_opt)
       (sbuf_set st dv
          (mosaic_write_window (tes_sbuf st dv) g_out 0%nat 0%nat dims_opt))
 | EvalMosVpuScalarFill : forall st did dv val dims_opt v,
     eval_mosaic_float hw val = Some v ->
-    eval_mosaic_stmt is_vmem hw st (MsVpuScalar None did dv MscFill val dims_opt)
+    eval_mosaic_stmt is_vmem shapes hw st (MsVpuScalar None did dv MscFill val dims_opt)
       (sbuf_set st dv
          (mosaic_write_window (tes_sbuf st dv) (fun _ _ => v) 0%nat 0%nat dims_opt))
 | EvalMosFor : forall st iv start stop step body st',
     (0 < step)%Z ->
-    eval_mosaic_for_iter is_vmem hw iv start step 0%nat
+    eval_mosaic_for_iter is_vmem shapes hw iv start step 0%nat
       (tile_for_trip_count start stop step) body st st' ->
-    eval_mosaic_stmt is_vmem hw st (MsFor iv start stop step body) st'
+    eval_mosaic_stmt is_vmem shapes hw st (MsFor iv start stop step body) st'
 
-with eval_mosaic_stmts (is_vmem : string -> bool) (hw : tile_hw_ops)
+with eval_mosaic_stmts (is_vmem : string -> bool) (shapes : mosaic_vmem_shape_env)
+    (hw : tile_hw_ops)
     : tile_exec_state -> list mosaic_stmt -> tile_exec_state -> Prop :=
 | EvalMosStmtsNil : forall st,
-    eval_mosaic_stmts is_vmem hw st [] st
+    eval_mosaic_stmts is_vmem shapes hw st [] st
 | EvalMosStmtsCons : forall st s rest st1 st2,
-    eval_mosaic_stmt is_vmem hw st s st1 ->
-    eval_mosaic_stmts is_vmem hw st1 rest st2 ->
-    eval_mosaic_stmts is_vmem hw st (s :: rest) st2
+    eval_mosaic_stmt is_vmem shapes hw st s st1 ->
+    eval_mosaic_stmts is_vmem shapes hw st1 rest st2 ->
+    eval_mosaic_stmts is_vmem shapes hw st (s :: rest) st2
 
-with eval_mosaic_for_iter (is_vmem : string -> bool) (hw : tile_hw_ops)
+with eval_mosaic_for_iter (is_vmem : string -> bool) (shapes : mosaic_vmem_shape_env)
+    (hw : tile_hw_ops)
     : string -> Z -> Z -> nat -> nat -> list mosaic_stmt ->
       tile_exec_state -> tile_exec_state -> Prop :=
 | EvalMosForDone : forall iv l s k body st,
-    eval_mosaic_for_iter is_vmem hw iv l s k 0%nat body st st
+    eval_mosaic_for_iter is_vmem shapes hw iv l s k 0%nat body st st
 | EvalMosForStep : forall iv l s k rem body st st1 st2,
-    eval_mosaic_stmts is_vmem hw (state_env_set st iv (l + Z.of_nat k * s)%Z) body st1 ->
-    eval_mosaic_for_iter is_vmem hw iv l s (S k) rem body st1 st2 ->
-    eval_mosaic_for_iter is_vmem hw iv l s k (S rem) body st st2.
+    eval_mosaic_stmts is_vmem shapes hw (state_env_set st iv (l + Z.of_nat k * s)%Z) body st1 ->
+    eval_mosaic_for_iter is_vmem shapes hw iv l s (S k) rem body st1 st2 ->
+    eval_mosaic_for_iter is_vmem shapes hw iv l s k (S rem) body st st2.
 
-Theorem eval_mosaic_stmts_app : forall is_vmem hw st s1 s2 st'',
-  eval_mosaic_stmts is_vmem hw st (s1 ++ s2) st'' <->
-  exists st', eval_mosaic_stmts is_vmem hw st s1 st' /\ eval_mosaic_stmts is_vmem hw st' s2 st''.
+Theorem eval_mosaic_stmts_app : forall is_vmem shapes hw st s1 s2 st'',
+  eval_mosaic_stmts is_vmem shapes hw st (s1 ++ s2) st'' <->
+  exists st', eval_mosaic_stmts is_vmem shapes hw st s1 st' /\
+              eval_mosaic_stmts is_vmem shapes hw st' s2 st''.
 Proof.
-  intros is_vmem hw st s1 s2 st''. split.
+  intros is_vmem shapes hw st s1 s2 st''. split.
   - revert st. induction s1 as [|a rest IH]; intros st Hev; cbn in Hev.
     + exists st. split; [constructor | exact Hev].
     + inversion Hev; subst.
@@ -1704,4 +1825,119 @@ Proof.
   - intros [st' [H1 H2]].
     induction H1 as [st0 | st0 a rest st1 st2 Ha Hrest IH]; cbn; [exact H2|].
     econstructor; [exact Ha | apply IH; exact H2].
+Qed.
+
+(** ** 6. Strip-Waits Equivalence for Proved Mosaic Async DMA Pipelining *)
+
+Fixpoint mosaic_strip_waits_stmt (st : mosaic_stmt) {struct st} : list mosaic_stmt :=
+  let fix go (xs : list mosaic_stmt) {struct xs} : list mosaic_stmt :=
+    match xs with
+    | [] => []
+    | s :: rest => mosaic_strip_waits_stmt s ++ go rest
+    end in
+  match st with
+  | MsWaitDma _ => []
+  | MsFor iv start stop step body => [MsFor iv start stop step (go body)]
+  | _ => [st]
+  end.
+
+Fixpoint mosaic_strip_waits (xs : list mosaic_stmt) : list mosaic_stmt :=
+  match xs with
+  | [] => []
+  | s :: rest => mosaic_strip_waits_stmt s ++ mosaic_strip_waits rest
+  end.
+
+Local Lemma mosaic_strip_waits_go_eq : forall xs,
+  (fix go (l : list mosaic_stmt) : list mosaic_stmt :=
+     match l with [] => [] | s :: r => mosaic_strip_waits_stmt s ++ go r end) xs =
+  mosaic_strip_waits xs.
+Proof.
+  induction xs as [|s r IH]; cbn; [reflexivity | rewrite IH; reflexivity].
+Qed.
+
+Lemma mosaic_strip_waits_app : forall xs ys,
+  mosaic_strip_waits (xs ++ ys) = mosaic_strip_waits xs ++ mosaic_strip_waits ys.
+Proof.
+  induction xs as [|s r IH]; intro ys; cbn; [reflexivity|].
+  rewrite IH, app_assoc. reflexivity.
+Qed.
+
+Local Lemma eval_mosaic_for_iter_body_iff : forall is_vmem shapes hw iv l s body1 body2,
+  (forall st st',
+     eval_mosaic_stmts is_vmem shapes hw st body1 st' <->
+     eval_mosaic_stmts is_vmem shapes hw st body2 st') ->
+  forall rem k st st',
+    eval_mosaic_for_iter is_vmem shapes hw iv l s k rem body1 st st' <->
+    eval_mosaic_for_iter is_vmem shapes hw iv l s k rem body2 st st'.
+Proof.
+  intros is_vmem shapes hw iv l s body1 body2 Hiff rem.
+  induction rem as [|rem' IH]; intros k st st'; split; intro H; inversion H; subst.
+  - constructor.
+  - constructor.
+  - econstructor; [apply Hiff; eassumption | apply IH; eassumption].
+  - econstructor; [apply Hiff; eassumption | apply IH; eassumption].
+Qed.
+
+Local Lemma eval_mosaic_stmts_strip_waits_of_stmt : forall is_vmem shapes hw xs,
+  (forall s, In s xs -> forall a b,
+     eval_mosaic_stmts is_vmem shapes hw a (mosaic_strip_waits_stmt s) b <->
+     eval_mosaic_stmt is_vmem shapes hw a s b) ->
+  forall a b,
+    eval_mosaic_stmts is_vmem shapes hw a (mosaic_strip_waits xs) b <->
+    eval_mosaic_stmts is_vmem shapes hw a xs b.
+Proof.
+  intros is_vmem shapes hw xs.
+  induction xs as [|s rest IH]; intros Hall a b; cbn; [tauto|].
+  rewrite eval_mosaic_stmts_app.
+  split.
+  - intros [mid [Hs Hr]].
+    econstructor.
+    + apply (proj1 (Hall s (or_introl eq_refl) a mid) Hs).
+    + apply (proj1 (IH (fun x Hx => Hall x (or_intror Hx)) mid b) Hr).
+  - intro H. inversion H as [|? ? ? mid ? Hs Hr]; subst.
+    exists mid. split.
+    + apply (proj2 (Hall s (or_introl eq_refl) a mid) Hs).
+    + apply (proj2 (IH (fun x Hx => Hall x (or_intror Hx)) mid b) Hr).
+Qed.
+
+Local Fixpoint eval_mosaic_stmt_strip_waits_iff
+    (is_vmem : string -> bool) (shapes : mosaic_vmem_shape_env) (hw : tile_hw_ops)
+    (s : mosaic_stmt) {struct s} :
+  forall a b,
+    eval_mosaic_stmts is_vmem shapes hw a (mosaic_strip_waits_stmt s) b <->
+    eval_mosaic_stmt is_vmem shapes hw a s b.
+Proof.
+  destruct s; intros a b; cbn [mosaic_strip_waits_stmt];
+    try (split; intro H;
+         [ inversion H as [|? ? ? mid ? Hs Hr]; subst; inversion Hr; subst; exact Hs
+         | econstructor; [exact H | constructor] ]).
+  - (* MsWaitDma *)
+    split; intro H; [inversion H; subst; constructor | inversion H; subst; constructor].
+  - (* MsFor *)
+    rewrite mosaic_strip_waits_go_eq.
+    assert (Hbody : forall x y,
+      eval_mosaic_stmts is_vmem shapes hw x (mosaic_strip_waits body) y <->
+      eval_mosaic_stmts is_vmem shapes hw x body y).
+    { apply eval_mosaic_stmts_strip_waits_of_stmt.
+      clear a b. induction body as [|hd tl IH]; intros x Hin; [inversion Hin|].
+      destruct Hin as [<- | Hin]; [apply eval_mosaic_stmt_strip_waits_iff | exact (IH x Hin)]. }
+    split; intro H.
+    + inversion H as [|? ? ? mid ? Hs Hr]; subst. inversion Hr; subst.
+      inversion Hs; subst.
+      eapply EvalMosFor; [eassumption|].
+      apply (proj1 (eval_mosaic_for_iter_body_iff _ _ _ _ _ _ _ _ Hbody _ _ _ _)); eassumption.
+    + inversion H; subst.
+      econstructor; [|constructor].
+      eapply EvalMosFor; [eassumption|].
+      apply (proj2 (eval_mosaic_for_iter_body_iff _ _ _ _ _ _ _ _ Hbody _ _ _ _)); eassumption.
+Qed.
+
+Theorem eval_mosaic_stmts_strip_waits_iff :
+  forall is_vmem shapes hw st xs st',
+    eval_mosaic_stmts is_vmem shapes hw st (mosaic_strip_waits xs) st' <->
+    eval_mosaic_stmts is_vmem shapes hw st xs st'.
+Proof.
+  intros is_vmem shapes hw st xs st'.
+  apply eval_mosaic_stmts_strip_waits_of_stmt.
+  intros s _. apply eval_mosaic_stmt_strip_waits_iff.
 Qed.

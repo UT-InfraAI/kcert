@@ -556,6 +556,27 @@ Example unroll_and_jam_accepts_void_inner_pre_load_and_small_M :
   = [true; true; true; true; true; false].
 Proof. vm_compute; reflexivity. Qed.
 
+(* Negative control: inner loop writing to memory is intentionally rejected fail-closed *)
+Definition uj_inner_store_loop : structured_instruction :=
+  ForInstruction 3%nat 5%nat 4%nat 10%nat [] [] [] []
+    (RegionDo (ForInstruction 3%nat 5%nat 4%nat 12%nat [] [] [] []
+      (RegionDo (LoadInstruction 13%nat 0%nat [12%nat])
+      (RegionDo (StoreInstruction 2%nat 13%nat [12%nat])
+      (RegionEnd YieldExit []))))
+    (RegionEnd YieldExit [])).
+
+Example unroll_and_jam_refuses_inner_loop_store :
+  match unroll_and_jam_runtime_tail 100%nat 2%nat true uj_inner_store_loop (RegionEnd ReturnExit []) with
+  | Some cand =>
+      match certify_unroll_and_jam_path Index64 (fun _ => True) gemm_params
+              (gemm_schema [(0%nat, 2%nat); (1%nat, 2%nat)])
+              100%nat 2%nat true (serial_tile_primitive_checker Index64)
+              ReturnExit gemm_facts [] [0%nat]
+              (RegionDo uj_inner_store_loop (RegionEnd ReturnExit [])) cand with
+      | Some _ => true | None => false end
+  | None => false end = false.
+Proof. vm_compute; reflexivity. Qed.
+
 (** ** 6. Axiom-free audit checks. *)
 Print Assumptions specialize_aligned_extension.
 Print Assumptions loop_interchange_extension.

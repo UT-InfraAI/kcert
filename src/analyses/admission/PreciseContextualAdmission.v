@@ -33,7 +33,7 @@ Proof.
      exact(Some(contextual_typed_if iw scope facts condition results types yes no resultfacts Boolean Results first second)).
    + destruct(derive_loop_geometry facts lower upper step)as[geometry|];[|exact None].
      destruct(check_mapped_loop_geometry iw facts lower upper step geometry)eqn:Geometry;[|exact None].
-     destruct(admission_bind facts induction(AdmissionIndex(geometry_lower geometry)(geometry_upper_bound geometry)))as[inductionfacts|]eqn:Induction;[|exact None].
+     destruct(admission_bind facts induction(AdmissionIndex(geometry_lower geometry)(loop_induction_upper_bound facts lower geometry)))as[inductionfacts|]eqn:Induction;[|exact None].
      destruct(admission_bind_typed inductionfacts arguments types)as[localfacts|]eqn:Arguments;[|exact None].
      destruct(admission_bind_typed facts results types)as[resultfacts|]eqn:Results;[|exact None].
      destruct(admission_runtime_operands_check facts initial types)eqn:Initial;[|exact None].
@@ -41,6 +41,6 @@ Proof.
      * apply Z.leb_le in Empty;exact(Some(contextual_empty_typed_loop iw scope facts lower upper step induction arguments initial results types body geometry
        resultfacts Geometry Empty(admission_bind_typed_length _ _ _ _ Arguments)Results Initial)).
      * destruct(certify_precise_contextual_region iw scope checker YieldExit localfacts types body)as[body_checked|];[|exact None].
-       exact(Some(contextual_typed_bounded_loop iw scope facts lower upper step induction arguments initial results types body geometry
+       exact(Some(contextual_stepped_typed_bounded_loop iw scope facts lower upper step induction arguments initial results types body geometry
      inductionfacts localfacts resultfacts Geometry Induction Arguments Results Initial body_checked)).
 Defined.

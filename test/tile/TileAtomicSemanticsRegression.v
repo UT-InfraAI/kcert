@@ -51,9 +51,9 @@ From Kcert.Spec.profiles.tpu_v5e_v0 Require Import Baseline.
 From Kcert.Spec.profiles.tpu_v6e_v0 Require Import Baseline.
 From Kcert.Analyses.tile Require Import
   ScratchpadTileIR TileSchedulePasses TileScratchpadAlloc
-  TileKernelIR AtomicTileSemantics TileProgramAlloc.
+  TileKernelIR AtomicTileSemantics TileProgramAlloc TileTargetPasses.
 From Kcert.Emit Require Import
-  NkiAtomicPrinter MosaicAtomicPrinter AtomicBackendSemantics TileBackendCodegen.
+  NormalizedPrinter NkiAtomicPrinter MosaicAtomicPrinter AtomicBackendSemantics TileBackendCodegen.
 Import ListNotations.
 Open Scope string_scope.
 Open Scope list_scope.
@@ -468,6 +468,8 @@ Proof.
   - intro H. discriminate.
   - intro H. discriminate.
   - intro x. reflexivity.
+  - intro x. reflexivity.
+  - exact tile_bcast_row_exact_spec.
 Qed.
 
 (** ** 2. Inhabited Bounded Hardware Law Witnesses ([witness_hw_ops]) *)
@@ -589,6 +591,8 @@ Proof.
     rewrite Hneg. reflexivity.
   - intros _ lop sc x y H. injection H as <-. destruct lop; reflexivity.
   - intro x. reflexivity.
+  - intro x. reflexivity.
+  - intros p f g r c _ _. reflexivity.
 Qed.
 
 (** ** 3. End-to-End Concrete Programs: Trainium NKI & Google TPU Mosaic *)
@@ -828,8 +832,11 @@ Theorem e2e_nki_elemwise_exact_refinement_witness :
       trn_lifecycle_init = Some st_s /\
     (forall st st',
        eval_nki_stmts (nki_meta_of_stmts (nk_body nk)) tile_hw_exact_ieee st (nk_body nk) st' ->
-       exists st_t,
-         eval_tile_stmts tile_hw_exact_ieee st (tp_body tp_nki_elemwise_exact) st_t /\
+       exists st0_alloc st_t,
+         hbm_alloc_frame
+           (nki_hbm_alloc_names (tp_param_names tp_nki_elemwise_exact)
+              (tp_hbm_decls tp_nki_elemwise_exact)) st st0_alloc /\
+         eval_tile_stmts tile_hw_exact_ieee st0_alloc (tp_body tp_nki_elemwise_exact) st_t /\
          tile_state_agree_except_list (nki_synth_vars (tp_body tp_nki_elemwise_exact)) st' st_t).
 Proof.
   destruct (allocate_tile_program "nc_v2" tp_nki_elemwise_exact) as [pl|] eqn:Hal;
@@ -838,7 +845,7 @@ Proof.
               tp_nki_elemwise_exact pl) as [art|] eqn:Hcomp;
     [|vm_compute in Hal; injection Hal as <-; vm_compute in Hcomp; discriminate].
   pose proof (compile_tile_program_to_artifact_sound _ _ _ _ _ Hcomp)
-    as [_ [_ [_ [Hprem [[Hbe [Hlnc [nk [gen [st_s [Hemit [Hgen [_ [_ [Hrun Href]]]]]]]]]] | [Hbe _]]]]]].
+    as [_ [_ [_ [Hprem [[Hbe [Hlnc [nk [gen [st_s [Hemit [Hgen [_ [_ [Hrun [_ Href]]]]]]]]]]] | [Hbe _]]]]]].
   - exists pl, art, nk, gen, st_s.
     repeat split; try assumption; [exact (Hprem eq_refl) |].
     intros st st' Hev.
@@ -860,7 +867,7 @@ Theorem e2e_mos_elemwise_exact_refinement_witness :
     mosaic_target_gen (tpu_v5e_default_target "dev") = Some gen /\
     mosaic_dma_run_stmts (tpu_vmem_bytes_limit gen) (mk_body mk) tpu_dma_init = Some st_s /\
     (forall st st',
-       eval_mosaic_stmts (mosaic_vmem_vars (mk_body mk)) tile_hw_exact_ieee st (mk_body mk) st' ->
+       eval_mosaic_stmts (mosaic_vmem_vars (mk_body mk)) (mosaic_vmem_shapes (mk_body mk)) tile_hw_exact_ieee st (mk_body mk) st' ->
        exists st_t,
          eval_tile_stmts tile_hw_exact_ieee st (tp_body tp_mos_elemwise_exact) st_t /\
          tile_state_equiv st' st_t).
@@ -884,7 +891,7 @@ Qed.
 (** Fix M-4 symbolic regression: 1D Mosaic DMA ([cols = 0]) copies column 0 across [rows]. *)
 Theorem mos_dma_load_1d_copies_col0 : forall hw st rows,
   exists st',
-    eval_mosaic_stmt (fun nm => String.eqb nm "x_vmem") hw st
+    eval_mosaic_stmt (fun nm => String.eqb nm "x_vmem") (fun _ => None) hw st
       (MsEnqueueDma 0%Z 0%nat 512%Z "X" [MidxConst 0%Z] "x_vmem" [MidxConst 0%Z] rows 0%nat) st' /\
     forall r, (r < rows)%nat -> tes_sbuf st' "x_vmem" r 0%nat = tes_hbm st "X" r 0%nat.
 Proof.
@@ -1260,6 +1267,1109 @@ Theorem h6_m1_m2_l1_l2_and_target_controls :
        compile_tile_program_to_artifact (h100_default_target "dev") TilePolicyExact tp_mos_elemwise_exact pl
    | None => None
    end) = None.
+Proof.
+  vm_compute. repeat split; reflexivity.
+Qed.
+
+(** ** 7. TPU Mosaic Broadcast Support Regressions ([TscRef] Row-Vector & [TsBroadcastRow]) *)
+
+Definition tp_mos_row_vec_bcast : tile_program :=
+  mk_tile_program "mos_row_vec_bcast" "tpu_v5e"
+    [ hbm_decl_in 0%nat "X" 128%nat 64%nat TileF32;
+      hbm_decl_in 1%nat "S" 128%nat 1%nat TileF32;
+      hbm_decl_out 2%nat "Y" 128%nat 64%nat TileF32 ]
+    ["X"; "S"] ["Y"] [0%nat; 1%nat; 2%nat] [2%nat] [] 1%Z false
+    [ TsAllocTile 0%nat "x_v" 128%nat [64%nat] TileF32 false;
+      TsAllocTile 1%nat "s_v" 128%nat [1%nat] TileF32 false;
+      TsAllocTile 2%nat "y_v" 128%nat [64%nat] TileF32 false;
+      TsHbmLoad (tile_var_ref 0%nat "x_v")
+        (ref_hbm_slice_2d 0%nat "X" (TixConst 0%Z) (TixConst 128%Z) (TixConst 0%Z) (TixConst 64%Z))
+        128%nat 64%nat false;
+      TsHbmLoad (tile_var_ref 1%nat "s_v")
+        (ref_hbm_slice_2d 1%nat "S" (TixConst 0%Z) (TixConst 128%Z) (TixConst 0%Z) (TixConst 1%Z))
+        128%nat 1%nat false;
+      TsElemScalar (tile_var_ref 2%nat "y_v") (tile_var_ref 0%nat "x_v")
+        TileBinMul (TscRef (tile_var_ref 1%nat "s_v")) None false (Some (128%nat, 64%nat));
+      TsHbmStore
+        (ref_hbm_slice_2d 2%nat "Y" (TixConst 0%Z) (TixConst 128%Z) (TixConst 0%Z) (TixConst 64%Z))
+        (tile_var_ref 2%nat "y_v") 128%nat 64%nat;
+      TsFreeTile 2%nat; TsFreeTile 1%nat; TsFreeTile 0%nat ].
+
+Definition tp_mos_bcast_row : tile_program :=
+  mk_tile_program "mos_bcast_row" "tpu_v5e"
+    [ hbm_decl_in 0%nat "W" 1%nat 64%nat TileF32;
+      hbm_decl_out 1%nat "Y" 128%nat 64%nat TileF32 ]
+    ["W"] ["Y"] [0%nat; 1%nat] [1%nat] [] 1%Z false
+    [ TsAllocTile 0%nat "w_v" 1%nat [64%nat] TileF32 false;
+      TsAllocTile 1%nat "y_v" 128%nat [64%nat] TileF32 false;
+      TsHbmLoad (tile_var_ref 0%nat "w_v")
+        (ref_hbm_slice_2d 0%nat "W" (TixConst 0%Z) (TixConst 1%Z) (TixConst 0%Z) (TixConst 64%Z))
+        1%nat 64%nat false;
+      TsBroadcastRow (tile_var_ref 1%nat "y_v") (tile_var_ref 0%nat "w_v") 128%nat 64%nat TileF32;
+      TsHbmStore
+        (ref_hbm_slice_2d 1%nat "Y" (TixConst 0%Z) (TixConst 128%Z) (TixConst 0%Z) (TixConst 64%Z))
+        (tile_var_ref 1%nat "y_v") 128%nat 64%nat;
+      TsFreeTile 1%nat; TsFreeTile 0%nat ].
+
+Definition tp_mos_row_vec_bcast_bad_shape : tile_program :=
+  mk_tile_program "mos_row_vec_bad" "tpu_v5e"
+    [ hbm_decl_in 0%nat "X" 128%nat 64%nat TileF32;
+      hbm_decl_in 1%nat "S" 1%nat 64%nat TileF32;
+      hbm_decl_out 2%nat "Y" 128%nat 64%nat TileF32 ]
+    ["X"; "S"] ["Y"] [0%nat; 1%nat; 2%nat] [2%nat] [] 1%Z false
+    [ TsAllocTile 0%nat "x_v" 128%nat [64%nat] TileF32 false;
+      TsAllocTile 1%nat "s_v" 1%nat [64%nat] TileF32 false;
+      TsAllocTile 2%nat "y_v" 128%nat [64%nat] TileF32 false;
+      TsHbmLoad (tile_var_ref 0%nat "x_v")
+        (ref_hbm_slice_2d 0%nat "X" (TixConst 0%Z) (TixConst 128%Z) (TixConst 0%Z) (TixConst 64%Z))
+        128%nat 64%nat false;
+      TsHbmLoad (tile_var_ref 1%nat "s_v")
+        (ref_hbm_slice_2d 1%nat "S" (TixConst 0%Z) (TixConst 1%Z) (TixConst 0%Z) (TixConst 64%Z))
+        1%nat 64%nat false;
+      TsElemScalar (tile_var_ref 2%nat "y_v") (tile_var_ref 0%nat "x_v")
+        TileBinMul (TscRef (tile_var_ref 1%nat "s_v")) None false (Some (128%nat, 64%nat));
+      TsHbmStore
+        (ref_hbm_slice_2d 2%nat "Y" (TixConst 0%Z) (TixConst 128%Z) (TixConst 0%Z) (TixConst 64%Z))
+        (tile_var_ref 2%nat "y_v") 128%nat 64%nat;
+      TsFreeTile 2%nat; TsFreeTile 1%nat; TsFreeTile 0%nat ].
+
+Theorem mos_broadcast_regressions :
+  (* [TscRef] column-vector [p, 1] broadcast compiles in exact & bounded modes on v5e & v6e *)
+  artifact_summary (alloc_and_compile "tpu_v5e" (tpu_v5e_default_target "dev") TilePolicyExact tp_mos_row_vec_bcast)
+    = Some ("mosaic-tpu", "exact", 1%Z, []) /\
+  artifact_summary (alloc_and_compile "tpu_v6e" (tpu_v6e_default_target "dev") TilePolicyExact tp_mos_row_vec_bcast)
+    = Some ("mosaic-tpu", "exact", 1%Z, []) /\
+  artifact_summary (alloc_and_compile "tpu_v5e" (tpu_v5e_default_target "dev") TilePolicyBounded tp_mos_row_vec_bcast)
+    = Some ("mosaic-tpu", "bounded", 1%Z, []) /\
+  (* [TsBroadcastRow] [1, f] -> [p, f] now lowers to [MsVpuUnary MunCopy] (zero arithmetic,
+     no [mhl_add_zero_bounded]), compiling cleanly in BOTH exact & bounded modes on v5e & v6e! *)
+  artifact_summary (alloc_and_compile "tpu_v5e" (tpu_v5e_default_target "dev") TilePolicyBounded tp_mos_bcast_row)
+    = Some ("mosaic-tpu", "bounded", 1%Z, []) /\
+  artifact_summary (alloc_and_compile "tpu_v6e" (tpu_v6e_default_target "dev") TilePolicyBounded tp_mos_bcast_row)
+    = Some ("mosaic-tpu", "bounded", 1%Z, []) /\
+  artifact_summary (alloc_and_compile "tpu_v5e" (tpu_v5e_default_target "dev") TilePolicyExact tp_mos_bcast_row)
+    = Some ("mosaic-tpu", "exact", 1%Z, []) /\
+  artifact_summary (alloc_and_compile "tpu_v6e" (tpu_v6e_default_target "dev") TilePolicyExact tp_mos_bcast_row)
+    = Some ("mosaic-tpu", "exact", 1%Z, []) /\
+  (* Shape-mismatch negative control: [1, 64] tile rejected as [TscRef] row-vector operand *)
+  alloc_and_compile "tpu_v5e" (tpu_v5e_default_target "dev") TilePolicyBounded tp_mos_row_vec_bcast_bad_shape = None.
+Proof.
+  vm_compute. repeat split; reflexivity.
+Qed.
+
+(** ** 8. Wave 1 Regressions: Per-Row SBUF Scale, T5(b), Sliced [TsTranspose], & TPU Multi-Semaphore Async DMA *)
+
+(** 8a. Per-row SBUF scale witness for [EvalElemLut] and [EvalNkiActivation]:
+    When row 0 has scale [3] and row 1 has scale [7] on constant input [10],
+    both tile and NKI semantics produce [30] on row 0 and [70] on row 1 (never broadcast [30]!). *)
+Theorem wave1_per_row_sbuf_scale_semantics_witness :
+  let st0 :=
+    sbuf_set
+      (sbuf_set
+         (mk_tile_exec_state (fun _ => None) (fun _ => 0%Z)
+            (fun _ _ _ => 0%Z) (fun _ _ _ => 0%Z) (fun _ _ _ => 0%Z)
+            (fun _ => TileF32) (fun _ => 0%nat))
+         "x" (fun _ _ => 10%Z))
+      "sc" (fun r _ => if Nat.eqb r 0%nat then 3%Z else 7%Z) in
+  (exists st_t,
+     eval_tile_stmt witness_hw_ops st0
+       (TsElemLut (tile_var_ref 2%nat "y") (tile_var_ref 0%nat "x")
+          TileLutExp (Some (TscRef (tile_var_ref 1%nat "sc"))) None false (Some (2%nat, 2%nat)))
+       st_t /\
+     tes_sbuf st_t "y" 0%nat 0%nat = 30%Z /\
+     tes_sbuf st_t "y" 1%nat 0%nat = 70%Z) /\
+  (exists st_n,
+     eval_nki_stmt
+       (fun nm => if String.eqb nm "y" then Some (mk_nki_buf_meta 2%nat 2%nat TileF32) else None)
+       witness_hw_ops st0
+       (NsActivation (nki_var_ref "y") (nki_var_ref "x")
+          NkiActExp (Some (NsvTensor (nki_var_ref "sc"))))
+       st_n /\
+     tes_sbuf st_n "y" 0%nat 0%nat = 30%Z /\
+     tes_sbuf st_n "y" 1%nat 0%nat = 70%Z).
+Proof.
+  intro st0.
+  set (g_exp := fun r (_ : nat) => if Nat.eqb r 0%nat then 30%Z else 70%Z).
+  split.
+  - eexists. repeat split.
+    + eapply EvalElemLut with (g_out := g_exp).
+      * reflexivity.
+      * reflexivity.
+      * intros r c Hr Hc. destruct r; reflexivity.
+      * reflexivity.
+    + reflexivity.
+    + reflexivity.
+  - eexists. repeat split.
+    + eapply EvalNkiActivation with (g_out := g_exp).
+      * reflexivity.
+      * reflexivity.
+      * intros r c Hr Hc. destruct r; reflexivity.
+      * reflexivity.
+    + reflexivity.
+    + reflexivity.
+Qed.
+
+(** 8b. T5(b) fusion regressions: SBUF [TscRef] & const scales, both in-place and out-of-place,
+    plus negative controls and end-to-end compilation on Trainium NKI. *)
+Definition tp_nki_t5b_sbuf_scale_inplace : tile_program :=
+  mk_tile_program "nki_t5b_sbuf_scale_inplace" "nc_v2"
+    [ hbm_decl_in 0%nat "X" 128%nat 128%nat TileF32;
+      hbm_decl_in 1%nat "S" 128%nat 1%nat TileF32;
+      hbm_decl_out 2%nat "Y" 128%nat 128%nat TileF32 ]
+    ["X"; "S"] ["Y"] [0%nat; 1%nat; 2%nat] [2%nat] [] 1%Z false
+    [ TsAllocTile 0%nat "delta" 128%nat [128%nat] TileF32 false;
+      TsAllocTile 1%nat "a_sbuf" 128%nat [1%nat] TileF32 false;
+      TsHbmLoad (tile_var_ref 0%nat "delta") (hbm_var_ref 0%nat "X") 128%nat 128%nat false;
+      TsHbmLoad (tile_var_ref 1%nat "a_sbuf") (hbm_var_ref 1%nat "S") 128%nat 1%nat false;
+      TsElemScalar (tile_var_ref 0%nat "delta") (tile_var_ref 0%nat "delta")
+        TileBinMul (TscRef (tile_var_ref 1%nat "a_sbuf")) None false (Some (128%nat, 128%nat));
+      TsElemLut (tile_var_ref 0%nat "delta") (tile_var_ref 0%nat "delta")
+        TileLutExp None None false (Some (128%nat, 128%nat));
+      TsHbmStore (hbm_var_ref 2%nat "Y") (tile_var_ref 0%nat "delta") 128%nat 128%nat;
+      TsFreeTile 1%nat; TsFreeTile 0%nat ].
+
+Theorem wave1_t5b_fusion_regressions :
+  let sc_sbuf := TscRef (tile_var_ref 1%nat "a_sbuf") in
+  let sc_const := TscRatio 1%Z 2%Z in
+  let s_mul_in := TsElemScalar (tile_var_ref 0%nat "delta") (tile_var_ref 0%nat "delta")
+                    TileBinMul sc_sbuf None false (Some (128%nat, 128%nat)) in
+  let s_exp_in := TsElemLut (tile_var_ref 0%nat "delta") (tile_var_ref 0%nat "delta")
+                    TileLutExp None None false (Some (128%nat, 128%nat)) in
+  let s_mul_out := TsElemScalar (tile_var_ref 3%nat "tmp") (tile_var_ref 0%nat "delta")
+                     TileBinMul sc_sbuf None false (Some (128%nat, 128%nat)) in
+  let s_exp_out := TsElemLut (tile_var_ref 2%nat "out") (tile_var_ref 3%nat "tmp")
+                     TileLutExp None None false (Some (128%nat, 128%nat)) in
+  let live_delta := [TsHbmStore (hbm_var_ref 2%nat "Y") (tile_var_ref 0%nat "delta") 128%nat 128%nat] in
+  let live_tmp := [TsHbmStore (hbm_var_ref 2%nat "Y") (tile_var_ref 3%nat "tmp") 128%nat 128%nat] in
+  (* In-place SBUF scale fuses even when [delta] is live afterwards; [opt_elim = None] *)
+  try_fuse_pair TilePolicyBounded true true live_delta s_mul_in s_exp_in =
+    Some (TsElemLut (tile_var_ref 0%nat "delta") (tile_var_ref 0%nat "delta")
+            TileLutExp (Some sc_sbuf) None false (Some (128%nat, 128%nat)), None) /\
+  (* Out-of-place SBUF scale fuses when [tmp] is dead; [opt_elim = Some "tmp"] *)
+  try_fuse_pair TilePolicyBounded true true [] s_mul_out s_exp_out =
+    Some (TsElemLut (tile_var_ref 2%nat "out") (tile_var_ref 0%nat "delta")
+            TileLutExp (Some sc_sbuf) None false (Some (128%nat, 128%nat)), Some "tmp") /\
+  (* In-place const scale also fuses *)
+  try_fuse_pair TilePolicyBounded true true live_delta
+    (TsElemScalar (tile_var_ref 0%nat "delta") (tile_var_ref 0%nat "delta")
+       TileBinMul sc_const None false (Some (128%nat, 128%nat))) s_exp_in =
+    Some (TsElemLut (tile_var_ref 0%nat "delta") (tile_var_ref 0%nat "delta")
+            TileLutExp (Some sc_const) None false (Some (128%nat, 128%nat)), None) /\
+  (* Negative controls: exact policy, allow_exp_scale=false, live out-of-place tmp, self-scale *)
+  try_fuse_pair TilePolicyExact true true live_delta s_mul_in s_exp_in = None /\
+  try_fuse_pair TilePolicyBounded true false live_delta s_mul_in s_exp_in = None /\
+  try_fuse_pair TilePolicyBounded true true live_tmp s_mul_out s_exp_out = None /\
+  try_fuse_pair TilePolicyBounded true true []
+    (TsElemScalar (tile_var_ref 0%nat "delta") (tile_var_ref 0%nat "delta")
+       TileBinMul (TscRef (tile_var_ref 0%nat "delta")) None false (Some (128%nat, 128%nat)))
+    s_exp_in = None /\
+  (* End-to-end: pass fuses in-place SBUF scale and compiles cleanly on nc_v2 *)
+  let tp_opt :=
+    mk_tile_program "nki_t5b_sbuf_scale_inplace" "nc_v2"
+      (tp_hbm_decls tp_nki_t5b_sbuf_scale_inplace)
+      (tp_param_names tp_nki_t5b_sbuf_scale_inplace)
+      (tp_return_names tp_nki_t5b_sbuf_scale_inplace)
+      (tp_arg_bufs tp_nki_t5b_sbuf_scale_inplace)
+      (tp_written_bufs tp_nki_t5b_sbuf_scale_inplace)
+      (tp_discarded_bufs tp_nki_t5b_sbuf_scale_inplace)
+      1%Z false
+      (pass_local_isa_fusion_stmts_cfg TilePolicyBounded true true
+         (tp_body tp_nki_t5b_sbuf_scale_inplace)) in
+  artifact_summary (alloc_and_compile "nc_v2" (trn1_default_target "dev") TilePolicyBounded tp_opt)
+    = Some ("neuron-nki", "bounded", 1%Z, ["trn_activation_conformance"]).
+Proof.
+  vm_compute. repeat split; reflexivity.
+Qed.
+
+(** 8c. Sliced [TsTranspose] directly on 2D-sliced SBUF [src] (zero extra [tensor_copy]!). *)
+Definition tp_nki_sliced_transpose : tile_program :=
+  mk_tile_program "nki_sliced_transpose" "nc_v2"
+    [ hbm_decl_in 0%nat "P" 128%nat 256%nat TileBF16;
+      hbm_decl_out 1%nat "PT" 128%nat 256%nat TileBF16 ]
+    ["P"] ["PT"] [0%nat; 1%nat] [1%nat] [] 1%Z false
+    [ TsAllocTile 0%nat "p_bf" 128%nat [256%nat] TileBF16 false;
+      TsAllocTile 1%nat "pt_bf" 128%nat [128%nat] TileBF16 false;
+      TsHbmLoad (tile_var_ref 0%nat "p_bf") (hbm_var_ref 0%nat "P") 128%nat 256%nat false;
+      TsFor "j" (TixConst 0%Z) (TixConst 2%Z) (TixConst 1%Z) TlkSequential
+        [ TsTranspose 0%Z "t_psum_0"
+            (tile_var_ref 1%nat "pt_bf")
+            (mk_tile_ref (TbrTile 0%nat "p_bf")
+               [TisRange (TixConst 0%Z) (TixConst 128%Z);
+                TisRange (TixMul (TixVar "j") (TixConst 128%Z))
+                         (TixMul (TixAdd (TixVar "j") (TixConst 1%Z)) (TixConst 128%Z))])
+            128%nat 128%nat TileBF16 false;
+          TsHbmStore
+            (ref_hbm_slice_2d 1%nat "PT" (TixConst 0%Z) (TixConst 128%Z)
+               (TixMul (TixVar "j") (TixConst 128%Z))
+               (TixMul (TixAdd (TixVar "j") (TixConst 1%Z)) (TixConst 128%Z)))
+            (tile_var_ref 1%nat "pt_bf") 128%nat 128%nat ];
+      TsFreeTile 1%nat; TsFreeTile 0%nat ].
+
+Definition tp_nki_sliced_transpose_bad_dt : tile_program :=
+  mk_tile_program "nki_sliced_transpose_bad_dt" "nc_v2"
+    [ hbm_decl_in 0%nat "P" 128%nat 256%nat TileF32;
+      hbm_decl_out 1%nat "PT" 128%nat 128%nat TileBF16 ]
+    ["P"] ["PT"] [0%nat; 1%nat] [1%nat] [] 1%Z false
+    [ TsAllocTile 0%nat "p_f32" 128%nat [256%nat] TileF32 false;
+      TsAllocTile 1%nat "pt_bf" 128%nat [128%nat] TileBF16 false;
+      TsHbmLoad (tile_var_ref 0%nat "p_f32") (hbm_var_ref 0%nat "P") 128%nat 256%nat false;
+      TsTranspose 0%Z "t_psum_0"
+        (tile_var_ref 1%nat "pt_bf")
+        (mk_tile_ref (TbrTile 0%nat "p_f32")
+           [TisRange (TixConst 0%Z) (TixConst 128%Z);
+            TisRange (TixConst 0%Z) (TixConst 128%Z)])
+        128%nat 128%nat TileBF16 false;
+      TsHbmStore (hbm_var_ref 1%nat "PT") (tile_var_ref 1%nat "pt_bf") 128%nat 128%nat;
+      TsFreeTile 1%nat; TsFreeTile 0%nat ].
+
+Theorem wave1_sliced_transpose_regressions :
+  artifact_summary (alloc_and_compile "nc_v2" (trn1_default_target "dev") TilePolicyBounded tp_nki_sliced_transpose)
+    = Some ("neuron-nki", "bounded", 1%Z, []) /\
+  artifact_summary (alloc_and_compile "nc_v3" (trn2_default_target "dev") TilePolicyBounded tp_nki_sliced_transpose)
+    = Some ("neuron-nki", "bounded", 1%Z, []) /\
+  (* Negative control: sliced src with mismatched dtype rejected by metadata check *)
+  alloc_and_compile "nc_v2" (trn1_default_target "dev") TilePolicyBounded tp_nki_sliced_transpose_bad_dt = None.
+Proof.
+  vm_compute. repeat split; reflexivity.
+Qed.
+
+(** 8d. TPU Multi-Semaphore Async DMA Pipelining Regressions:
+    - Batched multi-semaphore loads ([sem 0, 1]) in [tp_mos_gemm_kloop],
+    - 2-stage double-buffered ping-pong GEMM ([sem 0..3], affine [%k + 128])
+      overlapping stage-1 DMA ([a1, b1]) with stage-0 MXU ([a0 @ b0]),
+    - SDPA-style K+V overlap sinking [MsWaitDma 1] for [V] past [XLU transpose(K)]
+      and [MXU Q @ K^T] directly before [P @ V]. *)
+Definition tp_mos_gemm_double_buf : tile_program :=
+  mk_tile_program "mos_gemm_double_buf" "tpu_v5e"
+    [ hbm_decl_in 0%nat "A" 128%nat 512%nat TileBF16;
+      hbm_decl_in 1%nat "B" 512%nat 128%nat TileBF16;
+      hbm_decl_out 2%nat "C" 128%nat 128%nat TileF32 ]
+    ["A"; "B"] ["C"] [0%nat; 1%nat; 2%nat] [2%nat] [] 1%Z false
+    [ TsAllocTile 0%nat "a0" 128%nat [128%nat] TileBF16 true;
+      TsAllocTile 1%nat "b0" 128%nat [128%nat] TileBF16 true;
+      TsAllocTile 2%nat "a1" 128%nat [128%nat] TileBF16 true;
+      TsAllocTile 3%nat "b1" 128%nat [128%nat] TileBF16 true;
+      TsAllocTile 4%nat "c_v" 128%nat [128%nat] TileF32 true;
+      TsFor "k" (TixConst 0%Z) (TixConst 512%Z) (TixConst 256%Z) TlkReduce
+        [ TsHbmLoad (tile_var_ref 0%nat "a0")
+            (ref_hbm_slice_2d 0%nat "A" (TixConst 0%Z) (TixConst 128%Z)
+               (TixVar "k") (TixAdd (TixVar "k") (TixConst 128%Z)))
+            128%nat 128%nat false;
+          TsHbmLoad (tile_var_ref 1%nat "b0")
+            (ref_hbm_slice_2d 1%nat "B" (TixVar "k") (TixAdd (TixVar "k") (TixConst 128%Z))
+               (TixConst 0%Z) (TixConst 128%Z))
+            128%nat 128%nat false;
+          TsHbmLoad (tile_var_ref 2%nat "a1")
+            (ref_hbm_slice_2d 0%nat "A" (TixConst 0%Z) (TixConst 128%Z)
+               (TixAdd (TixVar "k") (TixConst 128%Z))
+               (TixAdd (TixAdd (TixVar "k") (TixConst 128%Z)) (TixConst 128%Z)))
+            128%nat 128%nat false;
+          TsHbmLoad (tile_var_ref 3%nat "b1")
+            (ref_hbm_slice_2d 1%nat "B"
+               (TixAdd (TixVar "k") (TixConst 128%Z))
+               (TixAdd (TixAdd (TixVar "k") (TixConst 128%Z)) (TixConst 128%Z))
+               (TixConst 0%Z) (TixConst 128%Z))
+            128%nat 128%nat false;
+          TsContraction 0%Z (tile_var_ref 4%nat "c_v")
+            (tile_var_ref 0%nat "a0") (tile_var_ref 1%nat "b0")
+            128%nat 128%nat 128%nat TileBF16 (TamOnLoopIv "k") false;
+          TsContraction 0%Z (tile_var_ref 4%nat "c_v")
+            (tile_var_ref 2%nat "a1") (tile_var_ref 3%nat "b1")
+            128%nat 128%nat 128%nat TileBF16 TamAccum false ];
+      TsHbmStore
+        (ref_hbm_slice_2d 2%nat "C" (TixConst 0%Z) (TixConst 128%Z) (TixConst 0%Z) (TixConst 128%Z))
+        (tile_var_ref 4%nat "c_v") 128%nat 128%nat;
+      TsFreeTile 4%nat; TsFreeTile 3%nat; TsFreeTile 2%nat; TsFreeTile 1%nat; TsFreeTile 0%nat ].
+
+Definition tp_mos_sdpa_kv_overlap : tile_program :=
+  mk_tile_program "mos_sdpa_kv_overlap" "tpu_v5e"
+    [ hbm_decl_in 0%nat "Q" 128%nat 128%nat TileBF16;
+      hbm_decl_in 1%nat "K" 256%nat 128%nat TileBF16;
+      hbm_decl_in 2%nat "V" 256%nat 128%nat TileBF16;
+      hbm_decl_out 3%nat "O" 128%nat 128%nat TileF32 ]
+    ["Q"; "K"; "V"] ["O"] [0%nat; 1%nat; 2%nat; 3%nat] [3%nat] [] 1%Z false
+    [ TsAllocTile 0%nat "q_v" 128%nat [128%nat] TileBF16 true;
+      TsAllocTile 1%nat "k_v" 128%nat [128%nat] TileBF16 true;
+      TsAllocTile 2%nat "kt_v" 128%nat [128%nat] TileBF16 true;
+      TsAllocTile 3%nat "v_v" 128%nat [128%nat] TileBF16 true;
+      TsAllocTile 4%nat "s_v" 128%nat [128%nat] TileF32 true;
+      TsAllocTile 5%nat "p_v" 128%nat [128%nat] TileBF16 true;
+      TsAllocTile 6%nat "o_v" 128%nat [128%nat] TileF32 true;
+      TsHbmLoad (tile_var_ref 0%nat "q_v")
+        (ref_hbm_slice_2d 0%nat "Q" (TixConst 0%Z) (TixConst 128%Z) (TixConst 0%Z) (TixConst 128%Z))
+        128%nat 128%nat false;
+      TsFor "j" (TixConst 0%Z) (TixConst 256%Z) (TixConst 128%Z) TlkReduce
+        [ TsHbmLoad (tile_var_ref 1%nat "k_v")
+            (ref_hbm_slice_2d 1%nat "K" (TixVar "j") (TixAdd (TixVar "j") (TixConst 128%Z))
+               (TixConst 0%Z) (TixConst 128%Z))
+            128%nat 128%nat false;
+          TsHbmLoad (tile_var_ref 3%nat "v_v")
+            (ref_hbm_slice_2d 2%nat "V" (TixVar "j") (TixAdd (TixVar "j") (TixConst 128%Z))
+               (TixConst 0%Z) (TixConst 128%Z))
+            128%nat 128%nat false;
+          TsTranspose 0%Z "t_kt" (tile_var_ref 2%nat "kt_v") (tile_var_ref 1%nat "k_v")
+            128%nat 128%nat TileBF16 true;
+          TsContraction 0%Z (tile_var_ref 4%nat "s_v")
+            (tile_var_ref 0%nat "q_v") (tile_var_ref 2%nat "kt_v")
+            128%nat 128%nat 128%nat TileBF16 TamOverwrite false;
+          TsElemUnaryExact (tile_var_ref 5%nat "p_v") (tile_var_ref 4%nat "s_v")
+            (TileUnaryCast TileBF16) false (Some (128%nat, 128%nat));
+          TsContraction 0%Z (tile_var_ref 6%nat "o_v")
+            (tile_var_ref 5%nat "p_v") (tile_var_ref 3%nat "v_v")
+            128%nat 128%nat 128%nat TileBF16 (TamOnLoopIv "j") false ];
+      TsHbmStore
+        (ref_hbm_slice_2d 3%nat "O" (TixConst 0%Z) (TixConst 128%Z) (TixConst 0%Z) (TixConst 128%Z))
+        (tile_var_ref 6%nat "o_v") 128%nat 128%nat;
+      TsFreeTile 6%nat; TsFreeTile 5%nat; TsFreeTile 4%nat; TsFreeTile 3%nat;
+      TsFreeTile 2%nat; TsFreeTile 1%nat; TsFreeTile 0%nat ].
+
+Fixpoint mosaic_stmt_tag (s : mosaic_stmt) {struct s} : list string :=
+  let fix go (xs : list mosaic_stmt) {struct xs} : list string :=
+    match xs with [] => [] | hd :: tl => mosaic_stmt_tag hd ++ go tl end in
+  match s with
+  | MsEnqueueDma sem _ _ _ _ _ _ _ _ => [("enq:" ++ normalized_decimal sem)%string]
+  | MsWaitDma sem => [("wait:" ++ normalized_decimal sem)%string]
+  | MsMatmul _ _ _ lv rv _ _ _ _ _ => [("mm:" ++ lv ++ "*" ++ rv)%string]
+  | MsXluTranspose _ _ sv _ _ _ => [("xlu:" ++ sv)%string]
+  | MsVpuUnary _ _ _ _ _ _ _ => ["vpu_u"%string]
+  | MsFor iv _ _ _ body => ("for:" ++ iv)%string :: go body
+  | _ => []
+  end.
+
+Definition mosaic_stmt_tags (xs : list mosaic_stmt) : list string :=
+  flat_map mosaic_stmt_tag xs.
+
+Definition lowered_mosaic_tags (arch : string) (tp : tile_program) : option (list string) :=
+  match allocate_tile_program arch tp with
+  | Some (PlTpu mpl) =>
+      match lower_tile_program_to_mosaic TpuV5e tp mpl with
+      | Some mk => Some (mosaic_stmt_tags (mk_body mk))
+      | None => None
+      end
+  | _ => None
+  end.
+
+Theorem wave1_tpu_multi_sem_async_dma_regressions :
+  (* End-to-end compilation on both v5e and v6e *)
+  artifact_summary (alloc_and_compile "tpu_v5e" (tpu_v5e_default_target "dev") TilePolicyBounded tp_mos_gemm_double_buf)
+    = Some ("mosaic-tpu", "bounded", 1%Z, ["tpu_mxu_bf16_conformance"]) /\
+  artifact_summary (alloc_and_compile "tpu_v6e" (tpu_v6e_default_target "dev") TilePolicyBounded tp_mos_gemm_double_buf)
+    = Some ("mosaic-tpu", "bounded", 1%Z, ["tpu_mxu_bf16_conformance"]) /\
+  artifact_summary (alloc_and_compile "tpu_v5e" (tpu_v5e_default_target "dev") TilePolicyBounded tp_mos_sdpa_kv_overlap)
+    = Some ("mosaic-tpu", "bounded", 1%Z, ["tpu_mxu_bf16_conformance"]) /\
+  artifact_summary (alloc_and_compile "tpu_v6e" (tpu_v6e_default_target "dev") TilePolicyBounded tp_mos_sdpa_kv_overlap)
+    = Some ("mosaic-tpu", "bounded", 1%Z, ["tpu_mxu_bf16_conformance"]) /\
+  (* Verify double-buffered schedule overlaps stage-1 DMAs (sem 2,3) across stage-0 matmul (a0*b0)! *)
+  lowered_mosaic_tags "tpu_v5e" tp_mos_gemm_double_buf =
+    Some ["for:k";
+          "enq:0"; "enq:1"; "enq:2"; "enq:3";
+          "wait:0"; "wait:1"; "mm:a0*b0";
+          "wait:2"; "wait:3"; "mm:a1*b1";
+          "enq:4"; "wait:4"] /\
+  (* Verify SDPA K+V overlap sinks wait:2 (V) past xlu(k_v), mm(q_v*kt_v), and vpu_u right before mm(p_v*v_v)! *)
+  lowered_mosaic_tags "tpu_v5e" tp_mos_sdpa_kv_overlap =
+    Some ["enq:0"; "wait:0";
+          "for:j";
+          "enq:1"; "enq:2";
+          "wait:1"; "xlu:k_v"; "mm:q_v*kt_v"; "vpu_u";
+          "wait:2"; "mm:p_v*v_v";
+          "enq:3"; "wait:3"].
+Proof.
+  vm_compute. repeat split; reflexivity.
+Qed.
+
+(** ** 9. Hardening Regressions: Vector-Engine & Sliced [TsTranspose], [TsElemLut] FP32 Scale,
+          and TPU Async-DMA Wait Multiplicity & Hazard-Freedom *)
+
+Definition tp_nki_transpose_ve (p f : nat) : tile_program :=
+  mk_tile_program "nki_transpose_ve" "nc_v2"
+    [ hbm_decl_in 0%nat "X" p f TileF32;
+      hbm_decl_out 1%nat "Y" f p TileF32 ]
+    ["X"] ["Y"] [0%nat; 1%nat] [1%nat] [] 1%Z false
+    [ TsAllocTile 0%nat "x_s" p [f] TileF32 false;
+      TsAllocTile 1%nat "y_s" f [p] TileF32 false;
+      TsHbmLoad (tile_var_ref 0%nat "x_s") (hbm_var_ref 0%nat "X") p f false;
+      TsTranspose 0%Z "t_ve" (tile_var_ref 1%nat "y_s") (tile_var_ref 0%nat "x_s")
+        p f TileF32 true;
+      TsHbmStore (hbm_var_ref 1%nat "Y") (tile_var_ref 1%nat "y_s") f p;
+      TsFreeTile 1%nat; TsFreeTile 0%nat ].
+
+Definition tp_nki_lut_scale_bf16_bad : tile_program :=
+  mk_tile_program "nki_lut_scale_bf16_bad" "nc_v2"
+    [ hbm_decl_in 0%nat "X" 128%nat 128%nat TileF32;
+      hbm_decl_in 1%nat "S" 128%nat 1%nat TileBF16;
+      hbm_decl_out 2%nat "Y" 128%nat 128%nat TileF32 ]
+    ["X"; "S"] ["Y"] [0%nat; 1%nat; 2%nat] [2%nat] [] 1%Z false
+    [ TsAllocTile 0%nat "x_s" 128%nat [128%nat] TileF32 false;
+      TsAllocTile 1%nat "s_bf" 128%nat [1%nat] TileBF16 false;
+      TsHbmLoad (tile_var_ref 0%nat "x_s") (hbm_var_ref 0%nat "X") 128%nat 128%nat false;
+      TsHbmLoad (tile_var_ref 1%nat "s_bf") (hbm_var_ref 1%nat "S") 128%nat 1%nat false;
+      TsElemLut (tile_var_ref 0%nat "x_s") (tile_var_ref 0%nat "x_s")
+        TileLutExp (Some (TscRef (tile_var_ref 1%nat "s_bf"))) None false (Some (128%nat, 128%nat));
+      TsHbmStore (hbm_var_ref 2%nat "Y") (tile_var_ref 0%nat "x_s") 128%nat 128%nat;
+      TsFreeTile 1%nat; TsFreeTile 0%nat ].
+
+(** 9a. Vector-engine [TsTranspose] tile-size limits (<= 32x32) and sliced [TsTranspose]
+        extent/bounds/dst-shape/dtype validation. *)
+Theorem pr6_transpose_validation_regressions :
+  let meta_ve64 : nki_buf_meta_env := fun nm =>
+    if String.eqb nm "src" then Some (mk_nki_buf_meta 64%nat 64%nat TileF32)
+    else if String.eqb nm "dst" then Some (mk_nki_buf_meta 64%nat 64%nat TileF32)
+    else None in
+  let meta_ve32 : nki_buf_meta_env := fun nm =>
+    if String.eqb nm "src" then Some (mk_nki_buf_meta 32%nat 32%nat TileF32)
+    else if String.eqb nm "dst" then Some (mk_nki_buf_meta 32%nat 32%nat TileF32)
+    else None in
+  let meta_sl : nki_buf_meta_env := fun nm =>
+    if String.eqb nm "src_wide" then Some (mk_nki_buf_meta 128%nat 256%nat TileBF16)
+    else if String.eqb nm "dst_128_128" then Some (mk_nki_buf_meta 128%nat 128%nat TileBF16)
+    else if String.eqb nm "dst_128_64" then Some (mk_nki_buf_meta 128%nat 64%nat TileBF16)
+    else if String.eqb nm "dst_f32" then Some (mk_nki_buf_meta 128%nat 128%nat TileF32)
+    else if String.eqb nm "dst_3d" then Some (mk_nki_buf_meta 64%nat 256%nat TileBF16)
+    else None in
+  (* Vector-engine (bit_exact=true): 64x64 REJECTED, 32x32 ACCEPTED *)
+  tile_stmt_nki_meta_okb meta_ve64
+    (TsTranspose 0%Z "tp" (tile_var_ref 1%nat "dst") (tile_var_ref 0%nat "src")
+       64%nat 64%nat TileF32 true) = false /\
+  tile_stmt_nki_meta_okb meta_ve32
+    (TsTranspose 0%Z "tp" (tile_var_ref 1%nat "dst") (tile_var_ref 0%nat "src")
+       32%nat 32%nat TileF32 true) = true /\
+  (* End-to-end compilation: 64x64 bit_exact REJECTED, 32x32 bit_exact ACCEPTED *)
+  alloc_and_compile "nc_v2" (trn1_default_target "dev") TilePolicyExact (tp_nki_transpose_ve 64%nat 64%nat) = None /\
+  artifact_summary (alloc_and_compile "nc_v2" (trn1_default_target "dev") TilePolicyExact (tp_nki_transpose_ve 32%nat 32%nat))
+    = Some ("neuron-nki", "exact", 1%Z, []) /\
+  (* Sliced src [0:128, 0:64] declared as 128x128 REJECTED *)
+  tile_stmt_nki_meta_okb meta_sl
+    (TsTranspose 0%Z "tp" (tile_var_ref 1%nat "dst_128_128")
+       (mk_tile_ref (TbrTile 0%nat "src_wide")
+          [TisRange (TixConst 0%Z) (TixConst 128%Z);
+           TisRange (TixConst 0%Z) (TixConst 64%Z)])
+       128%nat 128%nat TileBF16 false) = false /\
+  (* Out-of-bounds constant slice [0:128, 192:320] on (128, 256) REJECTED *)
+  tile_stmt_nki_meta_okb meta_sl
+    (TsTranspose 0%Z "tp" (tile_var_ref 1%nat "dst_128_128")
+       (mk_tile_ref (TbrTile 0%nat "src_wide")
+          [TisRange (TixConst 0%Z) (TixConst 128%Z);
+           TisRange (TixConst 192%Z) (TixConst 320%Z)])
+       128%nat 128%nat TileBF16 false) = false /\
+  (* Wrong dst shape: src [0:64, 0:128] (64x128) into dst (128x128) REJECTED *)
+  tile_stmt_nki_meta_okb meta_sl
+    (TsTranspose 0%Z "tp" (tile_var_ref 1%nat "dst_128_128")
+       (mk_tile_ref (TbrTile 0%nat "src_wide")
+          [TisRange (TixConst 0%Z) (TixConst 64%Z);
+           TisRange (TixConst 0%Z) (TixConst 128%Z)])
+       64%nat 128%nat TileBF16 false) = false /\
+  (* Wrong dst dtype: TileF32 dst for TileBF16 transpose REJECTED *)
+  tile_stmt_nki_meta_okb meta_sl
+    (TsTranspose 0%Z "tp" (tile_var_ref 1%nat "dst_f32")
+       (mk_tile_ref (TbrTile 0%nat "src_wide")
+          [TisRange (TixConst 0%Z) (TixConst 128%Z);
+           TisRange (TixConst 0%Z) (TixConst 128%Z)])
+       128%nat 128%nat TileBF16 false) = false /\
+  (* Valid matching (128, 128) constant & affine slices ACCEPTED *)
+  tile_stmt_nki_meta_okb meta_sl
+    (TsTranspose 0%Z "tp" (tile_var_ref 1%nat "dst_128_128")
+       (mk_tile_ref (TbrTile 0%nat "src_wide")
+          [TisRange (TixConst 0%Z) (TixConst 128%Z);
+           TisRange (TixConst 0%Z) (TixConst 128%Z)])
+       128%nat 128%nat TileBF16 false) = true /\
+  tile_stmt_nki_meta_okb meta_sl
+    (TsTranspose 0%Z "tp" (tile_var_ref 1%nat "dst_128_128")
+       (mk_tile_ref (TbrTile 0%nat "src_wide")
+          [TisRange (TixConst 0%Z) (TixConst 128%Z);
+           TisRange (TixMul (TixVar "j") (TixConst 128%Z))
+                    (TixAdd (TixMul (TixVar "j") (TixConst 128%Z)) (TixConst 128%Z))])
+       128%nat 128%nat TileBF16 false) = true /\
+  (* Valid matching (64, 128) slice into (128, 64) dst ACCEPTED *)
+  tile_stmt_nki_meta_okb meta_sl
+    (TsTranspose 0%Z "tp" (tile_var_ref 1%nat "dst_128_64")
+       (mk_tile_ref (TbrTile 0%nat "src_wide")
+          [TisRange (TixConst 0%Z) (TixConst 64%Z);
+           TisRange (TixConst 0%Z) (TixConst 128%Z)])
+       64%nat 128%nat TileBF16 false) = true /\
+  (* 3D mid-indexed dst: in-bounds mid=1 ACCEPTED, out-of-bounds mid=2 REJECTED *)
+  tile_stmt_nki_meta_okb meta_sl
+    (TsTranspose 0%Z "tp"
+       (mk_tile_ref (TbrTile 2%nat "dst_3d")
+          [TisRange (TixConst 0%Z) (TixConst 64%Z);
+           TisIndex (TixConst 1%Z);
+           TisRange (TixConst 0%Z) (TixConst 128%Z)])
+       (mk_tile_ref (TbrTile 0%nat "src_wide")
+          [TisRange (TixConst 0%Z) (TixConst 128%Z);
+           TisRange (TixConst 0%Z) (TixConst 64%Z)])
+       128%nat 64%nat TileBF16 false) = true /\
+  tile_stmt_nki_meta_okb meta_sl
+    (TsTranspose 0%Z "tp"
+       (mk_tile_ref (TbrTile 2%nat "dst_3d")
+          [TisRange (TixConst 0%Z) (TixConst 64%Z);
+           TisIndex (TixConst 2%Z);
+           TisRange (TixConst 0%Z) (TixConst 128%Z)])
+       (mk_tile_ref (TbrTile 0%nat "src_wide")
+          [TisRange (TixConst 0%Z) (TixConst 128%Z);
+           TisRange (TixConst 0%Z) (TixConst 64%Z)])
+       128%nat 64%nat TileBF16 false) = false.
+Proof.
+  vm_compute. repeat split; reflexivity.
+Qed.
+
+(** 9b. [TsElemLut] tensor [scale] must be [(p, 1)] [TileF32] on Trainium NKI. *)
+Theorem pr6_elem_lut_scale_validation_regressions :
+  let meta_sc : nki_buf_meta_env := fun nm =>
+    if String.eqb nm "dst" then Some (mk_nki_buf_meta 128%nat 64%nat TileF32)
+    else if String.eqb nm "src" then Some (mk_nki_buf_meta 128%nat 64%nat TileF32)
+    else if String.eqb nm "sc_bf16" then Some (mk_nki_buf_meta 128%nat 1%nat TileBF16)
+    else if String.eqb nm "sc_wide" then Some (mk_nki_buf_meta 128%nat 2%nat TileF32)
+    else if String.eqb nm "sc_short" then Some (mk_nki_buf_meta 64%nat 1%nat TileF32)
+    else if String.eqb nm "sc_ok" then Some (mk_nki_buf_meta 128%nat 1%nat TileF32)
+    else None in
+  (* BF16 scale REJECTED *)
+  tile_stmt_nki_meta_okb meta_sc
+    (TsElemLut (tile_var_ref 0%nat "dst") (tile_var_ref 1%nat "src")
+       TileLutExp (Some (TscRef (tile_var_ref 2%nat "sc_bf16"))) None false (Some (128%nat, 64%nat))) = false /\
+  (* Wrong shape (128, 2) REJECTED *)
+  tile_stmt_nki_meta_okb meta_sc
+    (TsElemLut (tile_var_ref 0%nat "dst") (tile_var_ref 1%nat "src")
+       TileLutExp (Some (TscRef (tile_var_ref 3%nat "sc_wide"))) None false (Some (128%nat, 64%nat))) = false /\
+  (* Wrong partition dim (64, 1) REJECTED *)
+  tile_stmt_nki_meta_okb meta_sc
+    (TsElemLut (tile_var_ref 0%nat "dst") (tile_var_ref 1%nat "src")
+       TileLutExp (Some (TscRef (tile_var_ref 4%nat "sc_short"))) None false (Some (128%nat, 64%nat))) = false /\
+  (* Matching (128, 1) TileF32 scale ACCEPTED *)
+  tile_stmt_nki_meta_okb meta_sc
+    (TsElemLut (tile_var_ref 0%nat "dst") (tile_var_ref 1%nat "src")
+       TileLutExp (Some (TscRef (tile_var_ref 5%nat "sc_ok"))) None false (Some (128%nat, 64%nat))) = true /\
+  (* Matching 2D-sliced (128, 1) TileF32 scale ACCEPTED *)
+  tile_stmt_nki_meta_okb meta_sc
+    (TsElemLut (tile_var_ref 0%nat "dst") (tile_var_ref 1%nat "src")
+       TileLutExp
+       (Some (TscRef (mk_tile_ref (TbrTile 3%nat "sc_wide")
+                        [TisRange (TixConst 0%Z) (TixConst 128%Z);
+                         TisRange (TixConst 0%Z) (TixConst 1%Z)])))
+       None false (Some (128%nat, 64%nat))) = true /\
+  (* End-to-end compilation rejects BF16 TscRef scale on TsElemLut *)
+  alloc_and_compile "nc_v2" (trn1_default_target "dev") TilePolicyBounded tp_nki_lut_scale_bf16_bad = None.
+Proof.
+  vm_compute. repeat split; reflexivity.
+Qed.
+
+(** 9c. TPU Async DMA duplicate-wait preservation, non-vacuity, and hazard-freedom witness. *)
+Theorem pr6_tpu_async_dma_duplicate_wait_preserved :
+  let enq0 := MsEnqueueDma 0%Z 0%nat 32768%Z "A" [MidxConst 0%Z; MidxConst 0%Z]
+                "a0" [MidxConst 0%Z; MidxConst 0%Z] 128%nat 128%nat in
+  let enq1 := MsEnqueueDma 1%Z 1%nat 32768%Z "B" [MidxConst 0%Z; MidxConst 0%Z]
+                "b0" [MidxConst 0%Z; MidxConst 0%Z] 128%nat 128%nat in
+  let dup_ast := [enq0; MsWaitDma 0%Z; MsWaitDma 0%Z] in
+  let multi_dup := [enq0; MsWaitDma 0%Z; enq1; MsWaitDma 1%Z; MsWaitDma 0%Z] in
+  (* Duplicate MsWaitDma 0 is NOT silently erased! *)
+  mosaic_pipeline_dma_stmts dup_ast = [enq0; MsWaitDma 0%Z; MsWaitDma 0%Z] /\
+  mosaic_count_waits_sem 0%Z (mosaic_pipeline_dma_stmts dup_ast) = 2%nat /\
+  (* Standalone wait flushes pending waits first, preserving exact multiplicity *)
+  mosaic_pipeline_dma_stmts multi_dup = [enq0; enq1; MsWaitDma 0%Z; MsWaitDma 1%Z; MsWaitDma 0%Z] /\
+  (* Invalid double-wait AST remains rejected by TPU DMA lifecycle checker *)
+  let buf0 := {| tvb_byte_start := 0%Z; tvb_byte_len := 32768%Z |} in
+  mosaic_dma_run_stmts (tpu_vmem_bytes_limit TpuV5e)
+    (mosaic_pipeline_dma_stmts
+       [MsVmemAlloc 0%nat "a0" [128%nat; 128%nat] MosBf16 buf0 false;
+        enq0; MsWaitDma 0%Z; MsWaitDma 0%Z;
+        MsVmemFree 0%nat])
+    tpu_dma_init = None.
+Proof.
+  vm_compute. repeat split; reflexivity.
+Qed.
+
+Definition lower_mosaic_allocated (arch : string) (gen : tpu_gen) (tp : tile_program)
+    : option mosaic_kernel :=
+  match allocate_tile_program arch tp with
+  | Some (PlTpu mpl) => lower_tile_program_to_mosaic gen tp mpl
+  | _ => None
+  end.
+
+Theorem pr6_tpu_async_dma_safe_witness :
+  let enq0 := MsEnqueueDma 0%Z 0%nat 32768%Z "A" [MidxConst 0%Z; MidxConst 0%Z]
+                "a0" [MidxConst 0%Z; MidxConst 0%Z] 128%nat 128%nat in
+  let enq1 := MsEnqueueDma 1%Z 1%nat 32768%Z "B" [MidxConst 0%Z; MidxConst 0%Z]
+                "b0" [MidxConst 0%Z; MidxConst 0%Z] 128%nat 128%nat in
+  let mm := MsMatmul 0%nat 1%nat 2%nat "a0" "b0" "c0" 128%nat 128%nat 128%nat MaccFalse in
+  (* Positive witness via [mosaic_pipeline_dma_stmts_async_safe] *)
+  mosaic_async_dma_safe_stmts []
+    (mosaic_pipeline_dma_stmts [enq0; MsWaitDma 0%Z; enq1; MsWaitDma 1%Z; mm]) /\
+  (* End-to-end witness via [lower_tile_program_to_mosaic_async_safe] on double-buffered GEMM *)
+  (exists mk,
+     lower_mosaic_allocated "tpu_v5e" TpuV5e tp_mos_gemm_double_buf = Some mk /\
+     mosaic_async_dma_safe_stmts [] (mk_body mk)) /\
+  (* Non-vacuity: leaked DMA, VMEM race, and double wait are all REFUTED by [mosaic_async_dma_safe_stmts] *)
+  ~ mosaic_async_dma_safe_stmts [] [enq0] /\
+  ~ mosaic_async_dma_safe_stmts [] [enq0; mm; MsWaitDma 0%Z] /\
+  ~ mosaic_async_dma_safe_stmts [] [enq0; MsWaitDma 0%Z; MsWaitDma 0%Z].
+Proof.
+  intros enq0 enq1 mm. repeat split.
+  - apply mosaic_pipeline_dma_stmts_async_safe.
+    apply MdpDmaPair. apply MdpDmaPair. apply MdpAtomic; [exact I | apply MdpNil].
+  - assert (Hok : match lower_mosaic_allocated "tpu_v5e" TpuV5e tp_mos_gemm_double_buf with
+                    | Some _ => true
+                    | None => false
+                    end = true) by (vm_compute; reflexivity).
+    destruct (lower_mosaic_allocated "tpu_v5e" TpuV5e tp_mos_gemm_double_buf) as [mk|] eqn:Hlow;
+      [|discriminate Hok].
+    exists mk. split; [reflexivity|].
+    unfold lower_mosaic_allocated in Hlow.
+    destruct (allocate_tile_program "tpu_v5e" tp_mos_gemm_double_buf) as [[|mpl]|]; try discriminate.
+    eapply lower_tile_program_to_mosaic_async_safe; exact Hlow.
+  - intro H. inversion H; subst; try contradiction.
+    lazymatch goal with | H' : mosaic_async_dma_safe_stmts _ [] |- _ => inversion H' end.
+  - intro H. inversion H; subst; try contradiction.
+    lazymatch goal with
+    | H' : mosaic_async_dma_safe_stmts _ (mm :: _) |- _ =>
+        cbn [app] in H'; inversion H'; subst; try contradiction
+    end.
+    lazymatch goal with
+    | H' : Forall _ (_ :: _) |- _ => inversion H'; subst
+    end.
+    lazymatch goal with
+    | H' : mos_pending_conflicts_stmt _ _ = false |- _ => cbn in H'; discriminate
+    end.
+  - intro H. inversion H; subst; try contradiction.
+    lazymatch goal with
+    | H' : mosaic_async_dma_safe_stmts _ (MsWaitDma _ :: _) |- _ =>
+        cbn [app] in H'; inversion H'; subst; try contradiction
+    end.
+    lazymatch goal with
+    | Heq : (?pre ++ _ :: ?post)%list = [_],
+      H2 : mosaic_async_dma_safe_stmts (?pre ++ ?post) [MsWaitDma _] |- _ =>
+        destruct pre as [|p0 pr]; [|destruct pr; discriminate];
+        cbn [app] in Heq, H2; injection Heq as _ Hpost; subst post;
+        inversion H2; subst; try contradiction;
+        lazymatch goal with
+        | Heq2 : (?pre2 ++ _ :: _)%list = [] |- _ => destruct pre2; discriminate
+        end
+    end.
+Qed.
+
+(** ** 10. PR 6 Layer-1/Layer-2 Semantics & Allocator Hardening Regressions (Fixes 1-5) *)
+
+(** *** 10a. Fix 1: [EvalNkiHbmAlloc] Fresh Contents & Write-Only Output HBM Enforcement *)
+
+(** Miscompiled in-place kernel: declares ["X"] as [thd_is_output = true] (so [NsHbmAlloc]
+    overwrites ["X"] with fresh uninitialized memory) AND reads ["X"] via [TsHbmLoad]. *)
+Definition tp_nki_read_alloc_hbm_bad : tile_program :=
+  mk_tile_program "nki_read_alloc_hbm_bad" "nc_v2"
+    [ hbm_decl_out 0%nat "X" 128%nat 128%nat TileF32 ]
+    [] ["X"] [0%nat] [0%nat] [] 1%Z false
+    [ TsAllocTile 0%nat "x_s" 128%nat [128%nat] TileF32 false;
+      TsHbmLoad (tile_var_ref 0%nat "x_s") (hbm_var_ref 0%nat "X") 128%nat 128%nat false;
+      TsElemScalar (tile_var_ref 0%nat "x_s") (tile_var_ref 0%nat "x_s")
+        TileBinAdd (TscInt 1%Z) None false (Some (128%nat, 128%nat));
+      TsHbmStore (hbm_var_ref 0%nat "X") (tile_var_ref 0%nat "x_s") 128%nat 128%nat;
+      TsFreeTile 0%nat ].
+
+(** Caller-provided output parameter: ["Y"] has [thd_is_output = true] AND
+    appears in [tp_param_names], so NO [NsHbmAlloc] is emitted. *)
+Definition tp_nki_caller_out_param_ok : tile_program :=
+  mk_tile_program "nki_caller_out_param_ok" "nc_v2"
+    [ hbm_decl_in 0%nat "X" 128%nat 128%nat TileF32;
+      hbm_decl_out 1%nat "Y" 128%nat 128%nat TileF32 ]
+    ["X"; "Y"] ["Y"] [0%nat; 1%nat] [1%nat] [] 1%Z false
+    (tp_body tp_nki_elemwise_exact).
+
+(** Non-output HBM buffer ["X"] dropped from [tp_param_names]. *)
+Definition tp_nki_missing_param_bad : tile_program :=
+  mk_tile_program "nki_missing_param_bad" "nc_v2"
+    [ hbm_decl_in 0%nat "X" 128%nat 128%nat TileF32;
+      hbm_decl_out 1%nat "Y" 128%nat 128%nat TileF32 ]
+    [] ["Y"] [0%nat; 1%nat] [1%nat] [] 1%Z false
+    (tp_body tp_nki_elemwise_exact).
+
+(** Genuine in-place read-write NKI kernel: ["hbm_0"] has [thd_is_output = true]
+    (so it stays in [tp_written_hbm_names] for write-set containment), appears in
+    BOTH [tp_param_names] AND [tp_return_names], and is both loaded and stored.
+    Must compile cleanly with ZERO [NsHbmAlloc] statements. *)
+Definition tp_nki_inplace_rw_out_body : list tile_stmt :=
+  [ TsAllocTile 0%nat "x_s" 128%nat [128%nat] TileF32 false;
+    TsHbmLoad (tile_var_ref 0%nat "x_s") (hbm_var_ref 0%nat "hbm_0") 128%nat 128%nat false;
+    TsElemScalar (tile_var_ref 0%nat "x_s") (tile_var_ref 0%nat "x_s")
+      TileBinAdd (TscInt 1%Z) None false (Some (128%nat, 128%nat));
+    TsHbmStore (hbm_var_ref 0%nat "hbm_0") (tile_var_ref 0%nat "x_s") 128%nat 128%nat;
+    TsFreeTile 0%nat ].
+
+Definition tp_nki_inplace_rw_out_ok : tile_program :=
+  mk_tile_program "nki_inplace_rw_out_ok" "nc_v2"
+    [ hbm_decl_out 0%nat "hbm_0" 128%nat 128%nat TileF32 ]
+    ["hbm_0"] ["hbm_0"] [0%nat] [0%nat] [] 1%Z false
+    tp_nki_inplace_rw_out_body.
+
+(** Negative control: exact same read-write body and [thd_is_output = true] decl,
+    but with [tp_param_names := []] -> ["hbm_0"] becomes a fresh allocation and
+    MUST be REJECTED fail-closed by [tile_stmts_hbm_reads_disjointb]. *)
+Definition tp_nki_inplace_rw_out_dropped_param_bad : tile_program :=
+  mk_tile_program "nki_inplace_rw_out_dropped_param_bad" "nc_v2"
+    [ hbm_decl_out 0%nat "hbm_0" 128%nat 128%nat TileF32 ]
+    [] ["hbm_0"] [0%nat] [0%nat] [] 1%Z false
+    tp_nki_inplace_rw_out_body.
+
+(** Positive control: in-place parameter kernel with [thd_is_output = false]. *)
+Definition tp_nki_inplace_param_ok : tile_program :=
+  mk_tile_program "nki_inplace_param_ok" "nc_v2"
+    [ hbm_decl_in 0%nat "X" 128%nat 128%nat TileF32 ]
+    ["X"] ["X"] [0%nat] [0%nat] [] 1%Z false
+    [ TsAllocTile 0%nat "x_s" 128%nat [128%nat] TileF32 false;
+      TsHbmLoad (tile_var_ref 0%nat "x_s") (hbm_var_ref 0%nat "X") 128%nat 128%nat false;
+      TsElemScalar (tile_var_ref 0%nat "x_s") (tile_var_ref 0%nat "x_s")
+        TileBinAdd (TscInt 1%Z) None false (Some (128%nat, 128%nat));
+      TsHbmStore (hbm_var_ref 0%nat "X") (tile_var_ref 0%nat "x_s") 128%nat 128%nat;
+      TsFreeTile 0%nat ].
+
+Fixpoint nki_stmt_has_hbm_allocb (st : nki_stmt) {struct st} : bool :=
+  let fix go (xs : list nki_stmt) {struct xs} : bool :=
+    match xs with
+    | [] => false
+    | s :: r => nki_stmt_has_hbm_allocb s || go r
+    end in
+  match st with
+  | NsHbmAlloc _ _ _ _ => true
+  | NsFor _ _ body => go body
+  | NsIfGuard _ tb eb => go tb || go eb
+  | _ => false
+  end.
+
+Definition nki_stmts_has_hbm_allocb (stmts : list nki_stmt) : bool :=
+  existsb nki_stmt_has_hbm_allocb stmts.
+
+Theorem pr6_fix1_hbm_alloc_write_only_regressions :
+  (* Reading a freshly allocated output HBM buffer is REJECTED fail-closed *)
+  tile_stmts_hbm_reads_disjointb
+    (nki_hbm_alloc_names (tp_param_names tp_nki_read_alloc_hbm_bad)
+       (tp_hbm_decls tp_nki_read_alloc_hbm_bad))
+    (tp_body tp_nki_read_alloc_hbm_bad) = false /\
+  alloc_and_compile "nc_v2" (trn1_default_target "dev") TilePolicyExact tp_nki_read_alloc_hbm_bad = None /\
+  (* Non-output HBM buffer missing from params is REJECTED *)
+  alloc_and_compile "nc_v2" (trn1_default_target "dev") TilePolicyExact tp_nki_missing_param_bad = None /\
+  (* Layer 2 still rejects explicit NsHbmAlloc colliding with nk_params *)
+  emit_verified_nki_kernel (trn1_default_target "dev")
+    (mk_nki_kernel "nki_alloc_param_collision" ["X"; "Y"] ["Y"] false 1%Z
+       [ NsHbmAlloc "Y" [NixConst 128%Z; NixConst 128%Z] NkiF32 false ]) = None /\
+  (* Caller-provided output parameter compiles cleanly with ZERO NsHbmAlloc *)
+  nki_hbm_alloc_names (tp_param_names tp_nki_caller_out_param_ok)
+    (tp_hbm_decls tp_nki_caller_out_param_ok) = [] /\
+  artifact_summary (alloc_and_compile "nc_v2" (trn1_default_target "dev") TilePolicyExact tp_nki_caller_out_param_ok)
+    = Some ("neuron-nki", "exact", 1%Z, []) /\
+  (* In-place read-write kernel (thd_is_output = true, in params & returns) compiles
+     cleanly with ZERO NsHbmAlloc *)
+  nki_hbm_alloc_names (tp_param_names tp_nki_inplace_rw_out_ok)
+    (tp_hbm_decls tp_nki_inplace_rw_out_ok) = [] /\
+  lower_output_hbm_decls_nki (tp_param_names tp_nki_inplace_rw_out_ok)
+    (tp_hbm_decls tp_nki_inplace_rw_out_ok) = [] /\
+  (match allocate_tile_program "nc_v2" tp_nki_inplace_rw_out_ok with
+   | Some (PlTrn tpl) =>
+       match lower_tile_program_to_nki TrnNCv2 tp_nki_inplace_rw_out_ok tpl with
+       | Some nk => negb (nki_stmts_has_hbm_allocb (nk_body nk))
+       | None => false
+       end
+   | _ => false
+   end) = true /\
+  artifact_summary (alloc_and_compile "nc_v2" (trn1_default_target "dev") TilePolicyExact tp_nki_inplace_rw_out_ok)
+    = Some ("neuron-nki", "exact", 1%Z, []) /\
+  (* Same read-write body with tp_param_names := [] is REJECTED fail-closed *)
+  nki_hbm_alloc_names (tp_param_names tp_nki_inplace_rw_out_dropped_param_bad)
+    (tp_hbm_decls tp_nki_inplace_rw_out_dropped_param_bad) = ["hbm_0"] /\
+  tile_stmts_hbm_reads_disjointb
+    (nki_hbm_alloc_names (tp_param_names tp_nki_inplace_rw_out_dropped_param_bad)
+       (tp_hbm_decls tp_nki_inplace_rw_out_dropped_param_bad))
+    (tp_body tp_nki_inplace_rw_out_dropped_param_bad) = false /\
+  alloc_and_compile "nc_v2" (trn1_default_target "dev") TilePolicyExact
+    tp_nki_inplace_rw_out_dropped_param_bad = None /\
+  (* Positive control with thd_is_output = false still compiles cleanly *)
+  artifact_summary (alloc_and_compile "nc_v2" (trn1_default_target "dev") TilePolicyExact tp_nki_inplace_param_ok)
+    = Some ("neuron-nki", "exact", 1%Z, []).
+Proof.
+  vm_compute. repeat split; reflexivity.
+Qed.
+
+Theorem pr6_fix1_eval_nki_hbm_alloc_fresh_witness :
+  let st0 :=
+    mk_tile_exec_state (fun _ => None) (fun _ => 0%Z)
+      (fun _ _ _ => 7%Z) (fun _ _ _ => 0%Z) (fun _ _ _ => 0%Z)
+      (fun _ => TileF32) (fun _ => 0%nat) in
+  exists st1 st2,
+    eval_nki_stmt (fun _ => None) witness_hw_ops st0
+      (NsHbmAlloc "X" [NixConst 128%Z; NixConst 128%Z] NkiF32 false) st1 /\
+    eval_nki_stmt (fun _ => None) witness_hw_ops st0
+      (NsHbmAlloc "X" [NixConst 128%Z; NixConst 128%Z] NkiF32 false) st2 /\
+    tes_hbm st1 "X" 0%nat 0%nat = 42%Z /\
+    tes_hbm st2 "X" 0%nat 0%nat = 99%Z.
+Proof.
+  intro st0.
+  exists (hbm_set st0 "X" (fun _ _ => 42%Z)), (hbm_set st0 "X" (fun _ _ => 99%Z)).
+  split; [apply EvalNkiHbmAlloc | split; [apply EvalNkiHbmAlloc | split; reflexivity]].
+Qed.
+
+(** *** 10b. Fix 2: TPU Mosaic Broadcast Copy ([MsVpuUnary MunCopy]) & Zero [mhl_add_zero_bounded] *)
+
+Definition tp_mos_fill_scalar_ref : tile_program :=
+  mk_tile_program "mos_fill_scalar_ref" "tpu_v5e"
+    [ hbm_decl_in 0%nat "S" 1%nat 1%nat TileF32;
+      hbm_decl_out 1%nat "Y" 128%nat 64%nat TileF32 ]
+    ["S"] ["Y"] [0%nat; 1%nat] [1%nat] [] 1%Z false
+    [ TsAllocTile 0%nat "s_v" 1%nat [1%nat] TileF32 false;
+      TsAllocTile 1%nat "y_v" 128%nat [64%nat] TileF32 false;
+      TsHbmLoad (tile_var_ref 0%nat "s_v")
+        (ref_hbm_slice_2d 0%nat "S" (TixConst 0%Z) (TixConst 1%Z) (TixConst 0%Z) (TixConst 1%Z))
+        1%nat 1%nat false;
+      TsFillScalar (tile_var_ref 1%nat "y_v") (TscRef (tile_var_ref 0%nat "s_v")) (Some (128%nat, 64%nat));
+      TsHbmStore
+        (ref_hbm_slice_2d 1%nat "Y" (TixConst 0%Z) (TixConst 128%Z) (TixConst 0%Z) (TixConst 64%Z))
+        (tile_var_ref 1%nat "y_v") 128%nat 64%nat;
+      TsFreeTile 1%nat; TsFreeTile 0%nat ].
+
+Theorem pr6_fix2_mosaic_copy_broadcast_regressions :
+  (* [TsBroadcastRow] lowers directly to single [MsVpuUnary MunCopy] (NO fill 0.0 + add!) *)
+  lower_stmt_mos [] 0%Z
+    (TsBroadcastRow (tile_var_ref 1%nat "y_v") (tile_var_ref 0%nat "w_v") 128%nat 64%nat TileF32)
+    = Some ([MsVpuUnary 0%nat 1%nat "w_v" "y_v" MunCopy None (Some (128%nat, 64%nat))], 0%Z) /\
+  (* [TsFillScalar (TscRef _)] lowers directly to single [MsVpuUnary MunCopy] *)
+  lower_stmt_mos [] 0%Z
+    (TsFillScalar (tile_var_ref 1%nat "y_v") (TscRef (tile_var_ref 0%nat "s_v")) (Some (128%nat, 64%nat)))
+    = Some ([MsVpuUnary 0%nat 1%nat "s_v" "y_v" MunCopy None (Some (128%nat, 64%nat))], 0%Z) /\
+  (* Both compile cleanly in EXACT and BOUNDED modes on v5e & v6e *)
+  artifact_summary (alloc_and_compile "tpu_v5e" (tpu_v5e_default_target "dev") TilePolicyExact tp_mos_fill_scalar_ref)
+    = Some ("mosaic-tpu", "exact", 1%Z, []) /\
+  artifact_summary (alloc_and_compile "tpu_v6e" (tpu_v6e_default_target "dev") TilePolicyExact tp_mos_fill_scalar_ref)
+    = Some ("mosaic-tpu", "exact", 1%Z, []) /\
+  artifact_summary (alloc_and_compile "tpu_v5e" (tpu_v5e_default_target "dev") TilePolicyBounded tp_mos_fill_scalar_ref)
+    = Some ("mosaic-tpu", "bounded", 1%Z, []).
+Proof.
+  vm_compute. repeat split; reflexivity.
+Qed.
+
+(** Bit-exact IEEE-754 [-0.0] ([0x80000000 = 2147483648]) preservation under
+    [EvalMosVpuUnary MunCopy] broadcast on REAL [tile_hw_exact_ieee]. *)
+Theorem pr6_fix2_mosaic_copy_preserves_neg_zero_ieee :
+  let neg0 : Z := 2147483648%Z in
+  let shapes : mosaic_vmem_shape_env := fun nm =>
+    if String.eqb nm "w_v" then Some (1%nat, 64%nat)
+    else if String.eqb nm "y_v" then Some (128%nat, 64%nat)
+    else None in
+  let st0 :=
+    sbuf_set
+      (mk_tile_exec_state (fun _ => None) (fun _ => 0%Z)
+         (fun _ _ _ => 0%Z) (fun _ _ _ => 0%Z) (fun _ _ _ => 0%Z)
+         (fun _ => TileF32) (fun _ => 0%nat))
+      "w_v" (fun _ _ => neg0) in
+  exists st1,
+    eval_mosaic_stmt (fun _ => true) shapes tile_hw_exact_ieee st0
+      (MsVpuUnary 0%nat 1%nat "w_v" "y_v" MunCopy None (Some (128%nat, 64%nat))) st1 /\
+    forall r c, (r < 128)%nat -> (c < 64)%nat -> tes_sbuf st1 "y_v" r c = neg0.
+Proof.
+  intros neg0 shapes st0.
+  eexists. split.
+  - eapply EvalMosVpuUnary with (g_out := fun _ _ => neg0).
+    intros r c Hr Hc. reflexivity.
+  - intros r c Hr Hc.
+    unfold sbuf_set, grid_map_set, mosaic_write_window. cbn [tes_sbuf].
+    rewrite String.eqb_refl, !Nat.add_0_l, (proj2 (Nat.ltb_lt r 128%nat) Hr),
+            (proj2 (Nat.ltb_lt c 64%nat) Hc).
+    reflexivity.
+Qed.
+
+(** *** 10c. Fix 3: 3D Buffer Leading-Batch Stride Non-Overlap *)
+
+Theorem pr6_fix3_3d_batch_stride_disjoint_regressions :
+  let d3 := mk_tile_hbm_decl 0%nat "T3"
+              [TixConst 2%Z; TixConst 256%Z; TixConst 64%Z] [2%nat; 256%nat; 64%nat]
+              TileF32 false false in
+  hbm_decl_row_stride d3 = 256%nat /\
+  (* Batch 0 [0:128, 0:64] -> rows [0..127] *)
+  slices_2d_window_strided 256%nat 0%nat [(0%nat, 1%nat); (0%nat, 128%nat); (0%nat, 64%nat)]
+    = (0%nat, 0%nat, Some 128%nat, Some 64%nat) /\
+  (* Batch 1 [0:128, 0:64] -> rows [256..383] (disjoint from Batch 0!) *)
+  slices_2d_window_strided 256%nat 0%nat [(1%nat, 1%nat); (0%nat, 128%nat); (0%nat, 64%nat)]
+    = (256%nat, 0%nat, Some 128%nat, Some 64%nat) /\
+  (* Batch 0 second tile [128:256, 0:64] -> rows [128..255] *)
+  slices_2d_window_strided 256%nat 0%nat [(0%nat, 1%nat); (128%nat, 128%nat); (0%nat, 64%nat)]
+    = (128%nat, 0%nat, Some 128%nat, Some 64%nat) /\
+  (* Batch 1 second tile [128:256, 0:64] -> rows [384..511] *)
+  slices_2d_window_strided 256%nat 0%nat [(1%nat, 1%nat); (128%nat, 128%nat); (0%nat, 64%nat)]
+    = (384%nat, 0%nat, Some 128%nat, Some 64%nat) /\
+  (* End-to-end eval_ref_write/read & eval_nki_ref_write/read batch isolation *)
+  let st0 :=
+    mk_tile_exec_state (fun _ => None) (fun _ => 0%Z)
+      (fun _ _ _ => 0%Z) (fun _ _ _ => 0%Z) (fun _ _ _ => 0%Z)
+      (fun _ => TileF32) (hbm_row_strides_of_decls [d3]) in
+  let r_b0 := mk_tile_ref (TbrHbm 0%nat "T3")
+                [TisIndex (TixConst 0%Z);
+                 TisRange (TixConst 0%Z) (TixConst 128%Z);
+                 TisRange (TixConst 0%Z) (TixConst 64%Z)] in
+  let r_b1 := mk_tile_ref (TbrHbm 0%nat "T3")
+                [TisIndex (TixConst 1%Z);
+                 TisRange (TixConst 0%Z) (TixConst 128%Z);
+                 TisRange (TixConst 0%Z) (TixConst 64%Z)] in
+  match eval_ref_write st0 r_b0 (Some (128%nat, 64%nat)) (fun _ _ => 111%Z) with
+  | Some st1 =>
+      match eval_ref_write st1 r_b1 (Some (128%nat, 64%nat)) (fun _ _ => 222%Z) with
+      | Some st2 =>
+          (tes_hbm st2 "T3" 0%nat 0%nat = 111%Z /\
+           tes_hbm st2 "T3" 127%nat 63%nat = 111%Z /\
+           tes_hbm st2 "T3" 256%nat 0%nat = 222%Z /\
+           tes_hbm st2 "T3" 383%nat 63%nat = 222%Z /\
+           match eval_ref_read st2 r_b0, eval_nki_ref_read NmsHbm st2 (lower_ref_nki r_b1) with
+           | Some g0, Some g1 => g0 0%nat 0%nat = 111%Z /\ g1 0%nat 0%nat = 222%Z
+           | _, _ => False
+           end)
+      | None => False
+      end
+  | None => False
+  end.
+Proof.
+  vm_compute. repeat split; reflexivity.
+Qed.
+
+(** *** 10d. Fix 4: Honest BF16 Accumulator Drain Rounding vs FP32 Identity *)
+
+Definition bf16_tag_hw_ops : tile_hw_ops := {|
+  thw_eval_int := thw_eval_int witness_hw_ops;
+  thw_eval_sci := thw_eval_sci witness_hw_ops;
+  thw_eval_ratio := thw_eval_ratio witness_hw_ops;
+  thw_bin_op := thw_bin_op witness_hw_ops;
+  thw_uop := fun uop x =>
+    match uop with
+    | TileUnaryCast TileBF16 => Some (x + 1)%Z
+    | _ => exact_int_uop uop x
+    end;
+  thw_lut_op := thw_lut_op witness_hw_ops;
+  thw_act_op := thw_act_op witness_hw_ops;
+  thw_red_step := thw_red_step witness_hw_ops;
+  thw_matmul := thw_matmul witness_hw_ops;
+  thw_transpose := thw_transpose witness_hw_ops;
+  thw_bcast_row := thw_bcast_row witness_hw_ops;
+  thw_causal_select := thw_causal_select witness_hw_ops;
+  thw_affine_scan := thw_affine_scan witness_hw_ops
+|}.
+
+Theorem pr6_fix4_bf16_drain_rounding_regressions :
+  let st0 :=
+    psum_set
+      (sbuf_alloc_state
+         (sbuf_alloc_state
+            (mk_tile_exec_state (fun _ => None) (fun _ => 0%Z)
+               (fun _ _ _ => 0%Z) (fun _ _ _ => 0%Z) (fun _ _ _ => 0%Z)
+               (fun _ => TileF32) (fun _ => 0%nat))
+            "dst_bf" TileBF16 false)
+         "dst_f32" TileF32 false)
+      "acc" (fun _ _ => 100%Z) in
+  let meta : nki_buf_meta_env := fun nm =>
+    if String.eqb nm "acc" then Some (mk_nki_buf_meta 4%nat 4%nat TileF32)
+    else if String.eqb nm "dst_bf" then Some (mk_nki_buf_meta 4%nat 4%nat TileBF16)
+    else if String.eqb nm "dst_f32" then Some (mk_nki_buf_meta 4%nat 4%nat TileF32)
+    else None in
+  (* AtomicTileSemantics: BF16 drain invokes TileUnaryCast TileBF16 (100 -> 101); FP32 is identity (100) *)
+  (exists st_bf st_f32 st_bf_sc,
+     eval_tile_stmt bf16_tag_hw_ops st0
+       (TsAccumDrain (tile_var_ref 0%nat "dst_bf") 0%Z "acc" 4%nat 4%nat None false) st_bf /\
+     eval_tile_stmt bf16_tag_hw_ops st0
+       (TsAccumDrain (tile_var_ref 1%nat "dst_f32") 0%Z "acc" 4%nat 4%nat None false) st_f32 /\
+     eval_tile_stmt bf16_tag_hw_ops st0
+       (TsAccumDrain (tile_var_ref 0%nat "dst_bf") 0%Z "acc" 4%nat 4%nat (Some (TscInt 2%Z)) false) st_bf_sc /\
+     tes_sbuf st_bf "dst_bf" 0%nat 0%nat = 101%Z /\
+     tes_sbuf st_f32 "dst_f32" 0%nat 0%nat = 100%Z /\
+     tes_sbuf st_bf_sc "dst_bf" 0%nat 0%nat = 201%Z) /\
+  (* AtomicBackendSemantics: NKI PSUM drain matches identically *)
+  (exists st_bf st_f32 st_bf_sc,
+     eval_nki_stmt meta bf16_tag_hw_ops st0
+       (NsPsumDrain 0%Z (nki_var_ref "dst_bf") "acc" false) st_bf /\
+     eval_nki_stmt meta bf16_tag_hw_ops st0
+       (NsPsumDrain 0%Z (nki_var_ref "dst_f32") "acc" false) st_f32 /\
+     eval_nki_stmt meta bf16_tag_hw_ops st0
+       (NsPsumDrainScaled 0%Z (nki_var_ref "dst_bf") "acc" (NsvInt 2%Z)) st_bf_sc /\
+     tes_sbuf st_bf "dst_bf" 0%nat 0%nat = 101%Z /\
+     tes_sbuf st_f32 "dst_f32" 0%nat 0%nat = 100%Z /\
+     tes_sbuf st_bf_sc "dst_bf" 0%nat 0%nat = 201%Z).
+Proof.
+  intros st0 meta. split.
+  - eexists _, _, _. repeat split.
+    + eapply EvalAccumDrainNoScale with (g_out := fun _ _ => 101%Z);
+        [intros r c Hr Hc; reflexivity | reflexivity].
+    + eapply EvalAccumDrainNoScale with (g_out := fun _ _ => 100%Z);
+        [intros r c Hr Hc; reflexivity | reflexivity].
+    + eapply EvalAccumDrainScaled with (s_val := 2%Z) (g_out := fun _ _ => 201%Z);
+        [reflexivity | intros r c Hr Hc; reflexivity | reflexivity].
+    + reflexivity.
+    + reflexivity.
+    + reflexivity.
+  - eexists _, _, _. repeat split.
+    + eapply EvalNkiPsumDrain with (g_out := fun _ _ => 101%Z);
+        [reflexivity | reflexivity | intros r c Hr Hc; reflexivity | reflexivity].
+    + eapply EvalNkiPsumDrain with (g_out := fun _ _ => 100%Z);
+        [reflexivity | reflexivity | intros r c Hr Hc; reflexivity | reflexivity].
+    + eapply EvalNkiPsumDrainScaled with (s_val := 2%Z) (g_out := fun _ _ => 201%Z);
+        [reflexivity | reflexivity | reflexivity | intros r c Hr Hc; reflexivity | reflexivity].
+    + reflexivity.
+    + reflexivity.
+    + reflexivity.
+Qed.
+
+(** *** 10e. Fix 5: Trainium SBUF Use-After-Free & Use-Before-Alloc Rejection *)
+
+Definition tp_trn_uaf_read : tile_program :=
+  mk_tile_program "trn_uaf_read" "nc_v2"
+    [ hbm_decl_in 0%nat "X" 128%nat 128%nat TileF32;
+      hbm_decl_out 1%nat "Y" 128%nat 128%nat TileF32 ]
+    ["X"] ["Y"] [0%nat; 1%nat] [1%nat] [] 1%Z false
+    [ TsAllocTile 0%nat "x_s" 128%nat [128%nat] TileF32 false;
+      TsHbmLoad (tile_var_ref 0%nat "x_s") (hbm_var_ref 0%nat "X") 128%nat 128%nat false;
+      TsFreeTile 0%nat;
+      (* Use-after-free: reading freed tile 0 in HBM store *)
+      TsHbmStore (hbm_var_ref 1%nat "Y") (tile_var_ref 0%nat "x_s") 128%nat 128%nat ].
+
+Definition tp_trn_uaf_write : tile_program :=
+  mk_tile_program "trn_uaf_write" "nc_v2"
+    [ hbm_decl_in 0%nat "X" 128%nat 128%nat TileF32;
+      hbm_decl_out 1%nat "Y" 128%nat 128%nat TileF32 ]
+    ["X"] ["Y"] [0%nat; 1%nat] [1%nat] [] 1%Z false
+    [ TsAllocTile 0%nat "x_s" 128%nat [128%nat] TileF32 false;
+      TsFreeTile 0%nat;
+      (* Use-after-free: writing freed tile 0 in HBM load *)
+      TsHbmLoad (tile_var_ref 0%nat "x_s") (hbm_var_ref 0%nat "X") 128%nat 128%nat false ].
+
+Definition tp_trn_uba : tile_program :=
+  mk_tile_program "trn_uba" "nc_v2"
+    [ hbm_decl_in 0%nat "X" 128%nat 128%nat TileF32;
+      hbm_decl_out 1%nat "Y" 128%nat 128%nat TileF32 ]
+    ["X"] ["Y"] [0%nat; 1%nat] [1%nat] [] 1%Z false
+    [ (* Use-before-alloc: reading tile 0 before TsAllocTile 0 *)
+      TsHbmStore (hbm_var_ref 1%nat "Y") (tile_var_ref 0%nat "x_s") 128%nat 128%nat;
+      TsAllocTile 0%nat "x_s" 128%nat [128%nat] TileF32 false;
+      TsFreeTile 0%nat ].
+
+Theorem pr6_fix5_trn_sbuf_uaf_uba_regressions :
+  let r0 := Build_trn_sbuf_rect 0%Z 128%Z 0%Z 512%Z in
+  let r1 := Build_trn_sbuf_rect 0%Z 128%Z 512%Z 512%Z in
+  (* Layer 1 allocator rejects use-after-free (read & write) and use-before-alloc *)
+  allocate_trn_tile_program TrnNCv2 tp_trn_uaf_read = None /\
+  allocate_trn_tile_program TrnNCv2 tp_trn_uaf_write = None /\
+  allocate_trn_tile_program TrnNCv2 tp_trn_uba = None /\
+  (* Layer 2 NKI printer rejects use-after-free *)
+  emit_verified_nki_kernel (trn1_default_target "dev")
+    (mk_nki_kernel "nki_uaf" ["X"] ["Y"] false 1%Z
+       [ NsHbmAlloc "Y" [NixConst 128%Z; NixConst 128%Z] NkiF32 false;
+         NsSbufAlloc 0%nat "t0" r0 NkiF32 false;
+         NsDmaLoad (nki_var_ref "t0") (nki_var_ref "X");
+         NsSbufFree 0%nat;
+         NsDmaStore (nki_var_ref "Y") (nki_var_ref "t0") ]) = None /\
+  (* Layer 2 NKI printer rejects use-before-alloc *)
+  emit_verified_nki_kernel (trn1_default_target "dev")
+    (mk_nki_kernel "nki_uba" ["X"] ["Y"] false 1%Z
+       [ NsHbmAlloc "Y" [NixConst 128%Z; NixConst 128%Z] NkiF32 false;
+         NsDmaLoad (nki_var_ref "t0") (nki_var_ref "X");
+         NsSbufAlloc 0%nat "t0" r0 NkiF32 false;
+         NsSbufFree 0%nat ]) = None /\
+  (* Layer 2 NKI printer rejects stale variable name after slot-id reuse *)
+  emit_verified_nki_kernel (trn1_default_target "dev")
+    (mk_nki_kernel "nki_uaf_reused_bid" ["X"] ["Y"] false 1%Z
+       [ NsHbmAlloc "Y" [NixConst 128%Z; NixConst 128%Z] NkiF32 false;
+         NsSbufAlloc 0%nat "t0" r0 NkiF32 false;
+         NsSbufFree 0%nat;
+         NsSbufAlloc 0%nat "t1" r1 NkiF32 false;
+         NsTensorScalar (nki_var_ref "t1") (nki_var_ref "t0") NkiAdd (NsvInt 1%Z) None false;
+         NsSbufFree 0%nat ]) = None.
 Proof.
   vm_compute. repeat split; reflexivity.
 Qed.

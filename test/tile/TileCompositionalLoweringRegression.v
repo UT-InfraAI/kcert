@@ -28,13 +28,13 @@
 
     Zero axioms. Zero [Admitted]. Zero [Reals]. *)
 
-From Stdlib Require Import Strings.String Lists.List ZArith.ZArith Bool.Bool Arith.PeanoNat.
+From Stdlib Require Import Strings.String Lists.List ZArith.ZArith QArith.QArith Bool.Bool Arith.PeanoNat Lia.
 From Kcert.Spec.ir Require Import
   Scalar ScalarOps RuntimeTypes StructuredIR NormalizedStructured NormalizedDeclarations
   FloatingBits FloatingValue FloatingMode FloatingCompute FloatingUnary
   FloatingConversions FloatingOps FloatingSoftware.
 From Kcert.Spec.machine Require Import Memref TypedMemref.
-From Kcert.Spec.target Require Import Baseline.
+From Kcert.Spec.target Require Import Baseline MmaEnvelope MmaBFloatNumerics.
 From Kcert.Spec.profiles.a100_v0 Require Import Baseline.
 From Kcert.Spec.profiles.h100_v0 Require Import Baseline.
 From Kcert.Spec.profiles.trn1_v0 Require Import Baseline.
@@ -399,6 +399,42 @@ Definition reg_fn_rmsnorm_div_cols : decoded_function :=
        (RegionEnd YieldExit []))))))))))))
     (RegionEnd ReturnExit [])))))).
 
+(** (3a'') Leaf 3 — RowReduce [RmsNorm] ([128 x 64]) without 1D weight (pure [TscRef] row-vector
+    broadcast on both Trainium NKI and TPU Mosaic). *)
+Definition reg_fn_rmsnorm_noweight : decoded_function :=
+  reg_mk_fn "reg_rmsnorm_noweight_128x64"%string
+    [(0%nat, reg_1d_buf_ty Binary32 8192);
+     (1%nat, reg_1d_buf_ty Binary32 8192)]
+    (RegionDo (ScalarInstruction 10%nat (reg_idx_const 0) [])
+    (RegionDo (ScalarInstruction 11%nat (reg_idx_const 64) [])
+    (RegionDo (ScalarInstruction 12%nat (reg_idx_const 1) [])
+    (RegionDo (ScalarInstruction 13%nat (reg_idx_const 128) [])
+    (RegionDo (ForInstruction 10%nat 13%nat 12%nat 20%nat [] [] [] []
+       (RegionDo (FloatingInstruction 21%nat (FloatConstant Binary32 fp32_pos_zero) [])
+       (RegionDo (ForInstruction 10%nat 11%nat 12%nat 22%nat [23%nat] [21%nat] [24%nat] [FloatingType Binary32]
+          (RegionDo (ScalarInstruction 25%nat (reg_idx_bin Mul) [20%nat; 11%nat])
+          (RegionDo (ScalarInstruction 26%nat (reg_idx_bin Add) [25%nat; 22%nat])
+          (RegionDo (LoadInstruction 27%nat 0%nat [26%nat])
+          (RegionDo (FloatingInstruction 28%nat (FloatBinary Binary32 NearestEven ComputeMultiply) [27%nat; 27%nat])
+          (RegionDo (FloatingInstruction 29%nat (FloatBinary Binary32 NearestEven ComputeAdd) [23%nat; 28%nat])
+          (RegionEnd YieldExit [29%nat])))))))
+       (RegionDo (FloatingInstruction 30%nat (FloatConstant Binary32 reg_fp32_inv_64) [])
+       (RegionDo (FloatingInstruction 31%nat (FloatBinary Binary32 NearestEven ComputeMultiply) [24%nat; 30%nat])
+       (RegionDo (FloatingInstruction 32%nat (FloatConstant Binary32 reg_fp32_1em5) [])
+       (RegionDo (FloatingInstruction 33%nat (FloatBinary Binary32 NearestEven ComputeAdd) [31%nat; 32%nat])
+       (RegionDo (FloatingInstruction 34%nat (FloatUnary Binary32 NearestEven ComputeSqrt) [33%nat])
+       (RegionDo (FloatingInstruction 35%nat (FloatConstant Binary32 fp32_pos_one) [])
+       (RegionDo (FloatingInstruction 36%nat (FloatBinary Binary32 NearestEven ComputeDivide) [35%nat; 34%nat])
+       (RegionDo (ForInstruction 10%nat 11%nat 12%nat 37%nat [] [] [] []
+          (RegionDo (ScalarInstruction 38%nat (reg_idx_bin Mul) [20%nat; 11%nat])
+          (RegionDo (ScalarInstruction 39%nat (reg_idx_bin Add) [38%nat; 37%nat])
+          (RegionDo (LoadInstruction 40%nat 0%nat [39%nat])
+          (RegionDo (FloatingInstruction 42%nat (FloatBinary Binary32 NearestEven ComputeMultiply) [40%nat; 36%nat])
+          (RegionDo (StoreInstruction 1%nat 42%nat [39%nat])
+          (RegionEnd YieldExit [])))))))
+       (RegionEnd YieldExit []))))))))))))
+    (RegionEnd ReturnExit [])))))).
+
 (** (3b) Leaf 3 — RowReduce [OnlineSoftmax] ([64 x 64]). *)
 Definition reg_fn_online_softmax : decoded_function :=
   reg_mk_fn "reg_softmax_64x64"%string
@@ -652,9 +688,8 @@ Theorem reg_leaf2_contractions_all_targets :
    | Some tp => negb (tile_stmts_has_transposeb (tp_body tp))
    | None => false
    end) = true /\
-  (* FP8 E4M3FN A @ B on Trainium NKI; TPU Mosaic fails closed on non-BF16 MXU *)
-  reg_art_ok (compile_verified_tile_decoded reg_trn1 "bounded"%string default_tile_schedule_spec reg_fn_fp8_matmul_mk)
-    "neuron-nki"%string "bounded"%string 1 false = true /\
+  (* FP8 E4M3FN A @ B on Trainium2 NKI; Trainium1 & TPU Mosaic fail closed on FP8 *)
+  compile_verified_tile_decoded reg_trn1 "bounded"%string default_tile_schedule_spec reg_fn_fp8_matmul_mk = None /\
   reg_art_ok (compile_verified_tile_decoded reg_trn2 "bounded"%string default_tile_schedule_spec reg_fn_fp8_matmul_mk)
     "neuron-nki"%string "bounded"%string 1 false = true /\
   compile_verified_tile_decoded reg_v5e "bounded"%string default_tile_schedule_spec reg_fn_fp8_matmul_mk = None /\
@@ -664,28 +699,38 @@ Proof.
 Qed.
 
 Theorem reg_leaf3_row_reduce_all_targets :
-  (* RMSNorm (128x64) compiles end-to-end on Trainium NKI (trn1@v0 & trn2@v0) *)
+  (* RMSNorm (128x64, with 1D weight) compiles end-to-end across all 4 targets *)
   reg_art_ok (compile_verified_tile_decoded reg_trn1 "bounded"%string default_tile_schedule_spec reg_fn_rmsnorm)
     "neuron-nki"%string "bounded"%string 1 false = true /\
   reg_art_ok (compile_verified_tile_decoded reg_trn2 "bounded"%string default_tile_schedule_spec reg_fn_rmsnorm)
     "neuron-nki"%string "bounded"%string 1 false = true /\
-  (* OnlineSoftmax (64x64) compiles end-to-end on Trainium NKI (trn1@v0 & trn2@v0) *)
+  reg_art_ok (compile_verified_tile_decoded reg_v5e "bounded"%string default_tile_schedule_spec reg_fn_rmsnorm)
+    "mosaic-tpu"%string "bounded"%string 1 false = true /\
+  reg_art_ok (compile_verified_tile_decoded reg_v6e "bounded"%string default_tile_schedule_spec reg_fn_rmsnorm)
+    "mosaic-tpu"%string "bounded"%string 1 false = true /\
+  (* RMSNorm (128x64, without weight) compiles end-to-end across all 4 targets *)
+  reg_art_ok (compile_verified_tile_decoded reg_trn1 "bounded"%string default_tile_schedule_spec reg_fn_rmsnorm_noweight)
+    "neuron-nki"%string "bounded"%string 1 false = true /\
+  reg_art_ok (compile_verified_tile_decoded reg_trn2 "bounded"%string default_tile_schedule_spec reg_fn_rmsnorm_noweight)
+    "neuron-nki"%string "bounded"%string 1 false = true /\
+  reg_art_ok (compile_verified_tile_decoded reg_v5e "bounded"%string default_tile_schedule_spec reg_fn_rmsnorm_noweight)
+    "mosaic-tpu"%string "bounded"%string 1 false = true /\
+  reg_art_ok (compile_verified_tile_decoded reg_v6e "bounded"%string default_tile_schedule_spec reg_fn_rmsnorm_noweight)
+    "mosaic-tpu"%string "bounded"%string 1 false = true /\
+  (* RMSNorm (128x64, ss / 64.0 form) compiles end-to-end on TPU v5e & v6e *)
+  reg_art_ok (compile_verified_tile_decoded reg_v5e "bounded"%string default_tile_schedule_spec reg_fn_rmsnorm_div_cols)
+    "mosaic-tpu"%string "bounded"%string 1 false = true /\
+  reg_art_ok (compile_verified_tile_decoded reg_v6e "bounded"%string default_tile_schedule_spec reg_fn_rmsnorm_div_cols)
+    "mosaic-tpu"%string "bounded"%string 1 false = true /\
+  (* OnlineSoftmax (64x64) compiles end-to-end across all 4 targets *)
   reg_art_ok (compile_verified_tile_decoded reg_trn1 "bounded"%string default_tile_schedule_spec reg_fn_online_softmax)
     "neuron-nki"%string "bounded"%string 1 false = true /\
   reg_art_ok (compile_verified_tile_decoded reg_trn2 "bounded"%string default_tile_schedule_spec reg_fn_online_softmax)
     "neuron-nki"%string "bounded"%string 1 false = true /\
-  (* On TPU v5e/v6e, RMSNorm & OnlineSoftmax lower & allocate cleanly through Tier 2A-2C;
-     Mosaic codegen honestly fails closed on TscRef broadcast operands in MsVpuScalar. *)
-  (match lower_normalized_to_tile "tpu_v5e"%string TilePolicyBounded reg_fn_rmsnorm with
-   | Some tp => match allocate_tile_program "tpu_v5e"%string tp with Some _ => true | None => false end
-   | None => false
-   end) = true /\
-  (match lower_normalized_to_tile "tpu_v6e"%string TilePolicyBounded reg_fn_online_softmax with
-   | Some tp => match allocate_tile_program "tpu_v6e"%string tp with Some _ => true | None => false end
-   | None => false
-   end) = true /\
-  compile_verified_tile_decoded reg_v5e "bounded"%string default_tile_schedule_spec reg_fn_rmsnorm = None /\
-  compile_verified_tile_decoded reg_v5e "bounded"%string default_tile_schedule_spec reg_fn_online_softmax = None.
+  reg_art_ok (compile_verified_tile_decoded reg_v5e "bounded"%string default_tile_schedule_spec reg_fn_online_softmax)
+    "mosaic-tpu"%string "bounded"%string 1 false = true /\
+  reg_art_ok (compile_verified_tile_decoded reg_v6e "bounded"%string default_tile_schedule_spec reg_fn_online_softmax)
+    "mosaic-tpu"%string "bounded"%string 1 false = true.
 Proof.
   vm_compute. repeat split; reflexivity.
 Qed.
@@ -928,3 +973,460 @@ Theorem reg_negative_controls :
 Proof.
   vm_compute. repeat split; reflexivity.
 Qed.
+
+(** ** 6. PR 6 Extensions: Exact Transpose / Row-Broadcast / Row-Max, Multi-Stage Exact Composition,
+       Bounded Online SDPA & Refinement Theorem Witnesses *)
+
+(** (6a) Exact 2D Transpose: [out[j * 64 + i] = in[i * 64 + j]] ([64 x 64] FP32). *)
+Definition reg_fn_exact_transpose : decoded_function :=
+  reg_mk_fn "reg_exact_transpose_64x64"%string
+    [(0%nat, reg_1d_buf_ty Binary32 4096);
+     (1%nat, reg_1d_buf_ty Binary32 4096)]
+    (RegionDo (ScalarInstruction 10%nat (reg_idx_const 0) [])
+    (RegionDo (ScalarInstruction 11%nat (reg_idx_const 64) [])
+    (RegionDo (ScalarInstruction 12%nat (reg_idx_const 1) [])
+    (RegionDo (ForInstruction 10%nat 11%nat 12%nat 20%nat [] [] [] []
+       (RegionDo (ForInstruction 10%nat 11%nat 12%nat 21%nat [] [] [] []
+          (RegionDo (ScalarInstruction 22%nat (reg_idx_bin Mul) [20%nat; 11%nat])
+          (RegionDo (ScalarInstruction 23%nat (reg_idx_bin Add) [22%nat; 21%nat])
+          (RegionDo (LoadInstruction 24%nat 0%nat [23%nat])
+          (RegionDo (ScalarInstruction 25%nat (reg_idx_bin Mul) [21%nat; 11%nat])
+          (RegionDo (ScalarInstruction 26%nat (reg_idx_bin Add) [25%nat; 20%nat])
+          (RegionDo (StoreInstruction 1%nat 24%nat [26%nat])
+          (RegionEnd YieldExit []))))))))
+       (RegionEnd YieldExit [])))
+    (RegionEnd ReturnExit []))))).
+
+(** (6b) Exact 2D Row Broadcast: [out[i * 64 + j] = in[j]] ([128 x 64] FP32). *)
+Definition reg_fn_exact_row_broadcast : decoded_function :=
+  reg_mk_fn "reg_exact_row_bcast_128x64"%string
+    [(0%nat, reg_1d_buf_ty Binary32 64);
+     (1%nat, reg_1d_buf_ty Binary32 8192)]
+    (RegionDo (ScalarInstruction 10%nat (reg_idx_const 0) [])
+    (RegionDo (ScalarInstruction 11%nat (reg_idx_const 128) [])
+    (RegionDo (ScalarInstruction 12%nat (reg_idx_const 64) [])
+    (RegionDo (ScalarInstruction 13%nat (reg_idx_const 1) [])
+    (RegionDo (ForInstruction 10%nat 11%nat 13%nat 20%nat [] [] [] []
+       (RegionDo (ForInstruction 10%nat 12%nat 13%nat 21%nat [] [] [] []
+          (RegionDo (LoadInstruction 22%nat 0%nat [21%nat])
+          (RegionDo (ScalarInstruction 23%nat (reg_idx_bin Mul) [20%nat; 12%nat])
+          (RegionDo (ScalarInstruction 24%nat (reg_idx_bin Add) [23%nat; 21%nat])
+          (RegionDo (StoreInstruction 1%nat 22%nat [24%nat])
+          (RegionEnd YieldExit []))))))
+       (RegionEnd YieldExit [])))
+    (RegionEnd ReturnExit [])))))).
+
+(** (6c1) Exact 2D Row-Max Reduction — Mode A ([-inf] init, [0..64), NaN-propagating IEEE max). *)
+Definition reg_fn_exact_row_max_mode_a : decoded_function :=
+  reg_mk_fn "reg_exact_row_max_a_64x64"%string
+    [(0%nat, reg_1d_buf_ty Binary32 4096);
+     (1%nat, reg_1d_buf_ty Binary32 64)]
+    (RegionDo (ScalarInstruction 10%nat (reg_idx_const 0) [])
+    (RegionDo (ScalarInstruction 11%nat (reg_idx_const 64) [])
+    (RegionDo (ScalarInstruction 12%nat (reg_idx_const 1) [])
+    (RegionDo (ForInstruction 10%nat 11%nat 12%nat 20%nat [] [] [] []
+       (RegionDo (FloatingInstruction 21%nat (FloatConstant Binary32 fp32_neg_inf) [])
+       (RegionDo (ForInstruction 10%nat 11%nat 12%nat 22%nat [23%nat] [21%nat] [24%nat] [FloatingType Binary32]
+          (RegionDo (ScalarInstruction 25%nat (reg_idx_bin Mul) [20%nat; 11%nat])
+          (RegionDo (ScalarInstruction 26%nat (reg_idx_bin Add) [25%nat; 22%nat])
+          (RegionDo (LoadInstruction 27%nat 0%nat [26%nat])
+          (RegionDo (FloatingInstruction 28%nat (FloatConstant Binary32 (floating_compute_nan Binary32)) [])
+          (RegionDo (FloatingInstruction 29%nat (FloatCompare Binary32 FloatUnordered) [23%nat; 27%nat])
+          (RegionDo (FloatingInstruction 30%nat (FloatCompare Binary32 FloatOrderedGreater) [23%nat; 27%nat])
+          (RegionDo (FloatingInstruction 31%nat (FloatSelect Binary32) [30%nat; 23%nat; 27%nat])
+          (RegionDo (FloatingInstruction 32%nat (FloatSelect Binary32) [29%nat; 28%nat; 31%nat])
+          (RegionEnd YieldExit [32%nat]))))))))))
+       (RegionDo (StoreInstruction 1%nat 24%nat [20%nat])
+       (RegionEnd YieldExit [])))))
+    (RegionEnd ReturnExit []))))).
+
+(** (6c2) Exact 2D Row-Max Reduction — Mode B ([in[r*64 + 0]] init, [1..64), NaN-propagating IEEE max). *)
+Definition reg_fn_exact_row_max_mode_b : decoded_function :=
+  reg_mk_fn "reg_exact_row_max_b_64x64"%string
+    [(0%nat, reg_1d_buf_ty Binary32 4096);
+     (1%nat, reg_1d_buf_ty Binary32 64)]
+    (RegionDo (ScalarInstruction 10%nat (reg_idx_const 0) [])
+    (RegionDo (ScalarInstruction 11%nat (reg_idx_const 64) [])
+    (RegionDo (ScalarInstruction 12%nat (reg_idx_const 1) [])
+    (RegionDo (ForInstruction 10%nat 11%nat 12%nat 20%nat [] [] [] []
+       (RegionDo (ScalarInstruction 19%nat (reg_idx_bin Mul) [20%nat; 11%nat])
+       (RegionDo (LoadInstruction 21%nat 0%nat [19%nat])
+       (RegionDo (ForInstruction 12%nat 11%nat 12%nat 22%nat [23%nat] [21%nat] [24%nat] [FloatingType Binary32]
+          (RegionDo (ScalarInstruction 25%nat (reg_idx_bin Mul) [20%nat; 11%nat])
+          (RegionDo (ScalarInstruction 26%nat (reg_idx_bin Add) [25%nat; 22%nat])
+          (RegionDo (LoadInstruction 27%nat 0%nat [26%nat])
+          (RegionDo (FloatingInstruction 28%nat (FloatConstant Binary32 (floating_compute_nan Binary32)) [])
+          (RegionDo (FloatingInstruction 29%nat (FloatCompare Binary32 FloatUnordered) [23%nat; 27%nat])
+          (RegionDo (FloatingInstruction 30%nat (FloatCompare Binary32 FloatOrderedGreater) [23%nat; 27%nat])
+          (RegionDo (FloatingInstruction 31%nat (FloatSelect Binary32) [30%nat; 23%nat; 27%nat])
+          (RegionDo (FloatingInstruction 32%nat (FloatSelect Binary32) [29%nat; 28%nat; 31%nat])
+          (RegionEnd YieldExit [32%nat]))))))))))
+       (RegionDo (StoreInstruction 1%nat 24%nat [20%nat])
+       (RegionEnd YieldExit []))))))
+    (RegionEnd ReturnExit []))))).
+
+(** (6d) Multi-Stage Exact Composition: Transpose [t = in^T] + Elemwise [u = t + t] + RowMax [out = rowmax(u)]. *)
+Definition reg_fn_exact_multistage_tr_ew_rm : decoded_function :=
+  reg_mk_fn "reg_exact_tr_ew_rm_64x64"%string
+    [(0%nat, reg_1d_buf_ty Binary32 4096);
+     (1%nat, reg_1d_buf_ty Binary32 4096);
+     (2%nat, reg_1d_buf_ty Binary32 4096);
+     (3%nat, reg_1d_buf_ty Binary32 64)]
+    (RegionDo (ScalarInstruction 10%nat (reg_idx_const 0) [])
+    (RegionDo (ScalarInstruction 11%nat (reg_idx_const 64) [])
+    (RegionDo (ScalarInstruction 12%nat (reg_idx_const 1) [])
+    (* Stage 1: Exact 2D Transpose buf 0 -> buf 1 *)
+    (RegionDo (ForInstruction 10%nat 11%nat 12%nat 20%nat [] [] [] []
+       (RegionDo (ForInstruction 10%nat 11%nat 12%nat 21%nat [] [] [] []
+          (RegionDo (ScalarInstruction 22%nat (reg_idx_bin Mul) [20%nat; 11%nat])
+          (RegionDo (ScalarInstruction 23%nat (reg_idx_bin Add) [22%nat; 21%nat])
+          (RegionDo (LoadInstruction 24%nat 0%nat [23%nat])
+          (RegionDo (ScalarInstruction 25%nat (reg_idx_bin Mul) [21%nat; 11%nat])
+          (RegionDo (ScalarInstruction 26%nat (reg_idx_bin Add) [25%nat; 20%nat])
+          (RegionDo (StoreInstruction 1%nat 24%nat [26%nat])
+          (RegionEnd YieldExit []))))))))
+       (RegionEnd YieldExit [])))
+    (* Stage 2: Exact 2D Elementwise Add buf 1 + buf 1 -> buf 2 *)
+    (RegionDo (ForInstruction 10%nat 11%nat 12%nat 30%nat [] [] [] []
+       (RegionDo (ForInstruction 10%nat 11%nat 12%nat 31%nat [] [] [] []
+          (RegionDo (ScalarInstruction 32%nat (reg_idx_bin Mul) [30%nat; 11%nat])
+          (RegionDo (ScalarInstruction 33%nat (reg_idx_bin Add) [32%nat; 31%nat])
+          (RegionDo (LoadInstruction 34%nat 1%nat [33%nat])
+          (RegionDo (FloatingInstruction 35%nat (FloatBinary Binary32 NearestEven ComputeAdd) [34%nat; 34%nat])
+          (RegionDo (StoreInstruction 2%nat 35%nat [33%nat])
+          (RegionEnd YieldExit [])))))))
+       (RegionEnd YieldExit [])))
+    (* Stage 3: Exact 2D Row-Max buf 2 -> buf 3 *)
+    (RegionDo (ForInstruction 10%nat 11%nat 12%nat 40%nat [] [] [] []
+       (RegionDo (FloatingInstruction 41%nat (FloatConstant Binary32 fp32_neg_inf) [])
+       (RegionDo (ForInstruction 10%nat 11%nat 12%nat 42%nat [43%nat] [41%nat] [44%nat] [FloatingType Binary32]
+          (RegionDo (ScalarInstruction 45%nat (reg_idx_bin Mul) [40%nat; 11%nat])
+          (RegionDo (ScalarInstruction 46%nat (reg_idx_bin Add) [45%nat; 42%nat])
+          (RegionDo (LoadInstruction 47%nat 2%nat [46%nat])
+          (RegionDo (FloatingInstruction 48%nat (FloatConstant Binary32 (floating_compute_nan Binary32)) [])
+          (RegionDo (FloatingInstruction 49%nat (FloatCompare Binary32 FloatUnordered) [43%nat; 47%nat])
+          (RegionDo (FloatingInstruction 50%nat (FloatCompare Binary32 FloatOrderedGreater) [43%nat; 47%nat])
+          (RegionDo (FloatingInstruction 51%nat (FloatSelect Binary32) [50%nat; 43%nat; 47%nat])
+          (RegionDo (FloatingInstruction 52%nat (FloatSelect Binary32) [49%nat; 48%nat; 51%nat])
+          (RegionEnd YieldExit [52%nat]))))))))))
+       (RegionDo (StoreInstruction 3%nat 44%nat [40%nat])
+       (RegionEnd YieldExit [])))))
+    (RegionEnd ReturnExit []))))))).
+
+Definition reg_stmts_has_exact_transpose (xs : list tile_stmt) : bool :=
+  reg_stmts_any (fun s => match s with TsTranspose _ _ _ _ _ _ _ true => true | _ => false end) xs.
+
+Definition reg_stmts_has_bcast_row (xs : list tile_stmt) : bool :=
+  reg_stmts_any (fun s => match s with TsBroadcastRow _ _ _ _ _ => true | _ => false end) xs.
+
+Definition reg_stmts_has_row_max (xs : list tile_stmt) : bool :=
+  reg_stmts_any (fun s => match s with TsRowReduce _ _ TileRedMax _ _ _ => true | _ => false end) xs.
+
+Fixpoint reg_stmt_exact_transpose_dims (st : tile_stmt) {struct st} : list (nat * nat) :=
+  let fix go (xs : list tile_stmt) {struct xs} : list (nat * nat) :=
+    match xs with
+    | [] => []
+    | s :: rest => reg_stmt_exact_transpose_dims s ++ go rest
+    end in
+  match st with
+  | TsTranspose _ _ _ _ p f _ true => [(p, f)]
+  | TsFor _ _ _ _ _ b => go b
+  | TsIf _ tb eb => go tb ++ go eb
+  | _ => []
+  end.
+
+Definition reg_collect_exact_transpose_dims (xs : list tile_stmt) : list (nat * nat) :=
+  flat_map reg_stmt_exact_transpose_dims xs.
+
+Definition reg_stmts_has_ve_recip (xs : list tile_stmt) : bool :=
+  reg_stmts_any (fun s => match s with TsElemLut _ _ TileLutRecip _ _ true _ => true | _ => false end) xs.
+
+Definition reg_stmts_has_se_recip (xs : list tile_stmt) : bool :=
+  reg_stmts_any (fun s => match s with TsElemLut _ _ TileLutRecip _ _ false _ => true | _ => false end) xs.
+
+Theorem reg_pr6_exact_extensions_e2e :
+  (* Exact 2D Transpose emits TsTranspose ... bit_exact:=true & compiles with zero premises on all 4 targets *)
+  (match lower_normalized_to_tile_certified "nc_v2"%string TilePolicyExact reg_fn_exact_transpose with
+   | Some (tp, LrcTranspose _) => reg_stmts_has_exact_transpose (tp_body tp)
+   | _ => false
+   end) = true /\
+  reg_art_ok (compile_verified_tile_decoded reg_trn1 "exact"%string default_tile_schedule_spec reg_fn_exact_transpose)
+    "neuron-nki"%string "exact"%string 1 true = true /\
+  reg_art_ok (compile_verified_tile_decoded reg_trn2 "exact"%string default_tile_schedule_spec reg_fn_exact_transpose)
+    "neuron-nki"%string "exact"%string 1 true = true /\
+  reg_art_ok (compile_verified_tile_decoded reg_v5e "exact"%string default_tile_schedule_spec reg_fn_exact_transpose)
+    "mosaic-tpu"%string "exact"%string 1 true = true /\
+  reg_art_ok (compile_verified_tile_decoded reg_v6e "exact"%string default_tile_schedule_spec reg_fn_exact_transpose)
+    "mosaic-tpu"%string "exact"%string 1 true = true /\
+  (* Exact 2D Row Broadcast emits TsBroadcastRow, allocates on all 4 archs, & compiles exact on NKI *)
+  (match lower_normalized_to_tile "nc_v2"%string TilePolicyExact reg_fn_exact_row_broadcast with
+   | Some tp => reg_stmts_has_bcast_row (tp_body tp) &&
+                match allocate_tile_program "nc_v2"%string tp with Some _ => true | None => false end
+   | None => false
+   end) = true /\
+  (match lower_normalized_to_tile "tpu_v5e"%string TilePolicyExact reg_fn_exact_row_broadcast with
+   | Some tp => reg_stmts_has_bcast_row (tp_body tp) &&
+                match allocate_tile_program "tpu_v5e"%string tp with Some _ => true | None => false end
+   | None => false
+   end) = true /\
+  reg_art_ok (compile_verified_tile_decoded reg_trn1 "exact"%string default_tile_schedule_spec reg_fn_exact_row_broadcast)
+    "neuron-nki"%string "exact"%string 1 true = true /\
+  reg_art_ok (compile_verified_tile_decoded reg_trn2 "exact"%string default_tile_schedule_spec reg_fn_exact_row_broadcast)
+    "neuron-nki"%string "exact"%string 1 true = true /\
+  (* Exact 2D Row-Max Mode A (-inf init) & Mode B (in[r*C] init) emit TsRowReduce TileRedMax & compile exact on all 4 targets *)
+  (match lower_normalized_to_tile_certified "nc_v2"%string TilePolicyExact reg_fn_exact_row_max_mode_a with
+   | Some (tp, LrcRowMaxExact _) => reg_stmts_has_row_max (tp_body tp)
+   | _ => false
+   end) = true /\
+  (match lower_normalized_to_tile_certified "tpu_v5e"%string TilePolicyExact reg_fn_exact_row_max_mode_b with
+   | Some (tp, LrcRowMaxExact _) => reg_stmts_has_row_max (tp_body tp)
+   | _ => false
+   end) = true /\
+  reg_art_ok (compile_verified_tile_decoded reg_trn1 "exact"%string default_tile_schedule_spec reg_fn_exact_row_max_mode_a)
+    "neuron-nki"%string "exact"%string 1 true = true /\
+  reg_art_ok (compile_verified_tile_decoded reg_trn2 "exact"%string default_tile_schedule_spec reg_fn_exact_row_max_mode_a)
+    "neuron-nki"%string "exact"%string 1 true = true /\
+  reg_art_ok (compile_verified_tile_decoded reg_v5e "exact"%string default_tile_schedule_spec reg_fn_exact_row_max_mode_a)
+    "mosaic-tpu"%string "exact"%string 1 true = true /\
+  reg_art_ok (compile_verified_tile_decoded reg_v6e "exact"%string default_tile_schedule_spec reg_fn_exact_row_max_mode_a)
+    "mosaic-tpu"%string "exact"%string 1 true = true /\
+  reg_art_ok (compile_verified_tile_decoded reg_trn1 "exact"%string default_tile_schedule_spec reg_fn_exact_row_max_mode_b)
+    "neuron-nki"%string "exact"%string 1 true = true /\
+  reg_art_ok (compile_verified_tile_decoded reg_trn2 "exact"%string default_tile_schedule_spec reg_fn_exact_row_max_mode_b)
+    "neuron-nki"%string "exact"%string 1 true = true /\
+  reg_art_ok (compile_verified_tile_decoded reg_v5e "exact"%string default_tile_schedule_spec reg_fn_exact_row_max_mode_b)
+    "mosaic-tpu"%string "exact"%string 1 true = true /\
+  reg_art_ok (compile_verified_tile_decoded reg_v6e "exact"%string default_tile_schedule_spec reg_fn_exact_row_max_mode_b)
+    "mosaic-tpu"%string "exact"%string 1 true = true /\
+  (* Multi-stage exact composition (Transpose + Elemwise + RowMax) compiles exact with zero premises on all 4 targets *)
+  reg_art_ok (compile_verified_tile_decoded reg_trn1 "exact"%string default_tile_schedule_spec reg_fn_exact_multistage_tr_ew_rm)
+    "neuron-nki"%string "exact"%string 1 true = true /\
+  reg_art_ok (compile_verified_tile_decoded reg_trn2 "exact"%string default_tile_schedule_spec reg_fn_exact_multistage_tr_ew_rm)
+    "neuron-nki"%string "exact"%string 1 true = true /\
+  reg_art_ok (compile_verified_tile_decoded reg_v5e "exact"%string default_tile_schedule_spec reg_fn_exact_multistage_tr_ew_rm)
+    "mosaic-tpu"%string "exact"%string 1 true = true /\
+  reg_art_ok (compile_verified_tile_decoded reg_v6e "exact"%string default_tile_schedule_spec reg_fn_exact_multistage_tr_ew_rm)
+    "mosaic-tpu"%string "exact"%string 1 true = true.
+Proof.
+  vm_compute. repeat split; reflexivity.
+Qed.
+
+(** (6e) Bounded Online SDPA: constructive [QArith] multi-chunk invariance + 4-target E2E compilation +
+    certified Contraction & RowReduce bounded refinement witnesses. *)
+Definition reg_sdpa_desc_64x256 : online_sdpa_desc :=
+  mk_online_sdpa_desc 64%nat 256%nat 64%nat 64%nat 0%nat 1%nat 2%nat 3%nat.
+
+Definition reg_sdpa_compile_summary (tgt : baseline_target) (d : online_sdpa_desc)
+    : option (string * string * list string * bool) :=
+  let arch := selection_architecture (selected_identity tgt) in
+  match emit_online_sdpa_tile_program arch d with
+  | None => None
+  | Some tp =>
+      match allocate_tile_program arch tp with
+      | None => None
+      | Some pl =>
+          match compile_tile_program_to_artifact tgt TilePolicyBounded tp pl with
+          | None => None
+          | Some a =>
+              Some (cta_backend a, cta_policy a, cta_premises a,
+                    negb (String.eqb (cta_code a) ""%string) &&
+                    negb (String.eqb (cta_manifest_json a) ""%string))
+          end
+      end
+  end.
+
+Definition reg_sdpa_logits (k : nat) : Z :=
+  match k with
+  | 0%nat => 1
+  | 1%nat => -2
+  | 2%nat => 3
+  | 3%nat => 0
+  | 4%nat => 5
+  | _ => -1
+  end.
+
+Definition reg_sdpa_vals (k : nat) : Q :=
+  match k with
+  | 0%nat => (1 # 2)%Q
+  | 1%nat => (-(3 # 4))%Q
+  | 2%nat => (2 # 1)%Q
+  | 3%nat => (-(1 # 4))%Q
+  | 4%nat => (3 # 2)%Q
+  | _ => (1 # 8)%Q
+  end.
+
+Theorem reg_pr6_bounded_sdpa_and_certs_e2e :
+  (* Constructive QArith online-softmax multi-chunk exact agreement across non-monotone block maxima *)
+  Qeq_bool (q_pow2_sdpa_chunked_output reg_sdpa_logits reg_sdpa_vals 6%nat 2%nat)
+           (q_pow2_sdpa_unchunked_output reg_sdpa_logits reg_sdpa_vals 6%nat) = true /\
+  Qeq_bool (q_pow2_sdpa_chunked_output reg_sdpa_logits reg_sdpa_vals 6%nat 4%nat)
+           (q_pow2_sdpa_unchunked_output reg_sdpa_logits reg_sdpa_vals 6%nat) = true /\
+  (* Multi-KV-chunk pure-SSA Online SDPA (64x256x64x64) compiles end-to-end across all 4 tile targets *)
+  reg_sdpa_compile_summary reg_trn1 reg_sdpa_desc_64x256 =
+    Some ("neuron-nki"%string, "bounded"%string,
+          ["trn_nc_matmul_bf16_conformance"%string; "trn_activation_conformance"%string], true) /\
+  reg_sdpa_compile_summary reg_trn2 reg_sdpa_desc_64x256 =
+    Some ("neuron-nki"%string, "bounded"%string,
+          ["trn_nc_matmul_bf16_conformance"%string; "trn_activation_conformance"%string], true) /\
+  reg_sdpa_compile_summary reg_v5e reg_sdpa_desc_64x256 =
+    Some ("mosaic-tpu"%string, "bounded"%string,
+          ["tpu_mxu_bf16_conformance"%string; "tpu_vpu_conformance"%string], true) /\
+  reg_sdpa_compile_summary reg_v6e reg_sdpa_desc_64x256 =
+    Some ("mosaic-tpu"%string, "bounded"%string,
+          ["tpu_mxu_bf16_conformance"%string; "tpu_vpu_conformance"%string], true) /\
+  (* Certified Contraction & RowReduce (RmsNorm / OnlineSoftmax) witnesses on Trainium & TPU *)
+  (match lower_normalized_to_tile_certified "nc_v2"%string TilePolicyBounded reg_fn_bf16_matmul_mk with
+   | Some (_, LrcContraction _) => true | _ => false
+   end) = true /\
+  (match lower_normalized_to_tile_certified "tpu_v5e"%string TilePolicyBounded reg_fn_bf16_matmul_mk with
+   | Some (_, LrcContraction _) => true | _ => false
+   end) = true /\
+  (match lower_normalized_to_tile_certified "nc_v2"%string TilePolicyBounded reg_fn_rmsnorm with
+   | Some (_, LrcRowReduce d) => match rrd_kind d with RrkRmsNorm => true | _ => false end
+   | _ => false
+   end) = true /\
+  (match lower_normalized_to_tile_certified "tpu_v5e"%string TilePolicyBounded reg_fn_online_softmax with
+   | Some (_, LrcRowReduce d) => match rrd_kind d with RrkOnlineSoftmax => true | _ => false end
+   | _ => false
+   end) = true.
+Proof.
+  vm_compute. repeat split; reflexivity.
+Qed.
+
+(** (6f) Blocking #2a & Non-blocking #1 regressions:
+    - Exact 2D transpose [64 x 64] tiles into four [32 x 32] vector-engine tiles on Trainium
+      ([nc_v2]/[nc_v3]) and stays a single [64 x 64] tile on TPU ([tpu_v5e]/[tpu_v6e]).
+    - Both OnlineSoftmax and Online SDPA emit vector-engine [TileLutRecip] ([use_ve_recip = true]),
+      matching [TrnActRecipVector] with zero scalar-engine [TileLutRecip] statements. *)
+Theorem reg_pr6_transpose_tile_cap_and_recip_engine :
+  (match lower_normalized_to_tile_certified "nc_v2"%string TilePolicyExact reg_fn_exact_transpose with
+   | Some (tp, LrcTranspose _) => reg_collect_exact_transpose_dims (tp_body tp)
+   | _ => []
+   end) = [(32%nat, 32%nat); (32%nat, 32%nat); (32%nat, 32%nat); (32%nat, 32%nat)] /\
+  (match lower_normalized_to_tile_certified "nc_v3"%string TilePolicyExact reg_fn_exact_transpose with
+   | Some (tp, LrcTranspose _) => reg_collect_exact_transpose_dims (tp_body tp)
+   | _ => []
+   end) = [(32%nat, 32%nat); (32%nat, 32%nat); (32%nat, 32%nat); (32%nat, 32%nat)] /\
+  (match lower_normalized_to_tile_certified "tpu_v5e"%string TilePolicyExact reg_fn_exact_transpose with
+   | Some (tp, LrcTranspose _) => reg_collect_exact_transpose_dims (tp_body tp)
+   | _ => []
+   end) = [(64%nat, 64%nat)] /\
+  (match lower_normalized_to_tile_certified "tpu_v6e"%string TilePolicyExact reg_fn_exact_transpose with
+   | Some (tp, LrcTranspose _) => reg_collect_exact_transpose_dims (tp_body tp)
+   | _ => []
+   end) = [(64%nat, 64%nat)] /\
+  (match lower_normalized_to_tile "nc_v2"%string TilePolicyBounded reg_fn_online_softmax with
+   | Some tp => reg_stmts_has_ve_recip (tp_body tp) && negb (reg_stmts_has_se_recip (tp_body tp))
+   | None => false
+   end) = true /\
+  (match emit_online_sdpa_tile_program "nc_v2"%string reg_sdpa_desc_64x256 with
+   | Some tp => reg_stmts_has_ve_recip (tp_body tp) && negb (reg_stmts_has_se_recip (tp_body tp))
+   | None => false
+   end) = true.
+Proof.
+  vm_compute. repeat split; reflexivity.
+Qed.
+
+(** (6g) Blocking #1 Non-Vacuity Witness:
+    Concrete [2 x 2 x 2] BF16 contraction with [1.0] ([0x3f80 = 16256]) inputs AND a ragged
+    multi-K-chunk [2 x 2 x 3] contraction ([tile_k = 2] -> chunks [[(0, 2); (2, 1)]]) proving
+    constructively (0 axioms, [Closed under the global context]) that [contraction_chunks_guarded]
+    is satisfiable AND [contraction_chunks_mma_error_bound] evaluates to a concrete finite
+    nonnegative integer strictly within [mma_maximum bf16_mma_normal_spec]! *)
+Definition reg_fn_bf16_matmul_2x2x2 : decoded_function :=
+  reg_mk_fn "reg_bf16_matmul_2x2x2"%string
+    [(0%nat, reg_1d_buf_ty BFloat16 4);
+     (1%nat, reg_1d_buf_ty BFloat16 4);
+     (2%nat, reg_1d_buf_ty Binary32 4)]
+    (RegionDo (ScalarInstruction 10%nat (reg_idx_const 0) [])
+    (RegionDo (ScalarInstruction 11%nat (reg_idx_const 2) [])
+    (RegionDo (ScalarInstruction 12%nat (reg_idx_const 1) [])
+    (RegionDo (ForInstruction 10%nat 11%nat 12%nat 20%nat [] [] [] []
+       (RegionDo (ForInstruction 10%nat 11%nat 12%nat 21%nat [] [] [] []
+          (RegionDo (FloatingInstruction 22%nat (FloatConstant Binary32 fp32_pos_zero) [])
+          (RegionDo (ForInstruction 10%nat 11%nat 12%nat 23%nat [24%nat] [22%nat] [25%nat] [FloatingType Binary32]
+             (RegionDo (ScalarInstruction 26%nat (reg_idx_bin Mul) [20%nat; 11%nat])
+             (RegionDo (ScalarInstruction 27%nat (reg_idx_bin Add) [26%nat; 23%nat])
+             (RegionDo (LoadInstruction 28%nat 0%nat [27%nat])
+             (RegionDo (FloatingInstruction 29%nat (FloatConvert BFloat16 Binary32 NearestEven false) [28%nat])
+             (RegionDo (ScalarInstruction 30%nat (reg_idx_bin Mul) [23%nat; 11%nat])
+             (RegionDo (ScalarInstruction 31%nat (reg_idx_bin Add) [30%nat; 21%nat])
+             (RegionDo (LoadInstruction 32%nat 1%nat [31%nat])
+             (RegionDo (FloatingInstruction 33%nat (FloatConvert BFloat16 Binary32 NearestEven false) [32%nat])
+             (RegionDo (FloatingInstruction 34%nat (FloatFMA Binary32 NearestEven) [29%nat; 33%nat; 24%nat])
+             (RegionEnd YieldExit [34%nat])))))))))))
+          (RegionDo (ScalarInstruction 35%nat (reg_idx_bin Mul) [20%nat; 11%nat])
+          (RegionDo (ScalarInstruction 36%nat (reg_idx_bin Add) [35%nat; 21%nat])
+          (RegionDo (StoreInstruction 2%nat 25%nat [36%nat])
+          (RegionEnd YieldExit [])))))))
+       (RegionEnd YieldExit [])))
+    (RegionEnd ReturnExit []))))).
+
+Definition reg_pr6_contraction_2x2x2_desc : contraction_leaf_desc :=
+  mk_contraction_leaf_desc 2%nat 2%nat 2%nat 20%nat 21%nat 23%nat 24%nat
+    0%nat 1%nat 2%nat BFloat16 Binary32 false.
+
+Definition reg_pr6_contraction_2x2x3_desc : contraction_leaf_desc :=
+  mk_contraction_leaf_desc 2%nat 2%nat 3%nat 20%nat 21%nat 23%nat 24%nat
+    0%nat 1%nat 2%nat BFloat16 Binary32 false.
+
+Definition reg_bf16_mma_params_of_len (k : nat) : mma_envelope_parameters.
+Proof.
+  refine {| mma_inner_dimension := k;
+            mma_denominator := 2 ^ 23;
+            mma_flush_noise := 2 ^ 140;
+            mma_rounding_allowances := (k + 2)%nat |};
+    vm_compute; discriminate || reflexivity.
+Defined.
+
+Definition reg_bf16_one : Z := 16256.  (* BF16 0x3f80 = +1.0 *)
+Definition reg_pr6_hbm_ones : string -> tile_grid := fun _ _ _ => reg_bf16_one.
+
+Theorem reg_pr6_contraction_guard_satisfiable :
+  (match lower_normalized_to_tile_certified "nc_v2"%string TilePolicyBounded reg_fn_bf16_matmul_2x2x2 with
+   | Some (_, LrcContraction d) =>
+       Nat.eqb (cld_m d) 2 && Nat.eqb (cld_n d) 2 && Nat.eqb (cld_k d) 2
+   | _ => false
+   end) = true /\
+  (forall i j, (i < 2)%nat -> (j < 2)%nat ->
+     contraction_chunks_guarded reg_bf16_mma_params_of_len reg_pr6_contraction_2x2x2_desc
+       reg_pr6_hbm_ones i j (tile_peel_chunks 2%nat 128%nat) = true /\
+     contraction_chunks_mma_error_bound reg_bf16_mma_params_of_len reg_pr6_contraction_2x2x2_desc
+       reg_pr6_hbm_ones i j (tile_peel_chunks 2%nat 128%nat) =
+       113078232365778204394403035523741276453894567866951135299887622514792202240 /\
+     0 <= contraction_chunks_mma_error_bound reg_bf16_mma_params_of_len reg_pr6_contraction_2x2x2_desc
+            reg_pr6_hbm_ones i j (tile_peel_chunks 2%nat 128%nat) /\
+     contraction_chunks_mma_error_bound reg_bf16_mma_params_of_len reg_pr6_contraction_2x2x2_desc
+       reg_pr6_hbm_ones i j (tile_peel_chunks 2%nat 128%nat) < mma_maximum bf16_mma_normal_spec /\
+     contraction_bf16_exact_ideal reg_pr6_contraction_2x2x2_desc reg_pr6_hbm_ones i j =
+       Some (2 * (2 ^ 133 * 2 ^ 133))) /\
+  (* Ragged multi-K-chunk witness: K = 3 with tile_k = 2 -> [(0, 2); (2, 1)] *)
+  contraction_chunks_guarded reg_bf16_mma_params_of_len reg_pr6_contraction_2x2x3_desc
+    reg_pr6_hbm_ones 0%nat 0%nat (tile_peel_chunks 3%nat 2%nat) = true /\
+  contraction_chunks_mma_error_bound reg_bf16_mma_params_of_len reg_pr6_contraction_2x2x3_desc
+    reg_pr6_hbm_ones 0%nat 0%nat (tile_peel_chunks 3%nat 2%nat) =
+    240291276634724531761321848258432918778415478820075157133084248299353931780 /\
+  0 <= contraction_chunks_mma_error_bound reg_bf16_mma_params_of_len reg_pr6_contraction_2x2x3_desc
+         reg_pr6_hbm_ones 0%nat 0%nat (tile_peel_chunks 3%nat 2%nat) /\
+  contraction_chunks_mma_error_bound reg_bf16_mma_params_of_len reg_pr6_contraction_2x2x3_desc
+    reg_pr6_hbm_ones 0%nat 0%nat (tile_peel_chunks 3%nat 2%nat) < mma_maximum bf16_mma_normal_spec.
+Proof.
+  split; [vm_compute; reflexivity | split].
+  - intros i j Hi Hj.
+    destruct i as [|[|i']]; try lia;
+    destruct j as [|[|j']]; try lia;
+    repeat split; vm_compute; try reflexivity; discriminate.
+  - repeat split; vm_compute; try reflexivity; discriminate.
+Qed.
+
+(** Type-checked witnesses linking all newly proved PR 6 exact & bounded refinement theorems. *)
+Definition reg_pr6_refinement_theorem_witnesses :=
+  (lower_normalized_to_tile_exact_refines,
+   lower_normalized_contraction_bounded_refines,
+   lower_normalized_row_reduce_bounded_refines,
+   hbm_mem_state_budget_rel_of_pointwise,
+   online_sdpa_chunked_algebraic_invariance,
+   online_sdpa_rescaled_signed_sum_error,
+   lower_normalized_online_sdpa_bounded_refines,
+   reg_pr6_transpose_tile_cap_and_recip_engine,
+   reg_pr6_contraction_guard_satisfiable).

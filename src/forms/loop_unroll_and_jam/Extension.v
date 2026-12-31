@@ -1,8 +1,12 @@
 (** * Registered exact [loop.unroll_and_jam] pass for admitted serial sources.
     Unrolls [u] consecutive iterations ([2 <= u <= 8]) of a carry-free outer
-    loop [for %i = 0 to %M step 1] and jams their [u] inner loops (void or
-    multi-result carried) into one jammed inner loop with concatenated
-    [iter_args] and results. Parameter interface ([parameter_strings = []]):
+    loop [for %i = 0 to %M step 1 { pre; inner; post }] and jams their [u]
+    inner loops (multi-result carried reductions or read-only void loops) into
+    one jammed inner loop with concatenated [iter_args] and results.
+    Scope: [pre] and [inner_body] must be read-only (no [memref.store] inside
+    the inner loop); writes occur in [post] to views contract-separated from
+    all reads in [pre] and [inner_body]. Inner loops that write to memory are
+    rejected fail-closed. Parameter interface ([parameter_strings = []]):
     - [parameter_integers = [u]] or [[u; 0]]: general mode with cleanup tail
       loop (valid for any constant or runtime [M >= 0]).
     - [parameter_integers = [u; 1]]: aligned mode omitting the cleanup tail

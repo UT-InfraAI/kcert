@@ -1,9 +1,14 @@
 (** * Candidate construction for [loop.unroll_and_jam].
     Unrolls [u] consecutive iterations ([2 <= u <= 8]) of a carry-free outer
-    loop [for %i = 0 to %M step 1] and jams their [u] inner loops (void or
-    multi-result carried) into one jammed inner loop with concatenated
-    [iter_args] and results. Supports both general mode (with cleanup tail
-    loop) and aligned mode (omitting the tail loop). *)
+    loop [for %i = 0 to %M step 1 { pre; inner; post }] and jams their [u]
+    inner loops (multi-result carried reductions or read-only void loops) into
+    one jammed inner loop with concatenated [iter_args] and results.
+    Supports both general mode (with cleanup tail loop) and aligned mode
+    (omitting the tail loop).
+    Note: the semantic certifier ([Checked.v]) requires [pre] and the inner
+    loop body to be read-only (no [memref.store] inside the inner loop) and
+    requires every view written in [post] to be contract-separated from every
+    view read in [pre] and [inner_body]. *)
 From Stdlib Require Import Lists.List Strings.String ZArith.ZArith Bool.Bool Arith.PeanoNat Lia.
 From Kcert.Spec.ir Require Import Scalar NormalizedTypes NormalizedPrimitive NormalizedStructured NormalizedDeclarations.
 From Kcert.Spec.problem Require Import PassInterface.
