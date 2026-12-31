@@ -2,8 +2,16 @@
     for [loop.unroll_and_jam].
     Proves byte-for-byte identical memory and return values for both general
     mode (with cleanup tail loop) and aligned mode (omitting the tail loop),
-    supporting void and multi-result carried inner loops at arbitrary void-loop
-    nesting depth. *)
+    targeting register-blocked carried reductions (e.g. GEMM, dot, RMSNorm) and
+    read-only void inner loops at arbitrary void-loop nesting depth.
+
+    Checked memory-effect scope ([unroll_and_jam_source_check]):
+    - [pre] must consist of read-only primitives ([forallb readonly_primitiveb pre])
+      and [inner_body] must be read-only ([readonly_regionb inner_body]); inner
+      loops containing [memref.store] are rejected fail-closed because jamming
+      interleaves inner-iteration memory effects across outer iterations.
+    - Memory writes occur in [post], and every view written in [post] must be
+      contract-separated from every view read in [pre] and [inner_body]. *)
 From Stdlib Require Import Lists.List ZArith.ZArith NArith.NArith Bool.Bool Arith.PeanoNat Lia.
 From Kcert.Spec.ir Require Import Scalar ScalarOps ScalarSemantics ExecutionOutcome
   RuntimeBinding RuntimeTypes RuntimeStructured MixedOperands Structured StructuredIR

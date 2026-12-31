@@ -86,7 +86,8 @@ def _assert_mosaic_stage_receipt(
     assert st["artifact_ext"] == ".tpu.mlir"
     assert Path(st["artifact"]).suffixes[-2:] == [".tpu", ".mlir"]
     assert st["policy"] == expected_policy
-    assert st["emission_assurance"]["label"] == "proved"
+    expected_label = "proved" if expected_policy == "exact" else "backend-proved"
+    assert st["emission_assurance"]["label"] == expected_label
     assert st["emission_assurance"]["theorem"] == expected_theorem
     assert st["validation"]["tpu_arch"] == tpu_arch
     assert st["validation"]["kernel_name"] == expected_symbol
@@ -147,7 +148,7 @@ def test_tpu_bf16_gemm_end_to_end(target: str, m: int, n: int, k: int) -> None:
     ref = msim.round_to_bf16_fp32(a).astype(np.float64) @ msim.round_to_bf16_fp32(b).astype(np.float64)
     assert not np.any(np.isnan(got))
     assert sim.stats["mxu_ops"] > 0
-    assert float(np.max(np.abs(got.astype(np.float64) - ref))) < 1e-3
+    assert float(np.max(np.abs(got.astype(np.float64) - ref))) < 1e-4
 
 
 # ---------------------------------------------------------------------------
@@ -192,7 +193,7 @@ def test_tpu_rmsnorm_end_to_end(target: str, m: int, n: int) -> None:
     x64 = x.astype(np.float64)
     ref = x64 / np.sqrt(np.mean(x64 * x64, axis=1, keepdims=True) + 1e-6) * w.astype(np.float64)
     assert not np.any(np.isnan(got))
-    assert float(np.max(np.abs(got.astype(np.float64) - ref))) < 1e-4
+    assert float(np.max(np.abs(got.astype(np.float64) - ref))) < 1e-5
 
 
 # ---------------------------------------------------------------------------
@@ -236,7 +237,7 @@ def test_tpu_online_softmax_end_to_end(target: str, m: int, n: int) -> None:
     e = np.exp(x64 - np.max(x64, axis=1, keepdims=True))
     ref = e / np.sum(e, axis=1, keepdims=True)
     assert not np.any(np.isnan(got))
-    assert float(np.max(np.abs(got.astype(np.float64) - ref))) < 1e-4
+    assert float(np.max(np.abs(got.astype(np.float64) - ref))) < 1e-5
 
 
 # ---------------------------------------------------------------------------
@@ -471,6 +472,16 @@ def test_tpu_rejects_bogus_scf_exact_gemm_and_invalid_symbol(tpu_target: str) ->
     # Invalid MLIR symbol rejected
     with pytest.raises(Rejected):
         lower_tile(s_full, "gemm", symbol="123bad")
+
+    # RMSNorm eps < 1e-6 (1e-12 and 0.0) rejected fail-closed
+    rms_mlir, rms_contract = sw.make_rmsnorm_program(64, 64, eps=1e-6, in_dtype="f32", out_dtype="f32")
+    eps_str = sw._fmt_f32(1e-6)
+    for bad_eps_str in ("1.0e-12", "0.0"):
+        bad_rms = rms_mlir.replace(f"%eps = arith.constant {eps_str} : f32", f"%eps = arith.constant {bad_eps_str} : f32")
+        assert bad_rms != rms_mlir
+        s_rms = Session(bad_rms, rms_contract, target=tpu_target, allowed_policies=TILE_POLICIES)
+        with pytest.raises(Rejected):
+            lower_tile(s_rms, "rmsnorm")
 
 
 @pytest.mark.parametrize("tpu_target", ["tpu_v5e@v0", "tpu_v6e@v0"])

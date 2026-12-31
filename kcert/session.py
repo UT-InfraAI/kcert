@@ -456,8 +456,12 @@ _EMIT_REQUEST_TIMEOUT = 600.0
 # The occupancy hint adds one scheduling attribute (nvvm.minctasm) to the text and no instruction.
 # "async-sync-proved": the synchronisation of an async composite is proved, its arithmetic
 # is trusted printer text; it is accepted, and always reported apart from "proved".
+# "backend-proved": TileKernelIR-to-backend lowering, lifecycle/port/geometry safety, and HBM
+# write-set containment are proved, while bounded source-to-TileKernelIR lowering is validated
+# structurally + by simulator/hardware benchmarks; reported apart from end-to-end "proved".
 VERIFIED_ASSURANCE = frozenset({"proved", "general", "proved+occupancy-hint", "general+occupancy-hint",
-                                "async-sync-proved", "async-sync-proved+occupancy-hint"})
+                                "async-sync-proved", "async-sync-proved+occupancy-hint",
+                                "backend-proved"})
 
 
 class Session:
@@ -2466,7 +2470,7 @@ class Session:
                     "code": "unverified_emission",
                     "stage": stage,
                     "assurance": dict(assurance),
-                    "hint": "Lower the stage to a proved, async-sync-proved, or general kernel",
+                    "hint": "Lower the stage to a proved, backend-proved, async-sync-proved, or general kernel",
                 },
             )
 

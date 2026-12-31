@@ -730,33 +730,136 @@ Definition nki_atomic_ops_dynamic (env : string -> option Z) (st : nki_stmt)
   | _ => Some []
   end.
 
-(** Structured, path-sound lifecycle checker over emitted [nki_stmt]s:
-    - [NsIfGuard c tb eb]: runs [tb] and [eb] from the SAME entry state [st0]
-      and requires [trn_life_compatb st_tb st_eb = true].
-    - [NsFor iv trip body]: runs iteration 0 with [(iv, false)] from [st0 -> st1]
-      and iteration [>= 1] with [(iv, true)] from [st1 -> st2], requiring
-      [trn_life_compatb st1 st2 = true] and zero-trip safety
-      ([nki_trip_guaranteed_posb trip || trn_life_compatb st0 st1]).
+(** ** 4b. NKI SBUF Operand Liveness (Use-After-Free / Use-Before-Alloc Guard) *)
+
+Definition nki_scalar_used_sbuf_vars (sc : nki_scalar_val) : list string :=
+  match sc with
+  | NsvTensor r => [ntr_var r]
+  | _ => []
+  end.
+
+Definition nki_scalar_opt_used_sbuf_vars (sco : option nki_scalar_val) : list string :=
+  match sco with
+  | Some sc => nki_scalar_used_sbuf_vars sc
+  | None => []
+  end.
+
+Definition nki_op1_used_sbuf_vars
+    (op1_opt : option (nki_alu_op * nki_scalar_val)) : list string :=
+  match op1_opt with
+  | Some (_, sc) => nki_scalar_used_sbuf_vars sc
+  | None => []
+  end.
+
+(** Extract every SBUF tensor variable read or written by atomic NKI statement [st]
+    that must already be live before executing [st].
+    - [NsSbufAlloc]/[NsSbufAllocNd] allocate the variable (return [[]]).
+    - [NsDmaLoad sbuf_dst hbm_src] uses only SBUF [sbuf_dst] ([hbm_src] is HBM).
+    - [NsDmaStore hbm_dst sbuf_src] uses only SBUF [sbuf_src] ([hbm_dst] is HBM).
+    - [NsPsumAlloc]/[NsHbmAlloc]/[NsCoreBarrier] do not reference SBUF vars.
+    - [NsPsumDrain]/[NsPsumDrainScaled] use SBUF [sbuf_dst] (and [scale]). *)
+Definition nki_stmt_used_sbuf_vars (st : nki_stmt) : list string :=
+  match st with
+  | NsSbufAlloc _ _ _ _ _ | NsSbufAllocNd _ _ _ _ _ _ => []
+  | NsSbufZero _ var => [var]
+  | NsMemset dst val => ntr_var dst :: nki_scalar_used_sbuf_vars val
+  | NsSbufFree _ => []
+  | NsPsumAlloc _ _ _ _ | NsHbmAlloc _ _ _ _ | NsLetIndex _ _ => []
+  | NsDmaLoad sbuf_dst _ => [ntr_var sbuf_dst]
+  | NsDmaStore _ sbuf_src => [ntr_var sbuf_src]
+  | NsMatmul _ _ stat_ref mov_ref _ _ => [ntr_var stat_ref; ntr_var mov_ref]
+  | NsMatmulLoopStep _ _ _ stat_ref mov_ref _ => [ntr_var stat_ref; ntr_var mov_ref]
+  | NsTranspose _ _ sbuf_dst sbuf_src _ => [ntr_var sbuf_dst; ntr_var sbuf_src]
+  | NsPsumDrain _ sbuf_dst _ _ => [ntr_var sbuf_dst]
+  | NsPsumDrainScaled _ sbuf_dst _ sc => ntr_var sbuf_dst :: nki_scalar_used_sbuf_vars sc
+  | NsSbufCopy dst src => [ntr_var dst; ntr_var src]
+  | NsTensorBinary dst src1 src2 _ => [ntr_var dst; ntr_var src1; ntr_var src2]
+  | NsTensorScalar dst src _ c0 op1_opt _ =>
+      [ntr_var dst; ntr_var src] ++
+      nki_scalar_used_sbuf_vars c0 ++ nki_op1_used_sbuf_vars op1_opt
+  | NsTensorReduce dst src _ => [ntr_var dst; ntr_var src]
+  | NsActivation dst src _ scale_opt =>
+      [ntr_var dst; ntr_var src] ++ nki_scalar_opt_used_sbuf_vars scale_opt
+  | NsActivationReduce dst src _ bias_opt _ red_dst =>
+      [ntr_var dst; ntr_var src; ntr_var red_dst] ++
+      match bias_opt with Some b => [ntr_var b] | None => [] end
+  | NsReciprocal dst src _ => [ntr_var dst; ntr_var src]
+  | NsStreamShuffleBcastRow dst_var src_var _ => [dst_var; src_var]
+  | NsTensorScan dst d0 d1 init _ _ =>
+      [ntr_var dst; ntr_var d0; ntr_var d1; ntr_var init]
+  | NsAffineSelectCausal dst src _ _ on_false =>
+      [ntr_var dst; ntr_var src] ++ nki_scalar_used_sbuf_vars on_false
+  | NsCoreBarrier _ | NsFor _ _ _ | NsIfGuard _ _ _ => []
+  end.
+
+Definition nki_live_sbuf_vars : Type := list (nat * string).
+
+Definition nki_live_varb (lv : nki_live_sbuf_vars) (v : string) : bool :=
+  existsb (fun p => String.eqb (snd p) v) lv.
+
+Definition nki_live_vars_step (st : nki_stmt) (lv : nki_live_sbuf_vars)
+    : nki_live_sbuf_vars :=
+  match st with
+  | NsSbufAlloc bid var _ _ _ | NsSbufAllocNd bid var _ _ _ _ => (bid, var) :: lv
+  | NsSbufFree bid => filter (fun p => negb (Nat.eqb (fst p) bid)) lv
+  | _ => lv
+  end.
+
+Fixpoint nki_live_vars_eqb (l1 l2 : nki_live_sbuf_vars) : bool :=
+  match l1, l2 with
+  | [], [] => true
+  | (id1, v1) :: r1, (id2, v2) :: r2 =>
+      Nat.eqb id1 id2 && String.eqb v1 v2 && nki_live_vars_eqb r1 r2
+  | _, _ => false
+  end.
+
+Lemma nki_live_vars_eqb_eq : forall l1 l2,
+  nki_live_vars_eqb l1 l2 = true <-> l1 = l2.
+Proof.
+  induction l1 as [|[i1 v1] r1 IH]; destruct l2 as [|[i2 v2] r2]; cbn;
+    split; intro H; try reflexivity; try discriminate.
+  - repeat rewrite Bool.andb_true_iff in H.
+    destruct H as [[Hi Hv] Hr].
+    apply Nat.eqb_eq in Hi. apply String.eqb_eq in Hv. apply IH in Hr.
+    congruence.
+  - injection H as <- <- <-.
+    rewrite Nat.eqb_refl, String.eqb_refl. apply IH. reflexivity.
+Qed.
+
+(** Structured, path-sound lifecycle & SBUF-liveness checker over emitted [nki_stmt]s:
+    - Tracks both [trn_lifecycle_state] and the live [(buf_id, var)] SBUF bindings.
+    - Every atomic statement checks [forallb (nki_live_varb lv0) (nki_stmt_used_sbuf_vars st)]
+      BEFORE executing [trn_lifecycle_run], ruling out SBUF use-after-free and
+      use-before-alloc on all paths.
+    - [NsIfGuard c tb eb]: runs [tb] and [eb] from the SAME entry [(st0, lv0)]
+      and requires [trn_life_compatb st_tb st_eb && nki_live_vars_eqb lv_tb lv_eb].
+    - [NsFor iv trip body]: runs iteration 0 with [(iv, false)] from [(st0, lv0) -> (st1, lv1)]
+      and iteration [>= 1] with [(iv, true)] from [(st1, lv1) -> (st2, lv2)], requiring
+      [trn_life_compatb st1 st2 && nki_live_vars_eqb lv1 lv2] and zero-trip safety.
     - [NsMatmulLoopStep b ki ...]: looks up [ki] in [modes] (fails closed if
       unbound). *)
-Fixpoint nki_lifecycle_run_stmt (gen : trn_nc_gen) (limit : Z)
-    (modes : list (string * bool)) (st : nki_stmt) (st0 : trn_lifecycle_state)
-    {struct st} : option trn_lifecycle_state :=
+Fixpoint nki_lifecycle_run_stmt_live (gen : trn_nc_gen) (limit : Z)
+    (modes : list (string * bool)) (st : nki_stmt)
+    (st0 : trn_lifecycle_state) (lv0 : nki_live_sbuf_vars)
+    {struct st} : option (trn_lifecycle_state * nki_live_sbuf_vars) :=
   let fix go (m : list (string * bool)) (xs : list nki_stmt)
-             (s0 : trn_lifecycle_state) {struct xs} : option trn_lifecycle_state :=
+             (s0 : trn_lifecycle_state) (l0 : nki_live_sbuf_vars) {struct xs}
+      : option (trn_lifecycle_state * nki_live_sbuf_vars) :=
     match xs with
-    | [] => Some s0
+    | [] => Some (s0, l0)
     | s :: rest =>
-        match nki_lifecycle_run_stmt gen limit m s s0 with
-        | Some s1 => go m rest s1
+        match nki_lifecycle_run_stmt_live gen limit m s s0 l0 with
+        | Some (s1, l1) => go m rest s1 l1
         | None => None
         end
     end in
   match st with
   | NsIfGuard _ tb eb =>
-      match go modes tb st0, go modes eb st0 with
-      | Some st_tb, Some st_eb =>
-          if trn_life_compatb st_tb st_eb then Some st_tb else None
+      match go modes tb st0 lv0, go modes eb st0 lv0 with
+      | Some (st_tb, lv_tb), Some (st_eb, lv_eb) =>
+          if trn_life_compatb st_tb st_eb && nki_live_vars_eqb lv_tb lv_eb then
+            Some (st_tb, lv_tb)
+          else None
       | _, _ => None
       end
   | NsFor iv trip body =>
@@ -765,36 +868,52 @@ Fixpoint nki_lifecycle_run_stmt (gen : trn_nc_gen) (limit : Z)
       | None =>
           let m0 := (iv, false) :: modes in
           let mN := (iv, true) :: modes in
-          match go m0 body st0 with
+          match go m0 body st0 lv0 with
           | None => None
-          | Some st1 =>
-              match go mN body st1 with
+          | Some (st1, lv1) =>
+              match go mN body st1 lv1 with
               | None => None
-              | Some st2 =>
-                  if trn_life_compatb st1 st2 &&
-                     (nki_trip_guaranteed_posb trip || trn_life_compatb st0 st1) then
-                    Some st1
+              | Some (st2, lv2) =>
+                  if trn_life_compatb st1 st2 && nki_live_vars_eqb lv1 lv2 &&
+                     (nki_trip_guaranteed_posb trip ||
+                      (trn_life_compatb st0 st1 && nki_live_vars_eqb lv0 lv1)) then
+                    Some (st1, lv1)
                   else None
               end
           end
       end
   | _ =>
-      match nki_atomic_ops_static modes st with
+      if forallb (nki_live_varb lv0) (nki_stmt_used_sbuf_vars st) then
+        match nki_atomic_ops_static modes st with
+        | None => None
+        | Some ops =>
+            match trn_lifecycle_run gen limit st0 ops with
+            | None => None
+            | Some st1 => Some (st1, nki_live_vars_step st lv0)
+            end
+        end
+      else None
+  end.
+
+Fixpoint nki_lifecycle_run_stmts_live (gen : trn_nc_gen) (limit : Z)
+    (modes : list (string * bool)) (stmts : list nki_stmt)
+    (st0 : trn_lifecycle_state) (lv0 : nki_live_sbuf_vars)
+    : option (trn_lifecycle_state * nki_live_sbuf_vars) :=
+  match stmts with
+  | [] => Some (st0, lv0)
+  | s :: rest =>
+      match nki_lifecycle_run_stmt_live gen limit modes s st0 lv0 with
+      | Some (st1, lv1) => nki_lifecycle_run_stmts_live gen limit modes rest st1 lv1
       | None => None
-      | Some ops => trn_lifecycle_run gen limit st0 ops
       end
   end.
 
-Fixpoint nki_lifecycle_run_stmts (gen : trn_nc_gen) (limit : Z)
+Definition nki_lifecycle_run_stmts (gen : trn_nc_gen) (limit : Z)
     (modes : list (string * bool)) (stmts : list nki_stmt)
     (st0 : trn_lifecycle_state) : option trn_lifecycle_state :=
-  match stmts with
-  | [] => Some st0
-  | s :: rest =>
-      match nki_lifecycle_run_stmt gen limit modes s st0 with
-      | Some st1 => nki_lifecycle_run_stmts gen limit modes rest st1
-      | None => None
-      end
+  match nki_lifecycle_run_stmts_live gen limit modes stmts st0 [] with
+  | Some (st_end, _) => Some st_end
+  | None => None
   end.
 
 Definition nki_lifecycle_checkb (gen : trn_nc_gen) (stmts : list nki_stmt) : bool :=
@@ -803,23 +922,89 @@ Definition nki_lifecycle_checkb (gen : trn_nc_gen) (stmts : list nki_stmt) : boo
   | None => false
   end.
 
-Local Lemma nki_lifecycle_go_eq : forall gen limit modes stmts st0,
-  (fix go (m : list (string * bool)) (xs : list nki_stmt) (s0 : trn_lifecycle_state)
-       : option trn_lifecycle_state :=
+Local Lemma nki_lifecycle_go_live_eq : forall gen limit modes stmts st0 lv0,
+  (fix go (m : list (string * bool)) (xs : list nki_stmt)
+          (s0 : trn_lifecycle_state) (l0 : nki_live_sbuf_vars)
+       : option (trn_lifecycle_state * nki_live_sbuf_vars) :=
      match xs with
-     | [] => Some s0
+     | [] => Some (s0, l0)
      | s :: rest =>
-         match nki_lifecycle_run_stmt gen limit m s s0 with
-         | Some s1 => go m rest s1
+         match nki_lifecycle_run_stmt_live gen limit m s s0 l0 with
+         | Some (s1, l1) => go m rest s1 l1
          | None => None
          end
-     end) modes stmts st0 =
-  nki_lifecycle_run_stmts gen limit modes stmts st0.
+     end) modes stmts st0 lv0 =
+  nki_lifecycle_run_stmts_live gen limit modes stmts st0 lv0.
 Proof.
   intros gen limit modes stmts.
-  induction stmts as [|s rest IH]; intro st0; cbn; [reflexivity|].
-  destruct (nki_lifecycle_run_stmt gen limit modes s st0); [apply IH | reflexivity].
+  induction stmts as [|s rest IH]; intros st0 lv0; cbn; [reflexivity|].
+  destruct (nki_lifecycle_run_stmt_live gen limit modes s st0 lv0) as [[s1 l1]|];
+    [apply IH | reflexivity].
 Qed.
+
+(** All-paths concrete lifecycle & SBUF-liveness safety predicate over EVERY
+    branch choice and EVERY concrete loop trip count consistent with [trip],
+    explicitly verifying [forallb (nki_live_varb lv0) (nki_stmt_used_sbuf_vars st_nki) = true]
+    at every atomic step. *)
+Inductive nki_all_paths_stmt_live (gen : trn_nc_gen) (limit : Z)
+    : (string -> option Z) -> nki_stmt -> trn_lifecycle_state -> nki_live_sbuf_vars ->
+      ((string -> option Z) -> trn_lifecycle_state -> nki_live_sbuf_vars -> Prop) -> Prop :=
+| NapLiveAtomic : forall env st_nki st0 lv0 ops st1 P,
+    nki_is_atomic_stmt st_nki = true ->
+    (forall v e, st_nki <> NsLetIndex v e) ->
+    forallb (nki_live_varb lv0) (nki_stmt_used_sbuf_vars st_nki) = true ->
+    nki_atomic_ops_dynamic env st_nki = Some ops ->
+    trn_lifecycle_run gen limit st0 ops = Some st1 ->
+    trn_lifecycle_inv limit st1 ->
+    P env st1 (nki_live_vars_step st_nki lv0) ->
+    nki_all_paths_stmt_live gen limit env st_nki st0 lv0 P
+| NapLiveLet : forall env iv expr st0 lv0 P,
+    trn_lifecycle_inv limit st0 ->
+    (forall z, nix_consistent_with expr z -> P (env_set env iv z) st0 lv0) ->
+    nki_all_paths_stmt_live gen limit env (NsLetIndex iv expr) st0 lv0 P
+| NapLiveIf : forall env cond tb eb st0 lv0 P,
+    nki_all_paths_stmts_live gen limit env tb st0 lv0 P ->
+    nki_all_paths_stmts_live gen limit env eb st0 lv0 P ->
+    nki_all_paths_stmt_live gen limit env (NsIfGuard cond tb eb) st0 lv0 P
+| NapLiveFor : forall env iv trip body st0 lv0 P,
+    (forall n,
+       nix_consistent_with trip n ->
+       nki_all_paths_for_live gen limit env iv 0%nat (Z.to_nat (Z.max 0%Z n)) body st0 lv0 P) ->
+    nki_all_paths_stmt_live gen limit env (NsFor iv trip body) st0 lv0 P
+
+with nki_all_paths_stmts_live (gen : trn_nc_gen) (limit : Z)
+    : (string -> option Z) -> list nki_stmt -> trn_lifecycle_state -> nki_live_sbuf_vars ->
+      ((string -> option Z) -> trn_lifecycle_state -> nki_live_sbuf_vars -> Prop) -> Prop :=
+| NapLiveNil : forall env st0 lv0 P,
+    trn_lifecycle_inv limit st0 ->
+    P env st0 lv0 ->
+    nki_all_paths_stmts_live gen limit env [] st0 lv0 P
+| NapLiveCons : forall env s rest st0 lv0 Q P,
+    nki_all_paths_stmt_live gen limit env s st0 lv0 Q ->
+    (forall env1 st1 lv1, Q env1 st1 lv1 ->
+       nki_all_paths_stmts_live gen limit env1 rest st1 lv1 P) ->
+    nki_all_paths_stmts_live gen limit env (s :: rest) st0 lv0 P
+
+with nki_all_paths_for_live (gen : trn_nc_gen) (limit : Z)
+    : (string -> option Z) -> string -> nat -> nat -> list nki_stmt ->
+      trn_lifecycle_state -> nki_live_sbuf_vars ->
+      ((string -> option Z) -> trn_lifecycle_state -> nki_live_sbuf_vars -> Prop) -> Prop :=
+| NapLiveForDone : forall env iv k body st0 lv0 P,
+    trn_lifecycle_inv limit st0 ->
+    P env st0 lv0 ->
+    nki_all_paths_for_live gen limit env iv k 0%nat body st0 lv0 P
+| NapLiveForStep : forall env iv k rem body st0 lv0 Q P,
+    nki_all_paths_stmts_live gen limit (env_set env iv (Z.of_nat k)) body st0 lv0 Q ->
+    (forall env1 st1 lv1, Q env1 st1 lv1 ->
+       nki_all_paths_for_live gen limit env1 iv (S k) rem body st1 lv1 P) ->
+    nki_all_paths_for_live gen limit env iv k (S rem) body st0 lv0 P.
+
+Scheme nki_all_paths_stmt_live_ind_mut := Induction for nki_all_paths_stmt_live Sort Prop
+  with nki_all_paths_stmts_live_ind_mut := Induction for nki_all_paths_stmts_live Sort Prop
+  with nki_all_paths_for_live_ind_mut := Induction for nki_all_paths_for_live Sort Prop.
+
+Combined Scheme nki_all_paths_live_mut_ind from
+  nki_all_paths_stmt_live_ind_mut, nki_all_paths_stmts_live_ind_mut, nki_all_paths_for_live_ind_mut.
 
 (** All-paths concrete lifecycle safety predicate over EVERY branch choice and
     EVERY concrete loop trip count consistent with [trip], with faithful
@@ -891,6 +1076,74 @@ Scheme nki_all_paths_stmt_ind_mut := Induction for nki_all_paths_stmt Sort Prop
 Combined Scheme nki_all_paths_mut_ind from
   nki_all_paths_stmt_ind_mut, nki_all_paths_stmts_ind_mut, nki_all_paths_for_ind_mut.
 
+Local Lemma nki_all_paths_live_weaken : forall gen limit,
+  (forall env st st0 lv0 P,
+     nki_all_paths_stmt_live gen limit env st st0 lv0 P ->
+     forall P', (forall e s l, P e s l -> P' e s l) ->
+     nki_all_paths_stmt_live gen limit env st st0 lv0 P') /\
+  (forall env ss st0 lv0 P,
+     nki_all_paths_stmts_live gen limit env ss st0 lv0 P ->
+     forall P', (forall e s l, P e s l -> P' e s l) ->
+     nki_all_paths_stmts_live gen limit env ss st0 lv0 P') /\
+  (forall env iv k rem body st0 lv0 P,
+     nki_all_paths_for_live gen limit env iv k rem body st0 lv0 P ->
+     forall P', (forall e s l, P e s l -> P' e s l) ->
+     nki_all_paths_for_live gen limit env iv k rem body st0 lv0 P').
+Proof.
+  intros gen limit.
+  apply (nki_all_paths_live_mut_ind gen limit
+    (fun env st st0 lv0 P _ => forall P', (forall e s l, P e s l -> P' e s l) -> nki_all_paths_stmt_live gen limit env st st0 lv0 P')
+    (fun env ss st0 lv0 P _ => forall P', (forall e s l, P e s l -> P' e s l) -> nki_all_paths_stmts_live gen limit env ss st0 lv0 P')
+    (fun env iv k rem body st0 lv0 P _ => forall P', (forall e s l, P e s l -> P' e s l) -> nki_all_paths_for_live gen limit env iv k rem body st0 lv0 P')).
+  - intros env st_n st0 lv0 ops st1 P Ha Hnlet Hlive Hops Hrun Hinv Hp P' Hw.
+    eapply NapLiveAtomic; [exact Ha | exact Hnlet | exact Hlive | exact Hops | exact Hrun | exact Hinv | exact (Hw _ _ _ Hp)].
+  - intros env iv expr st0 lv0 P Hinv Hp P' Hw.
+    apply NapLiveLet; [exact Hinv | intros z Hz; exact (Hw _ _ _ (Hp z Hz))].
+  - intros env cond tb eb st0 lv0 P Htb IHtb Heb IHeb P' Hw.
+    apply NapLiveIf; [exact (IHtb P' Hw) | exact (IHeb P' Hw)].
+  - intros env iv trip body st0 lv0 P Hfor IH P' Hw.
+    apply NapLiveFor. intros n Hn. exact (IH n Hn P' Hw).
+  - intros env st0 lv0 P Hinv Hp P' Hw. apply NapLiveNil; [exact Hinv | exact (Hw _ _ _ Hp)].
+  - intros env s rest st0 lv0 Q P Hs _ Hrest IHr P' Hw.
+    eapply NapLiveCons; [exact Hs | intros env1 st1 lv1 Hq; exact (IHr env1 st1 lv1 Hq P' Hw)].
+  - intros env iv k body st0 lv0 P Hinv Hp P' Hw.
+    apply NapLiveForDone; [exact Hinv | exact (Hw _ _ _ Hp)].
+  - intros env iv k rem body st0 lv0 Q P Hb _ Hrest IHr P' Hw.
+    eapply NapLiveForStep; [exact Hb | intros env1 st1 lv1 Hq; exact (IHr env1 st1 lv1 Hq P' Hw)].
+Qed.
+
+Local Lemma nki_all_paths_live_forget : forall gen limit,
+  (forall env st st0 lv0 P,
+     nki_all_paths_stmt_live gen limit env st st0 lv0 P ->
+     nki_all_paths_stmt gen limit env st st0 (fun e s => exists l, P e s l)) /\
+  (forall env ss st0 lv0 P,
+     nki_all_paths_stmts_live gen limit env ss st0 lv0 P ->
+     nki_all_paths_stmts gen limit env ss st0 (fun e s => exists l, P e s l)) /\
+  (forall env iv k rem body st0 lv0 P,
+     nki_all_paths_for_live gen limit env iv k rem body st0 lv0 P ->
+     nki_all_paths_for gen limit env iv k rem body st0 (fun e s => exists l, P e s l)).
+Proof.
+  intros gen limit.
+  apply (nki_all_paths_live_mut_ind gen limit
+    (fun env st st0 lv0 P _ => nki_all_paths_stmt gen limit env st st0 (fun e s => exists l, P e s l))
+    (fun env ss st0 lv0 P _ => nki_all_paths_stmts gen limit env ss st0 (fun e s => exists l, P e s l))
+    (fun env iv k rem body st0 lv0 P _ => nki_all_paths_for gen limit env iv k rem body st0 (fun e s => exists l, P e s l))).
+  - intros env st_n st0 lv0 ops st1 P Ha Hnlet _ Hops Hrun Hinv Hp.
+    eapply NapAtomic; [exact Ha | exact Hnlet | exact Hops | exact Hrun | exact Hinv | eexists; exact Hp].
+  - intros env iv expr st0 lv0 P Hinv Hp.
+    apply NapLet; [exact Hinv | intros z Hz; exists lv0; exact (Hp z Hz)].
+  - intros env cond tb eb st0 lv0 P _ IHtb _ IHeb.
+    apply NapIf; [exact IHtb | exact IHeb].
+  - intros env iv trip body st0 lv0 P _ IH.
+    apply NapFor. intros n Hn. exact (IH n Hn).
+  - intros env st0 lv0 P Hinv Hp. apply NapNil; [exact Hinv | exists lv0; exact Hp].
+  - intros env s rest st0 lv0 Q P _ IHs _ IHr.
+    eapply NapCons; [exact IHs | intros env1 st1 [lv1 Hq]; exact (IHr env1 st1 lv1 Hq)].
+  - intros env iv k body st0 lv0 P Hinv Hp. apply NapForDone; [exact Hinv | exists lv0; exact Hp].
+  - intros env iv k rem body st0 lv0 Q P _ IHb _ IHr.
+    eapply NapForStep; [exact IHb | intros env1 st1 [lv1 Hq]; exact (IHr env1 st1 lv1 Hq)].
+Qed.
+
 Local Lemma nki_all_paths_weaken : forall gen limit,
   (forall env st st0 P,
      nki_all_paths_stmt gen limit env st st0 P ->
@@ -927,47 +1180,57 @@ Proof.
     eapply NapForStep; [exact Hb | intros env1 st1 Hq; exact (IHr env1 st1 Hq P' Hw)].
 Qed.
 
-Local Fixpoint nki_lifecycle_run_stmt_all_paths_safe (gen : trn_nc_gen) (limit : Z)
+Local Fixpoint nki_lifecycle_run_stmt_live_all_paths_safe (gen : trn_nc_gen) (limit : Z)
     (st : nki_stmt) {struct st} :
-  forall modes life_s life_s' life_d env,
-    nki_lifecycle_run_stmt gen limit modes st life_s = Some life_s' ->
+  forall modes life_s lv_s life_s' lv_s' life_d env,
+    nki_lifecycle_run_stmt_live gen limit modes st life_s lv_s = Some (life_s', lv_s') ->
     trn_life_compatb life_s life_d = true ->
     trn_lifecycle_inv limit life_d ->
     iv_modes_match_env modes env ->
-    nki_all_paths_stmt gen limit env st life_d
-      (fun env_end st_end =>
+    nki_all_paths_stmt_live gen limit env st life_d lv_s
+      (fun env_end st_end lv_end =>
          trn_lifecycle_inv limit st_end /\
          trn_life_compatb life_s' st_end = true /\
+         lv_end = lv_s' /\
          iv_modes_env_agree modes env_end env).
 Proof.
-  destruct st; intros modes life_s life_s' life_d env Hchk Hc Hinv Henv;
-    cbn [nki_lifecycle_run_stmt] in Hchk;
+  destruct st; intros modes life_s lv_s life_s' lv_s' life_d env Hchk Hc Hinv Henv;
+    cbn [nki_lifecycle_run_stmt_live] in Hchk;
     try match goal with
-        | |- nki_all_paths_stmt _ _ _ (NsLetIndex _ _) _ _ => idtac
-        | |- nki_all_paths_stmt _ _ _ ?s _ _ =>
+        | |- nki_all_paths_stmt_live _ _ _ (NsLetIndex _ _) _ _ _ => idtac
+        | |- nki_all_paths_stmt_live _ _ _ ?s _ _ _ =>
+            destruct (forallb (nki_live_varb lv_s) (nki_stmt_used_sbuf_vars s)) eqn:Hlive; [|discriminate];
             destruct (nki_atomic_ops_static modes s) as [ops|] eqn:Hops; [|discriminate];
-            destruct (trn_lifecycle_run_compat gen limit ops life_s life_d life_s' Hc Hchk)
+            destruct (trn_lifecycle_run gen limit life_s ops) as [ls1|] eqn:Hrun_s; [|discriminate];
+            injection Hchk as <- <-;
+            destruct (trn_lifecycle_run_compat gen limit ops life_s life_d ls1 Hc Hrun_s)
               as [st_d' [Hrun_d Hc']];
             assert (Hdyn : nki_atomic_ops_dynamic env s = Some ops) by (exact Hops);
             assert (Hinv' : trn_lifecycle_inv limit st_d')
               by (eapply trn_lifecycle_run_preserves_inv; eassumption);
-            eapply NapAtomic;
-              [reflexivity | intros ? ?; discriminate | exact Hdyn | exact Hrun_d | exact Hinv'
-              | split; [exact Hinv' | split; [exact Hc' | intros ? _; reflexivity]]]
+            eapply NapLiveAtomic;
+              [reflexivity | intros ? ?; discriminate | exact Hlive | exact Hdyn | exact Hrun_d | exact Hinv'
+              | split; [exact Hinv' | split; [exact Hc' | split; [reflexivity | intros ? _; reflexivity]]]]
         end.
   - (* NsLetIndex *)
-    cbn [nki_atomic_ops_static] in Hchk.
+    cbn [nki_stmt_used_sbuf_vars forallb nki_atomic_ops_static] in Hchk.
     destruct (lookup_iv_mode modes var) eqn:Hlk; [discriminate|].
-    cbn [trn_lifecycle_run] in Hchk. injection Hchk as <-.
-    apply NapLet; [exact Hinv|].
-    intros z _. split; [exact Hinv | split; [exact Hc|]].
+    cbn [trn_lifecycle_run nki_live_vars_step] in Hchk. injection Hchk as <- <-.
+    apply NapLiveLet; [exact Hinv|].
+    intros z _. split; [exact Hinv | split; [exact Hc | split; [reflexivity|]]].
     intros v Hv. unfold env_set.
     destruct (String.eqb_spec v var) as [->|Hne]; [congruence | reflexivity].
   - (* NsMatmulLoopStep *)
+    destruct (forallb (nki_live_varb lv_s)
+                (nki_stmt_used_sbuf_vars
+                   (NsMatmulLoopStep bank ki_var psum_var stat_ref mov_ref double_row)))
+      eqn:Hlive; [|discriminate].
     destruct (nki_atomic_ops_static modes
                 (NsMatmulLoopStep bank ki_var psum_var stat_ref mov_ref double_row))
       as [ops|] eqn:Hops; [|discriminate].
-    destruct (trn_lifecycle_run_compat gen limit ops life_s life_d life_s' Hc Hchk)
+    destruct (trn_lifecycle_run gen limit life_s ops) as [ls1|] eqn:Hrun_s; [|discriminate].
+    injection Hchk as <- <-.
+    destruct (trn_lifecycle_run_compat gen limit ops life_s life_d ls1 Hc Hrun_s)
       as [st_d' [Hrun_d Hc']].
     assert (Hdyn : nki_atomic_ops_dynamic env
                      (NsMatmulLoopStep bank ki_var psum_var stat_ref mov_ref double_row) = Some ops).
@@ -978,46 +1241,50 @@ Proof.
         destruct (Z.eqb z 0%Z) eqn:Ez; cbn in Hbz; try discriminate; reflexivity. }
     assert (Hinv' : trn_lifecycle_inv limit st_d')
       by (eapply trn_lifecycle_run_preserves_inv; eassumption).
-    eapply NapAtomic;
-      [reflexivity | intros ? ?; discriminate | exact Hdyn | exact Hrun_d | exact Hinv'
-      | split; [exact Hinv' | split; [exact Hc' | intros ? _; reflexivity]]].
+    eapply NapLiveAtomic;
+      [reflexivity | intros ? ?; discriminate | exact Hlive | exact Hdyn | exact Hrun_d | exact Hinv'
+      | split; [exact Hinv' | split; [exact Hc' | split; [reflexivity | intros ? _; reflexivity]]]].
   - (* NsFor *)
     destruct (lookup_iv_mode modes iv) eqn:Hiv_fresh; [discriminate|].
     set (m0 := (iv, false) :: modes) in *.
     set (mN := (iv, true) :: modes) in *.
-    rewrite nki_lifecycle_go_eq in Hchk.
-    destruct (nki_lifecycle_run_stmts gen limit m0 body life_s) as [l1|] eqn:H1; [|discriminate].
-    rewrite nki_lifecycle_go_eq in Hchk.
-    destruct (nki_lifecycle_run_stmts gen limit mN body l1) as [l2|] eqn:H2; [|discriminate].
-    destruct (trn_life_compatb l1 l2 &&
-              (nki_trip_guaranteed_posb trip_expr || trn_life_compatb life_s l1)) eqn:Hcond;
+    rewrite nki_lifecycle_go_live_eq in Hchk.
+    destruct (nki_lifecycle_run_stmts_live gen limit m0 body life_s lv_s) as [[l1 lv1]|] eqn:H1; [|discriminate].
+    rewrite nki_lifecycle_go_live_eq in Hchk.
+    destruct (nki_lifecycle_run_stmts_live gen limit mN body l1 lv1) as [[l2 lv2]|] eqn:H2; [|discriminate].
+    destruct (trn_life_compatb l1 l2 && nki_live_vars_eqb lv1 lv2 &&
+              (nki_trip_guaranteed_posb trip_expr ||
+               (trn_life_compatb life_s l1 && nki_live_vars_eqb lv_s lv1))) eqn:Hcond;
       [|discriminate].
-    injection Hchk as <-.
-    apply Bool.andb_true_iff in Hcond as [Hc12 Hzero].
-    assert (Hbody_safe : forall m ls ls' ld e,
-              nki_lifecycle_run_stmts gen limit m body ls = Some ls' ->
+    injection Hchk as <- <-.
+    repeat rewrite Bool.andb_true_iff in Hcond.
+    destruct Hcond as [[Hc12 Hlv12] Hzero].
+    apply nki_live_vars_eqb_eq in Hlv12. subst lv2.
+    assert (Hbody_safe : forall m ls lvs ls' lvs' ld e,
+              nki_lifecycle_run_stmts_live gen limit m body ls lvs = Some (ls', lvs') ->
               trn_life_compatb ls ld = true ->
               trn_lifecycle_inv limit ld ->
               iv_modes_match_env m e ->
-              nki_all_paths_stmts gen limit e body ld
-                (fun e_end st_end =>
+              nki_all_paths_stmts_live gen limit e body ld lvs
+                (fun e_end st_end lv_end =>
                    trn_lifecycle_inv limit st_end /\
                    trn_life_compatb ls' st_end = true /\
+                   lv_end = lvs' /\
                    iv_modes_env_agree m e_end e)).
-    { clear Hiv_fresh H1 H2 Hc12 Hzero Hc Hinv Henv life_s l1 l2 life_d env m0 mN.
-      induction body as [|hd tl IH]; intros m ls ls' ld e Hrun Hcl Hinvl Hme; cbn in Hrun.
-      - injection Hrun as <-.
-        apply NapNil; [exact Hinvl | split; [exact Hinvl | split; [exact Hcl | intros ? _; reflexivity]]].
-      - destruct (nki_lifecycle_run_stmt gen limit m hd ls) as [lm|] eqn:Hhd; [|discriminate].
-        eapply NapCons.
-        + exact (nki_lifecycle_run_stmt_all_paths_safe gen limit hd m ls lm ld e Hhd Hcl Hinvl Hme).
-        + intros e1 st1 [Hinv1 [Hc1 Hag1]].
+    { clear Hiv_fresh H1 H2 Hc12 Hzero Hc Hinv Henv life_s lv_s l1 lv1 l2 life_d env m0 mN.
+      induction body as [|hd tl IH]; intros m ls lvs ls' lvs' ld e Hrun Hcl Hinvl Hme; cbn in Hrun.
+      - injection Hrun as <- <-.
+        apply NapLiveNil; [exact Hinvl | split; [exact Hinvl | split; [exact Hcl | split; [reflexivity | intros ? _; reflexivity]]]].
+      - destruct (nki_lifecycle_run_stmt_live gen limit m hd ls lvs) as [[lm lvm]|] eqn:Hhd; [|discriminate].
+        eapply NapLiveCons.
+        + exact (nki_lifecycle_run_stmt_live_all_paths_safe gen limit hd m ls lvs lm lvm ld e Hhd Hcl Hinvl Hme).
+        + intros e1 st1 lv_mid [Hinv1 [Hc1 [-> Hag1]]].
           assert (Hme1 : iv_modes_match_env m e1)
             by (eapply nki_iv_modes_match_env_agree; [exact Hme | exact Hag1]).
-          eapply (proj1 (proj2 (nki_all_paths_weaken gen limit)));
-            [exact (IH m lm ls' st1 e1 Hrun Hc1 Hinv1 Hme1)|].
-          intros e_end st_end [Hinve [Hce Hage]].
-          split; [exact Hinve | split; [exact Hce|]].
+          eapply (proj1 (proj2 (nki_all_paths_live_weaken gen limit)));
+            [exact (IH m lm lvm ls' lvs' st1 e1 Hrun Hc1 Hinv1 Hme1)|].
+          intros e_end st_end lv_end [Hinve [Hce [Hlve Hage]]].
+          split; [exact Hinve | split; [exact Hce | split; [exact Hlve|]]].
           intros v Hv. rewrite (Hage v Hv), (Hag1 v Hv). reflexivity. }
     assert (Hm0 : forall e_cur, iv_modes_env_agree modes e_cur env ->
                     iv_modes_match_env m0 (env_set e_cur iv (Z.of_nat 0%nat))).
@@ -1045,93 +1312,129 @@ Proof.
       rewrite (Hag_next v Hsub). unfold env_set.
       destruct (String.eqb_spec v iv); [congruence|].
       exact (Hag_cur v Hv). }
-    apply NapFor. intros n Hn.
+    apply NapLiveFor. intros n Hn.
     destruct (Z.to_nat (Z.max 0%Z n)) as [|rem] eqn:Htrip.
-    + apply Bool.orb_true_iff in Hzero as [Hpos | Hc01].
+    + apply Bool.orb_true_iff in Hzero as [Hpos | H01].
       * unfold nki_trip_guaranteed_posb in Hpos. unfold nix_consistent_with in Hn.
         destruct (nix_eval_const trip_expr) as [c|]; [|discriminate].
         subst n. apply Z.ltb_lt in Hpos. lia.
-      * apply NapForDone; [exact Hinv | split; [exact Hinv | split; [|intros ? _; reflexivity]]].
+      * apply Bool.andb_true_iff in H01 as [Hc01 Hlv01].
+        apply nki_live_vars_eqb_eq in Hlv01.
+        apply NapLiveForDone; [exact Hinv | split; [exact Hinv | split; [|split; [exact Hlv01 | intros ? _; reflexivity]]]].
         eapply trn_life_compatb_trans; [apply trn_life_compatb_sym; exact Hc01 | exact Hc].
-    + eapply NapForStep.
-      * exact (Hbody_safe m0 life_s l1 life_d _ H1 Hc Hinv (Hm0 env (fun _ _ => eq_refl))).
+    + eapply NapLiveForStep.
+      * exact (Hbody_safe m0 life_s lv_s l1 lv1 life_d _ H1 Hc Hinv (Hm0 env (fun _ _ => eq_refl))).
       * assert (Hrem : forall r k e_cur st_cur,
                   (1 <= k)%nat ->
                   iv_modes_env_agree modes e_cur env ->
                   trn_lifecycle_inv limit st_cur ->
                   trn_life_compatb l1 st_cur = true ->
-                  nki_all_paths_for gen limit e_cur iv k r body st_cur
-                    (fun e_end st_end =>
+                  nki_all_paths_for_live gen limit e_cur iv k r body st_cur lv1
+                    (fun e_end st_end lv_end =>
                        trn_lifecycle_inv limit st_end /\
                        trn_life_compatb l1 st_end = true /\
+                       lv_end = lv1 /\
                        iv_modes_env_agree modes e_end env)).
         { induction r as [|r' IHr]; intros k e_cur st_cur Hk Hag_c Hinv_c Hc_c.
-          - apply NapForDone; [exact Hinv_c | split; [exact Hinv_c | split; assumption]].
-          - eapply NapForStep.
-            + exact (Hbody_safe mN l1 l2 st_cur _ H2 Hc_c Hinv_c (HmN k e_cur Hk Hag_c)).
-            + intros e_next st_next [Hinv_n [Hc_n Hag_n]].
+          - apply NapLiveForDone; [exact Hinv_c | split; [exact Hinv_c | split; [exact Hc_c | split; [reflexivity | exact Hag_c]]]].
+          - eapply NapLiveForStep.
+            + exact (Hbody_safe mN l1 lv1 l2 lv1 st_cur _ H2 Hc_c Hinv_c (HmN k e_cur Hk Hag_c)).
+            + intros e_next st_next lv_next [Hinv_n [Hc_n [-> Hag_n]]].
               apply IHr;
                 [lia
                 | eapply Hlift_agree; [exact Hag_c | exact Hag_n]
                 | exact Hinv_n
                 | exact (trn_life_compatb_trans _ _ _ Hc12 Hc_n)]. }
-        intros e1 st1 [Hinv1 [Hc1 Hag1]].
+        intros e1 st1 lv_mid [Hinv1 [Hc1 [-> Hag1]]].
         apply Hrem;
           [lia
           | eapply Hlift_agree; [intros ? _; reflexivity | exact Hag1]
           | exact Hinv1
           | exact Hc1].
   - (* NsIfGuard *)
-    rewrite !nki_lifecycle_go_eq in Hchk.
-    destruct (nki_lifecycle_run_stmts gen limit modes then_b life_s) as [ltb|] eqn:Htb; [|discriminate].
-    destruct (nki_lifecycle_run_stmts gen limit modes else_b life_s) as [leb|] eqn:Heb; [|discriminate].
-    destruct (trn_life_compatb ltb leb) eqn:Hjoin; [|discriminate].
-    injection Hchk as <-.
-    assert (Htb_safe : nki_all_paths_stmts gen limit env then_b life_d
-              (fun e_end st_end =>
+    rewrite !nki_lifecycle_go_live_eq in Hchk.
+    destruct (nki_lifecycle_run_stmts_live gen limit modes then_b life_s lv_s) as [[ltb lvtb]|] eqn:Htb; [|discriminate].
+    destruct (nki_lifecycle_run_stmts_live gen limit modes else_b life_s lv_s) as [[leb lveb]|] eqn:Heb; [|discriminate].
+    destruct (trn_life_compatb ltb leb && nki_live_vars_eqb lvtb lveb) eqn:Hjoin; [|discriminate].
+    injection Hchk as <- <-.
+    apply Bool.andb_true_iff in Hjoin as [Hc_join Hlv_join].
+    apply nki_live_vars_eqb_eq in Hlv_join. subst lveb.
+    assert (Htb_safe : nki_all_paths_stmts_live gen limit env then_b life_d lv_s
+              (fun e_end st_end lv_end =>
                  trn_lifecycle_inv limit st_end /\
                  trn_life_compatb ltb st_end = true /\
+                 lv_end = lvtb /\
                  iv_modes_env_agree modes e_end env)).
-    { clear Heb Hjoin. revert life_s ltb life_d env Htb Hc Hinv Henv.
-      induction then_b as [|hd tl IH]; intros ls lt ld e Hrun Hcl Hinvl Hme; cbn in Hrun.
-      - injection Hrun as <-.
-        apply NapNil; [exact Hinvl | split; [exact Hinvl | split; [exact Hcl | intros ? _; reflexivity]]].
-      - destruct (nki_lifecycle_run_stmt gen limit modes hd ls) as [lm|] eqn:Hhd; [|discriminate].
-        eapply NapCons.
-        + exact (nki_lifecycle_run_stmt_all_paths_safe gen limit hd modes ls lm ld e Hhd Hcl Hinvl Hme).
-        + intros e1 st1 [Hinv1 [Hc1 Hag1]].
+    { clear Heb Hc_join. revert life_s lv_s ltb lvtb life_d env Htb Hc Hinv Henv.
+      induction then_b as [|hd tl IH]; intros ls lvs lt lvt ld e Hrun Hcl Hinvl Hme; cbn in Hrun.
+      - injection Hrun as <- <-.
+        apply NapLiveNil; [exact Hinvl | split; [exact Hinvl | split; [exact Hcl | split; [reflexivity | intros ? _; reflexivity]]]].
+      - destruct (nki_lifecycle_run_stmt_live gen limit modes hd ls lvs) as [[lm lvm]|] eqn:Hhd; [|discriminate].
+        eapply NapLiveCons.
+        + exact (nki_lifecycle_run_stmt_live_all_paths_safe gen limit hd modes ls lvs lm lvm ld e Hhd Hcl Hinvl Hme).
+        + intros e1 st1 lv_mid [Hinv1 [Hc1 [-> Hag1]]].
           assert (Hme1 : iv_modes_match_env modes e1)
             by (eapply nki_iv_modes_match_env_agree; [exact Hme | exact Hag1]).
-          eapply (proj1 (proj2 (nki_all_paths_weaken gen limit)));
-            [exact (IH lm lt st1 e1 Hrun Hc1 Hinv1 Hme1)|].
-          intros e_end st_end [Hinve [Hce Hage]].
-          split; [exact Hinve | split; [exact Hce|]].
+          eapply (proj1 (proj2 (nki_all_paths_live_weaken gen limit)));
+            [exact (IH lm lvm lt lvt st1 e1 Hrun Hc1 Hinv1 Hme1)|].
+          intros e_end st_end lv_end [Hinve [Hce [Hlve Hage]]].
+          split; [exact Hinve | split; [exact Hce | split; [exact Hlve|]]].
           intros v Hv. rewrite (Hage v Hv), (Hag1 v Hv). reflexivity. }
-    assert (Heb_safe : nki_all_paths_stmts gen limit env else_b life_d
-              (fun e_end st_end =>
+    assert (Heb_safe : nki_all_paths_stmts_live gen limit env else_b life_d lv_s
+              (fun e_end st_end lv_end =>
                  trn_lifecycle_inv limit st_end /\
                  trn_life_compatb leb st_end = true /\
+                 lv_end = lvtb /\
                  iv_modes_env_agree modes e_end env)).
-    { clear Htb Htb_safe Hjoin. revert life_s leb life_d env Heb Hc Hinv Henv.
-      induction else_b as [|hd tl IH]; intros ls le ld e Hrun Hcl Hinvl Hme; cbn in Hrun.
-      - injection Hrun as <-.
-        apply NapNil; [exact Hinvl | split; [exact Hinvl | split; [exact Hcl | intros ? _; reflexivity]]].
-      - destruct (nki_lifecycle_run_stmt gen limit modes hd ls) as [lm|] eqn:Hhd; [|discriminate].
-        eapply NapCons.
-        + exact (nki_lifecycle_run_stmt_all_paths_safe gen limit hd modes ls lm ld e Hhd Hcl Hinvl Hme).
-        + intros e1 st1 [Hinv1 [Hc1 Hag1]].
+    { clear Htb Htb_safe Hc_join. revert life_s lv_s leb lvtb life_d env Heb Hc Hinv Henv.
+      induction else_b as [|hd tl IH]; intros ls lvs le lve ld e Hrun Hcl Hinvl Hme; cbn in Hrun.
+      - injection Hrun as <- <-.
+        apply NapLiveNil; [exact Hinvl | split; [exact Hinvl | split; [exact Hcl | split; [reflexivity | intros ? _; reflexivity]]]].
+      - destruct (nki_lifecycle_run_stmt_live gen limit modes hd ls lvs) as [[lm lvm]|] eqn:Hhd; [|discriminate].
+        eapply NapLiveCons.
+        + exact (nki_lifecycle_run_stmt_live_all_paths_safe gen limit hd modes ls lvs lm lvm ld e Hhd Hcl Hinvl Hme).
+        + intros e1 st1 lv_mid [Hinv1 [Hc1 [-> Hag1]]].
           assert (Hme1 : iv_modes_match_env modes e1)
             by (eapply nki_iv_modes_match_env_agree; [exact Hme | exact Hag1]).
-          eapply (proj1 (proj2 (nki_all_paths_weaken gen limit)));
-            [exact (IH lm le st1 e1 Hrun Hc1 Hinv1 Hme1)|].
-          intros e_end st_end [Hinve [Hce Hage]].
-          split; [exact Hinve | split; [exact Hce|]].
+          eapply (proj1 (proj2 (nki_all_paths_live_weaken gen limit)));
+            [exact (IH lm lvm le lve st1 e1 Hrun Hc1 Hinv1 Hme1)|].
+          intros e_end st_end lv_end [Hinve [Hce [Hlve Hage]]].
+          split; [exact Hinve | split; [exact Hce | split; [exact Hlve|]]].
           intros v Hv. rewrite (Hage v Hv), (Hag1 v Hv). reflexivity. }
-    apply NapIf; [exact Htb_safe|].
-    eapply (proj1 (proj2 (nki_all_paths_weaken gen limit))); [exact Heb_safe|].
-    intros e_end st_end [Hinv_e [Hc_e Hag_e]].
-    split; [exact Hinv_e | split; [|exact Hag_e]].
-    exact (trn_life_compatb_trans _ _ _ Hjoin Hc_e).
+    apply NapLiveIf; [exact Htb_safe|].
+    eapply (proj1 (proj2 (nki_all_paths_live_weaken gen limit))); [exact Heb_safe|].
+    intros e_end st_end lv_end [Hinv_e [Hc_e [Hlve Hag_e]]].
+    split; [exact Hinv_e | split; [|split; [exact Hlve | exact Hag_e]]].
+    exact (trn_life_compatb_trans _ _ _ Hc_join Hc_e).
+Qed.
+
+Theorem nki_lifecycle_run_stmts_live_all_paths_safe : forall gen limit modes stmts life_s lv_s life_s' lv_s' life_d env,
+  nki_lifecycle_run_stmts_live gen limit modes stmts life_s lv_s = Some (life_s', lv_s') ->
+  trn_life_compatb life_s life_d = true ->
+  trn_lifecycle_inv limit life_d ->
+  iv_modes_match_env modes env ->
+  nki_all_paths_stmts_live gen limit env stmts life_d lv_s
+    (fun env_end st_end lv_end =>
+       trn_lifecycle_inv limit st_end /\
+       trn_life_compatb life_s' st_end = true /\
+       lv_end = lv_s' /\
+       iv_modes_env_agree modes env_end env).
+Proof.
+  intros gen limit modes stmts.
+  induction stmts as [|s rest IH]; intros life_s lv_s life_s' lv_s' life_d env Hrun Hc Hinv Henv; cbn in Hrun.
+  - injection Hrun as <- <-.
+    apply NapLiveNil; [exact Hinv | split; [exact Hinv | split; [exact Hc | split; [reflexivity | intros ? _; reflexivity]]]].
+  - destruct (nki_lifecycle_run_stmt_live gen limit modes s life_s lv_s) as [[lm lvm]|] eqn:Hs; [|discriminate].
+    eapply NapLiveCons.
+    + exact (nki_lifecycle_run_stmt_live_all_paths_safe gen limit s modes life_s lv_s lm lvm life_d env Hs Hc Hinv Henv).
+    + intros env1 st1 lv1 [Hinv1 [Hc1 [-> Hag1]]].
+      assert (Henv1 : iv_modes_match_env modes env1)
+        by (eapply nki_iv_modes_match_env_agree; [exact Henv | exact Hag1]).
+      eapply (proj1 (proj2 (nki_all_paths_live_weaken gen limit)));
+        [exact (IH lm lvm life_s' lv_s' st1 env1 Hrun Hc1 Hinv1 Henv1)|].
+      intros e_end st_end lv_end [Hinve [Hce [Hlve Hage]]].
+      split; [exact Hinve | split; [exact Hce | split; [exact Hlve|]]].
+      intros v Hv. rewrite (Hage v Hv), (Hag1 v Hv). reflexivity.
 Qed.
 
 Theorem nki_lifecycle_run_stmts_all_paths_safe : forall gen limit modes stmts life_s life_s' life_d env,
@@ -1145,21 +1448,16 @@ Theorem nki_lifecycle_run_stmts_all_paths_safe : forall gen limit modes stmts li
        trn_life_compatb life_s' st_end = true /\
        iv_modes_env_agree modes env_end env).
 Proof.
-  intros gen limit modes stmts.
-  induction stmts as [|s rest IH]; intros life_s life_s' life_d env Hrun Hc Hinv Henv; cbn in Hrun.
-  - injection Hrun as <-.
-    apply NapNil; [exact Hinv | split; [exact Hinv | split; [exact Hc | intros ? _; reflexivity]]].
-  - destruct (nki_lifecycle_run_stmt gen limit modes s life_s) as [lm|] eqn:Hs; [|discriminate].
-    eapply NapCons.
-    + exact (nki_lifecycle_run_stmt_all_paths_safe gen limit s modes life_s lm life_d env Hs Hc Hinv Henv).
-    + intros env1 st1 [Hinv1 [Hc1 Hag1]].
-      assert (Henv1 : iv_modes_match_env modes env1)
-        by (eapply nki_iv_modes_match_env_agree; [exact Henv | exact Hag1]).
-      eapply (proj1 (proj2 (nki_all_paths_weaken gen limit)));
-        [exact (IH lm life_s' st1 env1 Hrun Hc1 Hinv1 Henv1)|].
-      intros e_end st_end [Hinve [Hce Hage]].
-      split; [exact Hinve | split; [exact Hce|]].
-      intros v Hv. rewrite (Hage v Hv), (Hag1 v Hv). reflexivity.
+  intros gen limit modes stmts life_s life_s' life_d env Hrun Hc Hinv Henv.
+  unfold nki_lifecycle_run_stmts in Hrun.
+  destruct (nki_lifecycle_run_stmts_live gen limit modes stmts life_s []) as [[ls' lv']|] eqn:Hl;
+    [|discriminate].
+  injection Hrun as <-.
+  pose proof (nki_lifecycle_run_stmts_live_all_paths_safe gen limit modes stmts
+                life_s [] ls' lv' life_d env Hl Hc Hinv Henv) as Hlive.
+  eapply (proj1 (proj2 (nki_all_paths_weaken gen limit)));
+    [exact (proj1 (proj2 (nki_all_paths_live_forget gen limit)) _ _ _ _ _ Hlive)|].
+  intros e s [l [H1 [H2 [_ H3]]]]. split; [exact H1 | split; [exact H2 | exact H3]].
 Qed.
 
 (** ** 5. JSON Lifecycle Manifest Serializer ([kcert.nki-lifecycle-manifest/v1]) *)
@@ -1518,6 +1816,48 @@ Proof.
     exact (nki_stmt_ports_legalb_ncv2_no_trn2 st Hok Hst).
 Qed.
 
+Theorem emit_verified_nki_all_paths_live_sound : forall target k code manifest,
+  emit_verified_nki_kernel target k = Some (code, manifest) ->
+  exists gen st_s lv_s,
+    nki_target_gen target = Some gen /\
+    nki_lifecycle_run_stmts_live gen (nki_target_sbuf_bytes gen) [] (nk_body k)
+      trn_lifecycle_init [] = Some (st_s, lv_s) /\
+    trn_psum_all_emptyb (tls_psum_banks st_s) = true /\
+    nki_all_paths_stmts_live gen (nki_target_sbuf_bytes gen) (fun _ => None)
+      (nk_body k) trn_lifecycle_init []
+      (fun _ st_end _ =>
+         trn_lifecycle_inv (nki_target_sbuf_bytes gen) st_end /\
+         forall b, trn_psum_bank_validb b = true -> tls_psum_banks st_end b = PsumEmpty).
+Proof.
+  intros target k code manifest Hemit.
+  unfold emit_verified_nki_kernel in Hemit.
+  destruct (nki_target_gen target) as [gen|] eqn:Hgen; [|discriminate].
+  destruct (nki_kernel_validb gen k) eqn:Hv; [|discriminate].
+  apply nki_kernel_validb_parts in Hv as [_ [_ [_ [_ [_ [_ [_ Hlife]]]]]]].
+  unfold nki_lifecycle_checkb, nki_lifecycle_run_stmts in Hlife.
+  destruct (nki_lifecycle_run_stmts_live gen (nki_target_sbuf_bytes gen) [] (nk_body k)
+              trn_lifecycle_init []) as [[st_s lv_s]|] eqn:Hrun; [|discriminate].
+  exists gen, st_s, lv_s.
+  split; [reflexivity|].
+  split; [exact Hrun|].
+  split; [exact Hlife|].
+  assert (Hpaths :
+    nki_all_paths_stmts_live gen (nki_target_sbuf_bytes gen) (fun _ => None)
+      (nk_body k) trn_lifecycle_init []
+      (fun e_end st_end lv_end =>
+         trn_lifecycle_inv (nki_target_sbuf_bytes gen) st_end /\
+         trn_life_compatb st_s st_end = true /\
+         lv_end = lv_s /\
+         iv_modes_env_agree [] e_end (fun _ => None))).
+  { eapply nki_lifecycle_run_stmts_live_all_paths_safe;
+      [exact Hrun | apply trn_life_compatb_refl | apply trn_lifecycle_init_inv|].
+    intros v b Hb. discriminate. }
+  eapply (proj1 (proj2 (nki_all_paths_live_weaken _ _))); [exact Hpaths|].
+  intros _ st_end _ [Hinv_e [Hc_e _]]. split; [exact Hinv_e|].
+  apply trn_psum_all_emptyb_spec.
+  rewrite <- (trn_psum_all_emptyb_compat _ _ Hc_e). exact Hlife.
+Qed.
+
 Theorem emit_verified_nki_all_paths_sound : forall target k code manifest,
   emit_verified_nki_kernel target k = Some (code, manifest) ->
   exists gen st_s,
@@ -1609,55 +1949,69 @@ Proof.
     [apply nki_stmt_ports_legalb_ncv2_to_ncv3; exact H1 | apply IH; exact H2].
 Qed.
 
-Local Fixpoint nki_lifecycle_run_stmt_ncv2_to_ncv3 (l1 l2 : Z) (st : nki_stmt) {struct st} :
+Local Fixpoint nki_lifecycle_run_stmt_live_ncv2_to_ncv3 (l1 l2 : Z) (st : nki_stmt) {struct st} :
   (l1 <= l2)%Z ->
-  forall modes st0 st1,
-    nki_lifecycle_run_stmt TrnNCv2 l1 modes st st0 = Some st1 ->
-    nki_lifecycle_run_stmt TrnNCv3 l2 modes st st0 = Some st1.
+  forall modes st0 lv0 st1 lv1,
+    nki_lifecycle_run_stmt_live TrnNCv2 l1 modes st st0 lv0 = Some (st1, lv1) ->
+    nki_lifecycle_run_stmt_live TrnNCv3 l2 modes st st0 lv0 = Some (st1, lv1).
 Proof.
-  destruct st; intros Hle modes st0 st1 H;
-    cbn [nki_lifecycle_run_stmt] in H |- *;
-    try (destruct (nki_atomic_ops_static modes _) as [ops|]; [|discriminate];
-         eapply trn_lifecycle_run_ncv2_to_ncv3; eassumption).
+  destruct st; intros Hle modes st0 lv0 st1 lv1 H;
+    cbn [nki_lifecycle_run_stmt_live] in H |- *;
+    try (destruct (forallb (nki_live_varb lv0) (nki_stmt_used_sbuf_vars _)); [|discriminate];
+         destruct (nki_atomic_ops_static modes _) as [ops|]; [|discriminate];
+         destruct (trn_lifecycle_run TrnNCv2 l1 st0 ops) as [ls1|] eqn:Hrun; [|discriminate];
+         rewrite (trn_lifecycle_run_ncv2_to_ncv3 l1 l2 ops st0 ls1 Hle Hrun); exact H).
   - (* NsFor *)
     destruct (lookup_iv_mode modes iv); [discriminate|].
     set (m0 := (iv, false) :: modes) in *.
     set (mN := (iv, true) :: modes) in *.
-    assert (Hgo : forall m s0 s1,
-              nki_lifecycle_run_stmts TrnNCv2 l1 m body s0 = Some s1 ->
-              nki_lifecycle_run_stmts TrnNCv3 l2 m body s0 = Some s1).
-    { clear H st0 st1 m0 mN.
-      induction body as [|hd tl IH]; intros m s0 s1 Hg; cbn in *; [exact Hg|].
-      destruct (nki_lifecycle_run_stmt TrnNCv2 l1 m hd s0) as [sm|] eqn:Hhd; [|discriminate].
-      rewrite (nki_lifecycle_run_stmt_ncv2_to_ncv3 l1 l2 hd Hle m s0 sm Hhd).
-      exact (IH m sm s1 Hg). }
-    rewrite nki_lifecycle_go_eq in H |- *.
-    destruct (nki_lifecycle_run_stmts TrnNCv2 l1 m0 body st0) as [lf1|] eqn:H1; [|discriminate].
-    rewrite (Hgo m0 st0 lf1 H1).
-    rewrite nki_lifecycle_go_eq in H |- *.
-    destruct (nki_lifecycle_run_stmts TrnNCv2 l1 mN body lf1) as [lf2|] eqn:H2; [|discriminate].
-    rewrite (Hgo mN lf1 lf2 H2). exact H.
+    assert (Hgo : forall m s0 l0 s1 l1',
+              nki_lifecycle_run_stmts_live TrnNCv2 l1 m body s0 l0 = Some (s1, l1') ->
+              nki_lifecycle_run_stmts_live TrnNCv3 l2 m body s0 l0 = Some (s1, l1')).
+    { clear H st0 lv0 st1 lv1 m0 mN.
+      induction body as [|hd tl IH]; intros m s0 l0 s1 l1' Hg; cbn in *; [exact Hg|].
+      destruct (nki_lifecycle_run_stmt_live TrnNCv2 l1 m hd s0 l0) as [[sm lvm]|] eqn:Hhd; [|discriminate].
+      rewrite (nki_lifecycle_run_stmt_live_ncv2_to_ncv3 l1 l2 hd Hle m s0 l0 sm lvm Hhd).
+      exact (IH m sm lvm s1 l1' Hg). }
+    rewrite nki_lifecycle_go_live_eq in H |- *.
+    destruct (nki_lifecycle_run_stmts_live TrnNCv2 l1 m0 body st0 lv0) as [[lf1 lvf1]|] eqn:H1; [|discriminate].
+    rewrite (Hgo m0 st0 lv0 lf1 lvf1 H1).
+    rewrite nki_lifecycle_go_live_eq in H |- *.
+    destruct (nki_lifecycle_run_stmts_live TrnNCv2 l1 mN body lf1 lvf1) as [[lf2 lvf2]|] eqn:H2; [|discriminate].
+    rewrite (Hgo mN lf1 lvf1 lf2 lvf2 H2). exact H.
   - (* NsIfGuard *)
-    rewrite !nki_lifecycle_go_eq in H |- *.
-    assert (Htb : forall m s0 s1,
-              nki_lifecycle_run_stmts TrnNCv2 l1 m then_b s0 = Some s1 ->
-              nki_lifecycle_run_stmts TrnNCv3 l2 m then_b s0 = Some s1).
-    { clear H st0 st1.
-      induction then_b as [|hd tl IH]; intros m s0 s1 Hg; cbn in *; [exact Hg|].
-      destruct (nki_lifecycle_run_stmt TrnNCv2 l1 m hd s0) as [sm|] eqn:Hhd; [|discriminate].
-      rewrite (nki_lifecycle_run_stmt_ncv2_to_ncv3 l1 l2 hd Hle m s0 sm Hhd).
-      exact (IH m sm s1 Hg). }
-    assert (Heb : forall m s0 s1,
-              nki_lifecycle_run_stmts TrnNCv2 l1 m else_b s0 = Some s1 ->
-              nki_lifecycle_run_stmts TrnNCv3 l2 m else_b s0 = Some s1).
-    { clear Htb H st0 st1.
-      induction else_b as [|hd tl IH]; intros m s0 s1 Hg; cbn in *; [exact Hg|].
-      destruct (nki_lifecycle_run_stmt TrnNCv2 l1 m hd s0) as [sm|] eqn:Hhd; [|discriminate].
-      rewrite (nki_lifecycle_run_stmt_ncv2_to_ncv3 l1 l2 hd Hle m s0 sm Hhd).
-      exact (IH m sm s1 Hg). }
-    destruct (nki_lifecycle_run_stmts TrnNCv2 l1 modes then_b st0) as [ltb|] eqn:H1; [|discriminate].
-    destruct (nki_lifecycle_run_stmts TrnNCv2 l1 modes else_b st0) as [leb|] eqn:H2; [|discriminate].
-    rewrite (Htb modes st0 ltb H1), (Heb modes st0 leb H2). exact H.
+    rewrite !nki_lifecycle_go_live_eq in H |- *.
+    assert (Htb : forall m s0 l0 s1 l1',
+              nki_lifecycle_run_stmts_live TrnNCv2 l1 m then_b s0 l0 = Some (s1, l1') ->
+              nki_lifecycle_run_stmts_live TrnNCv3 l2 m then_b s0 l0 = Some (s1, l1')).
+    { clear H st0 lv0 st1 lv1.
+      induction then_b as [|hd tl IH]; intros m s0 l0 s1 l1' Hg; cbn in *; [exact Hg|].
+      destruct (nki_lifecycle_run_stmt_live TrnNCv2 l1 m hd s0 l0) as [[sm lvm]|] eqn:Hhd; [|discriminate].
+      rewrite (nki_lifecycle_run_stmt_live_ncv2_to_ncv3 l1 l2 hd Hle m s0 l0 sm lvm Hhd).
+      exact (IH m sm lvm s1 l1' Hg). }
+    assert (Heb : forall m s0 l0 s1 l1',
+              nki_lifecycle_run_stmts_live TrnNCv2 l1 m else_b s0 l0 = Some (s1, l1') ->
+              nki_lifecycle_run_stmts_live TrnNCv3 l2 m else_b s0 l0 = Some (s1, l1')).
+    { clear Htb H st0 lv0 st1 lv1.
+      induction else_b as [|hd tl IH]; intros m s0 l0 s1 l1' Hg; cbn in *; [exact Hg|].
+      destruct (nki_lifecycle_run_stmt_live TrnNCv2 l1 m hd s0 l0) as [[sm lvm]|] eqn:Hhd; [|discriminate].
+      rewrite (nki_lifecycle_run_stmt_live_ncv2_to_ncv3 l1 l2 hd Hle m s0 l0 sm lvm Hhd).
+      exact (IH m sm lvm s1 l1' Hg). }
+    destruct (nki_lifecycle_run_stmts_live TrnNCv2 l1 modes then_b st0 lv0) as [[ltb lvtb]|] eqn:H1; [|discriminate].
+    destruct (nki_lifecycle_run_stmts_live TrnNCv2 l1 modes else_b st0 lv0) as [[leb lveb]|] eqn:H2; [|discriminate].
+    rewrite (Htb modes st0 lv0 ltb lvtb H1), (Heb modes st0 lv0 leb lveb H2). exact H.
+Qed.
+
+Lemma nki_lifecycle_run_stmts_live_ncv2_to_ncv3 : forall l1 l2 modes stmts st0 lv0 st1 lv1,
+  (l1 <= l2)%Z ->
+  nki_lifecycle_run_stmts_live TrnNCv2 l1 modes stmts st0 lv0 = Some (st1, lv1) ->
+  nki_lifecycle_run_stmts_live TrnNCv3 l2 modes stmts st0 lv0 = Some (st1, lv1).
+Proof.
+  intros l1 l2 modes stmts.
+  induction stmts as [|s rest IH]; intros st0 lv0 st1 lv1 Hle H; cbn in *; [exact H|].
+  destruct (nki_lifecycle_run_stmt_live TrnNCv2 l1 modes s st0 lv0) as [[sm lvm]|] eqn:Hs; [|discriminate].
+  rewrite (nki_lifecycle_run_stmt_live_ncv2_to_ncv3 l1 l2 s Hle modes st0 lv0 sm lvm Hs).
+  exact (IH sm lvm st1 lv1 Hle H).
 Qed.
 
 Lemma nki_lifecycle_run_stmts_ncv2_to_ncv3 : forall l1 l2 modes stmts st0 st1,
@@ -1665,11 +2019,13 @@ Lemma nki_lifecycle_run_stmts_ncv2_to_ncv3 : forall l1 l2 modes stmts st0 st1,
   nki_lifecycle_run_stmts TrnNCv2 l1 modes stmts st0 = Some st1 ->
   nki_lifecycle_run_stmts TrnNCv3 l2 modes stmts st0 = Some st1.
 Proof.
-  intros l1 l2 modes stmts.
-  induction stmts as [|s rest IH]; intros st0 st1 Hle H; cbn in *; [exact H|].
-  destruct (nki_lifecycle_run_stmt TrnNCv2 l1 modes s st0) as [sm|] eqn:Hs; [|discriminate].
-  rewrite (nki_lifecycle_run_stmt_ncv2_to_ncv3 l1 l2 s Hle modes st0 sm Hs).
-  exact (IH sm st1 Hle H).
+  intros l1 l2 modes stmts st0 st1 Hle H.
+  unfold nki_lifecycle_run_stmts in *.
+  destruct (nki_lifecycle_run_stmts_live TrnNCv2 l1 modes stmts st0 []) as [[s' l']|] eqn:Hl;
+    [|discriminate].
+  injection H as <-.
+  rewrite (nki_lifecycle_run_stmts_live_ncv2_to_ncv3 l1 l2 modes stmts st0 [] s' l' Hle Hl).
+  reflexivity.
 Qed.
 
 Theorem emit_verified_nki_ncv2_to_ncv3 : forall dev k code manifest,

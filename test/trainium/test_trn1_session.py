@@ -99,7 +99,8 @@ def _assert_nki_stage_receipt(
     assert st["backend"] == "neuron-nki"
     assert st["artifact_ext"] == ".nki.py"
     assert st["policy"] == expected_policy
-    assert st["emission_assurance"]["label"] == "proved"
+    expected_label = "proved" if expected_policy == "exact" else "backend-proved"
+    assert st["emission_assurance"]["label"] == expected_label
     assert st["emission_assurance"]["theorem"] == expected_theorem
     assert Path(st["artifact"]).is_file()
     assert st["compile_status"] in ("compile_only_host", "compiled")
@@ -280,7 +281,7 @@ def test_trn1_session_bf16_gemm_e2e(shape: tuple[int, int, int]) -> None:
 
     ref = sim.round_to_bf16_fp32(a_np).astype(np.float64) @ sim.round_to_bf16_fp32(b_np).astype(np.float64)
     assert not np.any(np.isnan(got))
-    assert float(np.max(np.abs(got.astype(np.float64) - ref))) < 1e-3
+    assert float(np.max(np.abs(got.astype(np.float64) - ref))) < 1e-4
 
 
 @pytest.mark.parametrize("shape", [(128, 256), (70, 200), (130, 530)])
@@ -307,7 +308,7 @@ def test_trn1_session_rmsnorm_e2e(shape: tuple[int, int]) -> None:
     x64 = x_np.astype(np.float64)
     ref = x64 / np.sqrt(np.mean(x64 * x64, axis=1, keepdims=True) + 1e-6) * w_np.astype(np.float64)
     assert not np.any(np.isnan(got))
-    assert float(np.max(np.abs(got.astype(np.float64) - ref))) < 1e-4
+    assert float(np.max(np.abs(got.astype(np.float64) - ref))) < 1e-5
 
 
 @pytest.mark.parametrize("shape", [(128, 256), (70, 200), (130, 140)])
@@ -332,7 +333,7 @@ def test_trn1_session_online_softmax_e2e(shape: tuple[int, int]) -> None:
     x64 = x64 - np.max(x64, axis=1, keepdims=True)
     ref = np.exp(x64) / np.sum(np.exp(x64), axis=1, keepdims=True)
     assert not np.any(np.isnan(got))
-    assert float(np.max(np.abs(got.astype(np.float64) - ref))) < 1e-4
+    assert float(np.max(np.abs(got.astype(np.float64) - ref))) < 1e-5
 
 
 @pytest.mark.parametrize("shape", [(128, 128, 64), (70, 140, 64), (130, 140, 48)])
@@ -672,6 +673,15 @@ def test_trn1_review_negative_controls_c1_c2_c3_c4_h3_h4() -> None:
     s_c2 = Session(bad_rms_mlir, rms_contract, target="trn1@v0", device="trn1:0", allowed_policies=TILE_POLICIES)
     with pytest.raises(Rejected):
         lower_tile(s_c2, "rmsnorm", symbol="bad_c2_rms")
+
+    # C2b: RMSNorm with eps < 1e-6 (1e-12 and 0.0) MUST be rejected fail-closed
+    for bad_eps_str in ("1.0e-12", "0.0"):
+        eps_str = sw._fmt_f32(1e-6)
+        bad_eps_mlir = rms_mlir.replace(f"%eps = arith.constant {eps_str} : f32", f"%eps = arith.constant {bad_eps_str} : f32")
+        assert bad_eps_mlir != rms_mlir
+        s_eps = Session(bad_eps_mlir, rms_contract, target="trn1@v0", device="trn1:0", allowed_policies=TILE_POLICIES)
+        with pytest.raises(Rejected):
+            lower_tile(s_eps, "rmsnorm", symbol="bad_eps_rms")
 
     # C3: Single-stage causal contraction on TRN MUST fail closed (never emit unmasked GEMM)
     sdpa_c_mlir, sdpa_c_contract = sw.make_sdpa_pipeline(

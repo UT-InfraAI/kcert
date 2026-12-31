@@ -1962,10 +1962,10 @@ Proof.
       injection Hwr as <-
   end.
   split; [reflexivity|split].
-  - intros t Hne; cbn [tes_sbuf sbuf_set]; unfold grid_map_set.
+  - intros t Hne; cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set.
     destruct (String.eqb_spec (tile_var_name t) (tile_var_name dst_tid)) as [Heq|_];
       [exfalso; apply Hne; apply tile_var_name_inj; exact Heq | reflexivity].
-  - intros i j Hi Hj; cbn [tes_sbuf sbuf_set]; unfold grid_map_set; rewrite String.eqb_refl.
+  - intros i j Hi Hj; cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set; rewrite String.eqb_refl.
     destruct f_len as [|fl]; [lia|].
     rewrite (proj2 (Nat.ltb_lt i p_len) Hi), (proj2 (Nat.ltb_lt j (S fl)) Hj), !Nat.sub_0_r; cbn [andb].
     rewrite (proj2 (Nat.ltb_lt i p_len) Hi), (proj2 (Nat.ltb_lt j (S fl)) Hj); reflexivity.
@@ -1991,11 +1991,11 @@ Local Lemma eval_tile_stmts_nil_inv : forall hw st st',
 Proof. intros hw st st' H; inversion H; reflexivity. Qed.
 
 Local Lemma eval_alloc_false_inv : forall hw st tid nm p f dt st',
-  eval_tile_stmt hw st (TsAllocTile tid nm p f dt false) st' -> st' = st.
+  eval_tile_stmt hw st (TsAllocTile tid nm p f dt false) st' -> st' = sbuf_alloc_state st nm dt false.
 Proof. intros hw st tid nm p f dt st' H; inversion H; reflexivity. Qed.
 
 Local Lemma eval_alloc_true_inv : forall hw st tid nm p f dt st',
-  eval_tile_stmt hw st (TsAllocTile tid nm p f dt true) st' -> st' = sbuf_set st nm tile_grid_zero.
+  eval_tile_stmt hw st (TsAllocTile tid nm p f dt true) st' -> st' = sbuf_alloc_state st nm dt true.
 Proof. intros hw st tid nm p f dt st' H; inversion H; reflexivity. Qed.
 
 Local Lemma eval_free_inv : forall hw st tid st',
@@ -2073,8 +2073,8 @@ Proof.
         cbn [thw_transpose tile_hw_exact_ieee] in Hx; injection Hx as <-; clear Hx end.
       match goal with Hx : eval_ref_write _ _ _ _ = Some _ |- _ =>
         unfold eval_ref_write in Hx; cbn [tr_slices eval_slices_all slices_2d_window slices_2d_window_strided tr_id] in Hx; injection Hx as <-; clear Hx end.
-      split; [lia|split; [cbn [tes_hbm sbuf_set]; exact Hh2|split]].
-      * intros t Ht; cbn [tes_sbuf sbuf_set]; unfold grid_map_set.
+      split; [lia|split; [cbn [tes_hbm sbuf_set sbuf_alloc_state]; exact Hh2|split]].
+      * intros t Ht; cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set.
         destruct (String.eqb_spec (tile_var_name t) (tile_var_name (S (S (S tid))))) as [E|];
           [apply tile_var_name_inj in E; lia|].
         destruct (String.eqb_spec (tile_var_name t) (tile_var_name (S (S tid)))) as [E|];
@@ -2083,7 +2083,7 @@ Proof.
           [apply tile_var_name_inj in E; lia|].
         apply Hfr2; lia.
       * exists (S (S (S tid))); split; [reflexivity|split; [lia|]].
-        intros i j Hi Hj; cbn [tes_sbuf sbuf_set thw_bcast_row tile_hw_exact_ieee]; unfold grid_map_set; rewrite !String.eqb_refl.
+        intros i j Hi Hj; cbn [tes_sbuf sbuf_set sbuf_alloc_state thw_bcast_row tile_hw_exact_ieee]; unfold grid_map_set; rewrite !String.eqb_refl.
         unfold tile_bcast_row_exact; rewrite !Nat.sub_0_r.
         rewrite (proj2 (Nat.ltb_lt i len_r) Hi), (proj2 (Nat.ltb_lt j len_c) Hj); cbn [Nat.ltb andb].
         replace (0 + 0)%nat with 0%nat in Hval2 by lia.
@@ -2106,12 +2106,12 @@ Proof.
         unfold eval_ref_read in Hx; cbn [tr_slices eval_slices_all slices_2d_window slices_2d_window_strided read_buf_grid tr_id] in Hx; injection Hx as <-; clear Hx end.
       match goal with Hx : eval_ref_write _ _ _ _ = Some _ |- _ =>
         unfold eval_ref_write in Hx; cbn [tr_slices eval_slices_all slices_2d_window slices_2d_window_strided tr_id] in Hx; injection Hx as <-; clear Hx end.
-      split; [lia|split; [cbn [tes_hbm sbuf_set]; exact Hh2|split]].
-      * intros t Ht; cbn [tes_sbuf sbuf_set]; unfold grid_map_set.
+      split; [lia|split; [cbn [tes_hbm sbuf_set sbuf_alloc_state]; exact Hh2|split]].
+      * intros t Ht; cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set.
         destruct (String.eqb_spec (tile_var_name t) (tile_var_name (S tid))) as [E|];
           [apply tile_var_name_inj in E; lia|apply Hfr2; lia].
       * exists (S tid); split; [reflexivity|split; [lia|]].
-        intros i j Hi Hj; cbn [tes_sbuf sbuf_set thw_bcast_row tile_hw_exact_ieee]; unfold grid_map_set; rewrite String.eqb_refl.
+        intros i j Hi Hj; cbn [tes_sbuf sbuf_set sbuf_alloc_state thw_bcast_row tile_hw_exact_ieee]; unfold grid_map_set; rewrite String.eqb_refl.
         unfold tile_bcast_row_exact; rewrite !Nat.sub_0_r.
         rewrite (proj2 (Nat.ltb_lt i len_r) Hi), (proj2 (Nat.ltb_lt j len_c) Hj); cbn [andb].
         apply Hval2; lia.
@@ -2133,12 +2133,12 @@ Proof.
         unfold eval_tile_scalar, eval_ref_read in Hx; cbn [tr_slices eval_slices_all slices_2d_window slices_2d_window_strided read_buf_grid tr_id] in Hx; injection Hx as <- end.
       match goal with Hx : eval_ref_write _ _ _ _ = Some _ |- _ =>
         unfold eval_ref_write in Hx; cbn [tr_slices eval_slices_all slices_2d_window slices_2d_window_strided tr_id] in Hx; injection Hx as <- end.
-      split; [lia|split; [cbn [tes_hbm sbuf_set]; exact Hh2|split]].
-      * intros t Ht; cbn [tes_sbuf sbuf_set]; unfold grid_map_set.
+      split; [lia|split; [cbn [tes_hbm sbuf_set sbuf_alloc_state]; exact Hh2|split]].
+      * intros t Ht; cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set.
         destruct (String.eqb_spec (tile_var_name t) (tile_var_name (S tid))) as [E|];
           [apply tile_var_name_inj in E; lia|apply Hfr2; lia].
       * exists (S tid); split; [reflexivity|split; [lia|]].
-        intros i j Hi Hj; cbn [tes_sbuf sbuf_set]; unfold grid_map_set; rewrite String.eqb_refl.
+        intros i j Hi Hj; cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set; rewrite String.eqb_refl.
         cbn [Nat.leb Nat.add]; rewrite (proj2 (Nat.ltb_lt i len_r) Hi), (proj2 (Nat.ltb_lt j len_c) Hj); cbn [andb].
         apply Hval2; lia.
 Qed.
@@ -2231,12 +2231,12 @@ Proof.
     match goal with Hx : eval_ref_write _ _ _ _ = Some _ |- _ =>
       unfold eval_ref_write in Hx; cbn [tr_slices eval_slices_all slices_2d_window slices_2d_window_strided tr_id] in Hx; injection Hx as <- end.
     split; [lia|split; [reflexivity|split]].
-    + intros t Ht; cbn [tes_sbuf sbuf_set]; unfold grid_map_set.
+    + intros t Ht; cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set.
       destruct (String.eqb_spec (tile_var_name t) (tile_var_name tid)) as [E|];
         [apply tile_var_name_inj in E; lia|reflexivity].
     + exists tid; split; [reflexivity|split; [lia|]].
       intros i j v Hi Hj Heval; cbn [eval_scalar_expr_hw] in Heval; rewrite Hv in Heval; injection Heval as <-.
-      cbn [tes_sbuf sbuf_set]; unfold grid_map_set; rewrite String.eqb_refl.
+      cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set; rewrite String.eqb_refl.
       cbn [Nat.leb Nat.add]; rewrite (proj2 (Nat.ltb_lt i len_r) Hi), (proj2 (Nat.ltb_lt j len_c) Hj); reflexivity.
   - (* SELoad *)
     destruct (classify_load_index is_2d iv_r iv_c cols_z idx) as [lk|] eqn:Elk; [|discriminate].
@@ -2264,14 +2264,14 @@ Proof.
         unfold eval_ref_read in Hrd; cbn [tr_slices eval_slices_all slices_2d_window slices_2d_window_strided read_buf_grid tr_id] in Hrd; injection Hrd as <-;
         unfold eval_ref_write in Hwr; cbn [tr_slices eval_slices_all slices_2d_window slices_2d_window_strided tr_id] in Hwr; injection Hwr as <-
     end.
-    split; [lia|split; [cbn [tes_hbm sbuf_set]; exact Hh1|split]].
-    + intros t Ht; cbn [tes_sbuf sbuf_set]; unfold grid_map_set.
+    split; [lia|split; [cbn [tes_hbm sbuf_set sbuf_alloc_state]; exact Hh1|split]].
+    + intros t Ht; cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set.
       destruct (String.eqb_spec (tile_var_name t) (tile_var_name tid1)) as [E|];
         [apply tile_var_name_inj in E; lia|apply Hfr1; lia].
     + exists tid1; split; [reflexivity|split; [lia|]].
       intros i j v Hi Hj Heval; cbn [eval_scalar_expr_hw] in Heval.
       destruct (eval_scalar_expr_hw tile_hw_exact_ieee _ _ _ x) as [vx|] eqn:Evx; [|discriminate].
-      cbn [tes_sbuf sbuf_set]; unfold grid_map_set; rewrite String.eqb_refl.
+      cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set; rewrite String.eqb_refl.
       cbn [Nat.leb Nat.add]; rewrite (proj2 (Nat.ltb_lt i len_r) Hi), (proj2 (Nat.ltb_lt j len_c) Hj), !Nat.sub_0_r; cbn [andb].
       match goal with Hpw : grid_pointwise_ok _ _ _ |- _ =>
         cbn [grid_pointwise_ok] in Hpw;
@@ -2293,14 +2293,14 @@ Proof.
            unfold eval_ref_read in Hrd; cbn [tr_slices eval_slices_all slices_2d_window slices_2d_window_strided read_buf_grid tr_id] in Hrd; injection Hrd as <-;
            unfold eval_ref_write in Hwr; cbn [tr_slices eval_slices_all slices_2d_window slices_2d_window_strided tr_id] in Hwr; injection Hwr as <-
        end);
-      split; [lia|split; [cbn [tes_hbm sbuf_set]; exact Hh1|split]];
-      [ intros t Ht; cbn [tes_sbuf sbuf_set]; unfold grid_map_set;
+      split; [lia|split; [cbn [tes_hbm sbuf_set sbuf_alloc_state]; exact Hh1|split]];
+      [ intros t Ht; cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set;
         destruct (String.eqb_spec (tile_var_name t) (tile_var_name tid1)) as [E|];
           [apply tile_var_name_inj in E; lia|apply Hfr1; lia]
       | exists tid1; split; [reflexivity|split; [lia|]];
         intros i j v Hi Hj Heval; cbn [eval_scalar_expr_hw] in Heval;
         destruct (eval_scalar_expr_hw tile_hw_exact_ieee _ _ _ x) as [vx|] eqn:Evx; [|discriminate];
-        cbn [tes_sbuf sbuf_set]; unfold grid_map_set; rewrite String.eqb_refl;
+        cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set; rewrite String.eqb_refl;
         cbn [Nat.leb Nat.add]; rewrite (proj2 (Nat.ltb_lt i len_r) Hi), (proj2 (Nat.ltb_lt j len_c) Hj), !Nat.sub_0_r; cbn [andb];
         match goal with Hpw : grid_pointwise_ok _ _ _ |- _ =>
           cbn [grid_pointwise_ok] in Hpw;
@@ -2341,15 +2341,15 @@ Proof.
            injection Hrd1 as Hga_eq; injection Hrd2 as Hgb_eq;
            unfold eval_ref_write in Hwr; cbn [tr_slices eval_slices_all slices_2d_window slices_2d_window_strided tr_id] in Hwr; injection Hwr as <-
        end);
-      split; [lia|split; [cbn [tes_hbm sbuf_set]; congruence|split]];
-      [ intros t Ht; cbn [tes_sbuf sbuf_set]; unfold grid_map_set;
+      split; [lia|split; [cbn [tes_hbm sbuf_set sbuf_alloc_state]; congruence|split]];
+      [ intros t Ht; cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set;
         destruct (String.eqb_spec (tile_var_name t) (tile_var_name tid2)) as [E|];
           [apply tile_var_name_inj in E; lia|rewrite Hfr2 by lia; apply Hfr1; lia]
       | exists tid2; split; [reflexivity|split; [lia|]];
         intros i j v Hi Hj Heval; cbn [eval_scalar_expr_hw] in Heval;
         destruct (eval_scalar_expr_hw tile_hw_exact_ieee _ _ _ a) as [va|] eqn:Eva; [|discriminate];
         destruct (eval_scalar_expr_hw tile_hw_exact_ieee _ _ _ b) as [vb|] eqn:Evb; [|discriminate];
-        cbn [tes_sbuf sbuf_set]; unfold grid_map_set; rewrite String.eqb_refl;
+        cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set; rewrite String.eqb_refl;
         cbn [Nat.leb Nat.add]; rewrite (proj2 (Nat.ltb_lt i len_r) Hi), (proj2 (Nat.ltb_lt j len_c) Hj), !Nat.sub_0_r; cbn [andb];
         match goal with Hpw : grid_pointwise_ok _ _ _ |- _ =>
           cbn [grid_pointwise_ok] in Hpw;
@@ -4048,10 +4048,10 @@ Proof.
       unfold eval_ref_read in Hrd; cbn [tr_slices eval_slices_all slices_2d_window slices_2d_window_strided read_buf_grid tr_id] in Hrd; injection Hrd as <-;
       unfold eval_ref_write in Hwr; cbn [tr_slices eval_slices_all slices_2d_window slices_2d_window_strided tr_id] in Hwr; injection Hwr as <-;
       repeat split;
-      [ intros t Hne; cbn [tes_sbuf sbuf_set]; unfold grid_map_set;
+      [ intros t Hne; cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set;
         destruct (String.eqb_spec (tile_var_name t) (tile_var_name dst_tid)) as [E|];
           [exfalso; apply Hne; apply tile_var_name_inj; exact E | reflexivity]
-      | intros i j Hi Hj; cbn [tes_sbuf sbuf_set]; unfold grid_map_set; rewrite String.eqb_refl;
+      | intros i j Hi Hj; cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set; rewrite String.eqb_refl;
         cbn [Nat.leb Nat.add]; rewrite (proj2 (Nat.ltb_lt i p) Hi), (proj2 (Nat.ltb_lt j f) Hj), !Nat.sub_0_r; cbn [andb];
         cbn [grid_pointwise_ok] in Hpw; exact (Hpw i j Hi Hj) ]
   end.
@@ -4083,10 +4083,10 @@ Proof.
       unfold eval_ref_write in Hwr; cbn [tr_slices eval_slices_all slices_2d_window slices_2d_window_strided tr_id] in Hwr;
       injection Hwr as <-;
       repeat split;
-      [ intros t Hne; cbn [tes_sbuf sbuf_set]; unfold grid_map_set;
+      [ intros t Hne; cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set;
         destruct (String.eqb_spec (tile_var_name t) (tile_var_name dst_tid)) as [E|];
           [exfalso; apply Hne; apply tile_var_name_inj; exact E | reflexivity]
-      | intros i j Hi Hj; cbn [tes_sbuf sbuf_set]; unfold grid_map_set; rewrite String.eqb_refl;
+      | intros i j Hi Hj; cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set; rewrite String.eqb_refl;
         cbn [Nat.leb Nat.add]; rewrite (proj2 (Nat.ltb_lt i p) Hi), (proj2 (Nat.ltb_lt j f) Hj), !Nat.sub_0_r; cbn [andb];
         cbn [grid_pointwise_ok] in Hpw; exact (Hpw i j Hi Hj) ]
   end.
@@ -4114,11 +4114,11 @@ Proof.
       unfold eval_ref_read in Hrd; cbn [tr_slices eval_slices_all slices_2d_window slices_2d_window_strided read_buf_grid tr_id] in Hrd; injection Hrd as <-;
       unfold eval_ref_write in Hwr; cbn [tr_slices eval_slices_all slices_2d_window slices_2d_window_strided tr_id] in Hwr; injection Hwr as <-;
       repeat split;
-      [ intros t Hne; cbn [tes_sbuf sbuf_set]; unfold grid_map_set;
+      [ intros t Hne; cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set;
         destruct (String.eqb_spec (tile_var_name t) (tile_var_name dst_tid)) as [E|];
           [exfalso; apply Hne; apply tile_var_name_inj; exact E | reflexivity]
       | exists sv; split; [exact Hsc|];
-        intros i j Hi Hj; cbn [tes_sbuf sbuf_set]; unfold grid_map_set; rewrite String.eqb_refl;
+        intros i j Hi Hj; cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set; rewrite String.eqb_refl;
         cbn [Nat.leb Nat.add]; rewrite (proj2 (Nat.ltb_lt i p) Hi), (proj2 (Nat.ltb_lt j f) Hj), !Nat.sub_0_r; cbn [andb];
         cbn [grid_pointwise_ok] in Hpw; exact (Hpw i j Hi Hj) ]
   end.
@@ -4144,10 +4144,10 @@ Proof.
       unfold eval_ref_read in Hrd; cbn [tr_slices eval_slices_all slices_2d_window slices_2d_window_strided read_buf_grid tr_id] in Hrd; injection Hrd as <-;
       unfold eval_ref_write in Hwr; cbn [tr_slices eval_slices_all slices_2d_window slices_2d_window_strided tr_id] in Hwr; injection Hwr as <-;
       repeat split;
-      [ intros t Hne; cbn [tes_sbuf sbuf_set]; unfold grid_map_set;
+      [ intros t Hne; cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set;
         destruct (String.eqb_spec (tile_var_name t) (tile_var_name dst_tid)) as [E|];
           [exfalso; apply Hne; apply tile_var_name_inj; exact E | reflexivity]
-      | intros i Hi; cbn [tes_sbuf sbuf_set]; unfold grid_map_set; rewrite String.eqb_refl;
+      | intros i Hi; cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set; rewrite String.eqb_refl;
         cbn [Nat.leb Nat.add]; rewrite (proj2 (Nat.ltb_lt i p) Hi), (proj2 (Nat.ltb_lt 0%nat 1%nat) ltac:(lia)), !Nat.sub_0_r; cbn [andb];
         cbn [grid_pointwise_ok] in Hpw; exact (Hpw i 0%nat Hi ltac:(lia)) ]
   end.
@@ -4172,10 +4172,10 @@ Proof.
       unfold eval_ref_read in Hrd; cbn [tr_slices eval_slices_all slices_2d_window slices_2d_window_strided read_buf_grid tr_id] in Hrd; injection Hrd as <-;
       unfold eval_ref_write in Hwr; cbn [tr_slices eval_slices_all slices_2d_window slices_2d_window_strided tr_id] in Hwr; injection Hwr as <-;
       repeat split;
-      [ intros t Hne; cbn [tes_sbuf sbuf_set]; unfold grid_map_set;
+      [ intros t Hne; cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set;
         destruct (String.eqb_spec (tile_var_name t) (tile_var_name dst_tid)) as [E|];
           [exfalso; apply Hne; apply tile_var_name_inj; exact E | reflexivity]
-      | intros i j Hi Hj; cbn [tes_sbuf sbuf_set]; unfold grid_map_set; rewrite String.eqb_refl;
+      | intros i j Hi Hj; cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set; rewrite String.eqb_refl;
         cbn [Nat.leb Nat.add]; rewrite (proj2 (Nat.ltb_lt i p) Hi), (proj2 (Nat.ltb_lt j f) Hj), !Nat.sub_0_r; reflexivity ]
   end.
 Qed.
@@ -4201,11 +4201,11 @@ Proof.
       unfold eval_ref_read in Hrd; cbn [tr_slices eval_slices_all slices_2d_window slices_2d_window_strided read_buf_grid tr_id] in Hrd; injection Hrd as <-;
       unfold eval_ref_write in Hwr; cbn [tr_slices eval_slices_all slices_2d_window slices_2d_window_strided tr_id] in Hwr; injection Hwr as <-;
       repeat split;
-      [ intros t Hne; cbn [tes_sbuf sbuf_set]; unfold grid_map_set;
+      [ intros t Hne; cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set;
         destruct (String.eqb_spec (tile_var_name t) (tile_var_name dst_tid)) as [E|];
           [exfalso; apply Hne; apply tile_var_name_inj; exact E | reflexivity]
       | exists go; split; [exact Htr|];
-        intros i j Hi Hj; cbn [tes_sbuf sbuf_set]; unfold grid_map_set; rewrite String.eqb_refl;
+        intros i j Hi Hj; cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set; rewrite String.eqb_refl;
         cbn [Nat.leb Nat.add]; rewrite (proj2 (Nat.ltb_lt i cols) Hi), (proj2 (Nat.ltb_lt j rows) Hj), !Nat.sub_0_r; reflexivity ]
   end.
 Qed.
@@ -4232,10 +4232,10 @@ Proof.
       unfold eval_tile_scalar_row, eval_ref_read in Hsc; cbn [tr_slices eval_slices_all slices_2d_window slices_2d_window_strided read_buf_grid tr_id] in Hsc; injection Hsc as <-;
       unfold eval_ref_write in Hwr; cbn [tr_slices eval_slices_all slices_2d_window slices_2d_window_strided tr_id] in Hwr; injection Hwr as <-;
       repeat split;
-      [ intros t Hne; cbn [tes_sbuf sbuf_set]; unfold grid_map_set;
+      [ intros t Hne; cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set;
         destruct (String.eqb_spec (tile_var_name t) (tile_var_name dst_tid)) as [E|];
           [exfalso; apply Hne; apply tile_var_name_inj; exact E | reflexivity]
-      | intros i j Hi Hj; cbn [tes_sbuf sbuf_set]; unfold grid_map_set; rewrite String.eqb_refl;
+      | intros i j Hi Hj; cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set; rewrite String.eqb_refl;
         cbn [Nat.leb Nat.add]; rewrite (proj2 (Nat.ltb_lt i p) Hi), (proj2 (Nat.ltb_lt j f) Hj), !Nat.sub_0_r; cbn [andb];
         cbn [grid_pointwise_ok] in Hpw; exact (Hpw i j Hi Hj) ]
   end.
@@ -4287,11 +4287,11 @@ Proof.
       destruct (eval_tile_scalar_row_const _ _ _ _ Hnr1 Hs1) as [v1 [Ev1 ->]]
   end.
   repeat split.
-  - intros t Hne; cbn [tes_sbuf sbuf_set]; unfold grid_map_set.
+  - intros t Hne; cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set.
     destruct (String.eqb_spec (tile_var_name t) (tile_var_name dst_tid)) as [E|];
       [exfalso; apply Hne; apply tile_var_name_inj; exact E | reflexivity].
   - exists v0, v1; split; [exact Ev0|split; [exact Ev1|]].
-    intros i j Hi Hj; cbn [tes_sbuf sbuf_set]; unfold grid_map_set; rewrite String.eqb_refl.
+    intros i j Hi Hj; cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set; rewrite String.eqb_refl.
     cbn [Nat.leb Nat.add]; rewrite (proj2 (Nat.ltb_lt i p) Hi), (proj2 (Nat.ltb_lt j f) Hj), !Nat.sub_0_r; cbn [andb].
     match goal with Hpw : grid_pointwise_ok _ _ _ |- _ =>
       cbn [grid_pointwise_ok] in Hpw; specialize (Hpw i j Hi Hj);
@@ -4437,6 +4437,7 @@ Proof.
       destruct (eval_sbuf_transpose_step _ _ _ _ _ _ _ _ _ _ _ H4) as [Hh4 [_ [_ [_ [Hfr4 [gt1 [Htr1 Hv4]]]]]]].
       destruct (eval_sbuf_bcast_row_step _ _ _ _ _ _ _ _ H6) as [Hh6 [_ [_ [_ [Hfr6 Hv6]]]]].
       destruct (eval_sbuf_transpose_step _ _ _ _ _ _ _ _ _ _ _ H8) as [Hh8 [_ [_ [_ [Hfr8 [gt2 [Htr2 Hv8]]]]]]].
+      cbn [tes_hbm tes_sbuf sbuf_alloc_state] in *.
       split; [lia|split; [congruence|split]].
       * intros t Ht; rewrite Hfr8 by lia; rewrite Hfr6 by lia; rewrite Hfr4 by lia; apply Hfr2; lia.
       * exists (S (S (S tid))); split; [reflexivity|split; [lia|]].
@@ -4459,6 +4460,7 @@ Proof.
       step_noop Hev; step_stmt Hev s2 H2; step_noop Hev; step_stmt Hev s4 H4; step_nil Hev.
       destruct (eval_hbm_load_nopad_exact _ _ _ 0%nat c_off 1%nat len_c _ _ _ ltac:(lia) Hc H2) as [Hh2 [Hfr2 Hval2]].
       destruct (eval_sbuf_bcast_row_step _ _ _ _ _ _ _ _ H4) as [Hh4 [_ [_ [_ [Hfr4 Hv4]]]]].
+      cbn [tes_hbm tes_sbuf sbuf_alloc_state] in *.
       split; [lia|split; [congruence|split]].
       * intros t Ht; rewrite Hfr4 by lia; apply Hfr2; lia.
       * exists (S tid); split; [reflexivity|split; [lia|]].
@@ -4482,12 +4484,12 @@ Proof.
         unfold eval_tile_scalar, eval_ref_read in Hx; cbn [tr_slices eval_slices_all slices_2d_window slices_2d_window_strided read_buf_grid tr_id] in Hx; injection Hx as <- end.
       match goal with Hx : eval_ref_write _ _ _ _ = Some _ |- _ =>
         unfold eval_ref_write in Hx; cbn [tr_slices eval_slices_all slices_2d_window slices_2d_window_strided tr_id] in Hx; injection Hx as <- end.
-      split; [lia|split; [cbn [tes_hbm sbuf_set]; exact Hh2|split]].
-      * intros t Ht; cbn [tes_sbuf sbuf_set]; unfold grid_map_set.
+      split; [lia|split; [cbn [tes_hbm sbuf_set sbuf_alloc_state]; exact Hh2|split]].
+      * intros t Ht; cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set.
         destruct (String.eqb_spec (tile_var_name t) (tile_var_name (S tid))) as [E|];
           [apply tile_var_name_inj in E; lia|apply Hfr2; lia].
       * exists (S tid); split; [reflexivity|split; [lia|]].
-        intros _ i j Hi Hj; cbn [tes_sbuf sbuf_set]; unfold grid_map_set; rewrite String.eqb_refl.
+        intros _ i j Hi Hj; cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set; rewrite String.eqb_refl.
         cbn [Nat.leb Nat.add]; rewrite (proj2 (Nat.ltb_lt i len_r) Hi), (proj2 (Nat.ltb_lt j len_c) Hj); cbn [andb].
         apply Hval2; lia.
 Qed.
@@ -4582,12 +4584,12 @@ Proof.
     match goal with Hx : eval_ref_write _ _ _ _ = Some _ |- _ =>
       unfold eval_ref_write in Hx; cbn [tr_slices eval_slices_all slices_2d_window slices_2d_window_strided tr_id] in Hx; injection Hx as <- end.
     split; [lia|split; [reflexivity|split]].
-    + intros t Ht; cbn [tes_sbuf sbuf_set]; unfold grid_map_set.
+    + intros t Ht; cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set.
       destruct (String.eqb_spec (tile_var_name t) (tile_var_name tid)) as [E|];
         [apply tile_var_name_inj in E; lia|reflexivity].
     + exists tid; split; [reflexivity|split; [lia|]].
       intros _ i j v0 Hi Hj Heval; cbn [eval_scalar_expr_hw_bounded] in Heval; rewrite Esc in Heval.
-      cbn [tes_sbuf sbuf_set]; unfold grid_map_set; rewrite String.eqb_refl.
+      cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set; rewrite String.eqb_refl.
       cbn [Nat.leb Nat.add]; rewrite (proj2 (Nat.ltb_lt i len_r) Hi), (proj2 (Nat.ltb_lt j len_c) Hj); cbn [andb].
       congruence.
   - (* SELoad *)
@@ -4610,6 +4612,7 @@ Proof.
     subst rx.
     step_noop Hev_end; step_stmt Hev_end s2 H2; step_nil Hev_end.
     destruct (eval_sbuf_unary_step _ _ _ _ _ _ _ _ _ H2) as [Hh2 [_ [_ [_ [Hfr2 Hu2]]]]].
+    cbn [tes_hbm tes_sbuf sbuf_alloc_state] in Hh2, Hfr2, Hu2.
     split; [lia|split; [congruence|split]].
     + intros t Ht; rewrite Hfr2 by lia; apply Hfr1; lia.
     + exists tid1; split; [reflexivity|split; [lia|]].
@@ -4627,12 +4630,14 @@ Proof.
       step_noop Hev_end; step_stmt Hev_end s2 H2; step_nil Hev_end;
       first [
         destruct (eval_sbuf_unary_step _ _ _ _ _ _ _ _ _ H2) as [Hh2 [_ [_ [_ [Hfr2 Hu2]]]]];
+        cbn [tes_hbm tes_sbuf sbuf_alloc_state] in Hh2, Hfr2, Hu2;
         split; [lia|split; [congruence|split; [intros t Ht; rewrite Hfr2 by lia; apply Hfr1; lia|]]];
         exists tid1; split; [reflexivity|split; [lia|]];
         intros Hlay i j v Hi Hj Heval; cbn [eval_scalar_expr_hw_bounded] in Heval;
         destruct (eval_scalar_expr_hw_bounded hw _ x) as [vx|] eqn:Evx; [|discriminate];
         specialize (Hu2 i j Hi Hj); rewrite (Hval_x Hlay i j vx Hi Hj Evx) in Hu2; congruence
       | destruct (eval_sbuf_lut_step _ _ _ _ _ _ _ _ _ _ _ H2) as [Hh2 [_ [_ [_ [Hfr2 [sv [Hsv Hlut2]]]]]]];
+        cbn [tes_hbm tes_sbuf sbuf_alloc_state] in Hh2, Hfr2, Hlut2;
         cbn [eval_tile_scalar_row_opt] in Hsv; injection Hsv as <-;
         split; [lia|split; [congruence|split; [intros t Ht; rewrite Hfr2 by lia; apply Hfr1; lia|]]];
         exists tid1; split; [reflexivity|split; [lia|]];
@@ -4651,9 +4656,10 @@ Proof.
       as [Hle1 [Hh1 [Hfr1 [tx_id [Hrx [Hlt_x Hval_x]]]]]]; subst rx.
     step_noop Hev_end; step_stmt Hev_end s2 H2; step_nil Hev_end.
     destruct (eval_sbuf_lut_step _ _ _ _ _ _ _ _ _ _ _ H2) as [Hh2 [_ [_ [_ [Hfr2 [sv [Hsv Hlut2]]]]]]].
+    cbn [tes_hbm tes_sbuf sbuf_alloc_state] in Hh2, Hfr2, Hlut2.
     assert (Hsc_nr : match sc with TscRef _ => False | _ => True end).
     { destruct Hsc_form as [[sg [_ Hs]] | [sg [m [e [_ [_ Hs]]]]]]; rewrite Hs; [exact I | destruct (0 <=? e)%Z; exact I]. }
-    assert (Hsv_row : eval_tile_scalar_row hw smid sc =
+    assert (Hsv_row : eval_tile_scalar_row hw (sbuf_alloc_state smid (tile_var_name tid1) TileF32 false) sc =
                       match eval_const_tile_scalar hw sc with Some v0 => Some (fun _ => v0) | None => None end).
     { destruct sc; try contradiction; cbn [eval_tile_scalar_row]; rewrite Hsc_eq; reflexivity. }
     cbn [eval_tile_scalar_row_opt] in Hsv; rewrite Hsv_row in Hsv.
@@ -4689,6 +4695,7 @@ Proof.
     subst ra rb.
     step_noop Hev_end; step_stmt Hev_end s2 H2; step_nil Hev_end.
     destruct (eval_sbuf_binary_step _ _ _ _ _ _ _ _ _ H2) as [Hh3 [_ [_ [_ [Hfr3 Hb3]]]]].
+    cbn [tes_hbm tes_sbuf sbuf_alloc_state] in Hh3, Hfr3, Hb3.
     split; [lia|split; [congruence|split]].
     + intros t Ht; rewrite Hfr3 by lia; rewrite Hfr2 by lia; apply Hfr1; lia.
     + exists tid2; split; [reflexivity|split; [lia|]].
@@ -4733,6 +4740,7 @@ Proof.
     step_noop Hev_end; step_stmt Hev_end s2 H2; step_noop Hev_end; step_stmt Hev_end s4 H4; step_nil Hev_end.
     destruct (eval_sbuf_binary_step _ _ _ _ _ _ _ _ _ H2) as [Hh_p [_ [_ [_ [Hfr_p Hb_p]]]]].
     destruct (eval_sbuf_binary_step _ _ _ _ _ _ _ _ _ H4) as [Hh_o [_ [_ [_ [Hfr_o Hb_o]]]]].
+    cbn [tes_hbm tes_sbuf sbuf_alloc_state] in Hh_p, Hfr_p, Hb_p, Hh_o, Hfr_o, Hb_o.
     split; [lia|split; [congruence|split]].
     + intros t Ht; rewrite Hfr_o by lia; rewrite Hfr_p by lia; rewrite Hfr3 by lia; rewrite Hfr2 by lia; apply Hfr1; lia.
     + exists (S tid3); split; [reflexivity|split; [lia|]].
@@ -5671,6 +5679,7 @@ Proof.
       destruct (eval_hbm_load_nopad_exact _ _ _ _ _ _ _ _ _ _ Hk Hn H4) as [Hh4 [Hfr4 Hv4]].
       pose proof (eval_hbm_load_nopad_psum _ _ _ _ _ _ _ H2) as Hps2.
       pose proof (eval_hbm_load_nopad_psum _ _ _ _ _ _ _ H4) as Hps4.
+      cbn [tes_hbm tes_sbuf tes_psum sbuf_alloc_state] in Hh2, Hfr2, Hv2, Hh4, Hfr4, Hv4, Hps2, Hps4.
       inversion H5; subst.
       match goal with
       | Ham : eval_acc_mode _ _ = Some ?ia,
@@ -5705,6 +5714,7 @@ Proof.
       destruct (eval_hbm_load_nopad_exact _ _ _ _ _ _ _ _ _ _ Hk Hn H7) as [Hh7 [Hfr7 Hv7]].
       pose proof (eval_hbm_load_nopad_psum _ _ _ _ _ _ _ H2) as Hps2.
       pose proof (eval_hbm_load_nopad_psum _ _ _ _ _ _ _ H7) as Hps7.
+      cbn [tes_hbm tes_sbuf tes_psum sbuf_alloc_state] in Hh2, Hfr2, Hv2, Hh4, Hps4, Hfr4, Htr, Hv4, Hh7, Hfr7, Hv7, Hps2, Hps7.
       inversion H8; subst.
       match goal with
       | Ham : eval_acc_mode _ _ = Some ?ia,
@@ -5740,11 +5750,11 @@ Proof.
       destruct (eval_sbuf_transpose_step _ _ _ _ _ _ _ _ _ _ _ H4) as [Hh4 [_ [_ [_ [Hfr4 [gt [Htr Hv4]]]]]]].
       destruct (eval_hbm_load_nopad_exact _ _ _ _ _ _ _ _ _ _ Hk Hn H7) as [Hh7 [Hfr7 Hv7]].
       assert (Hac_f : tes_sbuf s7 (tile_var_name t_acc) = tes_sbuf tst0 (tile_var_name t_acc)).
-      { rewrite Hfr7 by lia; cbn [tes_sbuf sbuf_set]; unfold grid_map_set;
+      { rewrite Hfr7 by lia; cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set;
         destruct (String.eqb_spec (tile_var_name t_acc) (tile_var_name (S (S tid)))) as [E|]; [apply tile_var_name_inj in E; lia|];
-        rewrite Hfr4 by lia; cbn [tes_sbuf sbuf_set]; unfold grid_map_set;
+        rewrite Hfr4 by lia; cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set;
         destruct (String.eqb_spec (tile_var_name t_acc) (tile_var_name (S tid))) as [E|]; [apply tile_var_name_inj in E; lia|];
-        rewrite Hfr2 by lia; cbn [tes_sbuf sbuf_set]; unfold grid_map_set;
+        rewrite Hfr2 by lia; cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set;
         destruct (String.eqb_spec (tile_var_name t_acc) (tile_var_name tid)) as [E|]; [apply tile_var_name_inj in E; lia|reflexivity]. }
       inversion H8; subst.
       match goal with
@@ -5760,20 +5770,20 @@ Proof.
           unfold eval_ref_write in Hwa; cbn [tr_slices eval_slices_all slices_2d_window slices_2d_window_strided tr_id] in Hwa; injection Hwa as <-;
           rewrite Hac_f in Hmm
       end.
-      split; [lia|split; [cbn [tes_hbm sbuf_set] in *; congruence|]].
+      split; [lia|split; [cbn [tes_hbm sbuf_set sbuf_alloc_state] in *; congruence|]].
       match goal with
       | Hmm : thw_matmul _ _ _ _ _ _ ?gl ?gr _ _ = Some ?go |- _ =>
           exists gl, gr, go; split; [|split; [|split]]
       end.
-      * intros i j Hi Hj; unfold tile_var_ref; cbn [read_buf_grid tr_id tes_sbuf sbuf_set]; unfold grid_map_set; rewrite String.eqb_refl.
+      * intros i j Hi Hj; unfold tile_var_ref; cbn [read_buf_grid tr_id tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set; rewrite String.eqb_refl.
         cbn [Nat.leb Nat.add]; rewrite (proj2 (Nat.ltb_lt i len_m) Hi), (proj2 (Nat.ltb_lt j len_n) Hj), !Nat.sub_0_r; cbn [andb]; reflexivity.
-      * intros p j Hp Hj; unfold contraction_logical_rhs; rewrite (Hv7 p j Hp Hj); cbn [tes_hbm sbuf_set] in *; rewrite Hh4, Hh2, Hrhs_h; reflexivity.
+      * intros p j Hp Hj; unfold contraction_logical_rhs; rewrite (Hv7 p j Hp Hj); cbn [tes_hbm sbuf_set sbuf_alloc_state] in *; rewrite Hh4, Hh2, Hrhs_h; reflexivity.
       * intros [Hhtr _] i p Hi Hp; unfold contraction_logical_lhs; rewrite Eltr.
-        rewrite (Hfr7 (S tid) ltac:(lia)); cbn [tes_sbuf sbuf_set]; unfold grid_map_set;
+        rewrite (Hfr7 (S tid) ltac:(lia)); cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set;
         destruct (String.eqb_spec (tile_var_name (S tid)) (tile_var_name (S (S tid)))) as [E|]; [apply tile_var_name_inj in E; lia|];
-        rewrite (Hv4 i p Hi Hp), (Hhtr _ _ _ _ _ _ Htr i p Hi Hp); cbn [tes_sbuf sbuf_set]; unfold grid_map_set;
+        rewrite (Hv4 i p Hi Hp), (Hhtr _ _ _ _ _ _ Htr i p Hi Hp); cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set;
         destruct (String.eqb_spec (tile_var_name tid) (tile_var_name (S tid))) as [E|]; [apply tile_var_name_inj in E; lia|];
-        rewrite (Hv2 p i Hp Hi); cbn [tes_hbm sbuf_set]; rewrite Hlhs_h; reflexivity.
+        rewrite (Hv2 p i Hp Hi); cbn [tes_hbm sbuf_set sbuf_alloc_state]; rewrite Hlhs_h; reflexivity.
       * unfold tile_var_ref; cbn [read_buf_grid tr_id]; eassumption.
     + injection Hemit as <- <-.
       step_noop Hev; step_stmt Hev s2 H2; step_noop Hev; step_stmt Hev s4 H4;
@@ -5781,9 +5791,9 @@ Proof.
       destruct (eval_hbm_load_nopad_exact _ _ _ _ _ _ _ _ _ _ Hm Hk H2) as [Hh2 [Hfr2 Hv2]].
       destruct (eval_hbm_load_nopad_exact _ _ _ _ _ _ _ _ _ _ Hk Hn H4) as [Hh4 [Hfr4 Hv4]].
       assert (Hac_f : tes_sbuf s4 (tile_var_name t_acc) = tes_sbuf tst0 (tile_var_name t_acc)).
-      { rewrite Hfr4 by lia; cbn [tes_sbuf sbuf_set]; unfold grid_map_set;
+      { rewrite Hfr4 by lia; cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set;
         destruct (String.eqb_spec (tile_var_name t_acc) (tile_var_name (S tid))) as [E|]; [apply tile_var_name_inj in E; lia|];
-        rewrite Hfr2 by lia; cbn [tes_sbuf sbuf_set]; unfold grid_map_set;
+        rewrite Hfr2 by lia; cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set;
         destruct (String.eqb_spec (tile_var_name t_acc) (tile_var_name tid)) as [E|]; [apply tile_var_name_inj in E; lia|reflexivity]. }
       inversion H5; subst.
       match goal with
@@ -5799,18 +5809,18 @@ Proof.
           unfold eval_ref_write in Hwa; cbn [tr_slices eval_slices_all slices_2d_window slices_2d_window_strided tr_id] in Hwa; injection Hwa as <-;
           rewrite Hac_f in Hmm
       end.
-      split; [lia|split; [cbn [tes_hbm sbuf_set] in *; congruence|]].
+      split; [lia|split; [cbn [tes_hbm sbuf_set sbuf_alloc_state] in *; congruence|]].
       match goal with
       | Hmm : thw_matmul _ _ _ _ _ _ ?gl ?gr _ _ = Some ?go |- _ =>
           exists gl, gr, go; split; [|split; [|split]]
       end.
-      * intros i j Hi Hj; unfold tile_var_ref; cbn [read_buf_grid tr_id tes_sbuf sbuf_set]; unfold grid_map_set; rewrite String.eqb_refl.
+      * intros i j Hi Hj; unfold tile_var_ref; cbn [read_buf_grid tr_id tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set; rewrite String.eqb_refl.
         cbn [Nat.leb Nat.add]; rewrite (proj2 (Nat.ltb_lt i len_m) Hi), (proj2 (Nat.ltb_lt j len_n) Hj), !Nat.sub_0_r; cbn [andb]; reflexivity.
-      * intros p j Hp Hj; unfold contraction_logical_rhs; rewrite (Hv4 p j Hp Hj); cbn [tes_hbm sbuf_set] in *; rewrite Hh2, Hrhs_h; reflexivity.
+      * intros p j Hp Hj; unfold contraction_logical_rhs; rewrite (Hv4 p j Hp Hj); cbn [tes_hbm sbuf_set sbuf_alloc_state] in *; rewrite Hh2, Hrhs_h; reflexivity.
       * intros _ i p Hi Hp; unfold contraction_logical_lhs; rewrite Eltr.
-        rewrite (Hfr4 tid ltac:(lia)); cbn [tes_sbuf sbuf_set]; unfold grid_map_set;
+        rewrite (Hfr4 tid ltac:(lia)); cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set;
         destruct (String.eqb_spec (tile_var_name tid) (tile_var_name (S tid))) as [E|]; [apply tile_var_name_inj in E; lia|];
-        rewrite (Hv2 i p Hi Hp); cbn [tes_hbm sbuf_set]; rewrite Hlhs_h; reflexivity.
+        rewrite (Hv2 i p Hi Hp); cbn [tes_hbm sbuf_set sbuf_alloc_state]; rewrite Hlhs_h; reflexivity.
       * unfold tile_var_ref; cbn [read_buf_grid tr_id]; eassumption.
 Qed.
 
@@ -5898,41 +5908,56 @@ Proof.
       inversion H2; subst.
       match goal with Hw : eval_ref_write _ _ _ _ = Some _ |- _ =>
         unfold eval_ref_write in Hw; cbn [tr_slices eval_slices_all slices_2d_window slices_2d_window_strided tr_id] in Hw; injection Hw as <- end.
+      match goal with Hg : grid_pointwise_ok _ _ _ |- _ =>
+        cbn [grid_pointwise_ok tile_var_ref tes_sbuf_dt tes_psum sbuf_alloc_state tile_ref_name tr_id] in Hg;
+        unfold sbuf_dt_set in Hg; rewrite String.eqb_refl in Hg; cbn [drain_cast_val] in Hg end.
       destruct (eval_hbm_store_window _ _ _ _ _ _ _ _ _ _ Hm Hn H3) as [_ [_ [_ [_ [Ho [Hout Hin]]]]]].
       repeat split.
-      * intros nm Hne; rewrite (Ho nm Hne); cbn [tes_hbm sbuf_set]; rewrite Hhk; reflexivity.
-      * intros i j Hij; rewrite (Hout i j Hij); cbn [tes_hbm sbuf_set]; rewrite Hhk; reflexivity.
+      * intros nm Hne; rewrite (Ho nm Hne); cbn [tes_hbm sbuf_set sbuf_alloc_state]; rewrite Hhk; reflexivity.
+      * intros i j Hij; rewrite (Hout i j Hij); cbn [tes_hbm sbuf_set sbuf_alloc_state]; rewrite Hhk; reflexivity.
       * eexists; eexists; split; [exact Hrelk|].
-        intros i j Hi Hj; rewrite (Hin i j Hi Hj); unfold accum_var_ref; cbn [tes_sbuf sbuf_set read_buf_grid tr_id]; unfold grid_map_set; rewrite String.eqb_refl.
-        cbn [Nat.leb Nat.add]; rewrite (proj2 (Nat.ltb_lt (i - m_off)%nat len_m) ltac:(lia)), (proj2 (Nat.ltb_lt (j - n_off)%nat len_n) ltac:(lia)), !Nat.sub_0_r; cbn [andb]; reflexivity.
+        intros i j Hi Hj; rewrite (Hin i j Hi Hj); unfold accum_var_ref; cbn [tes_sbuf sbuf_set sbuf_alloc_state read_buf_grid tr_id]; unfold grid_map_set; rewrite String.eqb_refl.
+        cbn [Nat.leb Nat.add]; rewrite (proj2 (Nat.ltb_lt (i - m_off)%nat len_m) ltac:(lia)), (proj2 (Nat.ltb_lt (j - n_off)%nat len_n) ltac:(lia)), !Nat.sub_0_r; cbn [andb].
+        match goal with Hg : forall r c, _ -> _ -> Some _ = Some (g_out r c) |- _ =>
+          specialize (Hg (i - m_off)%nat (j - n_off)%nat ltac:(lia) ltac:(lia)); injection Hg as <-; reflexivity end.
     + (* TileBF16 *)
       step_noop Hev_ep; step_stmt Hev_ep s2 H2; step_noop Hev_ep; step_stmt Hev_ep s4 H4;
       step_stmt Hev_ep s5 H5; step_noop Hev_ep; step_noop Hev_ep; step_nil Hev_ep.
       inversion H2; subst.
       match goal with Hw : eval_ref_write _ _ _ _ = Some _ |- _ =>
         unfold eval_ref_write in Hw; cbn [tr_slices eval_slices_all slices_2d_window slices_2d_window_strided tr_id] in Hw; injection Hw as <- end.
+      match goal with Hg : grid_pointwise_ok _ _ _ |- _ =>
+        cbn [grid_pointwise_ok tile_var_ref tes_sbuf_dt tes_psum sbuf_alloc_state tile_ref_name tr_id] in Hg;
+        unfold sbuf_dt_set in Hg; rewrite String.eqb_refl in Hg; cbn [drain_cast_val] in Hg end.
       destruct (eval_sbuf_unary_step _ _ _ _ _ _ _ _ _ H4) as [Hh4 [_ [_ [_ [_ Hu4]]]]].
       destruct (eval_hbm_store_window _ _ _ _ _ _ _ _ _ _ Hm Hn H5) as [_ [_ [_ [_ [Ho [Hout Hin]]]]]].
       repeat split.
-      * intros nm Hne; rewrite (Ho nm Hne), Hh4; cbn [tes_hbm sbuf_set]; rewrite Hhk; reflexivity.
-      * intros i j Hij; rewrite (Hout i j Hij), Hh4; cbn [tes_hbm sbuf_set]; rewrite Hhk; reflexivity.
+      * intros nm Hne; rewrite (Ho nm Hne), Hh4; cbn [tes_hbm sbuf_set sbuf_alloc_state]; rewrite Hhk; reflexivity.
+      * intros i j Hij; rewrite (Hout i j Hij), Hh4; cbn [tes_hbm sbuf_set sbuf_alloc_state]; rewrite Hhk; reflexivity.
       * eexists; eexists; split; [exact Hrelk|].
         intros i j Hi Hj; rewrite (Hin i j Hi Hj).
         specialize (Hu4 (i - m_off)%nat (j - n_off)%nat ltac:(lia) ltac:(lia)).
-        unfold accum_var_ref in *; cbn [tes_sbuf sbuf_set read_buf_grid tr_id] in Hu4 |- *; unfold grid_map_set in Hu4; rewrite String.eqb_refl in Hu4.
-        cbn [Nat.leb Nat.add] in Hu4; rewrite (proj2 (Nat.ltb_lt (i - m_off)%nat len_m) ltac:(lia)), (proj2 (Nat.ltb_lt (j - n_off)%nat len_n) ltac:(lia)), !Nat.sub_0_r in Hu4; cbn [andb] in Hu4; exact Hu4.
+        unfold accum_var_ref in *; cbn [tes_sbuf sbuf_set sbuf_alloc_state read_buf_grid tr_id] in Hu4 |- *; unfold grid_map_set in Hu4; rewrite String.eqb_refl in Hu4.
+        cbn [Nat.leb Nat.add] in Hu4; rewrite (proj2 (Nat.ltb_lt (i - m_off)%nat len_m) ltac:(lia)), (proj2 (Nat.ltb_lt (j - n_off)%nat len_n) ltac:(lia)), !Nat.sub_0_r in Hu4; cbn [andb] in Hu4.
+        match goal with Hg : forall r c, _ -> _ -> Some _ = Some (g_out r c) |- _ =>
+          specialize (Hg (i - m_off)%nat (j - n_off)%nat ltac:(lia) ltac:(lia)); injection Hg as ->; exact Hu4 end.
     + (* TileF8E4M3 *)
       step_noop Hev_ep; step_stmt Hev_ep s2 H2; step_stmt Hev_ep s3 H3; step_noop Hev_ep; step_nil Hev_ep.
       inversion H2; subst.
       match goal with Hw : eval_ref_write _ _ _ _ = Some _ |- _ =>
         unfold eval_ref_write in Hw; cbn [tr_slices eval_slices_all slices_2d_window slices_2d_window_strided tr_id] in Hw; injection Hw as <- end.
+      match goal with Hg : grid_pointwise_ok _ _ _ |- _ =>
+        cbn [grid_pointwise_ok tile_var_ref tes_sbuf_dt tes_psum sbuf_alloc_state tile_ref_name tr_id] in Hg;
+        unfold sbuf_dt_set in Hg; rewrite String.eqb_refl in Hg; cbn [drain_cast_val] in Hg end.
       destruct (eval_hbm_store_window _ _ _ _ _ _ _ _ _ _ Hm Hn H3) as [_ [_ [_ [_ [Ho [Hout Hin]]]]]].
       repeat split.
-      * intros nm Hne; rewrite (Ho nm Hne); cbn [tes_hbm sbuf_set]; rewrite Hhk; reflexivity.
-      * intros i j Hij; rewrite (Hout i j Hij); cbn [tes_hbm sbuf_set]; rewrite Hhk; reflexivity.
+      * intros nm Hne; rewrite (Ho nm Hne); cbn [tes_hbm sbuf_set sbuf_alloc_state]; rewrite Hhk; reflexivity.
+      * intros i j Hij; rewrite (Hout i j Hij); cbn [tes_hbm sbuf_set sbuf_alloc_state]; rewrite Hhk; reflexivity.
       * eexists; eexists; split; [exact Hrelk|].
-        intros i j Hi Hj; rewrite (Hin i j Hi Hj); unfold accum_var_ref; cbn [tes_sbuf sbuf_set read_buf_grid tr_id]; unfold grid_map_set; rewrite String.eqb_refl.
-        cbn [Nat.leb Nat.add]; rewrite (proj2 (Nat.ltb_lt (i - m_off)%nat len_m) ltac:(lia)), (proj2 (Nat.ltb_lt (j - n_off)%nat len_n) ltac:(lia)), !Nat.sub_0_r; cbn [andb]; reflexivity.
+        intros i j Hi Hj; rewrite (Hin i j Hi Hj); unfold accum_var_ref; cbn [tes_sbuf sbuf_set sbuf_alloc_state read_buf_grid tr_id]; unfold grid_map_set; rewrite String.eqb_refl.
+        cbn [Nat.leb Nat.add]; rewrite (proj2 (Nat.ltb_lt (i - m_off)%nat len_m) ltac:(lia)), (proj2 (Nat.ltb_lt (j - n_off)%nat len_n) ltac:(lia)), !Nat.sub_0_r; cbn [andb].
+        match goal with Hg : forall r c, _ -> _ -> Some _ = Some (g_out r c) |- _ =>
+          specialize (Hg (i - m_off)%nat (j - n_off)%nat ltac:(lia) ltac:(lia)); injection Hg as <-; reflexivity end.
   - (* TPU *)
     destruct (emit_contraction_k_chunks caps d in_dt (tile_var_ref tid (tile_var_name tid))
                 m_off len_m n_off len_n true ks (S tid)) as [sk tk] eqn:Ek.
@@ -5943,7 +5968,7 @@ Proof.
       inversion Hev as [|? ? ? s_al ? Hal Hr_al]; subst; inversion Hal; subst;
       apply eval_tile_stmts_app in Hr_al as [tst_k [Hev_k Hev_ep]];
       destruct (eval_contraction_k_chunks_rel_ok caps hw d in_dt hbm0 _ m_off len_m n_off len_n true ks (S tid) sk tk
-                  (sbuf_set tst0 (tile_var_name tid) tile_grid_zero) tst_k
+                  (sbuf_alloc_state tst0 (tile_var_name tid) TileF32 true) tst_k
                   Hm Hn Hks Hlh Hrh Hacc Ek Hev_k) as [_ [Hhk Hrelk]].
     + (* TileF32 *)
       step_stmt Hev_ep s1 H1; step_noop Hev_ep; step_nil Hev_ep.
@@ -5957,6 +5982,7 @@ Proof.
       step_noop Hev_ep; step_stmt Hev_ep s2 H2; step_stmt Hev_ep s3 H3; step_noop Hev_ep; step_noop Hev_ep; step_nil Hev_ep.
       destruct (eval_sbuf_unary_step _ _ _ _ _ _ _ _ _ H2) as [Hh2 [_ [_ [_ [_ Hu2]]]]].
       destruct (eval_hbm_store_window _ _ _ _ _ _ _ _ _ _ Hm Hn H3) as [_ [_ [_ [_ [Ho [Hout Hin]]]]]].
+      cbn [tes_hbm tes_sbuf sbuf_alloc_state] in Hh2, Hu2.
       repeat split.
       * intros nm Hne; rewrite (Ho nm Hne), Hh2, Hhk; reflexivity.
       * intros i j Hij; rewrite (Hout i j Hij), Hh2, Hhk; reflexivity.
@@ -7272,6 +7298,7 @@ Proof.
       destruct (eval_sbuf_lut_step _ _ _ _ _ _ _ _ _ _ _ H12) as [Hh12 [_ [_ [_ [Hfr12 [sv12 [Hsv12 Hlut12]]]]]]].
       cbn [eval_tile_scalar_row_opt] in Hsv12; injection Hsv12 as <-.
       destruct (eval_sbuf_elem_scalar1_ref _ _ _ _ _ _ _ _ _ _ H15) as [Hh15 [_ [_ [_ [Hfr15 Hsc15]]]]].
+      cbn [tes_hbm tes_sbuf sbuf_alloc_state] in Hh2, Hfr2, Hv2, Hh5, Hfr5, Hu5, Hh6, Hfr6, Hr6_v, Hh9, Hfr9, Hsc9, Hh12, Hfr12, Hlut12, Hh15, Hfr15, Hsc15.
       split; [congruence|].
       exists v0, v1; split; [exact Ev0|split; [exact Ev1|]].
       intros i Hi.
@@ -7301,6 +7328,7 @@ Proof.
       destruct (eval_sbuf_bcast_row_step _ _ _ _ _ _ _ _ H4) as [Hh4 [_ [_ [_ [Hfr4 Hb4]]]]].
       destruct (eval_sbuf_binary_step _ _ _ _ _ _ _ _ _ H7) as [Hh7 [_ [_ [_ [Hfr7 Hbin7]]]]].
       destruct (eval_hbm_store_window _ _ _ r_off len_r 0%nat (rrd_cols d) _ _ _ Hlr Hcols H10) as [_ [_ [_ [_ [Ho [Hout Hin]]]]]].
+      cbn [tes_hbm tes_sbuf sbuf_alloc_state] in Hh2, Hfr2, Hv2, Hh4, Hfr4, Hb4, Hh7, Hfr7, Hbin7, Ho, Hout, Hin.
       repeat split.
       * intros nm Hne; rewrite (Ho nm Hne), Hh7, Hh4, Hh2, Hhp; reflexivity.
       * intros r c Hrc; rewrite (Hout r c ltac:(lia)), Hh7, Hh4, Hh2, Hhp; reflexivity.
@@ -7350,6 +7378,7 @@ Proof.
     cbn [eval_tile_scalar_row_opt] in Hsv15; injection Hsv15 as <-.
     destruct (eval_sbuf_elem_scalar1_ref _ _ _ _ _ _ _ _ _ _ H18) as [Hh18 [_ [_ [_ [Hfr18 Hsc18]]]]].
     destruct (eval_hbm_store_window _ _ _ r_off len_r 0%nat (rrd_cols d) _ _ _ Hlr Hcols H21) as [_ [_ [_ [_ [Ho [Hout Hin]]]]]].
+    cbn [tes_hbm tes_sbuf sbuf_alloc_state] in Hh2, Hfr2, Hv2, Hh4, Hfr4, Hred4, Hh6, Hfr6, Hsc6, Hh10, Hfr10, Hlut10, Hh13, Hfr13, Hred13, Hh15, Hfr15, Hlut15, Hh18, Hfr18, Hsc18, Ho, Hout, Hin.
     repeat split.
     + intros nm Hne; rewrite (Ho nm Hne), Hh18, Hh15, Hh13, Hh10, Hh6, Hh4, Hh2; reflexivity.
     + intros r c Hrc; rewrite (Hout r c ltac:(lia)), Hh18, Hh15, Hh13, Hh10, Hh6, Hh4, Hh2; reflexivity.
@@ -7858,10 +7887,10 @@ Proof.
       injection Hwr as <-
   end.
   repeat split.
-  - intros t Hne; cbn [tes_sbuf sbuf_set]; unfold grid_map_set.
+  - intros t Hne; cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set.
     destruct (String.eqb_spec (tile_var_name t) (tile_var_name dst_tid)) as [E|];
       [exfalso; apply Hne; apply tile_var_name_inj; exact E | reflexivity].
-  - intros i Hi; cbn [tes_sbuf sbuf_set]; unfold grid_map_set; rewrite String.eqb_refl.
+  - intros i Hi; cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set; rewrite String.eqb_refl.
     cbn [Nat.leb Nat.add]; rewrite !Nat.sub_0_r, (proj2 (Nat.ltb_lt i p_len) Hi), (proj2 (Nat.ltb_lt 0%nat 1%nat) ltac:(lia)); cbn [andb];
       rewrite Nat.add_0_r; reflexivity.
 Qed.
@@ -8109,6 +8138,7 @@ Proof.
     destruct (eval_hbm_load_nopad_exact _ _ _ r_off 0%nat len_r (asd_steps d) _ _ _ Hlr Hst H2) as [Hh2 [Hfr2 Hv2]].
     destruct (eval_hbm_load_nopad_exact _ _ _ r_off 0%nat len_r (asd_steps d) _ _ _ Hlr Hst H4) as [Hh4 [Hfr4 Hv4]].
     destruct (eval_hbm_load_nopad_exact _ _ _ r_off 0%nat len_r 1%nat _ _ _ Hlr ltac:(lia) H6) as [Hh6 [Hfr6 Hv6]].
+    cbn [tes_hbm tes_sbuf sbuf_alloc_state] in Hh2, Hfr2, Hv2, Hh4, Hfr4, Hv4, Hh6, Hfr6, Hv6.
     inversion H8; subst.
     match goal with
     | Hra : eval_ref_read _ _ = Some ?ga,
@@ -8122,8 +8152,8 @@ Proof.
     end.
     destruct (eval_hbm_store_window _ _ _ r_off len_r 0%nat (asd_steps d) _ _ _ Hlr Hst H12) as [_ [_ [_ [_ [Ho12 [Hout12 Hin12]]]]]].
     split; [|split].
-    + intros nm Hne; rewrite (Ho12 nm Hne); cbn [tes_hbm sbuf_set]; rewrite Hh6, Hh4, Hh2; apply Hoth; exact Hne.
-    + intros r c Hrc; rewrite (Hout12 r c ltac:(lia)); cbn [tes_hbm sbuf_set]; rewrite Hh6, Hh4, Hh2; reflexivity.
+    + intros nm Hne; rewrite (Ho12 nm Hne); cbn [tes_hbm sbuf_set sbuf_alloc_state]; rewrite Hh6, Hh4, Hh2; apply Hoth; exact Hne.
+    + intros r c Hrc; rewrite (Hout12 r c ltac:(lia)); cbn [tes_hbm sbuf_set sbuf_alloc_state]; rewrite Hh6, Hh4, Hh2; reflexivity.
     + intros Hspec;
       match goal with Hsc : thw_affine_scan _ _ _ _ _ _ _ _ = Some _ |- _ =>
         destruct (Hspec _ _ _ _ _ _ Hsc) as [Hs0 Hss] end; split.
@@ -8132,14 +8162,14 @@ Proof.
                 (Hv6 (r - r_off)%nat 0%nat ltac:(lia) ltac:(lia)), Hh4, Hh2, Hi_h in Hm.
         rewrite (Hfr6 (S tid) ltac:(lia)), (Hv4 (r - r_off)%nat 0%nat ltac:(lia) Hst), Hh2, Hb_h in Ha.
         replace (r_off + (r - r_off))%nat with r in Hm, Ha by lia.
-        rewrite (Hin12 r 0%nat Hr ltac:(lia)); cbn [tes_sbuf sbuf_set]; unfold grid_map_set; rewrite String.eqb_refl.
+        rewrite (Hin12 r 0%nat Hr ltac:(lia)); cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set; rewrite String.eqb_refl.
         cbn [Nat.leb Nat.add]; rewrite !Nat.sub_0_r, (proj2 (Nat.ltb_lt (r - r_off)%nat len_r) ltac:(lia)), (proj2 (Nat.ltb_lt 0%nat (asd_steps d)) Hst); cbn [andb].
         exists prod; split; [exact Hm | exact Ha].
       * intros r t Hr Ht; destruct (Hss (r - r_off)%nat t ltac:(lia) Ht) as [prod [Hm Ha]].
         rewrite (Hfr6 tid ltac:(lia)), (Hfr4 tid ltac:(lia)), (Hv2 (r - r_off)%nat (S t) ltac:(lia) Ht), Ha_h in Hm.
         rewrite (Hfr6 (S tid) ltac:(lia)), (Hv4 (r - r_off)%nat (S t) ltac:(lia) Ht), Hh2, Hb_h in Ha.
         replace (r_off + (r - r_off))%nat with r in Hm, Ha by lia.
-        rewrite (Hin12 r t Hr ltac:(lia)), (Hin12 r (S t) Hr ltac:(lia)); cbn [tes_sbuf sbuf_set]; unfold grid_map_set; rewrite String.eqb_refl.
+        rewrite (Hin12 r t Hr ltac:(lia)), (Hin12 r (S t) Hr ltac:(lia)); cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set; rewrite String.eqb_refl.
         cbn [Nat.leb Nat.add]; rewrite !Nat.sub_0_r, (proj2 (Nat.ltb_lt (r - r_off)%nat len_r) ltac:(lia)),
           (proj2 (Nat.ltb_lt t (asd_steps d)) ltac:(lia)), (proj2 (Nat.ltb_lt (S t) (asd_steps d)) Ht); cbn [andb].
         exists prod; split; [exact Hm | exact Ha].
@@ -8149,6 +8179,7 @@ Proof.
     step_stmt Hev s6 H6; step_stmt Hev s7 H7;
     step_noop Hev; step_noop Hev; step_noop Hev; step_noop Hev; step_noop Hev; step_nil Hev.
     destruct (eval_hbm_load_nopad_exact _ _ _ r_off 0%nat len_r 1%nat _ _ _ Hlr ltac:(lia) H6) as [Hh6 [Hfr6 Hv6]].
+    cbn [tes_hbm tes_sbuf sbuf_alloc_state] in Hh6, Hfr6, Hv6.
     inversion H7; subst.
     match goal with
     | Hlo : eval_tix _ _ (TixConst 0) = Some _,
@@ -8548,6 +8579,7 @@ Proof.
   destruct (eval_hbm_load_nopad_exact _ _ _ r_off c_off len_r len_c _ _ _ Hlr Hlc H2) as [Hh2 [Hfr2 Hv2]].
   destruct (eval_sbuf_transpose_step _ _ _ _ _ _ _ _ _ _ _ H4) as [Hh4 [_ [_ [_ [Hfr4 [g_out [Htr4 Hg4]]]]]]].
   destruct (eval_hbm_store_window _ _ _ c_off len_c r_off len_r _ _ _ Hlc Hlr H5) as [_ [_ [_ [_ [Ho5 [Hout5 Hin5]]]]]].
+  cbn [tes_hbm tes_sbuf sbuf_alloc_state] in Hh2, Hfr2, Hv2, Hh4, Hfr4, Htr4, Hg4, Ho5, Hout5, Hin5.
   repeat split.
   - intros nm Hne; rewrite (Ho5 nm Hne), Hh4, Hh2; reflexivity.
   - intros j i Hji; rewrite (Hout5 j i Hji), Hh4, Hh2; reflexivity.
@@ -9778,6 +9810,7 @@ Proof.
   destruct (eval_hbm_load_nopad_exact _ _ _ r_off 0%nat len_r (rmed_cols d) _ _ _ Hlr Hcols H2) as [Hh2 [_ Hv2]].
   destruct (eval_sbuf_row_reduce_step _ _ _ _ _ _ _ _ H4) as [Hh4 [_ [_ [_ [_ Hr4]]]]].
   destruct (eval_hbm_store_window _ _ _ r_off len_r 0%nat 1%nat _ _ _ Hlr ltac:(lia) H5) as [_ [_ [_ [_ [Ho5 [Hout5 Hin5]]]]]].
+  cbn [tes_hbm tes_sbuf sbuf_alloc_state] in Hh2, Hv2, Hh4, Hr4, Ho5, Hout5, Hin5.
   repeat split.
   - intros nm Hne; rewrite (Ho5 nm Hne), Hh4, Hh2; reflexivity.
   - intros r c Hrc; rewrite (Hout5 r c ltac:(lia)), Hh4, Hh2; reflexivity.
@@ -11149,7 +11182,7 @@ Fixpoint split_allocs_frees_stmt (st : tile_stmt) {struct st}
             if zeroed then [TsZeroTile tid nm] else [],
             [])
   | TsFreeTile _ => Some ([], [], [st])
-  | TsAllocAccum _ _ _ _ => None
+  | TsAllocAccum _ _ _ _ | TsAccumDrain _ _ _ _ _ _ _ => None
   | TsFor iv lo hi step kind body =>
       match split_list body with
       | Some (al, core, fr) => Some (al, [TsFor iv lo hi step kind core], fr)
@@ -11335,125 +11368,514 @@ Local Definition is_alloc_tile_stmtb (s : tile_stmt) : bool :=
 Local Definition is_free_tile_stmtb (s : tile_stmt) : bool :=
   match s with TsFreeTile _ => true | _ => false end.
 
+Local Definition tile_state_agree_no_sbuf_dt (s1 s2 : tile_exec_state) : Prop :=
+  tes_env s1 = tes_env s2 /\
+  tes_pid s1 = tes_pid s2 /\
+  tes_hbm s1 = tes_hbm s2 /\
+  tes_sbuf s1 = tes_sbuf s2 /\
+  tes_psum s1 = tes_psum s2 /\
+  tes_hbm_row_stride s1 = tes_hbm_row_stride s2.
+
+Local Lemma tile_state_agree_no_sbuf_dt_refl : forall s,
+  tile_state_agree_no_sbuf_dt s s.
+Proof. intro s; repeat split; reflexivity. Qed.
+
+Local Lemma tile_state_agree_no_sbuf_dt_sym : forall s1 s2,
+  tile_state_agree_no_sbuf_dt s1 s2 -> tile_state_agree_no_sbuf_dt s2 s1.
+Proof. intros s1 s2 [H1 [H2 [H3 [H4 [H5 H6]]]]]; repeat split; symmetry; assumption. Qed.
+
+Local Lemma tile_state_agree_no_sbuf_dt_trans : forall s1 s2 s3,
+  tile_state_agree_no_sbuf_dt s1 s2 ->
+  tile_state_agree_no_sbuf_dt s2 s3 ->
+  tile_state_agree_no_sbuf_dt s1 s3.
+Proof.
+  intros s1 s2 s3 [A1 [A2 [A3 [A4 [A5 A6]]]]] [B1 [B2 [B3 [B4 [B5 B6]]]]];
+    repeat split; etransitivity; eassumption.
+Qed.
+
+Local Lemma eval_ref_read_agree_no_sbuf_dt : forall s1 s2 r,
+  tile_state_agree_no_sbuf_dt s1 s2 ->
+  eval_ref_read s1 r = eval_ref_read s2 r.
+Proof.
+  intros s1 s2 [bid sls] [He [Hp [Hh [Hs [Hps Hst]]]]].
+  unfold eval_ref_read, read_buf_grid, ref_row_stride; cbn.
+  rewrite He, Hp; destruct (eval_slices_all _ _ sls); [|reflexivity].
+  destruct bid; rewrite ?Hh, ?Hs, ?Hps, ?Hst; reflexivity.
+Qed.
+
+Local Lemma eval_ref_write_agree_no_sbuf_dt : forall s1 s2 r dims g s1',
+  tile_state_agree_no_sbuf_dt s1 s2 ->
+  eval_ref_write s1 r dims g = Some s1' ->
+  exists s2', eval_ref_write s2 r dims g = Some s2' /\ tile_state_agree_no_sbuf_dt s1' s2'.
+Proof.
+  intros s1 s2 [bid sls] dims g s1' [He [Hp [Hh [Hs [Hps Hst]]]]] Hw.
+  unfold eval_ref_write, ref_row_stride in Hw |- *; cbn in Hw |- *.
+  rewrite <- He, <- Hp.
+  destruct (eval_slices_all _ _ sls) as [axs|]; [|discriminate].
+  destruct bid.
+  - rewrite Hst in Hw.
+    destruct (slices_2d_window_strided (tes_hbm_row_stride s2 name) 0%nat axs) as [[[r0 c0] rl] cl].
+    injection Hw as <-; eexists; split; [reflexivity|]; repeat split; cbn; try assumption; rewrite Hh; reflexivity.
+  - destruct (slices_2d_window_strided 0%nat 0%nat axs) as [[[r0 c0] rl] cl].
+    injection Hw as <-; eexists; split; [reflexivity|]; repeat split; cbn; try assumption; rewrite Hs; reflexivity.
+  - destruct (slices_2d_window_strided 0%nat 0%nat axs) as [[[r0 c0] rl] cl].
+    injection Hw as <-; eexists; split; [reflexivity|]; repeat split; cbn; try assumption; rewrite Hps; reflexivity.
+  - destruct (slices_2d_window_strided 0%nat 0%nat axs) as [[[r0 c0] rl] cl]; discriminate.
+Qed.
+
+Local Lemma eval_tile_scalar_agree_no_sbuf_dt : forall hw s1 s2 sc,
+  tile_state_agree_no_sbuf_dt s1 s2 ->
+  eval_tile_scalar hw s1 sc = eval_tile_scalar hw s2 sc.
+Proof.
+  intros hw s1 s2 [] Hag; try reflexivity.
+  cbn; rewrite (eval_ref_read_agree_no_sbuf_dt _ _ _ Hag); reflexivity.
+Qed.
+
+Local Lemma eval_tile_scalar_row_agree_no_sbuf_dt : forall hw s1 s2 sc,
+  tile_state_agree_no_sbuf_dt s1 s2 ->
+  eval_tile_scalar_row hw s1 sc = eval_tile_scalar_row hw s2 sc.
+Proof.
+  intros hw s1 s2 [z|m e|n d|r] Hag; cbn; try reflexivity.
+  rewrite (eval_ref_read_agree_no_sbuf_dt _ _ _ Hag); reflexivity.
+Qed.
+
+Local Lemma eval_tile_scalar_row_opt_agree_no_sbuf_dt : forall hw s1 s2 o,
+  tile_state_agree_no_sbuf_dt s1 s2 ->
+  eval_tile_scalar_row_opt hw s1 o = eval_tile_scalar_row_opt hw s2 o.
+Proof.
+  intros hw s1 s2 [sc|] Hag; [cbn; rewrite (eval_tile_scalar_row_agree_no_sbuf_dt hw _ _ _ Hag) |]; reflexivity.
+Qed.
+
+Local Fixpoint stmt_no_drainb (s : tile_stmt) : bool :=
+  let fix go (xs : list tile_stmt) : bool :=
+    match xs with [] => true | x :: r => stmt_no_drainb x && go r end in
+  match s with
+  | TsAccumDrain _ _ _ _ _ _ _ => false
+  | TsFor _ _ _ _ _ b => go b
+  | TsIf _ tb eb => go tb && go eb
+  | _ => true
+  end.
+
+Local Lemma stmt_no_drainb_go_eq : forall xs,
+  (fix go (l : list tile_stmt) : bool :=
+     match l with [] => true | x :: r => stmt_no_drainb x && go r end) xs =
+  forallb stmt_no_drainb xs.
+Proof. induction xs as [|x r IH]; cbn; [reflexivity | rewrite IH; reflexivity]. Qed.
+
+Local Lemma eval_tile_agree_no_sbuf_dt_mut : forall hw,
+  (forall s1 st s1', eval_tile_stmt hw s1 st s1' ->
+     stmt_no_drainb st = true ->
+     forall s2, tile_state_agree_no_sbuf_dt s1 s2 ->
+       exists s2', eval_tile_stmt hw s2 st s2' /\ tile_state_agree_no_sbuf_dt s1' s2') /\
+  (forall s1 ss s1', eval_tile_stmts hw s1 ss s1' ->
+     forallb stmt_no_drainb ss = true ->
+     forall s2, tile_state_agree_no_sbuf_dt s1 s2 ->
+       exists s2', eval_tile_stmts hw s2 ss s2' /\ tile_state_agree_no_sbuf_dt s1' s2') /\
+  (forall iv l s k rem body s1 s1', eval_tile_for_iter hw iv l s k rem body s1 s1' ->
+     forallb stmt_no_drainb body = true ->
+     forall s2, tile_state_agree_no_sbuf_dt s1 s2 ->
+       exists s2', eval_tile_for_iter hw iv l s k rem body s2 s2' /\ tile_state_agree_no_sbuf_dt s1' s2').
+Proof.
+  intro hw.
+  apply (eval_tile_mut_ind hw
+    (fun s1 st s1' _ => stmt_no_drainb st = true ->
+       forall s2, tile_state_agree_no_sbuf_dt s1 s2 ->
+         exists s2', eval_tile_stmt hw s2 st s2' /\ tile_state_agree_no_sbuf_dt s1' s2')
+    (fun s1 ss s1' _ => forallb stmt_no_drainb ss = true ->
+       forall s2, tile_state_agree_no_sbuf_dt s1 s2 ->
+         exists s2', eval_tile_stmts hw s2 ss s2' /\ tile_state_agree_no_sbuf_dt s1' s2')
+    (fun iv l s k rem body s1 s1' _ => forallb stmt_no_drainb body = true ->
+       forall s2, tile_state_agree_no_sbuf_dt s1 s2 ->
+         exists s2', eval_tile_for_iter hw iv l s k rem body s2 s2' /\ tile_state_agree_no_sbuf_dt s1' s2'));
+    intros; try discriminate.
+  - (* AllocTileFalse *)
+    match goal with Hag : tile_state_agree_no_sbuf_dt _ _ |- _ =>
+      destruct Hag as [He [Hp [Hh [Hs [Hps Hst]]]]];
+      eexists; split; [constructor | repeat split; cbn; assumption] end.
+  - (* AllocTileTrue *)
+    match goal with Hag : tile_state_agree_no_sbuf_dt _ _ |- _ =>
+      destruct Hag as [He [Hp [Hh [Hs [Hps Hst]]]]];
+      eexists; split; [constructor | repeat split; cbn; try assumption; f_equal; assumption] end.
+  - (* ZeroTile *)
+    match goal with Hag : tile_state_agree_no_sbuf_dt _ _ |- _ =>
+      destruct Hag as [He [Hp [Hh [Hs [Hps Hst]]]]];
+      eexists; split; [constructor | repeat split; cbn; try assumption; f_equal; assumption] end.
+  - (* FreeTile *)
+    match goal with Hag : tile_state_agree_no_sbuf_dt _ _ |- _ => eexists; split; [constructor | exact Hag] end.
+  - (* AllocAccum *)
+    match goal with Hag : tile_state_agree_no_sbuf_dt _ _ |- _ => eexists; split; [constructor | exact Hag] end.
+  - (* Let *)
+    match goal with
+    | Hev : eval_tix _ _ _ = Some _, Hag : tile_state_agree_no_sbuf_dt _ _ |- _ =>
+        destruct Hag as [He [Hp [Hh [Hs [Hps Hst]]]]];
+        eexists; split; [constructor; rewrite <- He, <- Hp; exact Hev | repeat split; cbn; try assumption; f_equal; assumption]
+    end.
+  - (* For *)
+    match goal with
+    | Hnd : stmt_no_drainb (TsFor _ _ _ _ _ _) = true,
+      Hag : tile_state_agree_no_sbuf_dt _ ?s2,
+      IH : forallb stmt_no_drainb _ = true -> _ |- _ =>
+        cbn [stmt_no_drainb] in Hnd; rewrite stmt_no_drainb_go_eq in Hnd;
+        destruct (IH Hnd s2 Hag) as [s2' [Hit Hag']];
+        destruct Hag as [He [Hp _]];
+        eexists; split; [eapply EvalFor; try (rewrite <- He, <- Hp; eassumption); eassumption | exact Hag']
+    end.
+  - (* IfTrue *)
+    match goal with
+    | Hnd : stmt_no_drainb (TsIf _ _ _) = true,
+      Hag : tile_state_agree_no_sbuf_dt _ ?s2,
+      Hcond : eval_tcond _ _ _ = Some true,
+      IH : forallb stmt_no_drainb _ = true -> _ |- _ =>
+        cbn [stmt_no_drainb] in Hnd; rewrite !stmt_no_drainb_go_eq in Hnd;
+        apply Bool.andb_true_iff in Hnd as [Htb _];
+        destruct (IH Htb s2 Hag) as [s2' [Hst Hag']];
+        destruct Hag as [He [Hp _]];
+        eexists; split; [apply EvalIfTrue; [rewrite <- He, <- Hp; exact Hcond | exact Hst] | exact Hag']
+    end.
+  - (* IfFalse *)
+    match goal with
+    | Hnd : stmt_no_drainb (TsIf _ _ _) = true,
+      Hag : tile_state_agree_no_sbuf_dt _ ?s2,
+      Hcond : eval_tcond _ _ _ = Some false,
+      IH : forallb stmt_no_drainb _ = true -> _ |- _ =>
+        cbn [stmt_no_drainb] in Hnd; rewrite !stmt_no_drainb_go_eq in Hnd;
+        apply Bool.andb_true_iff in Hnd as [_ Heb];
+        destruct (IH Heb s2 Hag) as [s2' [Hst Hag']];
+        destruct Hag as [He [Hp _]];
+        eexists; split; [apply EvalIfFalse; [rewrite <- He, <- Hp; exact Hcond | exact Hst] | exact Hag']
+    end.
+  - (* HbmLoadNoPad *)
+    match goal with Hag : tile_state_agree_no_sbuf_dt _ _, Hw0 : eval_ref_write _ _ _ _ = Some _ |- _ =>
+      destruct (eval_ref_write_agree_no_sbuf_dt _ _ _ _ _ _ Hag Hw0) as [s2' [Hw Hag']];
+      eexists; split; [eapply EvalHbmLoadNoPad; [rewrite <- (eval_ref_read_agree_no_sbuf_dt _ _ _ Hag); eassumption | exact Hw] | exact Hag'] end.
+  - (* HbmLoadZeroPad *)
+    match goal with Hag : tile_state_agree_no_sbuf_dt _ _, Hw0 : eval_ref_write _ _ _ _ = Some _ |- _ =>
+      destruct (eval_ref_write_agree_no_sbuf_dt _ _ _ _ _ _ Hag Hw0) as [s2' [Hw Hag']];
+      eexists; split; [eapply EvalHbmLoadZeroPad; [rewrite <- (eval_ref_read_agree_no_sbuf_dt _ _ _ Hag); eassumption | exact Hw] | exact Hag'] end.
+  - (* HbmStore *)
+    match goal with Hag : tile_state_agree_no_sbuf_dt _ _, Hw0 : eval_ref_write _ _ _ _ = Some _ |- _ =>
+      destruct (eval_ref_write_agree_no_sbuf_dt _ _ _ _ _ _ Hag Hw0) as [s2' [Hw Hag']];
+      eexists; split; [eapply EvalHbmStore; [rewrite <- (eval_ref_read_agree_no_sbuf_dt _ _ _ Hag); eassumption | exact Hw] | exact Hag'] end.
+  - (* Contraction *)
+    match goal with Hag : tile_state_agree_no_sbuf_dt _ _, Hw0 : eval_ref_write _ _ _ _ = Some _ |- _ =>
+      destruct (eval_ref_write_agree_no_sbuf_dt _ _ _ _ _ _ Hag Hw0) as [s2' [Hw Hag']];
+      eexists; split; [eapply EvalContraction;
+        [rewrite <- (proj1 Hag); eassumption
+        |rewrite <- (eval_ref_read_agree_no_sbuf_dt _ _ _ Hag); eassumption
+        |rewrite <- (eval_ref_read_agree_no_sbuf_dt _ _ _ Hag); eassumption
+        |rewrite <- (eval_ref_read_agree_no_sbuf_dt _ _ _ Hag); eassumption
+        |eassumption | exact Hw] | exact Hag'] end.
+  - (* Transpose *)
+    match goal with Hag : tile_state_agree_no_sbuf_dt _ _, Hw0 : eval_ref_write _ _ _ _ = Some _ |- _ =>
+      destruct (eval_ref_write_agree_no_sbuf_dt _ _ _ _ _ _ Hag Hw0) as [s2' [Hw Hag']];
+      eexists; split; [eapply EvalTranspose; [rewrite <- (eval_ref_read_agree_no_sbuf_dt _ _ _ Hag); eassumption | eassumption | exact Hw] | exact Hag'] end.
+  - (* RowReduceAxis1 *)
+    match goal with Hag : tile_state_agree_no_sbuf_dt _ _, Hw0 : eval_ref_write _ _ _ _ = Some _ |- _ =>
+      destruct (eval_ref_write_agree_no_sbuf_dt _ _ _ _ _ _ Hag Hw0) as [s2' [Hw Hag']];
+      eexists; split; [eapply EvalRowReduceAxis1; [rewrite <- (eval_ref_read_agree_no_sbuf_dt _ _ _ Hag); eassumption | eassumption | exact Hw] | exact Hag'] end.
+  - (* RowReduceAxis0 *)
+    match goal with Hag : tile_state_agree_no_sbuf_dt _ _, Hw0 : eval_ref_write _ _ _ _ = Some _ |- _ =>
+      destruct (eval_ref_write_agree_no_sbuf_dt _ _ _ _ _ _ Hag Hw0) as [s2' [Hw Hag']];
+      eexists; split; [eapply EvalRowReduceAxis0; [rewrite <- (eval_ref_read_agree_no_sbuf_dt _ _ _ Hag); eassumption | eassumption | exact Hw] | exact Hag'] end.
+  - (* BroadcastRow *)
+    match goal with Hag : tile_state_agree_no_sbuf_dt _ _, Hw0 : eval_ref_write _ _ _ _ = Some _ |- _ =>
+      destruct (eval_ref_write_agree_no_sbuf_dt _ _ _ _ _ _ Hag Hw0) as [s2' [Hw Hag']];
+      eexists; split; [eapply EvalBroadcastRow; [rewrite <- (eval_ref_read_agree_no_sbuf_dt _ _ _ Hag); eassumption | exact Hw] | exact Hag'] end.
+  - (* ElemBinary *)
+    match goal with Hag : tile_state_agree_no_sbuf_dt _ _, Hw0 : eval_ref_write _ _ _ _ = Some _ |- _ =>
+      destruct (eval_ref_write_agree_no_sbuf_dt _ _ _ _ _ _ Hag Hw0) as [s2' [Hw Hag']];
+      eexists; split; [eapply EvalElemBinary;
+        [rewrite <- (eval_ref_read_agree_no_sbuf_dt _ _ _ Hag); eassumption
+        |rewrite <- (eval_ref_read_agree_no_sbuf_dt _ _ _ Hag); eassumption | eassumption | exact Hw] | exact Hag'] end.
+  - (* ElemScalar1 *)
+    match goal with Hag : tile_state_agree_no_sbuf_dt _ _, Hw0 : eval_ref_write _ _ _ _ = Some _ |- _ =>
+      destruct (eval_ref_write_agree_no_sbuf_dt _ _ _ _ _ _ Hag Hw0) as [s2' [Hw Hag']];
+      eexists; split; [eapply EvalElemScalar1;
+        [rewrite <- (eval_ref_read_agree_no_sbuf_dt _ _ _ Hag); eassumption
+        |rewrite <- (eval_tile_scalar_row_agree_no_sbuf_dt hw _ _ _ Hag); eassumption | eassumption | exact Hw] | exact Hag'] end.
+  - (* ElemScalar2 *)
+    match goal with Hag : tile_state_agree_no_sbuf_dt _ _, Hw0 : eval_ref_write _ _ _ _ = Some _ |- _ =>
+      destruct (eval_ref_write_agree_no_sbuf_dt _ _ _ _ _ _ Hag Hw0) as [s2' [Hw Hag']];
+      eexists; split; [eapply EvalElemScalar2;
+        [rewrite <- (eval_ref_read_agree_no_sbuf_dt _ _ _ Hag); eassumption
+        |rewrite <- (eval_tile_scalar_row_agree_no_sbuf_dt hw _ _ _ Hag); eassumption
+        |rewrite <- (eval_tile_scalar_row_agree_no_sbuf_dt hw _ _ _ Hag); eassumption | eassumption | exact Hw] | exact Hag'] end.
+  - (* FillScalar *)
+    match goal with Hag : tile_state_agree_no_sbuf_dt _ _, Hw0 : eval_ref_write _ _ _ _ = Some _ |- _ =>
+      destruct (eval_ref_write_agree_no_sbuf_dt _ _ _ _ _ _ Hag Hw0) as [s2' [Hw Hag']];
+      eexists; split; [eapply EvalFillScalar;
+        [rewrite <- (eval_tile_scalar_agree_no_sbuf_dt hw _ _ _ Hag); eassumption | exact Hw] | exact Hag'] end.
+  - (* ElemLut *)
+    match goal with Hag : tile_state_agree_no_sbuf_dt _ _, Hw0 : eval_ref_write _ _ _ _ = Some _ |- _ =>
+      destruct (eval_ref_write_agree_no_sbuf_dt _ _ _ _ _ _ Hag Hw0) as [s2' [Hw Hag']];
+      eexists; split; [eapply EvalElemLut;
+        [rewrite <- (eval_ref_read_agree_no_sbuf_dt _ _ _ Hag); eassumption
+        |rewrite <- (eval_tile_scalar_row_opt_agree_no_sbuf_dt hw _ _ _ Hag); eassumption | eassumption | exact Hw] | exact Hag'] end.
+  - (* ElemUnaryExact *)
+    match goal with Hag : tile_state_agree_no_sbuf_dt _ _, Hw0 : eval_ref_write _ _ _ _ = Some _ |- _ =>
+      destruct (eval_ref_write_agree_no_sbuf_dt _ _ _ _ _ _ Hag Hw0) as [s2' [Hw Hag']];
+      eexists; split; [eapply EvalElemUnaryExact; [rewrite <- (eval_ref_read_agree_no_sbuf_dt _ _ _ Hag); eassumption | eassumption | exact Hw] | exact Hag'] end.
+  - (* ActReduce *)
+    match goal with
+    | Hag : tile_state_agree_no_sbuf_dt ?s1 _,
+      Hw1_0 : eval_ref_write ?s1 _ _ _ = Some ?sm,
+      Hw2_0 : eval_ref_write ?sm _ _ _ = Some _ |- _ =>
+        destruct (eval_ref_write_agree_no_sbuf_dt _ _ _ _ _ _ Hag Hw1_0) as [s2m [Hw1 Hagm]];
+        destruct (eval_ref_write_agree_no_sbuf_dt _ _ _ _ _ _ Hagm Hw2_0) as [s2' [Hw2 Hag']];
+        eexists; split; [eapply EvalActReduce;
+          [rewrite <- (eval_ref_read_agree_no_sbuf_dt _ _ _ Hag); eassumption
+          |
+          |eassumption | exact Hw1 | eassumption | exact Hw2] | exact Hag'];
+        match goal with bo : option tile_ref, gbo : option tile_grid |- _ =>
+          destruct bo, gbo;
+          [rewrite <- (eval_ref_read_agree_no_sbuf_dt _ _ _ Hag); eassumption
+          | contradiction | contradiction | exact I] end
+    end.
+  - (* CausalMask *)
+    match goal with Hag : tile_state_agree_no_sbuf_dt _ _, Hw0 : eval_ref_write _ _ _ _ = Some _ |- _ =>
+      destruct (eval_ref_write_agree_no_sbuf_dt _ _ _ _ _ _ Hag Hw0) as [s2' [Hw Hag']];
+      eexists; split; [eapply EvalCausalMask;
+        [rewrite <- (eval_ref_read_agree_no_sbuf_dt _ _ _ Hag); eassumption
+        |rewrite <- (proj1 Hag), <- (proj1 (proj2 Hag)); eassumption
+        |rewrite <- (eval_tile_scalar_agree_no_sbuf_dt hw _ _ _ Hag); eassumption | eassumption | exact Hw] | exact Hag'] end.
+  - (* AffineScan *)
+    match goal with Hag : tile_state_agree_no_sbuf_dt _ _, Hw0 : eval_ref_write _ _ _ _ = Some _ |- _ =>
+      destruct (eval_ref_write_agree_no_sbuf_dt _ _ _ _ _ _ Hag Hw0) as [s2' [Hw Hag']];
+      eexists; split; [eapply EvalAffineScan;
+        [rewrite <- (eval_ref_read_agree_no_sbuf_dt _ _ _ Hag); eassumption
+        |rewrite <- (eval_ref_read_agree_no_sbuf_dt _ _ _ Hag); eassumption
+        |rewrite <- (eval_ref_read_agree_no_sbuf_dt _ _ _ Hag); eassumption | eassumption | exact Hw] | exact Hag'] end.
+  - (* CoreBarrier *)
+    match goal with Hag : tile_state_agree_no_sbuf_dt _ _ |- _ => eexists; split; [constructor | exact Hag] end.
+  - (* StmtsNil *)
+    match goal with Hag : tile_state_agree_no_sbuf_dt _ _ |- _ => eexists; split; [constructor | exact Hag] end.
+  - (* StmtsCons *)
+    match goal with
+    | Hnd : forallb stmt_no_drainb (_ :: _) = true,
+      Hag : tile_state_agree_no_sbuf_dt _ ?s2,
+      IHs : stmt_no_drainb _ = true -> _,
+      IHr : forallb stmt_no_drainb _ = true -> _ |- _ =>
+        cbn [forallb] in Hnd; apply Bool.andb_true_iff in Hnd as [Hs Hr];
+        destruct (IHs Hs s2 Hag) as [sm2 [Hs2 Hagm]];
+        destruct (IHr Hr sm2 Hagm) as [s2' [Hr2 Hag']];
+        eexists; split; [econstructor; [exact Hs2 | exact Hr2] | exact Hag']
+    end.
+  - (* ForDone *)
+    match goal with Hag : tile_state_agree_no_sbuf_dt _ _ |- _ => eexists; split; [constructor | exact Hag] end.
+  - (* ForStep *)
+    match goal with
+    | Hnd : forallb stmt_no_drainb ?body = true,
+      Hag : tile_state_agree_no_sbuf_dt ?st ?s2,
+      IHb : forallb stmt_no_drainb ?body = true ->
+            forall s, tile_state_agree_no_sbuf_dt (state_env_set ?st ?iv ?v) s -> _,
+      IHr : forallb stmt_no_drainb ?body = true ->
+            forall s, tile_state_agree_no_sbuf_dt ?st1 s -> _ |- _ =>
+        assert (Hag_set : tile_state_agree_no_sbuf_dt (state_env_set st iv v) (state_env_set s2 iv v))
+          by (destruct Hag as [He [Hp [Hh [Hs [Hps Hst]]]]]; repeat split; cbn; try assumption; f_equal; assumption);
+        destruct (IHb Hnd _ Hag_set) as [sm2 [Hb2 Hagm]];
+        destruct (IHr Hnd sm2 Hagm) as [s2' [Hr2 Hag']];
+        eexists; split; [econstructor; [exact Hb2 | exact Hr2] | exact Hag']
+    end.
+Qed.
+
 Local Fixpoint split_allocs_frees_stmt_sem (st : tile_stmt) {struct st} :
   forall al core fr,
     split_allocs_frees_stmt st = Some (al, core, fr) ->
     forallb is_alloc_tile_stmtb al = true /\
     forallb is_free_tile_stmtb fr = true /\
-    forall hw tst0 tst1,
-      eval_tile_stmts hw tst0 core tst1 <-> eval_tile_stmt hw tst0 st tst1.
+    stmt_no_drainb st = true /\
+    forallb stmt_no_drainb core = true /\
+    (forall hw tst0 tst1,
+       eval_tile_stmts hw tst0 core tst1 ->
+       exists tst1', eval_tile_stmt hw tst0 st tst1' /\ tile_state_agree_no_sbuf_dt tst1' tst1) /\
+    (forall hw tst0 tst1,
+       eval_tile_stmt hw tst0 st tst1 ->
+       exists tst1', eval_tile_stmts hw tst0 core tst1' /\ tile_state_agree_no_sbuf_dt tst1' tst1).
 Proof.
   destruct st; intros al core fr Hsp;
     try solve [
       cbn [split_allocs_frees_stmt] in Hsp;
       (discriminate ||
        (injection Hsp as <- <- <-;
-        split; [reflexivity|split; [reflexivity|
-          intros hw tst0 tst1; split;
-          [intro Hev; inversion Hev as [|? ? ? s1 ? H1 Hr]; subst; inversion Hr; subst; exact H1
-          |intro H1; econstructor; [exact H1 | constructor]]]]))].
+        repeat split; try reflexivity;
+        [intros hw tst0 tst1 Hev; inversion Hev as [|? ? ? s1 ? H1 Hr]; subst; inversion Hr; subst;
+         exists tst1; split; [exact H1 | apply tile_state_agree_no_sbuf_dt_refl]
+        |intros hw tst0 tst1 H1;
+         exists tst1; split; [econstructor; [exact H1 | constructor] | apply tile_state_agree_no_sbuf_dt_refl]]))].
   - (* TsAllocTile *)
     cbn [split_allocs_frees_stmt] in Hsp; injection Hsp as <- <- <-.
-    destruct zeroed; split; try reflexivity; split; try reflexivity; intros hw tst0 tst1; split.
-    + intro Hev; inversion Hev as [|? ? ? s1 ? H1 Hr]; subst; inversion Hr; subst; inversion H1; subst; constructor.
-    + intro H1; inversion H1; subst; econstructor; [constructor|constructor].
-    + intro Hev; inversion Hev; subst; constructor.
-    + intro H1; inversion H1; subst; constructor.
+    destruct zeroed; repeat split; try reflexivity.
+    + intros hw tst0 tst1 Hev; inversion Hev as [|? ? ? s1 ? H1 Hr]; subst; inversion Hr; subst; inversion H1; subst.
+      eexists; split; [constructor | repeat split; reflexivity].
+    + intros hw tst0 tst1 H1; inversion H1; subst.
+      eexists; split; [econstructor; [constructor | constructor] | repeat split; reflexivity].
+    + intros hw tst0 tst1 Hev; inversion Hev; subst.
+      eexists; split; [constructor | repeat split; reflexivity].
+    + intros hw tst0 tst1 H1; inversion H1; subst.
+      eexists; split; [constructor | repeat split; reflexivity].
   - (* TsFreeTile *)
     cbn [split_allocs_frees_stmt] in Hsp; injection Hsp as <- <- <-.
-    split; [reflexivity|split; [reflexivity|intros hw tst0 tst1; split]].
-    + intro Hev; inversion Hev; subst; constructor.
-    + intro H1; inversion H1; subst; constructor.
+    repeat split; try reflexivity.
+    + intros hw tst0 tst1 Hev; inversion Hev; subst.
+      exists tst1; split; [constructor | apply tile_state_agree_no_sbuf_dt_refl].
+    + intros hw tst0 tst1 H1; inversion H1; subst.
+      exists tst1; split; [constructor | apply tile_state_agree_no_sbuf_dt_refl].
   - (* TsFor *)
     rewrite split_allocs_frees_stmt_for_eq in Hsp.
     assert (Hlist : forall xs a c f,
       split_allocs_frees_stmts xs = Some (a, c, f) ->
       forallb is_alloc_tile_stmtb a = true /\
       forallb is_free_tile_stmtb f = true /\
-      forall hw tst0 tst1,
-        eval_tile_stmts hw tst0 c tst1 <-> eval_tile_stmts hw tst0 xs tst1).
+      forallb stmt_no_drainb xs = true /\
+      forallb stmt_no_drainb c = true /\
+      (forall hw tst0 tst1, eval_tile_stmts hw tst0 c tst1 ->
+         exists tst1', eval_tile_stmts hw tst0 xs tst1' /\ tile_state_agree_no_sbuf_dt tst1' tst1) /\
+      (forall hw tst0 tst1, eval_tile_stmts hw tst0 xs tst1 ->
+         exists tst1', eval_tile_stmts hw tst0 c tst1' /\ tile_state_agree_no_sbuf_dt tst1' tst1)).
     { induction xs as [|x r IHx]; intros a c f Hs; cbn [split_allocs_frees_stmts] in Hs.
-      - injection Hs as <- <- <-; split; [reflexivity|split; [reflexivity|intros; tauto]].
+      - injection Hs as <- <- <-; repeat split; try reflexivity;
+          (intros hw tst0 tst1 H; inversion H; subst; exists tst1; split; [exact H | apply tile_state_agree_no_sbuf_dt_refl]).
       - destruct (split_allocs_frees_stmt x) as [[[a1 c1] f1]|] eqn:Ex; [|discriminate].
         destruct (split_allocs_frees_stmts r) as [[[a2 c2] f2]|] eqn:Er; [|discriminate].
         injection Hs as <- <- <-.
-        destruct (split_allocs_frees_stmt_sem x a1 c1 f1 Ex) as [Ha1 [Hf1 Hev1]].
-        destruct (IHx a2 c2 f2 eq_refl) as [Ha2 [Hf2 Hev2]].
-        rewrite !forallb_app, Ha1, Ha2, Hf1, Hf2; split; [reflexivity|split; [reflexivity|]].
-        intros hw tst0 tst1; rewrite eval_tile_stmts_app; split.
-        + intros [sm [H1 H2]]; econstructor; [apply (proj1 (Hev1 hw tst0 sm)); exact H1 | apply (proj1 (Hev2 hw sm tst1)); exact H2].
-        + intro H; inversion H as [|? ? ? sm ? H1 H2]; subst.
-          exists sm; split; [apply (proj2 (Hev1 hw tst0 sm)); exact H1 | apply (proj2 (Hev2 hw sm tst1)); exact H2]. }
+        destruct (split_allocs_frees_stmt_sem x a1 c1 f1 Ex) as [Ha1 [Hf1 [Hnd1 [Hndc1 [Hfwd1 Hbwd1]]]]].
+        destruct (IHx a2 c2 f2 eq_refl) as [Ha2 [Hf2 [Hnd2 [Hndc2 [Hfwd2 Hbwd2]]]]].
+        rewrite !forallb_app, Ha1, Ha2, Hf1, Hf2, Hndc1, Hndc2; cbn [forallb]; rewrite Hnd1, Hnd2.
+        repeat split; try reflexivity.
+        + intros hw tst0 tst1 Hev; apply eval_tile_stmts_app in Hev as [sm [H1 H2]].
+          destruct (Hfwd1 hw tst0 sm H1) as [sm' [H1' Hagm]].
+          destruct (Hfwd2 hw sm tst1 H2) as [st1' [H2' Hag1]].
+          destruct (proj1 (proj2 (eval_tile_agree_no_sbuf_dt_mut hw)) _ _ _ H2' Hnd2 sm' (tile_state_agree_no_sbuf_dt_sym _ _ Hagm))
+            as [st1'' [H2'' Hag2]].
+          exists st1''; split; [econstructor; [exact H1' | exact H2''] | eapply tile_state_agree_no_sbuf_dt_trans; [apply tile_state_agree_no_sbuf_dt_sym; exact Hag2 | exact Hag1]].
+        + intros hw tst0 tst1 Hev; inversion Hev as [|? ? ? sm ? H1 H2]; subst.
+          destruct (Hbwd1 hw tst0 sm H1) as [sm' [H1' Hagm]].
+          destruct (Hbwd2 hw sm tst1 H2) as [st1' [H2' Hag1]].
+          destruct (proj1 (proj2 (eval_tile_agree_no_sbuf_dt_mut hw)) _ _ _ H2' Hndc2 sm' (tile_state_agree_no_sbuf_dt_sym _ _ Hagm))
+            as [st1'' [H2'' Hag2]].
+          exists st1''; split; [apply eval_tile_stmts_app; exists sm'; split; [exact H1' | exact H2''] | eapply tile_state_agree_no_sbuf_dt_trans; [apply tile_state_agree_no_sbuf_dt_sym; exact Hag2 | exact Hag1]]. }
     destruct (split_allocs_frees_stmts body) as [[[al' core'] fr']|] eqn:Ef; [|discriminate].
     injection Hsp as <- <- <-.
-    destruct (Hlist body al' core' fr' Ef) as [Ha [Hf Hevb]].
-    split; [exact Ha|split; [exact Hf|]].
-    assert (Hiter : forall hw iv0 l s k rem st0 st1,
-      eval_tile_for_iter hw iv0 l s k rem core' st0 st1 <->
-      eval_tile_for_iter hw iv0 l s k rem body st0 st1).
-    { intros hw iv0 l s k rem; revert k; induction rem as [|rem' IHr]; intros k st0 st1; split; intro H;
-        inversion H; subst; try constructor.
-      - econstructor; [apply (proj1 (Hevb hw _ _)); eassumption | apply (proj1 (IHr (S k) _ _)); eassumption].
-      - econstructor; [apply (proj2 (Hevb hw _ _)); eassumption | apply (proj2 (IHr (S k) _ _)); eassumption]. }
-    intros hw tst0 tst1; split.
-    + intro Hev; inversion Hev as [|? ? ? s1 ? H1 Hr]; subst; inversion Hr; subst.
-      inversion H1; subst; eapply EvalFor; try eassumption; apply (proj1 (Hiter hw _ _ _ _ _ _ _)); assumption.
-    + intro H1; inversion H1; subst; eapply EvalStmtsCons; [eapply EvalFor; try eassumption; apply (proj2 (Hiter hw _ _ _ _ _ _ _)); eassumption | constructor].
+    destruct (Hlist body al' core' fr' Ef) as [Ha [Hf [Hndb [Hndc [Hfwdb Hbwdb]]]]].
+    assert (Hiter_fwd : forall hw iv0 l s k rem st0 st1,
+      eval_tile_for_iter hw iv0 l s k rem core' st0 st1 ->
+      exists st1', eval_tile_for_iter hw iv0 l s k rem body st0 st1' /\ tile_state_agree_no_sbuf_dt st1' st1).
+    { intros hw iv0 l s k rem; revert k; induction rem as [|rem' IHr]; intros k st0 st1 H; inversion H; subst.
+      - exists st1; split; [constructor | apply tile_state_agree_no_sbuf_dt_refl].
+      - match goal with Hb : eval_tile_stmts _ _ core' _, Hrest : eval_tile_for_iter _ _ _ _ (S k) rem' core' _ _ |- _ =>
+          destruct (Hfwdb hw _ _ Hb) as [sm' [Hb' Hagm]];
+          destruct (IHr (S k) _ _ Hrest) as [st1' [Hr' Hag1]];
+          destruct (proj2 (proj2 (eval_tile_agree_no_sbuf_dt_mut hw)) _ _ _ _ _ _ _ _ Hr' Hndb sm' (tile_state_agree_no_sbuf_dt_sym _ _ Hagm))
+            as [st1'' [Hr'' Hag2]];
+          exists st1''; split; [econstructor; [exact Hb' | exact Hr''] | eapply tile_state_agree_no_sbuf_dt_trans; [apply tile_state_agree_no_sbuf_dt_sym; exact Hag2 | exact Hag1]] end. }
+    assert (Hiter_bwd : forall hw iv0 l s k rem st0 st1,
+      eval_tile_for_iter hw iv0 l s k rem body st0 st1 ->
+      exists st1', eval_tile_for_iter hw iv0 l s k rem core' st0 st1' /\ tile_state_agree_no_sbuf_dt st1' st1).
+    { intros hw iv0 l s k rem; revert k; induction rem as [|rem' IHr]; intros k st0 st1 H; inversion H; subst.
+      - exists st1; split; [constructor | apply tile_state_agree_no_sbuf_dt_refl].
+      - match goal with Hb : eval_tile_stmts _ _ body _, Hrest : eval_tile_for_iter _ _ _ _ (S k) rem' body _ _ |- _ =>
+          destruct (Hbwdb hw _ _ Hb) as [sm' [Hb' Hagm]];
+          destruct (IHr (S k) _ _ Hrest) as [st1' [Hr' Hag1]];
+          destruct (proj2 (proj2 (eval_tile_agree_no_sbuf_dt_mut hw)) _ _ _ _ _ _ _ _ Hr' Hndc sm' (tile_state_agree_no_sbuf_dt_sym _ _ Hagm))
+            as [st1'' [Hr'' Hag2]];
+          exists st1''; split; [econstructor; [exact Hb' | exact Hr''] | eapply tile_state_agree_no_sbuf_dt_trans; [apply tile_state_agree_no_sbuf_dt_sym; exact Hag2 | exact Hag1]] end. }
+    split; [exact Ha | split; [exact Hf | split; [exact Hndb | split; [cbn [forallb]; rewrite Bool.andb_true_r; exact Hndc | split]]]].
+    + intros hw tst0 tst1 Hev; inversion Hev as [|? ? ? s1 ? H1 Hr]; subst; inversion Hr; subst; inversion H1; subst.
+      match goal with Hit : eval_tile_for_iter _ _ _ _ _ _ _ _ _ |- _ =>
+        destruct (Hiter_fwd hw _ _ _ _ _ _ _ Hit) as [st1' [Hit' Hag']];
+        exists st1'; split; [eapply EvalFor; try eassumption | exact Hag'] end.
+    + intros hw tst0 tst1 H1; inversion H1; subst.
+      match goal with Hit : eval_tile_for_iter _ _ _ _ _ _ _ _ _ |- _ =>
+        destruct (Hiter_bwd hw _ _ _ _ _ _ _ Hit) as [st1' [Hit' Hag']];
+        exists st1'; split; [eapply EvalStmtsCons; [eapply EvalFor; try eassumption | constructor] | exact Hag'] end.
   - (* TsIf *)
     rewrite split_allocs_frees_stmt_if_eq in Hsp.
     assert (Hlist : forall xs a c f,
       split_allocs_frees_stmts xs = Some (a, c, f) ->
       forallb is_alloc_tile_stmtb a = true /\
       forallb is_free_tile_stmtb f = true /\
-      forall hw tst0 tst1,
-        eval_tile_stmts hw tst0 c tst1 <-> eval_tile_stmts hw tst0 xs tst1).
+      forallb stmt_no_drainb xs = true /\
+      forallb stmt_no_drainb c = true /\
+      (forall hw tst0 tst1, eval_tile_stmts hw tst0 c tst1 ->
+         exists tst1', eval_tile_stmts hw tst0 xs tst1' /\ tile_state_agree_no_sbuf_dt tst1' tst1) /\
+      (forall hw tst0 tst1, eval_tile_stmts hw tst0 xs tst1 ->
+         exists tst1', eval_tile_stmts hw tst0 c tst1' /\ tile_state_agree_no_sbuf_dt tst1' tst1)).
     { induction xs as [|x r IHx]; intros a c f Hs; cbn [split_allocs_frees_stmts] in Hs.
-      - injection Hs as <- <- <-; split; [reflexivity|split; [reflexivity|intros; tauto]].
+      - injection Hs as <- <- <-; repeat split; try reflexivity;
+          (intros hw tst0 tst1 H; inversion H; subst; exists tst1; split; [exact H | apply tile_state_agree_no_sbuf_dt_refl]).
       - destruct (split_allocs_frees_stmt x) as [[[a1 c1] f1]|] eqn:Ex; [|discriminate].
         destruct (split_allocs_frees_stmts r) as [[[a2 c2] f2]|] eqn:Er; [|discriminate].
         injection Hs as <- <- <-.
-        destruct (split_allocs_frees_stmt_sem x a1 c1 f1 Ex) as [Ha1 [Hf1 Hev1]].
-        destruct (IHx a2 c2 f2 eq_refl) as [Ha2 [Hf2 Hev2]].
-        rewrite !forallb_app, Ha1, Ha2, Hf1, Hf2; split; [reflexivity|split; [reflexivity|]].
-        intros hw tst0 tst1; rewrite eval_tile_stmts_app; split.
-        + intros [sm [H1 H2]]; econstructor; [apply (proj1 (Hev1 hw tst0 sm)); exact H1 | apply (proj1 (Hev2 hw sm tst1)); exact H2].
-        + intro H; inversion H as [|? ? ? sm ? H1 H2]; subst.
-          exists sm; split; [apply (proj2 (Hev1 hw tst0 sm)); exact H1 | apply (proj2 (Hev2 hw sm tst1)); exact H2]. }
+        destruct (split_allocs_frees_stmt_sem x a1 c1 f1 Ex) as [Ha1 [Hf1 [Hnd1 [Hndc1 [Hfwd1 Hbwd1]]]]].
+        destruct (IHx a2 c2 f2 eq_refl) as [Ha2 [Hf2 [Hnd2 [Hndc2 [Hfwd2 Hbwd2]]]]].
+        rewrite !forallb_app, Ha1, Ha2, Hf1, Hf2, Hndc1, Hndc2; cbn [forallb]; rewrite Hnd1, Hnd2.
+        repeat split; try reflexivity.
+        + intros hw tst0 tst1 Hev; apply eval_tile_stmts_app in Hev as [sm [H1 H2]].
+          destruct (Hfwd1 hw tst0 sm H1) as [sm' [H1' Hagm]].
+          destruct (Hfwd2 hw sm tst1 H2) as [st1' [H2' Hag1]].
+          destruct (proj1 (proj2 (eval_tile_agree_no_sbuf_dt_mut hw)) _ _ _ H2' Hnd2 sm' (tile_state_agree_no_sbuf_dt_sym _ _ Hagm))
+            as [st1'' [H2'' Hag2]].
+          exists st1''; split; [econstructor; [exact H1' | exact H2''] | eapply tile_state_agree_no_sbuf_dt_trans; [apply tile_state_agree_no_sbuf_dt_sym; exact Hag2 | exact Hag1]].
+        + intros hw tst0 tst1 Hev; inversion Hev as [|? ? ? sm ? H1 H2]; subst.
+          destruct (Hbwd1 hw tst0 sm H1) as [sm' [H1' Hagm]].
+          destruct (Hbwd2 hw sm tst1 H2) as [st1' [H2' Hag1]].
+          destruct (proj1 (proj2 (eval_tile_agree_no_sbuf_dt_mut hw)) _ _ _ H2' Hndc2 sm' (tile_state_agree_no_sbuf_dt_sym _ _ Hagm))
+            as [st1'' [H2'' Hag2]].
+          exists st1''; split; [apply eval_tile_stmts_app; exists sm'; split; [exact H1' | exact H2''] | eapply tile_state_agree_no_sbuf_dt_trans; [apply tile_state_agree_no_sbuf_dt_sym; exact Hag2 | exact Hag1]]. }
     destruct (split_allocs_frees_stmts then_b) as [[[a1 c1] f1]|] eqn:Et; [|discriminate].
     destruct (split_allocs_frees_stmts else_b) as [[[a2 c2] f2]|] eqn:Ee; [|discriminate].
     injection Hsp as <- <- <-.
-    destruct (Hlist then_b a1 c1 f1 Et) as [Ha1 [Hf1 Hev1]].
-    destruct (Hlist else_b a2 c2 f2 Ee) as [Ha2 [Hf2 Hev2]].
-    rewrite !forallb_app, Ha1, Ha2, Hf1, Hf2; split; [reflexivity|split; [reflexivity|]].
-    intros hw tst0 tst1; split.
-    + intro Hev; inversion Hev as [|? ? ? s1 ? H1 Hr]; subst; inversion Hr; subst.
-      inversion H1; subst;
-        [apply EvalIfTrue; [assumption | apply (proj1 (Hev1 hw _ _)); assumption]
-        |apply EvalIfFalse; [assumption | apply (proj1 (Hev2 hw _ _)); assumption]].
-    + intro H1; inversion H1; subst;
-        [eapply EvalStmtsCons; [apply EvalIfTrue; [assumption | apply (proj2 (Hev1 hw _ _)); eassumption] | constructor]
-        |eapply EvalStmtsCons; [apply EvalIfFalse; [assumption | apply (proj2 (Hev2 hw _ _)); eassumption] | constructor]].
+    destruct (Hlist then_b a1 c1 f1 Et) as [Ha1 [Hf1 [Hnd1 [Hndc1 [Hfwd1 Hbwd1]]]]].
+    destruct (Hlist else_b a2 c2 f2 Ee) as [Ha2 [Hf2 [Hnd2 [Hndc2 [Hfwd2 Hbwd2]]]]].
+    split; [rewrite forallb_app, Ha1, Ha2; reflexivity
+           |split; [rewrite forallb_app, Hf1, Hf2; reflexivity
+                   |split; [apply Bool.andb_true_iff; split; [exact Hnd1 | exact Hnd2]
+                           |split; [cbn [forallb]; rewrite Bool.andb_true_r; apply Bool.andb_true_iff; split; [exact Hndc1 | exact Hndc2] | split]]]].
+    + intros hw tst0 tst1 Hev; inversion Hev as [|? ? ? s1 ? H1 Hr]; subst; inversion Hr; subst; inversion H1; subst.
+      * match goal with Hb : eval_tile_stmts _ _ c1 _ |- _ =>
+          destruct (Hfwd1 hw _ _ Hb) as [st1' [Hb' Hag']]; exists st1'; split; [apply EvalIfTrue; assumption | exact Hag'] end.
+      * match goal with Hb : eval_tile_stmts _ _ c2 _ |- _ =>
+          destruct (Hfwd2 hw _ _ Hb) as [st1' [Hb' Hag']]; exists st1'; split; [apply EvalIfFalse; assumption | exact Hag'] end.
+    + intros hw tst0 tst1 H1; inversion H1; subst.
+      * match goal with Hb : eval_tile_stmts _ _ then_b _ |- _ =>
+          destruct (Hbwd1 hw _ _ Hb) as [st1' [Hb' Hag']]; exists st1'; split; [eapply EvalStmtsCons; [apply EvalIfTrue; eassumption | constructor] | exact Hag'] end.
+      * match goal with Hb : eval_tile_stmts _ _ else_b _ |- _ =>
+          destruct (Hbwd2 hw _ _ Hb) as [st1' [Hb' Hag']]; exists st1'; split; [eapply EvalStmtsCons; [apply EvalIfFalse; eassumption | constructor] | exact Hag'] end.
 Qed.
 
 Local Lemma split_allocs_frees_stmts_sem : forall stmts al core fr,
   split_allocs_frees_stmts stmts = Some (al, core, fr) ->
   forallb is_alloc_tile_stmtb al = true /\
   forallb is_free_tile_stmtb fr = true /\
-  forall hw tst0 tst1,
-    eval_tile_stmts hw tst0 core tst1 <-> eval_tile_stmts hw tst0 stmts tst1.
+  forallb stmt_no_drainb stmts = true /\
+  forallb stmt_no_drainb core = true /\
+  (forall hw tst0 tst1, eval_tile_stmts hw tst0 core tst1 ->
+     exists tst1', eval_tile_stmts hw tst0 stmts tst1' /\ tile_state_agree_no_sbuf_dt tst1' tst1) /\
+  (forall hw tst0 tst1, eval_tile_stmts hw tst0 stmts tst1 ->
+     exists tst1', eval_tile_stmts hw tst0 core tst1' /\ tile_state_agree_no_sbuf_dt tst1' tst1).
 Proof.
   induction stmts as [|s rest IH]; intros al core fr Hs; cbn [split_allocs_frees_stmts] in Hs.
-  - injection Hs as <- <- <-; split; [reflexivity|split; [reflexivity|intros; tauto]].
+  - injection Hs as <- <- <-; repeat split; try reflexivity;
+      (intros hw tst0 tst1 H; inversion H; subst; exists tst1; split; [exact H | apply tile_state_agree_no_sbuf_dt_refl]).
   - destruct (split_allocs_frees_stmt s) as [[[a1 c1] f1]|] eqn:Es; [|discriminate].
     destruct (split_allocs_frees_stmts rest) as [[[a2 c2] f2]|] eqn:Er; [|discriminate].
     injection Hs as <- <- <-.
-    destruct (split_allocs_frees_stmt_sem s a1 c1 f1 Es) as [Ha1 [Hf1 Hev1]].
-    destruct (IH a2 c2 f2 eq_refl) as [Ha2 [Hf2 Hev2]].
-    rewrite !forallb_app, Ha1, Ha2, Hf1, Hf2; split; [reflexivity|split; [reflexivity|]].
-    intros hw tst0 tst1; rewrite eval_tile_stmts_app; split.
-    + intros [sm [H1 H2]]; econstructor; [apply (proj1 (Hev1 hw tst0 sm)); exact H1 | apply (proj1 (Hev2 hw sm tst1)); exact H2].
-    + intro H; inversion H as [|? ? ? sm ? H1 H2]; subst.
-      exists sm; split; [apply (proj2 (Hev1 hw tst0 sm)); exact H1 | apply (proj2 (Hev2 hw sm tst1)); exact H2].
+    destruct (split_allocs_frees_stmt_sem s a1 c1 f1 Es) as [Ha1 [Hf1 [Hnd1 [Hndc1 [Hfwd1 Hbwd1]]]]].
+    destruct (IH a2 c2 f2 eq_refl) as [Ha2 [Hf2 [Hnd2 [Hndc2 [Hfwd2 Hbwd2]]]]].
+    rewrite !forallb_app, Ha1, Ha2, Hf1, Hf2, Hndc1, Hndc2; cbn [forallb]; rewrite Hnd1, Hnd2.
+    repeat split; try reflexivity.
+    + intros hw tst0 tst1 Hev; apply eval_tile_stmts_app in Hev as [sm [H1 H2]].
+      destruct (Hfwd1 hw tst0 sm H1) as [sm' [H1' Hagm]].
+      destruct (Hfwd2 hw sm tst1 H2) as [st1' [H2' Hag1]].
+      destruct (proj1 (proj2 (eval_tile_agree_no_sbuf_dt_mut hw)) _ _ _ H2' Hnd2 sm' (tile_state_agree_no_sbuf_dt_sym _ _ Hagm))
+        as [st1'' [H2'' Hag2]].
+      exists st1''; split; [econstructor; [exact H1' | exact H2''] | eapply tile_state_agree_no_sbuf_dt_trans; [apply tile_state_agree_no_sbuf_dt_sym; exact Hag2 | exact Hag1]].
+    + intros hw tst0 tst1 Hev; inversion Hev as [|? ? ? sm ? H1 H2]; subst.
+      destruct (Hbwd1 hw tst0 sm H1) as [sm' [H1' Hagm]].
+      destruct (Hbwd2 hw sm tst1 H2) as [st1' [H2' Hag1]].
+      destruct (proj1 (proj2 (eval_tile_agree_no_sbuf_dt_mut hw)) _ _ _ H2' Hndc2 sm' (tile_state_agree_no_sbuf_dt_sym _ _ Hagm))
+        as [st1'' [H2'' Hag2]].
+      exists st1''; split; [apply eval_tile_stmts_app; exists sm'; split; [exact H1' | exact H2''] | eapply tile_state_agree_no_sbuf_dt_trans; [apply tile_state_agree_no_sbuf_dt_sym; exact Hag2 | exact Hag1]].
 Qed.
 
 Local Lemma eval_allocs_total_det : forall hw al tst0,
@@ -11465,39 +11887,39 @@ Local Lemma eval_allocs_total_det : forall hw al tst0,
     tes_pid tst_a = tes_pid tst0 /\
     tes_hbm tst_a = tes_hbm tst0 /\
     tes_psum tst_a = tes_psum tst0 /\
+    tes_hbm_row_stride tst_a = tes_hbm_row_stride tst0 /\
     (forall nm, (forall tid p f dt, ~ In (TsAllocTile tid nm p f dt true) al) ->
        tes_sbuf tst_a nm = tes_sbuf tst0 nm).
 Proof.
   intros hw al; induction al as [|s rest IH]; intros tst0 Hall; cbn [forallb] in Hall.
-  - exists tst0; split; [constructor | split; [intros ? H; inversion H; reflexivity |
-      split; [reflexivity | split; [reflexivity | split; [reflexivity | split; [reflexivity | intros; reflexivity]]]]]].
+  - exists tst0.
+    split; [apply EvalStmtsNil|].
+    split; [intros ? H; inversion H; reflexivity|].
+    split; [reflexivity|].
+    split; [reflexivity|].
+    split; [reflexivity|].
+    split; [reflexivity|].
+    split; [reflexivity|].
+    intros; reflexivity.
   - apply Bool.andb_true_iff in Hall as [Hs Hr].
     destruct s; cbn [is_alloc_tile_stmtb] in Hs; try discriminate.
     destruct zeroed.
-    + destruct (IH (sbuf_set tst0 name tile_grid_zero) Hr)
-        as [tst_a [Heva [Hdet [Henv [Hpid [Hhbm [Hpsum Hsbuf]]]]]]].
-      exists tst_a; split; [|split; [|split; [|split; [|split; [|split]]]]].
+    + destruct (IH (sbuf_alloc_state tst0 name dt true) Hr)
+        as [tst_a [Heva [Hdet [Henv [Hpid [Hhbm [Hpsum [Hstr Hsbuf]]]]]]]].
+      exists tst_a; repeat split; try assumption.
       * eapply EvalStmtsCons; [constructor | exact Heva].
       * intros tst_b Hevb; inversion Hevb as [|? ? ? s1 ? H1 H2]; subst; inversion H1; subst.
         exact (Hdet tst_b H2).
-      * exact Henv.
-      * exact Hpid.
-      * exact Hhbm.
-      * exact Hpsum.
       * intros nm Hnin; rewrite Hsbuf by (intros t p f d Hin; apply (Hnin t p f d); right; exact Hin).
-        cbn [tes_sbuf sbuf_set]; unfold grid_map_set.
+        cbn [tes_sbuf sbuf_alloc_state]; unfold grid_map_set.
         destruct (String.eqb_spec nm name) as [->|Hne];
           [exfalso; apply (Hnin tid p_dim f_dims dt); left; reflexivity | reflexivity].
-    + destruct (IH tst0 Hr)
-        as [tst_a [Heva [Hdet [Henv [Hpid [Hhbm [Hpsum Hsbuf]]]]]]].
-      exists tst_a; split; [|split; [|split; [|split; [|split; [|split]]]]].
+    + destruct (IH (sbuf_alloc_state tst0 name dt false) Hr)
+        as [tst_a [Heva [Hdet [Henv [Hpid [Hhbm [Hpsum [Hstr Hsbuf]]]]]]]].
+      exists tst_a; repeat split; try assumption.
       * eapply EvalStmtsCons; [constructor | exact Heva].
       * intros tst_b Hevb; inversion Hevb as [|? ? ? s1 ? H1 H2]; subst; inversion H1; subst.
         exact (Hdet tst_b H2).
-      * exact Henv.
-      * exact Hpid.
-      * exact Hhbm.
-      * exact Hpsum.
       * intros nm Hnin; apply Hsbuf; intros t p f d Hin; apply (Hnin t p f d); right; exact Hin.
 Qed.
 
@@ -11515,11 +11937,11 @@ Proof.
     + intros ->; eapply EvalStmtsCons; [constructor | apply (proj2 (IH tst0 tst0 Hr)); reflexivity].
 Qed.
 
-(** General bidirectional semantic equivalence for [hoist_allocs_for_tpu] across ALL policies,
+(** General semantic equivalence for [hoist_allocs_for_tpu] across ALL policies,
     [zeroed = true], [TsFor], and [TsIf]:
-    running the hoisted program from [tst0] is semantically equivalent to running the original
-    [stmts] from [tst_a], where [tst_a] has identical [tes_env], [tes_pid], [tes_hbm], [tes_psum],
-    and agrees on every [sbuf] tile not hoisted with [zeroed = true]! *)
+    running the hoisted program from [tst0] produces [tst1] iff running the original
+    [stmts] from [tst_a] produces a state [tst1'] agreeing on every field except [tes_sbuf_dt]
+    (in particular identical [tes_hbm], [tes_sbuf], [tes_psum], [tes_env], [tes_pid])! *)
 Theorem hoist_allocs_for_tpu_sem : forall hw stmts hoisted tst0,
   hoist_allocs_for_tpu stmts = Some hoisted ->
   exists tst_a,
@@ -11530,39 +11952,36 @@ Theorem hoist_allocs_for_tpu_sem : forall hw stmts hoisted tst0,
     (forall nm, (forall tid p f dt, ~ In (TsAllocTile tid nm p f dt true) hoisted) ->
        tes_sbuf tst_a nm = tes_sbuf tst0 nm) /\
     (forall tst1,
-       eval_tile_stmts hw tst0 hoisted tst1 <-> eval_tile_stmts hw tst_a stmts tst1).
+       eval_tile_stmts hw tst0 hoisted tst1 ->
+       exists tst1', tes_hbm tst1' = tes_hbm tst1 /\ eval_tile_stmts hw tst_a stmts tst1').
 Proof.
   intros hw stmts hoisted tst0 Hho.
   unfold hoist_allocs_for_tpu in Hho.
   destruct (split_allocs_frees_stmts stmts) as [[[al core] fr]|] eqn:Esp; [|discriminate].
   injection Hho as <-.
-  destruct (split_allocs_frees_stmts_sem stmts al core fr Esp) as [Hal [Hfr Hcore]].
+  destruct (split_allocs_frees_stmts_sem stmts al core fr Esp) as [Hal [Hfr [_ [_ [Hfwd _]]]]].
   destruct (eval_allocs_total_det hw al tst0 Hal)
-    as [tst_a [Hev_al [Hdet [Henv [Hpid [Hhbm [Hpsum Hsbuf]]]]]]].
+    as [tst_a [Hev_al [Hdet [Henv [Hpid [Hhbm [Hpsum [_ Hsbuf]]]]]]]].
   exists tst_a; split; [exact Henv | split; [exact Hpid | split; [exact Hhbm | split; [exact Hpsum | split]]]].
   - intros nm Hnin; apply Hsbuf; intros t p f d Hin; apply (Hnin t p f d); apply in_app_iff; left; exact Hin.
-  - intro tst1; split.
-    + intro Hev.
-      apply eval_tile_stmts_app in Hev as [sm1 [H1 Hr]].
-      apply eval_tile_stmts_app in Hr as [sm2 [H2 H3]].
-      pose proof (Hdet sm1 H1) as ->.
-      pose proof (proj1 (eval_frees_iff_eq hw fr sm2 tst1 Hfr) H3) as ->.
-      exact (proj1 (Hcore hw tst_a sm2) H2).
-    + intro Hev.
-      apply eval_tile_stmts_app; exists tst_a; split; [exact Hev_al|].
-      apply eval_tile_stmts_app; exists tst1; split;
-        [exact (proj2 (Hcore hw tst_a tst1) Hev) | apply (proj2 (eval_frees_iff_eq hw fr tst1 tst1 Hfr)); reflexivity].
+  - intros tst1 Hev.
+    apply eval_tile_stmts_app in Hev as [sm1 [H1 Hr]].
+    apply eval_tile_stmts_app in Hr as [sm2 [H2 H3]].
+    pose proof (Hdet sm1 H1) as ->.
+    pose proof (proj1 (eval_frees_iff_eq hw fr sm2 tst1 Hfr) H3) as ->.
+    destruct (Hfwd hw tst_a sm2 H2) as [tst1' [Hev' [_ [_ [Hhbm' _]]]]].
+    exists tst1'; split; [exact Hhbm' | exact Hev'].
 Qed.
 
 (** Under [TilePolicyExact], every [TsAllocTile] emitted by [lower_region_to_tile]
     has [zeroed = false], and no [TsFor], [TsIf], or [TsAllocAccum] is emitted — so
-    [hoist_allocs_for_tpu] always succeeds and is a strict 1-to-1 operational equivalence
-    with identical initial state [tst0] under [tile_hw_exact_ieee]! *)
+    [hoist_allocs_for_tpu] always succeeds and preserves [tes_hbm] identically under
+    [tile_hw_exact_ieee]! *)
 Definition tile_stmt_exact_flatb (st : tile_stmt) : bool :=
   match st with
   | TsAllocTile _ _ _ _ _ zeroed => negb zeroed
   | TsFreeTile _ => true
-  | TsAllocAccum _ _ _ _ | TsFor _ _ _ _ _ _ | TsIf _ _ _ => false
+  | TsAllocAccum _ _ _ _ | TsAccumDrain _ _ _ _ _ _ _ | TsFor _ _ _ _ _ _ | TsIf _ _ _ => false
   | _ => tile_stmt_exact_okb st
   end.
 
@@ -11573,21 +11992,22 @@ Local Lemma tile_stmts_exact_flatb_app : forall s1 s2,
   tile_stmts_exact_flatb (s1 ++ s2) = tile_stmts_exact_flatb s1 && tile_stmts_exact_flatb s2.
 Proof. intros s1 s2; unfold tile_stmts_exact_flatb; apply forallb_app. Qed.
 
-Local Lemma eval_all_noops_eq : forall hw xs tst0 tst1,
+Local Lemma eval_all_noops_agree : forall hw xs tst0 tst1,
   forallb (fun s => match s with
                     | TsAllocTile _ _ _ _ _ false | TsFreeTile _ | TsAllocAccum _ _ _ _ => true
                     | _ => false
                     end) xs = true ->
   eval_tile_stmts hw tst0 xs tst1 ->
-  tst1 = tst0.
+  tile_state_agree_no_sbuf_dt tst1 tst0.
 Proof.
   intros hw xs; induction xs as [|s rest IH]; intros tst0 tst1 Hfb Hev;
-    [inversion Hev; reflexivity|].
+    [inversion Hev; apply tile_state_agree_no_sbuf_dt_refl|].
   cbn in Hfb; apply Bool.andb_true_iff in Hfb as [Hs Hr].
   inversion Hev as [|? ? ? s1 ? H1 H2]; subst.
   destruct s; try discriminate;
     try (destruct zeroed; [discriminate|]);
-    inversion H1; subst; exact (IH _ _ Hr H2).
+    inversion H1; subst;
+    (eapply tile_state_agree_no_sbuf_dt_trans; [exact (IH _ _ Hr H2) | repeat split; reflexivity]).
 Qed.
 
 Local Lemma split_allocs_frees_flat_noops : forall stmts,
@@ -11602,33 +12022,39 @@ Proof.
   - apply Bool.andb_true_iff in Hfl as [Hs Hr].
     destruct (IH Hr) as [a2 [c2 [f2 [Er [Ha2 Hf2]]]]].
     rewrite Er.
-    destruct s; cbn [tile_stmt_exact_flatb split_allocs_frees_stmt] in *; try discriminate;
+    destruct s; cbn [tile_stmt_exact_flatb tile_stmt_exact_okb split_allocs_frees_stmt] in *; try discriminate;
       try (eexists; eexists; eexists; split; [reflexivity | split; [exact Ha2 | exact Hf2]]).
     + destruct zeroed; [discriminate|].
-      exists (TsAllocTile tid name p_dim f_dims dt false :: a2), c2, f2.
-      cbn; rewrite Ha2, Hf2; repeat split; reflexivity.
+      eexists; eexists; eexists; split; [reflexivity | cbn; rewrite Ha2, Hf2; split; reflexivity].
 Qed.
 
 Lemma hoist_allocs_for_tpu_exact_equiv : forall stmts hoisted tst0 tst1,
   tile_stmts_exact_flatb stmts = true ->
   hoist_allocs_for_tpu stmts = Some hoisted ->
   eval_tile_stmts tile_hw_exact_ieee tst0 hoisted tst1 ->
-  eval_tile_stmts tile_hw_exact_ieee tst0 stmts tst1.
+  exists tst1',
+    tes_hbm tst1' = tes_hbm tst1 /\
+    eval_tile_stmts tile_hw_exact_ieee tst0 stmts tst1'.
 Proof.
   intros stmts hoisted tst0 tst1 Hfl Hho Hev.
   unfold hoist_allocs_for_tpu in Hho.
   destruct (split_allocs_frees_flat_noops stmts Hfl) as [al [core [fr [Esp [Hal Hfr]]]]].
   rewrite Esp in Hho; injection Hho as <-.
-  destruct (split_allocs_frees_stmts_sem stmts al core fr Esp) as [_ [_ Hcore]].
+  destruct (split_allocs_frees_stmts_sem stmts al core fr Esp) as [_ [_ [Hnd [_ [Hfwd _]]]]].
   apply eval_tile_stmts_app in Hev as [sm1 [Hev_al Hev_r]].
   apply eval_tile_stmts_app in Hev_r as [sm2 [Hev_c Hev_fr]].
-  assert (Hsm1 : sm1 = tst0).
-  { eapply eval_all_noops_eq; [|exact Hev_al].
+  assert (Hsm1 : tile_state_agree_no_sbuf_dt sm1 tst0).
+  { eapply eval_all_noops_agree; [|exact Hev_al].
     rewrite forallb_forall in Hal |- *; intros s Hin; specialize (Hal s Hin); destruct s; try discriminate; destruct zeroed; try discriminate; reflexivity. }
-  assert (Hsm2 : tst1 = sm2).
-  { eapply eval_all_noops_eq; [|exact Hev_fr].
+  assert (Hsm2 : tile_state_agree_no_sbuf_dt tst1 sm2).
+  { eapply eval_all_noops_agree; [|exact Hev_fr].
     rewrite forallb_forall in Hfr |- *; intros s Hin; specialize (Hfr s Hin); destruct s; try discriminate; reflexivity. }
-  subst sm1 tst1; exact (proj1 (Hcore tile_hw_exact_ieee tst0 sm2) Hev_c).
+  destruct (Hfwd tile_hw_exact_ieee sm1 sm2 Hev_c) as [sm2' [Hev_s Hag1]].
+  destruct (proj1 (proj2 (eval_tile_agree_no_sbuf_dt_mut tile_hw_exact_ieee)) _ _ _ Hev_s Hnd tst0 Hsm1)
+    as [tst1' [Hev_s' Hag2]].
+  exists tst1'; split; [|exact Hev_s'].
+  destruct Hag2 as [_ [_ [E2 _]]]; destruct Hag1 as [_ [_ [E1 _]]]; destruct Hsm2 as [_ [_ [E3 _]]].
+  congruence.
 Qed.
 
 (** ** 3b. HBM Declaration Builder and Consistency Soundness *)
@@ -11751,7 +12177,36 @@ Proof.
   exact (Hfind bufs decls Hb Hpbi_in).
 Qed.
 
+(** Collect every HBM buffer name read by any [TsHbmLoad] in [stmts] (recursing
+    through [TsFor] and [TsIf]). Used to keep in-place read-write HBM buffers in
+    [tp_param_names] on Trainium NKI so they are NOT overwritten by [NsHbmAlloc]. *)
+Fixpoint tile_stmt_hbm_read_names (st : tile_stmt) {struct st} : list string :=
+  let fix go (xs : list tile_stmt) {struct xs} : list string :=
+    match xs with
+    | [] => []
+    | s :: rest => tile_stmt_hbm_read_names s ++ go rest
+    end in
+  match st with
+  | TsHbmLoad _ src _ _ _ =>
+      match tr_id src with
+      | TbrHbm _ nm => [nm]
+      | _ => []
+      end
+  | TsFor _ _ _ _ _ body => go body
+  | TsIf _ tb eb => go tb ++ go eb
+  | _ => []
+  end.
+
+Definition tile_stmts_hbm_read_names (stmts : list tile_stmt) : list string :=
+  flat_map tile_stmt_hbm_read_names stmts.
+
 (** ** 3c. Top-Level Certified Lowering Entrypoints *)
+
+Definition target_supports_tile_dtypeb (caps : tile_target_caps) (dt : tile_dtype) : bool :=
+  match dt with
+  | TileF32 | TileBF16 => true
+  | TileF8E4M3 => negb (ttc_uses_static_tail_peel caps) && String.eqb (ttc_arch caps) "nc_v3"%string
+  end.
 
 Definition lower_normalized_to_tile_certified (arch : string) (pol : tile_numerical_policy)
     (fn : decoded_function) : option (tile_program * lowered_region_cert) :=
@@ -11770,20 +12225,32 @@ Definition lower_normalized_to_tile_certified (arch : string) (pol : tile_numeri
               match build_hbm_decls bufs specs with
               | None => None
               | Some decls =>
-                  let final_body_opt :=
-                    if ttc_allow_scoped_allocs caps then Some stmts
-                    else hoist_allocs_for_tpu stmts in
-                  match final_body_opt with
-                  | None => None
-                  | Some final_body =>
-                      let ret_names := map thd_name (filter thd_is_output decls) in
-                      let arg_bufs := map pbi_pos bufs in
-                      let wr_bufs := map thd_buf_id (filter thd_is_output decls) in
-                      let tp :=
-                        mk_tile_program (decoded_function_symbol fn) arch decls [] ret_names
-                          arg_bufs wr_bufs [] 1%Z false final_body in
-                      Some (tp, cert)
-                  end
+                  if forallb (fun d => target_supports_tile_dtypeb caps (thd_dt d)) decls then
+                    let final_body_opt :=
+                      if ttc_allow_scoped_allocs caps then Some stmts
+                      else hoist_allocs_for_tpu stmts in
+                    match final_body_opt with
+                    | None => None
+                    | Some final_body =>
+                        let read_nms := tile_stmts_hbm_read_names final_body in
+                        let param_names :=
+                          if ttc_allow_scoped_allocs caps then
+                            map thd_name
+                              (filter (fun d => negb (thd_is_output d) ||
+                                                existsb (String.eqb (thd_name d)) read_nms) decls)
+                          else map thd_name decls in
+                        let ret_names :=
+                          if ttc_allow_scoped_allocs caps then
+                            map thd_name (filter thd_is_output decls)
+                          else [] in
+                        let arg_bufs := map pbi_pos bufs in
+                        let wr_bufs := map thd_buf_id (filter thd_is_output decls) in
+                        let tp :=
+                          mk_tile_program (decoded_function_symbol fn) arch decls param_names ret_names
+                            arg_bufs wr_bufs [] 1%Z false final_body in
+                        Some (tp, cert)
+                    end
+                  else None
               end
           end
       | _ :: _ => None
@@ -11994,6 +12461,7 @@ Proof.
   destruct (decoded_function_returns fn); [|discriminate].
   destruct (lower_region_to_tile _ caps pol ReturnExit _ 0%nat _) as [[[[stmts cert] tid'] specs]|] eqn:Elr; [|discriminate].
   destruct (build_hbm_decls _ specs) as [decls|]; [|discriminate].
+  destruct (forallb (fun d => target_supports_tile_dtypeb caps (thd_dt d)) decls); [|discriminate].
   destruct (if ttc_allow_scoped_allocs caps then Some stmts else hoist_allocs_for_tpu stmts)
     as [final_body|] eqn:Efb; [|discriminate].
   cbn [option_map] in H; injection H as <-.
@@ -12152,6 +12620,7 @@ Proof.
     as [[[[stmts cert] tid'] specs]|] eqn:Elr; [|discriminate].
   destruct (build_hbm_decls (extract_param_bufs (decoded_function_parameters fn)) specs)
     as [decls|] eqn:Ebd; [|discriminate].
+  destruct (forallb (fun d => target_supports_tile_dtypeb caps (thd_dt d)) decls); [|discriminate].
   destruct (if ttc_allow_scoped_allocs caps then Some stmts else hoist_allocs_for_tpu stmts)
     as [final_body|] eqn:Efb; [|discriminate].
   cbn [option_map] in Hlow; injection Hlow as <-.
@@ -12163,16 +12632,20 @@ Proof.
   destruct Hcaps_pos as [Htp Htf].
   destruct (lower_region_to_tile_policy_ok _ _ _ _ _ _ _ _ _ _ _ Elr) as [_ Hfl].
   specialize (Hfl eq_refl).
-  assert (Htile_raw : eval_tile_stmts tile_hw_exact_ieee tst0 stmts tst1).
+  assert (Htile_raw : exists tst1', tes_hbm tst1' = tes_hbm tst1 /\ eval_tile_stmts tile_hw_exact_ieee tst0 stmts tst1').
   { destruct (ttc_allow_scoped_allocs caps);
-      [injection Efb as <-; exact Htile | eapply hoist_allocs_for_tpu_exact_equiv; [exact Hfl | exact Efb | exact Htile]]. }
+      [injection Efb as <-; exists tst1; split; [reflexivity | exact Htile]
+      |eapply hoist_allocs_for_tpu_exact_equiv; [exact Hfl | exact Efb | exact Htile]]. }
+  destruct Htile_raw as [tst1' [Hhbm_eq Htile_raw]].
   pose proof (build_hbm_decls_matches_specs _ _ _ Ebd) as Hms.
   pose proof (sym_env_matches_empty iw cfg (execution_access_context ctx)
                 (decoded_function_parameters fn) renv0 mem0 Hpwt) as Hm0.
+  eapply hbm_mem_state_rel_tile_frame;
+    [intros nm r c; rewrite Hhbm_eq; reflexivity|].
   exact (lower_region_to_tile_exact_sound _ caps ReturnExit
            (empty_sym_env (decoded_function_parameters fn)) 0%nat
            (decoded_body (decoded_function_region fn)) stmts cert tid' specs
-           iw cfg ctx fuel renv0 renv0 mem0 mem1 decls tst0 tst1
+           iw cfg ctx fuel renv0 renv0 mem0 mem1 decls tst0 tst1'
            Elr Htp Htf eq_refl Hrel0 Hms Hm0 Hsrc Htile_raw).
 Qed.
 
@@ -12374,6 +12847,7 @@ Proof.
     as [[[[stmts cert0] tid'] specs]|] eqn:Elr; [|discriminate].
   destruct (build_hbm_decls (extract_param_bufs (decoded_function_parameters fn)) specs)
     as [decls|] eqn:Ebd; [|discriminate].
+  destruct (forallb (fun d => target_supports_tile_dtypeb caps (thd_dt d)) decls); [|discriminate].
   destruct (if ttc_allow_scoped_allocs caps then Some stmts else hoist_allocs_for_tpu stmts)
     as [final_body|] eqn:Efb; [|discriminate].
   injection Hlow as <- <-; cbn [tp_body] in Hev.
@@ -12387,9 +12861,10 @@ Proof.
   - injection Efb as <-.
     exact (lower_region_to_tile_bounded_sound _ _ _ _ _ _ _ _ _ _ _ _ _ Elr Htp Htf Htk Hev).
   - destruct (hoist_allocs_for_tpu_sem hw stmts final_body tst0 Efb)
-      as [tst_a [_ [_ [Hhbm_a [_ [_ Hiff]]]]]].
-    rewrite <- Hhbm_a.
-    exact (lower_region_to_tile_bounded_sound _ _ _ _ _ _ _ _ _ _ _ _ _ Elr Htp Htf Htk (proj1 (Hiff tst1) Hev)).
+      as [tst_a [_ [_ [Hhbm_a [_ [_ Himp]]]]]].
+    destruct (Himp tst1 Hev) as [tst1' [Hhbm_1 Hev']].
+    rewrite <- Hhbm_a, <- Hhbm_1.
+    exact (lower_region_to_tile_bounded_sound _ _ _ _ _ _ _ _ _ _ _ _ _ Elr Htp Htf Htk Hev').
 Qed.
 
 (** Source-memory bridge for bounded-mode execution: ties [tes_hbm tst0] directly to the
@@ -14183,6 +14658,7 @@ Proof.
   destruct (lower_region_to_tile _ caps TilePolicyBounded ReturnExit _ 0%nat _)
     as [[[[stmts cert0] tid'] specs]|] eqn:Elr; [|discriminate].
   destruct (build_hbm_decls (extract_param_bufs (decoded_function_parameters fn)) specs) as [decls|] eqn:Ebd; [|discriminate].
+  destruct (forallb (fun d => target_supports_tile_dtypeb caps (thd_dt d)) decls); [|discriminate].
   destruct (if ttc_allow_scoped_allocs caps then Some stmts else hoist_allocs_for_tpu stmts) as [final_body|] eqn:Efb; [|discriminate].
   injection Hlow as Htp_eq Hcert_eq; subst tp cert0; cbn [tp_hbm_decls tp_body] in Hrel0, Htile |- *.
   destruct (lower_region_to_tile_cert_contraction_inv _ _ _ _ _ _ _ _ _ _ Elr)
@@ -18693,6 +19169,7 @@ Proof.
   destruct (lower_region_to_tile _ caps TilePolicyBounded ReturnExit _ 0%nat _)
     as [[[[stmts cert0] tid'] specs]|] eqn:Elr; [|discriminate].
   destruct (build_hbm_decls (extract_param_bufs (decoded_function_parameters fn)) specs) as [decls|] eqn:Ebd; [|discriminate].
+  destruct (forallb (fun d => target_supports_tile_dtypeb caps (thd_dt d)) decls); [|discriminate].
   destruct (if ttc_allow_scoped_allocs caps then Some stmts else hoist_allocs_for_tpu stmts) as [final_body|] eqn:Efb; [|discriminate].
   injection Hlow as Htp_eq Hcert_eq; subst tp cert0; cbn [tp_hbm_decls tp_body] in Hrel0, Htile |- *.
   destruct (lower_region_to_tile_cert_row_reduce_inv _ _ _ _ _ _ _ _ _ _ Elr)
@@ -19707,6 +20184,7 @@ Local Lemma eval_sdpa_matmul_sound :
     (0 < m)%nat -> (0 < k)%nat -> (0 < n)%nat ->
     (t_dst < tid)%nat -> (t_lhs < tid)%nat -> (t_rhs < tid)%nat ->
     t_dst <> t_lhs -> t_dst <> t_rhs ->
+    tes_sbuf_dt tst0 (tile_var_name t_dst) = TileF32 ->
     emit_online_sdpa_matmul caps t_dst t_lhs t_rhs m k n tid = (stmts, tid') ->
     eval_tile_stmts hw tst0 stmts tst1 ->
     (tid <= tid')%nat /\
@@ -19721,7 +20199,7 @@ Local Lemma eval_sdpa_matmul_sound :
       thw_matmul hw TileBF16 false m k n g_lhs_in (tes_sbuf tst0 (tile_var_name t_rhs)) g_acc false = Some g_out /\
       forall i j, (i < m)%nat -> (j < n)%nat -> tes_sbuf tst1 (tile_var_name t_dst) i j = g_out i j.
 Proof.
-  intros caps hw t_dst t_lhs t_rhs m k n tid stmts tid' tst0 tst1 Hm Hk Hn Hdt Hlt Hrt Hdl Hdr Hem Hev.
+  intros caps hw t_dst t_lhs t_rhs m k n tid stmts tid' tst0 tst1 Hm Hk Hn Hdt Hlt Hrt Hdl Hdr Hdst_dt Hem Hev.
   unfold emit_online_sdpa_matmul in Hem; destruct (ttc_needs_lhs_transpose caps) eqn:Etrn; injection Hem as <- <-.
   - step_noop Hev; step_stmt Hev s2 H2; step_stmt Hev s3 H3; step_stmt Hev s4 H4;
     step_stmt Hev s5 H5; step_noop Hev; step_nil Hev.
@@ -19733,20 +20211,26 @@ Proof.
         unfold eval_ref_write in Hx; cbn [tr_slices eval_slices_all slices_2d_window slices_2d_window_strided tr_id] in Hx; injection Hx as <-; clear Hx
     | Hx : eval_acc_mode _ TamOverwrite = Some _ |- _ => cbn in Hx; injection Hx as <-; clear Hx
     end.
-    assert (Hr_eq : tes_sbuf (sbuf_set tst0 (tile_var_name tid)
+    match goal with Hg : grid_pointwise_ok _ _ _ |- _ =>
+      cbn [grid_pointwise_ok tile_var_ref tes_sbuf_dt tes_psum sbuf_set psum_set sbuf_alloc_state tile_ref_name tr_id] in Hg;
+      unfold sbuf_dt_set in Hg;
+      destruct (String.eqb_spec (tile_var_name t_dst) (tile_var_name tid)) as [Edt|];
+      [apply tile_var_name_inj in Edt; lia|];
+      rewrite Hdst_dt in Hg; cbn [drain_cast_val] in Hg end.
+    assert (Hr_eq : tes_sbuf (sbuf_set (sbuf_alloc_state tst0 (tile_var_name tid) TileBF16 false) (tile_var_name tid)
                                 (fun i j => if (0 <=? i)%nat && (i <? 0 + k)%nat && ((0 <=? j)%nat && (j <? 0 + m)%nat)
                                             then g_out (i - 0)%nat (j - 0)%nat else tes_sbuf tst0 (tile_var_name tid) i j))
                              (tile_var_name t_rhs) = tes_sbuf tst0 (tile_var_name t_rhs)).
-    { cbn [tes_sbuf sbuf_set]; unfold grid_map_set; destruct (String.eqb_spec (tile_var_name t_rhs) (tile_var_name tid)) as [E|]; [apply tile_var_name_inj in E; lia | reflexivity]. }
-    assert (Hlt_eq : tes_sbuf (sbuf_set tst0 (tile_var_name tid)
+    { cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set; destruct (String.eqb_spec (tile_var_name t_rhs) (tile_var_name tid)) as [E|]; [apply tile_var_name_inj in E; lia | reflexivity]. }
+    assert (Hlt_eq : tes_sbuf (sbuf_set (sbuf_alloc_state tst0 (tile_var_name tid) TileBF16 false) (tile_var_name tid)
                                  (fun i j => if (0 <=? i)%nat && (i <? 0 + k)%nat && ((0 <=? j)%nat && (j <? 0 + m)%nat)
                                              then g_out (i - 0)%nat (j - 0)%nat else tes_sbuf tst0 (tile_var_name tid) i j))
                               (tile_var_name tid) =
                      (fun i j => if (0 <=? i)%nat && (i <? 0 + k)%nat && ((0 <=? j)%nat && (j <? 0 + m)%nat)
                                  then g_out (i - 0)%nat (j - 0)%nat else tes_sbuf tst0 (tile_var_name tid) i j))
-      by (cbn [tes_sbuf sbuf_set]; unfold grid_map_set; rewrite String.eqb_refl; reflexivity).
+      by (cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set; rewrite String.eqb_refl; reflexivity).
     split; [lia | split; [reflexivity | split]].
-    + intros t Htd Htl; cbn [tes_sbuf sbuf_set psum_set]; unfold grid_map_set.
+    + intros t Htd Htl; cbn [tes_sbuf sbuf_set sbuf_alloc_state psum_set]; unfold grid_map_set.
       destruct (String.eqb_spec (tile_var_name t) (tile_var_name t_dst)) as [E|]; [apply tile_var_name_inj in E; lia|].
       destruct (String.eqb_spec (tile_var_name t) (tile_var_name tid)) as [E|]; [apply tile_var_name_inj in E; lia | reflexivity].
     + exists (fun i j => if (0 <=? i)%nat && (i <? 0 + k)%nat && ((0 <=? j)%nat && (j <? 0 + m)%nat)
@@ -19759,9 +20243,12 @@ Proof.
       * split.
         -- match goal with Hmm : thw_matmul hw TileBF16 false m k n _ _ _ false = Some g_out0 |- _ =>
              rewrite <- Hlt_eq, <- Hr_eq; exact Hmm end.
-        -- intros i j Hi Hj; cbn [tes_sbuf tes_psum sbuf_set psum_set]; unfold grid_map_set; rewrite !String.eqb_refl; cbn [Nat.add Nat.leb].
-           rewrite (proj2 (Nat.ltb_lt i m) Hi), (proj2 (Nat.ltb_lt j n) Hj); cbn [andb];
-           rewrite !Nat.sub_0_r, (proj2 (Nat.ltb_lt i m) Hi), (proj2 (Nat.ltb_lt j n) Hj); cbn [andb]; reflexivity.
+        -- intros i j Hi Hj; cbn [tes_sbuf tes_psum sbuf_set sbuf_alloc_state psum_set]; unfold grid_map_set; rewrite !String.eqb_refl; cbn [Nat.add Nat.leb].
+           rewrite (proj2 (Nat.ltb_lt i m) Hi), (proj2 (Nat.ltb_lt j n) Hj); cbn [andb]; rewrite !Nat.sub_0_r.
+           match goal with Hg : forall r c, _ -> _ -> Some _ = Some (g_out1 r c) |- _ =>
+             specialize (Hg i j Hi Hj); unfold grid_map_set in Hg; rewrite String.eqb_refl in Hg;
+             cbn [Nat.add Nat.leb] in Hg; rewrite (proj2 (Nat.ltb_lt i m) Hi), (proj2 (Nat.ltb_lt j n) Hj), !Nat.sub_0_r in Hg;
+             cbn [andb] in Hg; injection Hg as <-; reflexivity end.
   - step_stmt Hev s1 H1; step_nil Hev; inversion H1; subst.
     repeat match goal with
     | Hx : eval_ref_read _ _ = Some _ |- _ =>
@@ -19771,11 +20258,11 @@ Proof.
     | Hx : eval_acc_mode _ TamOverwrite = Some _ |- _ => cbn in Hx; injection Hx as <-; clear Hx
     end.
     split; [lia | split; [reflexivity | split]].
-    + intros t Htd _; cbn [tes_sbuf sbuf_set]; unfold grid_map_set.
+    + intros t Htd _; cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set.
       destruct (String.eqb_spec (tile_var_name t) (tile_var_name t_dst)) as [E|]; [apply tile_var_name_inj in E; lia | reflexivity].
     + exists (tes_sbuf tst0 (tile_var_name t_lhs)), (tes_sbuf tst0 (tile_var_name t_dst)), g_out.
       split; [intros _ i p _ _; reflexivity | split; [assumption |]].
-      intros i j Hi Hj; cbn [tes_sbuf sbuf_set]; unfold grid_map_set; rewrite String.eqb_refl, !Nat.sub_0_r; cbn [Nat.add Nat.leb].
+      intros i j Hi Hj; cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set; rewrite String.eqb_refl, !Nat.sub_0_r; cbn [Nat.add Nat.leb].
       rewrite (proj2 (Nat.ltb_lt i m) Hi), (proj2 (Nat.ltb_lt j n) Hj); cbn [andb]; reflexivity.
 Qed.
 
@@ -19798,9 +20285,9 @@ Proof.
       unfold eval_ref_write in Hx; cbn [tr_slices eval_slices_all slices_2d_window slices_2d_window_strided tr_id] in Hx; injection Hx as <-; clear Hx
   end.
   split; [reflexivity | split].
-  - intros t Hne; cbn [tes_sbuf sbuf_set]; unfold grid_map_set.
+  - intros t Hne; cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set.
     destruct (String.eqb_spec (tile_var_name t) (tile_var_name t_dst)) as [E|]; [apply tile_var_name_inj in E; lia | reflexivity].
-  - intros r Hr; cbn [tes_sbuf sbuf_set]; unfold grid_map_set; rewrite String.eqb_refl, !Nat.sub_0_r; cbn [Nat.add Nat.leb].
+  - intros r Hr; cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set; rewrite String.eqb_refl, !Nat.sub_0_r; cbn [Nat.add Nat.leb].
     rewrite (proj2 (Nat.ltb_lt r p) Hr); cbn [Nat.ltb andb];
       match goal with Hpw : grid_pointwise_ok _ _ _ |- _ => exact (Hpw r 0%nat Hr ltac:(lia)) end.
 Qed.
@@ -19825,9 +20312,9 @@ Proof.
       unfold eval_ref_write in Hx; cbn [tr_slices eval_slices_all slices_2d_window slices_2d_window_strided tr_id] in Hx; injection Hx as <-; clear Hx
   end.
   split; [reflexivity | split].
-  - intros t Hne; cbn [tes_sbuf sbuf_set]; unfold grid_map_set.
+  - intros t Hne; cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set.
     destruct (String.eqb_spec (tile_var_name t) (tile_var_name t_dst)) as [E|]; [apply tile_var_name_inj in E; lia | reflexivity].
-  - intros r c Hr Hc; cbn [tes_sbuf sbuf_set]; unfold grid_map_set; rewrite String.eqb_refl, !Nat.sub_0_r; cbn [Nat.add Nat.leb].
+  - intros r c Hr Hc; cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set; rewrite String.eqb_refl, !Nat.sub_0_r; cbn [Nat.add Nat.leb].
     rewrite (proj2 (Nat.ltb_lt r p) Hr), (proj2 (Nat.ltb_lt c f) Hc); cbn [andb];
       match goal with Hpw : grid_pointwise_ok _ _ _ |- _ => exact (Hpw r c Hr Hc) end.
 Qed.
@@ -19855,9 +20342,9 @@ Proof.
       unfold eval_ref_write in Hx; cbn [tr_slices eval_slices_all slices_2d_window slices_2d_window_strided tr_id] in Hx; injection Hx as <-; clear Hx
   end.
   split; [reflexivity | split].
-  - intros t Hne; cbn [tes_sbuf sbuf_set]; unfold grid_map_set.
+  - intros t Hne; cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set.
     destruct (String.eqb_spec (tile_var_name t) (tile_var_name t_dst)) as [E|]; [apply tile_var_name_inj in E; lia | reflexivity].
-  - intros r c Hr Hc; cbn [tes_sbuf sbuf_set]; unfold grid_map_set; rewrite String.eqb_refl, !Nat.sub_0_r; cbn [Nat.add Nat.leb].
+  - intros r c Hr Hc; cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set; rewrite String.eqb_refl, !Nat.sub_0_r; cbn [Nat.add Nat.leb].
     rewrite (proj2 (Nat.ltb_lt r p) Hr), (proj2 (Nat.ltb_lt c f) Hc); cbn [andb];
       match goal with Hpw : grid_pointwise_ok _ _ _ |- _ => exact (Hpw r c Hr Hc) end.
 Qed.
@@ -19883,9 +20370,9 @@ Proof.
       unfold eval_ref_write in Hx; cbn [tr_slices eval_slices_all slices_2d_window slices_2d_window_strided tr_id] in Hx; injection Hx as <-; clear Hx
   end.
   split; [reflexivity | split].
-  - intros t Hne; cbn [tes_sbuf sbuf_set]; unfold grid_map_set.
+  - intros t Hne; cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set.
     destruct (String.eqb_spec (tile_var_name t) (tile_var_name t_dst)) as [E|]; [apply tile_var_name_inj in E; lia | reflexivity].
-  - intros r c Hr Hc; cbn [tes_sbuf sbuf_set]; unfold grid_map_set; rewrite String.eqb_refl, !Nat.sub_0_r; cbn [Nat.add Nat.leb].
+  - intros r c Hr Hc; cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set; rewrite String.eqb_refl, !Nat.sub_0_r; cbn [Nat.add Nat.leb].
     rewrite (proj2 (Nat.ltb_lt r p) Hr), (proj2 (Nat.ltb_lt c f) Hc); cbn [andb];
       match goal with Hpw : grid_pointwise_ok _ _ _ |- _ => exact (Hpw r c Hr Hc) end.
 Qed.
@@ -19910,9 +20397,9 @@ Proof.
       unfold eval_ref_write in Hx; cbn [tr_slices eval_slices_all slices_2d_window slices_2d_window_strided tr_id] in Hx; injection Hx as <-; clear Hx
   end.
   split; [reflexivity | split].
-  - intros t Hne; cbn [tes_sbuf sbuf_set]; unfold grid_map_set.
+  - intros t Hne; cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set.
     destruct (String.eqb_spec (tile_var_name t) (tile_var_name t_dst)) as [E|]; [apply tile_var_name_inj in E; lia | reflexivity].
-  - intros r c Hr Hc; cbn [tes_sbuf sbuf_set]; unfold grid_map_set; rewrite String.eqb_refl, !Nat.sub_0_r; cbn [Nat.add Nat.leb].
+  - intros r c Hr Hc; cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set; rewrite String.eqb_refl, !Nat.sub_0_r; cbn [Nat.add Nat.leb].
     rewrite (proj2 (Nat.ltb_lt r p) Hr), (proj2 (Nat.ltb_lt c f) Hc); cbn [andb];
       match goal with Hpw : grid_pointwise_ok _ _ _ |- _ => exact (Hpw r c Hr Hc) end.
 Qed.
@@ -20060,7 +20547,7 @@ Definition online_sdpa_tile_bounded_hbm_spec (caps : tile_target_caps) (hw : til
 
 Local Lemma eval_alloc_any_inv : forall hw st tid nm p f dt b st',
   eval_tile_stmt hw st (TsAllocTile tid nm p f dt b) st' ->
-  st' = (if b then sbuf_set st nm tile_grid_zero else st).
+  st' = sbuf_alloc_state st nm dt b.
 Proof. intros hw st tid nm p f dt [] st' H; inversion H; reflexivity. Qed.
 
 Local Ltac step_sdpa_noop H :=
@@ -20103,16 +20590,16 @@ Proof.
   destruct (emit_online_sdpa_matmul caps t_o0 t_pb t_v len_q len_kv (osd_dv d) tid1) as [s_pv tid2] eqn:Epv.
   injection Hem as <- <- <- <- <-.
   step_sdpa_noop Hev; step_stmt Hev s1 Hld_kt; step_sdpa_noop Hev.
-  revert Hev; remember (if negb (ttc_needs_lhs_transpose caps) then sbuf_set s1 (tile_var_name t_s) tile_grid_zero else s1) as st_a eqn:Hst_a; intro Hev.
+  revert Hev; remember (sbuf_alloc_state s1 (tile_var_name t_s) TileF32 (negb (ttc_needs_lhs_transpose caps))) as st_a eqn:Hst_a; intro Hev.
   apply eval_tile_stmts_app in Hev as [st_qk [Hqk Hev]].
   destruct (eval_hbm_load_nopad_exact _ _ _ 0%nat kv_off (osd_dk d) len_kv _ _ _ Hdk Hkv Hld_kt) as [Hh_kt [Hfr_kt Hval_kt]].
-  assert (Hz_fr : forall (st : tile_exec_state) (t0 t : nat), t <> t0 ->
-            tes_sbuf (if negb (ttc_needs_lhs_transpose caps) then sbuf_set st (tile_var_name t0) tile_grid_zero else st) (tile_var_name t) =
+  assert (Hz_fr : forall (st : tile_exec_state) (t0 t : nat) dt b, t <> t0 ->
+            tes_sbuf (sbuf_alloc_state st (tile_var_name t0) dt b) (tile_var_name t) =
             tes_sbuf st (tile_var_name t)).
-  { intros st t0 t Hne; destruct (negb (ttc_needs_lhs_transpose caps)); [cbn [tes_sbuf sbuf_set]; unfold grid_map_set; destruct (String.eqb_spec (tile_var_name t) (tile_var_name t0)) as [E|]; [apply tile_var_name_inj in E; lia | reflexivity] | reflexivity]. }
-  assert (Hz_hbm : forall (st : tile_exec_state) (t0 : nat),
-            tes_hbm (if negb (ttc_needs_lhs_transpose caps) then sbuf_set st (tile_var_name t0) tile_grid_zero else st) = tes_hbm st)
-    by (intros st t0; destruct (negb (ttc_needs_lhs_transpose caps)); reflexivity).
+  { intros st t0 t dt [] Hne; [cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set; destruct (String.eqb_spec (tile_var_name t) (tile_var_name t0)) as [E|]; [apply tile_var_name_inj in E; lia | reflexivity] | reflexivity]. }
+  assert (Hz_hbm : forall (st : tile_exec_state) (t0 : nat) dt b,
+            tes_hbm (sbuf_alloc_state st (tile_var_name t0) dt b) = tes_hbm st)
+    by (intros st t0 dt []; reflexivity).
   assert (Hfr_a : forall t, t <> t_kt -> t <> t_s -> tes_sbuf st_a (tile_var_name t) = tes_sbuf tst0 (tile_var_name t))
     by (intros t H1 H2; rewrite Hst_a, Hz_fr by lia; rewrite Hfr_kt by lia; rewrite Hz_fr by lia; reflexivity).
   assert (Hkt_a : forall p j, (p < osd_dk d)%nat -> (j < len_kv)%nat ->
@@ -20120,8 +20607,10 @@ Proof.
   { intros p j Hp Hj; rewrite Hst_a, Hz_fr by lia; rewrite (Hval_kt p j Hp Hj); cbn [Nat.add];
       rewrite Hz_hbm, Hhbm0; [reflexivity | intro E; apply Hnkt, tile_hbm_name_inj, (eq_sym E)]. }
   assert (Hh_a : tes_hbm st_a = tes_hbm tst0) by (rewrite Hst_a, Hz_hbm, Hh_kt, Hz_hbm; reflexivity).
+  assert (Hdt_s : tes_sbuf_dt st_a (tile_var_name t_s) = TileF32)
+    by (rewrite Hst_a; cbn [tes_sbuf_dt sbuf_alloc_state]; unfold sbuf_dt_set; rewrite String.eqb_refl; reflexivity).
   destruct (eval_sdpa_matmul_sound caps hw t_s t_q t_kt len_q (osd_dk d) len_kv (S t_o0) s_qk tid1 st_a st_qk
-              Hq Hdk Hkv ltac:(lia) ltac:(lia) ltac:(lia) ltac:(lia) ltac:(lia) Eqk Hqk)
+              Hq Hdk Hkv ltac:(lia) ltac:(lia) ltac:(lia) ltac:(lia) ltac:(lia) Hdt_s Eqk Hqk)
     as [Htid1 [Hh_qk [Hfr_qk [g_q_in [g_s0 [g_s [Hqin [Hmm_qk Hs_qk]]]]]]]].
   step_sdpa_noop Hev;
   step_sdpa_noop Hev; step_stmt Hev st_m H_m;
@@ -20134,7 +20623,7 @@ Proof.
   step_sdpa_noop Hev;
   step_sdpa_noop Hev; step_stmt Hev st_v H_v;
   step_sdpa_noop Hev.
-  revert Hev; remember (if negb (ttc_needs_lhs_transpose caps) then sbuf_set st_v (tile_var_name t_o0) tile_grid_zero else st_v) as st_mid eqn:Hst_mid; intro Hev.
+  revert Hev; remember (sbuf_alloc_state st_v (tile_var_name t_o0) TileF32 (negb (ttc_needs_lhs_transpose caps))) as st_mid eqn:Hst_mid; intro Hev.
   apply eval_tile_stmts_app in Hev as [st_pv [Hpv Hfr]].
   destruct (eval_sdpa_row_reduce_step _ _ _ _ _ _ _ _ Hq Hkv H_m) as [Hh_m [Hfr_m Hv_m]].
   destruct (eval_sdpa_elem_sc_ref_step _ _ _ _ _ _ _ _ _ Hq Hkv H_sh) as [Hh_sh [Hfr_sh Hv_sh]].
@@ -20142,18 +20631,21 @@ Proof.
   destruct (eval_sdpa_row_reduce_step _ _ _ _ _ _ _ _ Hq Hkv H_l) as [Hh_l [Hfr_l Hv_l]].
   destruct (eval_sdpa_elem_cast_step _ _ _ _ _ _ _ Hq Hkv H_pb) as [Hh_pb [Hfr_pb Hv_pb]].
   destruct (eval_hbm_load_nopad_exact _ _ _ kv_off 0%nat len_kv (osd_dv d) _ _ _ Hkv Hdv H_v) as [Hh_v [Hfr_v Hv_v]].
+  assert (Hdt_o : tes_sbuf_dt st_mid (tile_var_name t_o0) = TileF32)
+    by (rewrite Hst_mid; cbn [tes_sbuf_dt sbuf_alloc_state]; unfold sbuf_dt_set; rewrite String.eqb_refl; reflexivity).
   destruct (eval_sdpa_matmul_sound caps hw t_o0 t_pb t_v len_q len_kv (osd_dv d) tid1 s_pv tid2 st_mid st_pv
-              Hq Hkv Hdv ltac:(lia) ltac:(lia) ltac:(lia) ltac:(lia) ltac:(lia) Epv Hpv)
+              Hq Hkv Hdv ltac:(lia) ltac:(lia) ltac:(lia) ltac:(lia) ltac:(lia) Hdt_o Epv Hpv)
     as [Htid2 [Hh_pv [Hfr_pv [g_p_in [g_o0 [g_o [Hpin [Hmm_pv Ho_pv]]]]]]]].
   step_sdpa_noop Hfr; step_sdpa_noop Hfr; step_nil_eq Hfr Hst_fr; subst tst1.
   assert (Hh_mid : tes_hbm st_mid = tes_hbm tst0)
-    by (rewrite Hst_mid, Hz_hbm, Hh_v, Hz_hbm, Hh_pb, Hz_hbm, Hh_l, Hh_pf, Hh_sh, Hh_m, Hh_qk, Hh_a; reflexivity).
+    by (rewrite Hst_mid, Hz_hbm, Hh_v, Hz_hbm, Hh_pb, Hz_hbm, Hh_l, Hz_hbm, Hh_pf, Hz_hbm, Hh_sh, Hz_hbm, Hh_m, Hz_hbm, Hh_qk, Hh_a; reflexivity).
   repeat split; try lia.
   - rewrite Hh_pv, Hh_mid; reflexivity.
   - intros t Ht.
     rewrite (Hfr_pv t ltac:(lia) ltac:(lia)), Hst_mid, Hz_fr by lia.
     rewrite Hfr_v by lia; rewrite Hz_fr by lia; rewrite Hfr_pb by lia; rewrite Hz_fr by lia.
-    rewrite Hfr_l by lia; rewrite Hfr_pf by lia; rewrite Hfr_sh by lia; rewrite Hfr_m by lia.
+    rewrite Hfr_l by lia; rewrite Hz_fr by lia; rewrite Hfr_pf by lia; rewrite Hz_fr by lia;
+    rewrite Hfr_sh by lia; rewrite Hz_fr by lia; rewrite Hfr_m by lia; rewrite Hz_fr by lia.
     rewrite (Hfr_qk t ltac:(lia) ltac:(lia)), (Hfr_a t ltac:(lia) ltac:(lia)); reflexivity.
   - exists g_q_in, (tes_sbuf st_a (tile_var_name t_kt)), g_s0, g_s,
            (tes_sbuf st_sh (tile_var_name t_sh)), (tes_sbuf st_pf (tile_var_name t_pf)),
@@ -20162,7 +20654,8 @@ Proof.
     assert (Hm_fin : tes_sbuf st_pv (tile_var_name t_m0) = tes_sbuf st_m (tile_var_name t_m0)).
     { rewrite (Hfr_pv t_m0 ltac:(lia) ltac:(lia)), Hst_mid, Hz_fr by lia;
       rewrite Hfr_v by lia; rewrite Hz_fr by lia; rewrite Hfr_pb by lia; rewrite Hz_fr by lia;
-      rewrite Hfr_l by lia; rewrite Hfr_pf by lia; rewrite Hfr_sh by lia; reflexivity. }
+      rewrite Hfr_l by lia; rewrite Hz_fr by lia; rewrite Hfr_pf by lia; rewrite Hz_fr by lia;
+      rewrite Hfr_sh by lia; rewrite Hz_fr by lia; reflexivity. }
     assert (Hl_fin : tes_sbuf st_pv (tile_var_name t_l0) = tes_sbuf st_l (tile_var_name t_l0)).
     { rewrite (Hfr_pv t_l0 ltac:(lia) ltac:(lia)), Hst_mid, Hz_fr by lia;
       rewrite Hfr_v by lia; rewrite Hz_fr by lia; rewrite Hfr_pb by lia; rewrite Hz_fr by lia; reflexivity. }
@@ -20171,19 +20664,25 @@ Proof.
     assert (Hv_mid : forall k c, (k < len_kv)%nat -> (c < osd_dv d)%nat ->
                        tes_sbuf st_mid (tile_var_name t_v) k c = hbm0 (tile_hbm_name (osd_v_buf d)) (kv_off + k)%nat c).
     { intros k c Hk0 Hc0; rewrite Hst_mid, Hz_fr by lia; rewrite (Hv_v k c Hk0 Hc0), Nat.add_0_l;
-      rewrite Hz_hbm, Hh_pb, Hz_hbm, Hh_l, Hh_pf, Hh_sh, Hh_m, Hh_qk, Hh_a, Hhbm0;
+      rewrite Hz_hbm, Hh_pb, Hz_hbm, Hh_l, Hz_hbm, Hh_pf, Hz_hbm, Hh_sh, Hz_hbm, Hh_m, Hz_hbm, Hh_qk, Hh_a, Hhbm0;
       [reflexivity | intro E; apply Hnv, tile_hbm_name_inj, (eq_sym E)]. }
     repeat apply conj.
     + exact Hkt_a.
     + exact Hv_mid.
     + rewrite Hq_a in Hqin; exact Hqin.
     + exact Hmm_qk.
-    + intros i Hi; rewrite Hm_fin, <- (Hv_m i Hi); f_equal; apply map_ext_in; intros j Hj; apply in_seq in Hj; symmetry; apply Hs_qk; lia.
+    + intros i Hi; rewrite Hm_fin, <- (Hv_m i Hi); f_equal; apply map_ext_in; intros j Hj; apply in_seq in Hj;
+      rewrite Hz_fr by lia; symmetry; apply Hs_qk; lia.
     + intros i j Hi Hj; rewrite Hm_fin; repeat apply conj.
-      * rewrite <- (Hs_qk i j Hi Hj), <- (Hfr_m t_s ltac:(lia)); exact (Hv_sh i j Hi Hj).
-      * exact (Hv_pf i j Hi Hj).
-      * rewrite <- (Hfr_l t_pf ltac:(lia)), <- (Hz_fr st_l t_pb t_pf ltac:(lia)); exact (Hv_pb i j Hi Hj).
-    + intros i Hi; rewrite Hl_fin; exact (Hv_l i Hi).
+      * rewrite <- (Hs_qk i j Hi Hj), <- (Hz_fr st_qk t_m0 t_s TileF32 false ltac:(lia)),
+                <- (Hfr_m t_s ltac:(lia)), <- (Hz_fr st_m t_sh t_s TileF32 false ltac:(lia)).
+        rewrite <- (Hz_fr st_m t_sh t_m0 TileF32 false ltac:(lia)); exact (Hv_sh i j Hi Hj).
+      * rewrite <- (Hz_fr st_sh t_pf t_sh TileF32 false ltac:(lia)); exact (Hv_pf i j Hi Hj).
+      * rewrite <- (Hz_fr st_pf t_l0 t_pf TileF32 false ltac:(lia)),
+                <- (Hfr_l t_pf ltac:(lia)), <- (Hz_fr st_l t_pb t_pf TileBF16 (negb (ttc_needs_lhs_transpose caps)) ltac:(lia));
+        exact (Hv_pb i j Hi Hj).
+    + intros i Hi; rewrite Hl_fin, <- (Hv_l i Hi); f_equal; apply map_ext_in; intros j Hj; apply in_seq in Hj;
+      rewrite Hz_fr by lia; reflexivity.
     + rewrite Hpb_mid in Hpin; exact Hpin.
     + exact Hmm_pv.
     + exact Ho_pv.
@@ -20223,15 +20722,15 @@ Proof.
   destruct (emit_online_sdpa_matmul caps t_s t_q t_kt len_q (osd_dk d) len_kv (S t_onew)) as [s_qk tid1] eqn:Eqk.
   destruct (emit_online_sdpa_matmul caps t_oblk t_pb t_v len_q len_kv (osd_dv d) tid1) as [s_pv tid2] eqn:Epv.
   injection Hem as <- <- <- <- <-.
-  assert (Hz_fr : forall (st : tile_exec_state) (t0 t : nat), t <> t0 ->
-            tes_sbuf (if negb (ttc_needs_lhs_transpose caps) then sbuf_set st (tile_var_name t0) tile_grid_zero else st) (tile_var_name t) =
+  assert (Hz_fr : forall (st : tile_exec_state) (t0 t : nat) dt b, t <> t0 ->
+            tes_sbuf (sbuf_alloc_state st (tile_var_name t0) dt b) (tile_var_name t) =
             tes_sbuf st (tile_var_name t)).
-  { intros st t0 t Hne; destruct (negb (ttc_needs_lhs_transpose caps)); [cbn [tes_sbuf sbuf_set]; unfold grid_map_set; destruct (String.eqb_spec (tile_var_name t) (tile_var_name t0)) as [E|]; [apply tile_var_name_inj in E; lia | reflexivity] | reflexivity]. }
-  assert (Hz_hbm : forall (st : tile_exec_state) (t0 : nat),
-            tes_hbm (if negb (ttc_needs_lhs_transpose caps) then sbuf_set st (tile_var_name t0) tile_grid_zero else st) = tes_hbm st)
-    by (intros st t0; destruct (negb (ttc_needs_lhs_transpose caps)); reflexivity).
+  { intros st t0 t dt [] Hne; [cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set; destruct (String.eqb_spec (tile_var_name t) (tile_var_name t0)) as [E|]; [apply tile_var_name_inj in E; lia | reflexivity] | reflexivity]. }
+  assert (Hz_hbm : forall (st : tile_exec_state) (t0 : nat) dt b,
+            tes_hbm (sbuf_alloc_state st (tile_var_name t0) dt b) = tes_hbm st)
+    by (intros st t0 dt []; reflexivity).
   step_sdpa_noop Hev; step_stmt Hev s1 Hld_kt; step_sdpa_noop Hev.
-  revert Hev; remember (if negb (ttc_needs_lhs_transpose caps) then sbuf_set s1 (tile_var_name t_s) tile_grid_zero else s1) as st_a eqn:Hst_a; intro Hev.
+  revert Hev; remember (sbuf_alloc_state s1 (tile_var_name t_s) TileF32 (negb (ttc_needs_lhs_transpose caps))) as st_a eqn:Hst_a; intro Hev.
   apply eval_tile_stmts_app in Hev as [st_qk [Hqk Hev]].
   destruct (eval_hbm_load_nopad_exact _ _ _ 0%nat kv_off (osd_dk d) len_kv _ _ _ Hdk Hkv Hld_kt) as [Hh_kt [Hfr_kt Hval_kt]].
   assert (Hfr_a : forall t, t <> t_kt -> t <> t_s -> tes_sbuf st_a (tile_var_name t) = tes_sbuf tst0 (tile_var_name t))
@@ -20241,8 +20740,10 @@ Proof.
   { intros p j Hp Hj; rewrite Hst_a, Hz_fr by lia; rewrite (Hval_kt p j Hp Hj); cbn [Nat.add];
       rewrite Hz_hbm, Hhbm0; [reflexivity | intro E; apply Hnkt, tile_hbm_name_inj, (eq_sym E)]. }
   assert (Hh_a : tes_hbm st_a = tes_hbm tst0) by (rewrite Hst_a, Hz_hbm, Hh_kt, Hz_hbm; reflexivity).
+  assert (Hdt_s : tes_sbuf_dt st_a (tile_var_name t_s) = TileF32)
+    by (rewrite Hst_a; cbn [tes_sbuf_dt sbuf_alloc_state]; unfold sbuf_dt_set; rewrite String.eqb_refl; reflexivity).
   destruct (eval_sdpa_matmul_sound caps hw t_s t_q t_kt len_q (osd_dk d) len_kv (S t_onew) s_qk tid1 st_a st_qk
-              Hq Hdk Hkv ltac:(lia) ltac:(lia) ltac:(lia) ltac:(lia) ltac:(lia) Eqk Hqk)
+              Hq Hdk Hkv ltac:(lia) ltac:(lia) ltac:(lia) ltac:(lia) ltac:(lia) Hdt_s Eqk Hqk)
     as [Htid1 [Hh_qk [Hfr_qk [g_q_in [g_s0 [g_s [Hqin [Hmm_qk Hs_qk]]]]]]]].
   step_sdpa_noop Hev;
   step_sdpa_noop Hev; step_stmt Hev st_mb H_mb;
@@ -20265,7 +20766,7 @@ Proof.
   step_sdpa_noop Hev;
   step_sdpa_noop Hev; step_stmt Hev st_v H_v;
   step_sdpa_noop Hev.
-  revert Hev; remember (if negb (ttc_needs_lhs_transpose caps) then sbuf_set st_v (tile_var_name t_oblk) tile_grid_zero else st_v) as st_mid eqn:Hst_mid; intro Hev.
+  revert Hev; remember (sbuf_alloc_state st_v (tile_var_name t_oblk) TileF32 (negb (ttc_needs_lhs_transpose caps))) as st_mid eqn:Hst_mid; intro Hev.
   apply eval_tile_stmts_app in Hev as [st_pv [Hpv Hpost]].
   destruct (eval_sdpa_row_reduce_step _ _ _ _ _ _ _ _ Hq Hkv H_mb) as [Hh_mb [Hfr_mb Hv_mb]].
   destruct (eval_sdpa_elem_bin_step _ _ _ _ _ _ _ _ _ Hq Nat.lt_0_1 H_mn) as [Hh_mn [Hfr_mn Hv_mn]].
@@ -20278,8 +20779,10 @@ Proof.
   destruct (eval_sdpa_elem_bin_step _ _ _ _ _ _ _ _ _ Hq Nat.lt_0_1 H_ln) as [Hh_ln [Hfr_ln Hv_ln]].
   destruct (eval_sdpa_elem_cast_step _ _ _ _ _ _ _ Hq Hkv H_pb) as [Hh_pb [Hfr_pb Hv_pb]].
   destruct (eval_hbm_load_nopad_exact _ _ _ kv_off 0%nat len_kv (osd_dv d) _ _ _ Hkv Hdv H_v) as [Hh_v [Hfr_v Hv_v]].
+  assert (Hdt_o : tes_sbuf_dt st_mid (tile_var_name t_oblk) = TileF32)
+    by (rewrite Hst_mid; cbn [tes_sbuf_dt sbuf_alloc_state]; unfold sbuf_dt_set; rewrite String.eqb_refl; reflexivity).
   destruct (eval_sdpa_matmul_sound caps hw t_oblk t_pb t_v len_q len_kv (osd_dv d) tid1 s_pv tid2 st_mid st_pv
-              Hq Hkv Hdv ltac:(lia) ltac:(lia) ltac:(lia) ltac:(lia) ltac:(lia) Epv Hpv)
+              Hq Hkv Hdv ltac:(lia) ltac:(lia) ltac:(lia) ltac:(lia) ltac:(lia) Hdt_o Epv Hpv)
     as [Htid2 [Hh_pv [Hfr_pv [g_p_in [g_o0 [g_oblk [Hpin [Hmm_pv Ho_pv]]]]]]]].
   step_sdpa_noop Hpost; step_sdpa_noop Hpost;
   step_sdpa_noop Hpost; step_stmt Hpost st_osc H_osc;
@@ -20289,15 +20792,18 @@ Proof.
   destruct (eval_sdpa_elem_sc_ref_step _ _ _ _ _ _ _ _ _ Hq Hdv H_osc) as [Hh_osc [Hfr_osc Hv_osc]].
   destruct (eval_sdpa_elem_bin_step _ _ _ _ _ _ _ _ _ Hq Hdv H_on) as [Hh_on [Hfr_on Hv_on]].
   assert (Hh_mid : tes_hbm st_mid = tes_hbm tst0)
-    by (rewrite Hst_mid, Hz_hbm, Hh_v, Hz_hbm, Hh_pb, Hz_hbm, Hh_ln, Hh_lsc, Hh_lb, Hh_pf, Hh_sh, Hh_alp, Hh_dm, Hh_mn, Hh_mb, Hh_qk, Hh_a; reflexivity).
+    by (rewrite Hst_mid, Hz_hbm, Hh_v, Hz_hbm, Hh_pb, Hz_hbm, Hh_ln, Hz_hbm, Hh_lsc, Hz_hbm, Hh_lb, Hz_hbm, Hh_pf, Hz_hbm, Hh_sh, Hz_hbm, Hh_alp, Hz_hbm, Hh_dm, Hz_hbm, Hh_mn, Hz_hbm, Hh_mb, Hz_hbm, Hh_qk, Hh_a; reflexivity).
   assert (Hfr_mid : forall t, (t < tid)%nat -> tes_sbuf st_mid (tile_var_name t) = tes_sbuf tst0 (tile_var_name t)).
   { intros t Ht; rewrite Hst_mid, Hz_fr by lia; rewrite Hfr_v by lia; rewrite Hz_fr by lia; rewrite Hfr_pb by lia;
-    rewrite Hz_fr by lia; rewrite Hfr_ln by lia; rewrite Hfr_lsc by lia; rewrite Hfr_lb by lia;
-    rewrite Hfr_pf by lia; rewrite Hfr_sh by lia; rewrite Hfr_alp by lia; rewrite Hfr_dm by lia;
-    rewrite Hfr_mn by lia; rewrite Hfr_mb by lia; rewrite (Hfr_qk t ltac:(lia) ltac:(lia)), (Hfr_a t ltac:(lia) ltac:(lia)); reflexivity. }
+    rewrite Hz_fr by lia; rewrite Hfr_ln by lia; rewrite Hz_fr by lia; rewrite Hfr_lsc by lia; rewrite Hz_fr by lia;
+    rewrite Hfr_lb by lia; rewrite Hz_fr by lia; rewrite Hfr_pf by lia; rewrite Hz_fr by lia;
+    rewrite Hfr_sh by lia; rewrite Hz_fr by lia; rewrite Hfr_alp by lia; rewrite Hz_fr by lia;
+    rewrite Hfr_dm by lia; rewrite Hz_fr by lia; rewrite Hfr_mn by lia; rewrite Hz_fr by lia;
+    rewrite Hfr_mb by lia; rewrite Hz_fr by lia;
+    rewrite (Hfr_qk t ltac:(lia) ltac:(lia)), (Hfr_a t ltac:(lia) ltac:(lia)); reflexivity. }
   repeat split; try lia.
-  - rewrite Hh_on, Hh_osc, Hh_pv, Hh_mid; reflexivity.
-  - intros t Ht; rewrite Hfr_on by lia; rewrite Hfr_osc by lia;
+  - rewrite Hh_on, Hz_hbm, Hh_osc, Hz_hbm, Hh_pv, Hh_mid; reflexivity.
+  - intros t Ht; rewrite Hfr_on by lia; rewrite Hz_fr by lia; rewrite Hfr_osc by lia; rewrite Hz_fr by lia;
       rewrite (Hfr_pv t ltac:(lia) ltac:(lia)), (Hfr_mid t Ht); reflexivity.
   - exists g_q_in, (tes_sbuf st_a (tile_var_name t_kt)), g_s0, g_s,
            (tes_sbuf st_mb (tile_var_name t_mblk)), (tes_sbuf st_dm (tile_var_name t_dm)),
@@ -20307,21 +20813,25 @@ Proof.
            g_p_in, (tes_sbuf st_mid (tile_var_name t_v)), g_o0, g_oblk, (tes_sbuf st_osc (tile_var_name t_osc)).
     assert (Hq_a : tes_sbuf st_a (tile_var_name t_q) = tes_sbuf tst0 (tile_var_name t_q)) by (apply Hfr_a; lia).
     assert (Hmp_mb : tes_sbuf st_mb (tile_var_name t_mp) = tes_sbuf tst0 (tile_var_name t_mp))
-      by (rewrite Hfr_mb by lia; rewrite (Hfr_qk t_mp ltac:(lia) ltac:(lia)), (Hfr_a t_mp ltac:(lia) ltac:(lia)); reflexivity).
+      by (rewrite Hfr_mb by lia; rewrite Hz_fr by lia; rewrite (Hfr_qk t_mp ltac:(lia) ltac:(lia)), (Hfr_a t_mp ltac:(lia) ltac:(lia)); reflexivity).
     assert (Hmn_fin : tes_sbuf st_on (tile_var_name t_mnew) = tes_sbuf st_mn (tile_var_name t_mnew)).
-    { rewrite Hfr_on by lia; rewrite Hfr_osc by lia; rewrite (Hfr_pv t_mnew ltac:(lia) ltac:(lia)), Hst_mid, Hz_fr by lia;
+    { rewrite Hfr_on by lia; rewrite Hz_fr by lia; rewrite Hfr_osc by lia; rewrite Hz_fr by lia;
+      rewrite (Hfr_pv t_mnew ltac:(lia) ltac:(lia)), Hst_mid, Hz_fr by lia;
       rewrite Hfr_v by lia; rewrite Hz_fr by lia; rewrite Hfr_pb by lia; rewrite Hz_fr by lia;
-      rewrite Hfr_ln by lia; rewrite Hfr_lsc by lia; rewrite Hfr_lb by lia; rewrite Hfr_pf by lia;
-      rewrite Hfr_sh by lia; rewrite Hfr_alp by lia; rewrite Hfr_dm by lia; reflexivity. }
+      rewrite Hfr_ln by lia; rewrite Hz_fr by lia; rewrite Hfr_lsc by lia; rewrite Hz_fr by lia;
+      rewrite Hfr_lb by lia; rewrite Hz_fr by lia; rewrite Hfr_pf by lia; rewrite Hz_fr by lia;
+      rewrite Hfr_sh by lia; rewrite Hz_fr by lia; rewrite Hfr_alp by lia; rewrite Hz_fr by lia;
+      rewrite Hfr_dm by lia; rewrite Hz_fr by lia; reflexivity. }
     assert (Hln_fin : tes_sbuf st_on (tile_var_name t_lnew) = tes_sbuf st_ln (tile_var_name t_lnew)).
-    { rewrite Hfr_on by lia; rewrite Hfr_osc by lia; rewrite (Hfr_pv t_lnew ltac:(lia) ltac:(lia)), Hst_mid, Hz_fr by lia;
+    { rewrite Hfr_on by lia; rewrite Hz_fr by lia; rewrite Hfr_osc by lia; rewrite Hz_fr by lia;
+      rewrite (Hfr_pv t_lnew ltac:(lia) ltac:(lia)), Hst_mid, Hz_fr by lia;
       rewrite Hfr_v by lia; rewrite Hz_fr by lia; rewrite Hfr_pb by lia; rewrite Hz_fr by lia; reflexivity. }
     assert (Hpb_mid : tes_sbuf st_mid (tile_var_name t_pb) = tes_sbuf st_pb (tile_var_name t_pb))
       by (rewrite Hst_mid, Hz_fr by lia; rewrite Hfr_v by lia; rewrite Hz_fr by lia; reflexivity).
     assert (Hv_mid : forall k c, (k < len_kv)%nat -> (c < osd_dv d)%nat ->
                        tes_sbuf st_mid (tile_var_name t_v) k c = hbm0 (tile_hbm_name (osd_v_buf d)) (kv_off + k)%nat c).
     { intros k c Hk0 Hc0; rewrite Hst_mid, Hz_fr by lia; rewrite (Hv_v k c Hk0 Hc0), Nat.add_0_l;
-      rewrite Hz_hbm, Hh_pb, Hz_hbm, Hh_ln, Hh_lsc, Hh_lb, Hh_pf, Hh_sh, Hh_alp, Hh_dm, Hh_mn, Hh_mb, Hh_qk, Hh_a, Hhbm0;
+      rewrite Hz_hbm, Hh_pb, Hz_hbm, Hh_ln, Hz_hbm, Hh_lsc, Hz_hbm, Hh_lb, Hz_hbm, Hh_pf, Hz_hbm, Hh_sh, Hz_hbm, Hh_alp, Hz_hbm, Hh_dm, Hz_hbm, Hh_mn, Hz_hbm, Hh_mb, Hz_hbm, Hh_qk, Hh_a, Hhbm0;
       [reflexivity | intro E; apply Hnv, tile_hbm_name_inj, (eq_sym E)]. }
     repeat apply conj.
     + exact Hkt_a.
@@ -20329,27 +20839,48 @@ Proof.
     + rewrite Hq_a in Hqin; exact Hqin.
     + exact Hmm_qk.
     + intros i Hi; rewrite Hmn_fin; repeat apply conj.
-      * rewrite <- (Hv_mb i Hi); f_equal; apply map_ext_in; intros j Hj; apply in_seq in Hj; symmetry; apply Hs_qk; lia.
-      * rewrite <- Hmp_mb; exact (Hv_mn i 0%nat Hi ltac:(lia)).
-      * rewrite <- Hmp_mb, <- (Hfr_mn t_mp ltac:(lia)); exact (Hv_dm i 0%nat Hi ltac:(lia)).
-      * exact (Hv_alp i 0%nat Hi ltac:(lia)).
+      * rewrite <- (Hv_mb i Hi); f_equal; apply map_ext_in; intros j Hj; apply in_seq in Hj;
+        rewrite Hz_fr by lia; symmetry; apply Hs_qk; lia.
+      * rewrite <- Hmp_mb, <- (Hz_fr st_mb t_mnew t_mp TileF32 false ltac:(lia)),
+                <- (Hz_fr st_mb t_mnew t_mblk TileF32 false ltac:(lia)); exact (Hv_mn i 0%nat Hi ltac:(lia)).
+      * rewrite <- Hmp_mb, <- (Hz_fr st_mb t_mnew t_mp TileF32 false ltac:(lia)),
+                <- (Hfr_mn t_mp ltac:(lia)), <- (Hz_fr st_mn t_dm t_mp TileF32 false ltac:(lia)),
+                <- (Hz_fr st_mn t_dm t_mnew TileF32 false ltac:(lia)); exact (Hv_dm i 0%nat Hi ltac:(lia)).
+      * rewrite <- (Hz_fr st_dm t_alp t_dm TileF32 false ltac:(lia)); exact (Hv_alp i 0%nat Hi ltac:(lia)).
     + intros i j Hi Hj; rewrite Hmn_fin; repeat apply conj.
-      * rewrite <- (Hs_qk i j Hi Hj), <- (Hfr_mb t_s ltac:(lia)), <- (Hfr_mn t_s ltac:(lia)),
-                <- (Hfr_dm t_s ltac:(lia)), <- (Hfr_alp t_s ltac:(lia)).
-        rewrite <- (Hfr_dm t_mnew ltac:(lia)), <- (Hfr_alp t_mnew ltac:(lia)); exact (Hv_sh i j Hi Hj).
-      * exact (Hv_pf i j Hi Hj).
-      * rewrite <- (Hfr_lb t_pf ltac:(lia)), <- (Hfr_lsc t_pf ltac:(lia)), <- (Hfr_ln t_pf ltac:(lia)),
-                <- (Hz_fr st_ln t_pb t_pf ltac:(lia)); exact (Hv_pb i j Hi Hj).
+      * rewrite <- (Hs_qk i j Hi Hj), <- (Hz_fr st_qk t_mblk t_s TileF32 false ltac:(lia)),
+                <- (Hfr_mb t_s ltac:(lia)), <- (Hz_fr st_mb t_mnew t_s TileF32 false ltac:(lia)),
+                <- (Hfr_mn t_s ltac:(lia)), <- (Hz_fr st_mn t_dm t_s TileF32 false ltac:(lia)),
+                <- (Hfr_dm t_s ltac:(lia)), <- (Hz_fr st_dm t_alp t_s TileF32 false ltac:(lia)),
+                <- (Hfr_alp t_s ltac:(lia)), <- (Hz_fr st_alp t_sh t_s TileF32 false ltac:(lia)).
+        rewrite <- (Hz_fr st_mn t_dm t_mnew TileF32 false ltac:(lia)),
+                <- (Hfr_dm t_mnew ltac:(lia)), <- (Hz_fr st_dm t_alp t_mnew TileF32 false ltac:(lia)),
+                <- (Hfr_alp t_mnew ltac:(lia)), <- (Hz_fr st_alp t_sh t_mnew TileF32 false ltac:(lia));
+        exact (Hv_sh i j Hi Hj).
+      * rewrite <- (Hz_fr st_sh t_pf t_sh TileF32 false ltac:(lia)); exact (Hv_pf i j Hi Hj).
+      * rewrite <- (Hz_fr st_pf t_lblk t_pf TileF32 false ltac:(lia)),
+                <- (Hfr_lb t_pf ltac:(lia)), <- (Hz_fr st_lb t_lsc t_pf TileF32 false ltac:(lia)),
+                <- (Hfr_lsc t_pf ltac:(lia)), <- (Hz_fr st_lsc t_lnew t_pf TileF32 false ltac:(lia)),
+                <- (Hfr_ln t_pf ltac:(lia)),
+                <- (Hz_fr st_ln t_pb t_pf TileBF16 (negb (ttc_needs_lhs_transpose caps)) ltac:(lia));
+        exact (Hv_pb i j Hi Hj).
     + intros i Hi; rewrite Hln_fin; repeat apply conj.
-      * exact (Hv_lb i Hi).
+      * rewrite <- (Hv_lb i Hi); f_equal; apply map_ext_in; intros j Hj; apply in_seq in Hj;
+        rewrite Hz_fr by lia; reflexivity.
       * assert (Hlp_lb : tes_sbuf st_lb (tile_var_name t_lp) = tes_sbuf tst0 (tile_var_name t_lp)).
-        { rewrite Hfr_lb by lia; rewrite Hfr_pf by lia; rewrite Hfr_sh by lia; rewrite Hfr_alp by lia;
-          rewrite Hfr_dm by lia; rewrite Hfr_mn by lia; rewrite Hfr_mb by lia;
+        { rewrite Hfr_lb by lia; rewrite Hz_fr by lia; rewrite Hfr_pf by lia; rewrite Hz_fr by lia;
+          rewrite Hfr_sh by lia; rewrite Hz_fr by lia; rewrite Hfr_alp by lia; rewrite Hz_fr by lia;
+          rewrite Hfr_dm by lia; rewrite Hz_fr by lia; rewrite Hfr_mn by lia; rewrite Hz_fr by lia;
+          rewrite Hfr_mb by lia; rewrite Hz_fr by lia;
           rewrite (Hfr_qk t_lp ltac:(lia) ltac:(lia)), (Hfr_a t_lp ltac:(lia) ltac:(lia)); reflexivity. }
         assert (Halp_lb : tes_sbuf st_lb (tile_var_name t_alp) = tes_sbuf st_alp (tile_var_name t_alp))
-          by (rewrite Hfr_lb by lia; rewrite Hfr_pf by lia; rewrite Hfr_sh by lia; reflexivity).
-        rewrite <- Hlp_lb, <- Halp_lb; exact (Hv_lsc i 0%nat Hi ltac:(lia)).
-      * rewrite <- (Hfr_lsc t_lblk ltac:(lia)); exact (Hv_ln i 0%nat Hi ltac:(lia)).
+          by (rewrite Hfr_lb by lia; rewrite Hz_fr by lia; rewrite Hfr_pf by lia; rewrite Hz_fr by lia;
+              rewrite Hfr_sh by lia; rewrite Hz_fr by lia; reflexivity).
+        rewrite <- Hlp_lb, <- Halp_lb, <- (Hz_fr st_lb t_lsc t_lp TileF32 false ltac:(lia)),
+                <- (Hz_fr st_lb t_lsc t_alp TileF32 false ltac:(lia)); exact (Hv_lsc i 0%nat Hi ltac:(lia)).
+      * rewrite <- (Hz_fr st_lb t_lsc t_lblk TileF32 false ltac:(lia)),
+                <- (Hfr_lsc t_lblk ltac:(lia)), <- (Hz_fr st_lsc t_lnew t_lblk TileF32 false ltac:(lia)),
+                <- (Hz_fr st_lsc t_lnew t_lsc TileF32 false ltac:(lia)); exact (Hv_ln i 0%nat Hi ltac:(lia)).
     + rewrite Hpb_mid in Hpin; exact Hpin.
     + exact Hmm_pv.
     + intros i c Hi Hc; split.
@@ -20357,10 +20888,14 @@ Proof.
           by (rewrite (Hfr_pv t_op ltac:(lia) ltac:(lia)), (Hfr_mid t_op Hop); reflexivity).
         assert (Halp_pv : tes_sbuf st_pv (tile_var_name t_alp) = tes_sbuf st_alp (tile_var_name t_alp)).
         { rewrite (Hfr_pv t_alp ltac:(lia) ltac:(lia)), Hst_mid, Hz_fr by lia; rewrite Hfr_v by lia; rewrite Hz_fr by lia;
-          rewrite Hfr_pb by lia; rewrite Hz_fr by lia; rewrite Hfr_ln by lia; rewrite Hfr_lsc by lia;
-          rewrite Hfr_lb by lia; rewrite Hfr_pf by lia; rewrite Hfr_sh by lia; reflexivity. }
-        rewrite <- Hop_pv, <- Halp_pv; exact (Hv_osc i c Hi Hc).
-      * rewrite <- (Ho_pv i c Hi Hc), <- (Hfr_osc t_oblk ltac:(lia)); exact (Hv_on i c Hi Hc).
+          rewrite Hfr_pb by lia; rewrite Hz_fr by lia; rewrite Hfr_ln by lia; rewrite Hz_fr by lia;
+          rewrite Hfr_lsc by lia; rewrite Hz_fr by lia; rewrite Hfr_lb by lia; rewrite Hz_fr by lia;
+          rewrite Hfr_pf by lia; rewrite Hz_fr by lia; rewrite Hfr_sh by lia; rewrite Hz_fr by lia; reflexivity. }
+        rewrite <- Hop_pv, <- Halp_pv, <- (Hz_fr st_pv t_osc t_op TileF32 false ltac:(lia)),
+                <- (Hz_fr st_pv t_osc t_alp TileF32 false ltac:(lia)); exact (Hv_osc i c Hi Hc).
+      * rewrite <- (Ho_pv i c Hi Hc), <- (Hz_fr st_pv t_osc t_oblk TileF32 false ltac:(lia)),
+                <- (Hfr_osc t_oblk ltac:(lia)), <- (Hz_fr st_osc t_onew t_oblk TileF32 false ltac:(lia)),
+                <- (Hz_fr st_osc t_onew t_osc TileF32 false ltac:(lia)); exact (Hv_on i c Hi Hc).
 Qed.
 
 Local Lemma eval_online_sdpa_kv_rest_sound :
@@ -20434,9 +20969,13 @@ Proof.
   apply eval_tile_stmts_app in Hev as [st_f [Hf_ev Hev]];
   apply eval_tile_stmts_app in Hev as [st_r [Hr_ev Htail]].
   destruct (eval_hbm_load_nopad_exact _ _ _ q_off 0%nat len_q (osd_dk d) _ _ _ Hq Hdk Hld_q) as [Hh_q [_ Hval_q]].
-  assert (Hz_hbm : forall (st : tile_exec_state) (t0 : nat),
-            tes_hbm (if negb (ttc_needs_lhs_transpose caps) then sbuf_set st (tile_var_name t0) tile_grid_zero else st) = tes_hbm st)
-    by (intros st t0; destruct (negb (ttc_needs_lhs_transpose caps)); reflexivity).
+  assert (Hz_fr : forall (st : tile_exec_state) (t0 t : nat) dt b, t <> t0 ->
+            tes_sbuf (sbuf_alloc_state st (tile_var_name t0) dt b) (tile_var_name t) =
+            tes_sbuf st (tile_var_name t)).
+  { intros st t0 t dt [] Hne; [cbn [tes_sbuf sbuf_set sbuf_alloc_state]; unfold grid_map_set; destruct (String.eqb_spec (tile_var_name t) (tile_var_name t0)) as [E|]; [apply tile_var_name_inj in E; lia | reflexivity] | reflexivity]. }
+  assert (Hz_hbm : forall (st : tile_exec_state) (t0 : nat) dt b,
+            tes_hbm (sbuf_alloc_state st (tile_var_name t0) dt b) = tes_hbm st)
+    by (intros st t0 dt []; reflexivity).
   rewrite Hz_hbm in Hh_q.
   assert (Hq_vals : forall i p, (i < len_q)%nat -> (p < osd_dk d)%nat ->
                       tes_sbuf st_q (tile_var_name tid) i p = hbm0 (tile_hbm_name (osd_q_buf d)) (q_off + i)%nat p).
@@ -20458,7 +20997,7 @@ Proof.
   destruct (eval_sdpa_elem_lut_step _ _ _ _ _ _ _ _ _ _ Hq Nat.lt_0_1 H_inv) as [Hh_inv [Hfr_inv Hv_inv]].
   destruct (eval_sdpa_elem_sc_ref_step _ _ _ _ _ _ _ _ _ Hq Hdv H_out) as [Hh_out [_ Hv_out]].
   destruct (eval_sdpa_hbm_store_step _ _ _ _ _ _ _ _ Hq Hdv H_st) as [Hh_st_oth [Hh_st_out Hh_st_in]].
-  assert (Hh_pre : tes_hbm st_out = tes_hbm tst0) by (rewrite Hh_out, Hh_inv, Hh_r, Hh_f, Hh_q; reflexivity).
+  assert (Hh_pre : tes_hbm st_out = tes_hbm tst0) by (rewrite Hh_out, Hz_hbm, Hh_inv, Hz_hbm, Hh_r, Hh_f, Hh_q; reflexivity).
   split.
   - intros nm Hne; rewrite (Hh_st_oth nm Hne), Hh_pre; apply Hhbm0; exact Hne.
   - split.
@@ -20472,8 +21011,10 @@ Proof.
       * exact Hq_vals.
       * exact Hrel_f.
       * rewrite (Hfr_f tid ltac:(lia)) in Hrel_r; exact Hrel_r.
-      * intros i Hi; exact (Hv_inv i 0%nat Hi Nat.lt_0_1).
-      * intros i c Hi Hc; rewrite (Hh_st_in i c Hi Hc), <- (Hfr_inv t_of ltac:(lia)); exact (Hv_out i c Hi Hc).
+      * intros i Hi; rewrite <- (Hz_fr st_r tid2 t_lf TileF32 false ltac:(lia)); exact (Hv_inv i 0%nat Hi Nat.lt_0_1).
+      * intros i c Hi Hc; rewrite (Hh_st_in i c Hi Hc), <- (Hz_fr st_r tid2 t_of TileF32 false ltac:(lia)),
+                <- (Hfr_inv t_of ltac:(lia)), <- (Hz_fr st_inv (S tid2) t_of TileF32 false ltac:(lia)),
+                <- (Hz_fr st_inv (S tid2) tid2 TileF32 false ltac:(lia)); exact (Hv_out i c Hi Hc).
 Qed.
 
 Local Lemma eval_online_sdpa_q_chunks_sound :
@@ -20557,21 +21098,22 @@ Proof.
   destruct Hcaps_pos as [Htp [Htk Htf]].
   set (b_kv := Nat.min (ttc_tile_k caps) (ttc_tile_f caps)) in *.
   assert (Hbkv_pos : (0 < b_kv)%nat) by (unfold b_kv; lia).
-  assert (Htst_orig : exists tst_a, tes_hbm tst_a = tes_hbm tst0 /\ eval_tile_stmts hw tst_a stmts tst1).
+  assert (Htst_orig : exists tst_a tst1', tes_hbm tst_a = tes_hbm tst0 /\ tes_hbm tst1' = tes_hbm tst1 /\ eval_tile_stmts hw tst_a stmts tst1').
   { destruct (ttc_allow_scoped_allocs caps).
-    - injection Hem as <-; cbn [tp_body] in Hev; exists tst0; split; [reflexivity | exact Hev].
+    - injection Hem as <-; cbn [tp_body] in Hev; exists tst0, tst1; repeat split; try reflexivity; exact Hev.
     - destruct (hoist_allocs_for_tpu stmts) as [hoisted|] eqn:Eho; [|discriminate]; injection Hem as <-; cbn [tp_body] in Hev.
-      destruct (hoist_allocs_for_tpu_sem hw stmts hoisted tst0 Eho) as [tst_a [_ [_ [Hhbm_a [_ [_ Hiff]]]]]].
-      exists tst_a; split; [exact Hhbm_a | exact (proj1 (Hiff tst1) Hev)]. }
-  destruct Htst_orig as [tst_a [Hhbm_a Hev_a]].
+      destruct (hoist_allocs_for_tpu_sem hw stmts hoisted tst0 Eho) as [tst_a [_ [_ [Hhbm_a [_ [_ Himp]]]]]].
+      destruct (Himp tst1 Hev) as [tst1' [Hhbm_1 Hev']].
+      exists tst_a, tst1'; repeat split; assumption. }
+  destruct Htst_orig as [tst_a [tst1' [Hhbm_a [Hhbm_1 Hev_a]]]].
   destruct (eval_online_sdpa_q_chunks_sound caps hw d (tes_hbm tst0) 0%nat
-              (tile_peel_chunks (osd_sq d) (ttc_tile_p caps)) (tile_peel_chunks (osd_skv d) b_kv) 0%nat stmts tid' tst_a tst1
+              (tile_peel_chunks (osd_sq d) (ttc_tile_p caps)) (tile_peel_chunks (osd_skv d) b_kv) 0%nat stmts tid' tst_a tst1'
               (tile_peel_chunks_ordered_from (osd_sq d) (ttc_tile_p caps) Htp) Hdk Hdv
               (fun ko lk Hin => proj1 (proj1 (tile_peel_chunks_bounds (osd_skv d) b_kv ko lk Hbkv_pos Hin)))
               (fun nm _ => f_equal (fun f => f nm) Hhbm_a) Hnq Hnkt Hnv Eqc Hev_a)
     as [Hoth [_ Hq_all]].
   exists caps; split; [reflexivity | split; [exact Eval |]].
-  unfold online_sdpa_tile_bounded_hbm_spec; fold b_kv.
+  unfold online_sdpa_tile_bounded_hbm_spec; fold b_kv; rewrite <- Hhbm_1.
   split; [exact Hoth | split; [| exact Hq_all]].
   intros scale terms Hsc Hlen Hall Hex; split;
     [apply trn_softmax_sum_in_trn1_reciprocal_domain; try assumption; lia
@@ -20959,6 +21501,7 @@ Proof.
   destruct (lower_region_to_tile _ caps TilePolicyBounded ReturnExit _ 0%nat _)
     as [[[[stmts cert0] tid'] specs]|] eqn:Elr; [|discriminate].
   destruct (build_hbm_decls (extract_param_bufs (decoded_function_parameters fn)) specs) as [decls|] eqn:Ebd; [|discriminate].
+  destruct (forallb (fun d => target_supports_tile_dtypeb caps (thd_dt d)) decls); [|discriminate].
   destruct (if ttc_allow_scoped_allocs caps then Some stmts else hoist_allocs_for_tpu stmts); [|discriminate].
   injection Hlow as <- ->; cbn [tp_hbm_decls] in Hrel0 |- *.
   destruct (lower_region_to_tile_cert_contraction_inv _ _ _ _ _ _ _ _ _ _ Elr)
@@ -21017,6 +21560,7 @@ Proof.
   destruct (lower_region_to_tile _ caps TilePolicyBounded ReturnExit _ 0%nat _)
     as [[[[stmts cert0] tid'] specs]|] eqn:Elr; [|discriminate].
   destruct (build_hbm_decls (extract_param_bufs (decoded_function_parameters fn)) specs) as [decls|] eqn:Ebd; [|discriminate].
+  destruct (forallb (fun d => target_supports_tile_dtypeb caps (thd_dt d)) decls); [|discriminate].
   destruct (if ttc_allow_scoped_allocs caps then Some stmts else hoist_allocs_for_tpu stmts); [|discriminate].
   injection Hlow as <- ->; cbn [tp_hbm_decls] in Hrel0 |- *.
   destruct (lower_region_to_tile_cert_row_reduce_inv _ _ _ _ _ _ _ _ _ _ Elr)

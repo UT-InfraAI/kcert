@@ -97,11 +97,10 @@ module attributes {kcert.schema = "kcert.program/v1"} {
     %c0 = arith.constant 0 : index
     %c1 = arith.constant 1 : index
     %c2 = arith.constant 2 : index
-    %c3 = arith.constant 3 : index
     %c4 = arith.constant 4 : index
-    scf.for %q0 = %c0 to %c3 step %c2 {
+    scf.for %q0 = %c0 to %c4 step %c2 {
       %q_end = arith.addi %q0, %c1 : index
-      scf.for %k0 = %c0 to %c3 step %c2 {
+      scf.for %k0 = %c0 to %c4 step %c2 {
         %active = arith.cmpi slt, %k0, %q_end : index
         scf.if %active {
           scf.for %r = %c0 to %c2 step %c1 {
@@ -191,6 +190,7 @@ module attributes {kcert.schema = "kcert.program/v1"} {
 
 # ---------------------------------------------------------------------------
 # 2. Tiled 2D Producer-Consumer fusion (Add -> Row-Reduction/Norm)
+#    Uses ordinary `0 to 4 step 2` tiled loops (no `N - T + 1` workaround).
 # ---------------------------------------------------------------------------
 TILED_PC_MLIR = """
 module attributes {kcert.schema = "kcert.program/v1"} {
@@ -202,10 +202,9 @@ module attributes {kcert.schema = "kcert.program/v1"} {
     %c0 = arith.constant 0 : index
     %c1 = arith.constant 1 : index
     %c2 = arith.constant 2 : index
-    %c3 = arith.constant 3 : index
     %c4 = arith.constant 4 : index
     %f0 = arith.constant 0.0 : f32
-    scf.for %r0 = %c0 to %c3 step %c2 {
+    scf.for %r0 = %c0 to %c4 step %c2 {
       scf.for %dr = %c0 to %c2 step %c1 {
         %r = arith.addi %r0, %dr : index
         %base = arith.muli %r, %c4 : index
@@ -218,7 +217,7 @@ module attributes {kcert.schema = "kcert.program/v1"} {
         }
       }
     } {kcert.id = "stage_add"}
-    scf.for %r0b = %c0 to %c3 step %c2 {
+    scf.for %r0b = %c0 to %c4 step %c2 {
       scf.for %drb = %c0 to %c2 step %c1 {
         %rb = arith.addi %r0b, %drb : index
         %baseb = arith.muli %rb, %c4 : index
@@ -237,7 +236,78 @@ module attributes {kcert.schema = "kcert.program/v1"} {
 """
 
 # ---------------------------------------------------------------------------
+# 2b. Tiled 1D `0 to 8 step 4` Producer-Consumer and Sibling Horizontal fusion
+# ---------------------------------------------------------------------------
+TILED_8_STEP4_PC_MLIR = """
+module attributes {kcert.schema = "kcert.program/v1"} {
+  func.func @pipeline(%a: memref<8xf32>, %b: memref<8xf32>, %t: memref<8xf32>, %out: memref<8xf32>) {
+    func.call @vec_pc(%a, %b, %t, %out) {kcert.stage = "vec_pc"} : (memref<8xf32>, memref<8xf32>, memref<8xf32>, memref<8xf32>) -> ()
+    return
+  }
+  func.func @vec_pc(%a: memref<8xf32>, %b: memref<8xf32>, %t: memref<8xf32>, %out: memref<8xf32>) {
+    %c0 = arith.constant 0 : index
+    %c1 = arith.constant 1 : index
+    %c4 = arith.constant 4 : index
+    %c8 = arith.constant 8 : index
+    scf.for %m0 = %c0 to %c8 step %c4 {
+      scf.for %dm = %c0 to %c4 step %c1 {
+        %m = arith.addi %m0, %dm : index
+        %va = memref.load %a[%m] : memref<8xf32>
+        %vb = memref.load %b[%m] : memref<8xf32>
+        %s = arith.addf %va, %vb : f32
+        memref.store %s, %t[%m] : memref<8xf32>
+      }
+    } {kcert.id = "stage_add"}
+    scf.for %m0b = %c0 to %c8 step %c4 {
+      scf.for %dmb = %c0 to %c4 step %c1 {
+        %mb = arith.addi %m0b, %dmb : index
+        %vt = memref.load %t[%mb] : memref<8xf32>
+        %sq = arith.mulf %vt, %vt : f32
+        memref.store %sq, %out[%mb] : memref<8xf32>
+      }
+    } {kcert.id = "stage_sq"}
+    return
+  }
+}
+"""
+
+TILED_8_STEP4_SIBLING_MLIR = """
+module attributes {kcert.schema = "kcert.program/v1"} {
+  func.func @pipeline(%x: memref<8xf32>, %g: memref<8xf32>, %u: memref<8xf32>) {
+    func.call @vec_sib(%x, %g, %u) {kcert.stage = "vec_sib"} : (memref<8xf32>, memref<8xf32>, memref<8xf32>) -> ()
+    return
+  }
+  func.func @vec_sib(%x: memref<8xf32>, %g: memref<8xf32>, %u: memref<8xf32>) {
+    %c0 = arith.constant 0 : index
+    %c1 = arith.constant 1 : index
+    %c4 = arith.constant 4 : index
+    %c8 = arith.constant 8 : index
+    %f2 = arith.constant 2.0 : f32
+    %f3 = arith.constant 3.0 : f32
+    scf.for %m0 = %c0 to %c8 step %c4 {
+      scf.for %dm = %c0 to %c4 step %c1 {
+        %m = arith.addi %m0, %dm : index
+        %vx = memref.load %x[%m] : memref<8xf32>
+        %vg = arith.mulf %vx, %f2 : f32
+        memref.store %vg, %g[%m] : memref<8xf32>
+      }
+    } {kcert.id = "stage_g"}
+    scf.for %m0b = %c0 to %c8 step %c4 {
+      scf.for %dmb = %c0 to %c4 step %c1 {
+        %mb = arith.addi %m0b, %dmb : index
+        %vxb = memref.load %x[%mb] : memref<8xf32>
+        %vu = arith.mulf %vxb, %f3 : f32
+        memref.store %vu, %u[%mb] : memref<8xf32>
+      }
+    } {kcert.id = "stage_u"}
+    return
+  }
+}
+"""
+
+# ---------------------------------------------------------------------------
 # 3. Sibling Horizontal + Consumer 3-Stage Chain (SwiGLU gate + up -> mul)
+#    Uses ordinary `0 to 4 step 2` tiled loops.
 # ---------------------------------------------------------------------------
 SWIGLU_CHAIN_MLIR = """
 module attributes {kcert.schema = "kcert.program/v1"} {
@@ -249,10 +319,9 @@ module attributes {kcert.schema = "kcert.program/v1"} {
     %c0 = arith.constant 0 : index
     %c1 = arith.constant 1 : index
     %c2 = arith.constant 2 : index
-    %c3 = arith.constant 3 : index
     %c4 = arith.constant 4 : index
     %f0 = arith.constant 0.0 : f32
-    scf.for %m0 = %c0 to %c3 step %c2 {
+    scf.for %m0 = %c0 to %c4 step %c2 {
       scf.for %dm = %c0 to %c2 step %c1 {
         %m = arith.addi %m0, %dm : index
         %m4 = arith.muli %m, %c4 : index
@@ -271,7 +340,7 @@ module attributes {kcert.schema = "kcert.program/v1"} {
         }
       }
     } {kcert.id = "gate"}
-    scf.for %m0u = %c0 to %c3 step %c2 {
+    scf.for %m0u = %c0 to %c4 step %c2 {
       scf.for %dmu = %c0 to %c2 step %c1 {
         %mu = arith.addi %m0u, %dmu : index
         %mu4 = arith.muli %mu, %c4 : index
@@ -290,7 +359,7 @@ module attributes {kcert.schema = "kcert.program/v1"} {
         }
       }
     } {kcert.id = "up"}
-    scf.for %m0f = %c0 to %c3 step %c2 {
+    scf.for %m0f = %c0 to %c4 step %c2 {
       scf.for %dmf = %c0 to %c2 step %c1 {
         %mf = arith.addi %m0f, %dmf : index
         %mf4 = arith.muli %mf, %c4 : index
@@ -466,8 +535,8 @@ class Pr3FusionAndCausalTests(unittest.TestCase):
             ],
         }]
         st0 = Session(CAUSAL_TILED_SLT_MLIR, ct_tile, target="a100@v0", executable=EXE)
-        # 5 constants (0..4), outer for %q0 at 5; inside %q0: addi at 0, inner for %k0 at 1
-        st1 = st0.lower("causal_tile", "loop.narrow_causal_domain", at=[5, 1])
+        # 4 constants (0..3), outer for %q0 at 4; inside %q0: addi at 0, inner for %k0 at 1
+        st1 = st0.lower("causal_tile", "loop.narrow_causal_domain", at=[4, 1])
         self.assertNotIn("scf.if", st1.mlir("causal_tile"))
         self.assert_bitwise(st0, st1, tile_callers)
 
@@ -571,12 +640,68 @@ class Pr3FusionAndCausalTests(unittest.TestCase):
                 ],
             })
         s0 = Session(TILED_PC_MLIR, ct, target="a100@v0", executable=EXE)
-        # 6 constants (0..5), stage_add at 6, stage_sqsum at 7
-        s1 = s0.lower("add_reduce", "pipeline.fuse_tile_stages", at=[6])
+        # 5 constants (0..4), stage_add at 5, stage_sqsum at 6
+        s1 = s0.lower("add_reduce", "pipeline.fuse_tile_stages", at=[5])
         self.assert_bitwise(s0, s1, callers)
         replayed = Session.replay(TILED_PC_MLIR, ct, s1.recipe(), executable=EXE)
         self.assertEqual(replayed.candidate_identity, s1.candidate_identity)
         self.assert_bitwise(s0, replayed, callers)
+
+    def test_fuse_tile_stages_0_to_8_step_4_pc_and_sibling(self) -> None:
+        ct_pc = {
+            "schema": "kcert.program-contract/v1",
+            "buffers": [
+                {"argument": 0, "role": "input", "alignment": 16},
+                {"argument": 1, "role": "input", "alignment": 16},
+                {"argument": 2, "role": "state", "alignment": 16},
+                {"argument": 3, "role": "output", "alignment": 16},
+            ],
+            "scalars": [],
+            "separations": [[0, 2], [0, 3], [1, 2], [1, 3], [2, 3]],
+        }
+        rng = random.Random(30306)
+        pc_callers = [{
+            "arguments": [{"allocation": i, "offset": 0, "extent": 8, "stride": 1} for i in range(4)],
+            "allocations": [
+                _f32_buf(0, _rand_f32(rng, 8), 8, writable=False),
+                _f32_buf(1, _rand_f32(rng, 8), 8, writable=False),
+                _f32_buf(2, [0.0] * 8, 8, writable=True, readable=True),
+                _f32_buf(3, None, 8, writable=True),
+            ],
+        }]
+        s0 = Session(TILED_8_STEP4_PC_MLIR, ct_pc, target="a100@v0", executable=EXE)
+        # 4 constants (0..3), stage_add at 4, stage_sq at 5
+        s1 = s0.lower("vec_pc", "pipeline.fuse_tile_stages", at=[4])
+        self.assert_bitwise(s0, s1, pc_callers)
+        replayed = Session.replay(TILED_8_STEP4_PC_MLIR, ct_pc, s1.recipe(), executable=EXE)
+        self.assertEqual(replayed.candidate_identity, s1.candidate_identity)
+        self.assert_bitwise(s0, replayed, pc_callers)
+
+        ct_sib = {
+            "schema": "kcert.program-contract/v1",
+            "buffers": [
+                {"argument": 0, "role": "input", "alignment": 16},
+                {"argument": 1, "role": "output", "alignment": 16},
+                {"argument": 2, "role": "output", "alignment": 16},
+            ],
+            "scalars": [],
+            "separations": [[0, 1], [0, 2], [1, 2]],
+        }
+        sib_callers = [{
+            "arguments": [{"allocation": i, "offset": 0, "extent": 8, "stride": 1} for i in range(3)],
+            "allocations": [
+                _f32_buf(0, _rand_f32(rng, 8), 8, writable=False),
+                _f32_buf(1, None, 8, writable=True),
+                _f32_buf(2, None, 8, writable=True),
+            ],
+        }]
+        b0 = Session(TILED_8_STEP4_SIBLING_MLIR, ct_sib, target="a100@v0", executable=EXE)
+        # 6 constants (0..5), stage_g at 6, stage_u at 7
+        b1 = b0.lower("vec_sib", "pipeline.fuse_tile_stages", at=[6])
+        self.assert_bitwise(b0, b1, sib_callers)
+        breplayed = Session.replay(TILED_8_STEP4_SIBLING_MLIR, ct_sib, b1.recipe(), executable=EXE)
+        self.assertEqual(breplayed.candidate_identity, b1.candidate_identity)
+        self.assert_bitwise(b0, breplayed, sib_callers)
 
     def test_fuse_tile_stages_swiglu_sibling_then_consumer_chain(self) -> None:
         # Args: 0=x(in), 1=wg(in), 2=wu(in), 3=g(state), 4=u(state), 5=y(out)
@@ -607,10 +732,10 @@ class Pr3FusionAndCausalTests(unittest.TestCase):
             ],
         }]
         s0 = Session(SWIGLU_CHAIN_MLIR, ct, target="a100@v0", executable=EXE)
-        # 6 constants (0..5): Step 1 sibling horizontal fusion of gate (site 6) and up (site 7)
-        s1 = s0.lower("swiglu", "pipeline.fuse_tile_stages", at=[6])
-        # Step 2: producer-consumer fusion of (gate+up) (site 6) and mul (now site 7)
-        s2 = s1.lower("swiglu", "pipeline.fuse_tile_stages", at=[6])
+        # 5 constants (0..4): Step 1 sibling horizontal fusion of gate (site 5) and up (site 6)
+        s1 = s0.lower("swiglu", "pipeline.fuse_tile_stages", at=[5])
+        # Step 2: producer-consumer fusion of (gate+up) (site 5) and mul (now site 6)
+        s2 = s1.lower("swiglu", "pipeline.fuse_tile_stages", at=[5])
         self.assert_bitwise(s0, s1, callers)
         self.assert_bitwise(s0, s2, callers)
         replayed = Session.replay(SWIGLU_CHAIN_MLIR, ct, s2.recipe(), executable=EXE)
@@ -647,7 +772,7 @@ class Pr3FusionAndCausalTests(unittest.TestCase):
         }
         sn0 = Session(TILED_PC_MLIR, ct_nosep, target="a100@v0", executable=EXE)
         with self.assertRaises(Rejected):
-            sn0.lower("add_reduce", "pipeline.fuse_tile_stages", at=[6])
+            sn0.lower("add_reduce", "pipeline.fuse_tile_stages", at=[5])
 
         # 3. Unexpected integers or strings parameters must refuse
         ct_ok = {
@@ -658,9 +783,9 @@ class Pr3FusionAndCausalTests(unittest.TestCase):
         }
         sok = Session(TILED_PC_MLIR, ct_ok, target="a100@v0", executable=EXE)
         with self.assertRaises(Rejected):
-            sok.lower("add_reduce", "pipeline.fuse_tile_stages", at=[6], integers=[1])
+            sok.lower("add_reduce", "pipeline.fuse_tile_stages", at=[5], integers=[1])
         with self.assertRaises(Rejected):
-            sok.lower("add_reduce", "pipeline.fuse_tile_stages", at=[6], strings=["x"])
+            sok.lower("add_reduce", "pipeline.fuse_tile_stages", at=[5], strings=["x"])
 
     def test_composition_fuse_causal_narrow_and_reindex(self) -> None:
         ct = {

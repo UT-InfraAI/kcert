@@ -688,9 +688,8 @@ Theorem reg_leaf2_contractions_all_targets :
    | Some tp => negb (tile_stmts_has_transposeb (tp_body tp))
    | None => false
    end) = true /\
-  (* FP8 E4M3FN A @ B on Trainium NKI; TPU Mosaic fails closed on non-BF16 MXU *)
-  reg_art_ok (compile_verified_tile_decoded reg_trn1 "bounded"%string default_tile_schedule_spec reg_fn_fp8_matmul_mk)
-    "neuron-nki"%string "bounded"%string 1 false = true /\
+  (* FP8 E4M3FN A @ B on Trainium2 NKI; Trainium1 & TPU Mosaic fail closed on FP8 *)
+  compile_verified_tile_decoded reg_trn1 "bounded"%string default_tile_schedule_spec reg_fn_fp8_matmul_mk = None /\
   reg_art_ok (compile_verified_tile_decoded reg_trn2 "bounded"%string default_tile_schedule_spec reg_fn_fp8_matmul_mk)
     "neuron-nki"%string "bounded"%string 1 false = true /\
   compile_verified_tile_decoded reg_v5e "bounded"%string default_tile_schedule_spec reg_fn_fp8_matmul_mk = None /\

@@ -1,5 +1,13 @@
 {
   "schema": "kcert.trn1-live-validation/v1",
+  "provenance": {
+    "emitter_status": "pre-cutover-legacy",
+    "origin_commit": "6983b23",
+    "origin_pr": "#23",
+    "litmus_suite_scope": "Standalone NCv2 hardware-premise litmus scripts (emitter-independent).",
+    "emitted_artifacts_emitter": "Deleted pre-cutover emitters (TrainiumNkiPrinter.v / TrnNativeRefinement.v, removed in PR #38 commit b8bf540).",
+    "current_compiler_status": "kcert.tile.compile/v1 (NkiAtomicPrinter.v) verified under --sim; live trn1 hardware re-benchmarking pending."
+  },
   "date_utc": "2026-12-18",
   "hardware": {
     "instance_type": "trn1.2xlarge",

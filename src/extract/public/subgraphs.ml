@@ -2126,7 +2126,8 @@ let check_subgraph_lower (cache : Program.admitted_stage Cache.t) (req : J.t) : 
            else
              "Kcert.Numerics.output.TileNativeRefinement.compile_verified_tile_slice_mosaic_refinement"
          in
-         register_proved_launch ~label:"proved" code theorem;
+         let assurance_label = if art_pol = "exact" then "proved" else "backend-proved" in
+         register_proved_launch ~label:assurance_label code theorem;
          let scalar_positions = K.cta_scalar_arg_positions art in
          let scalar_coq_args, scalar_abi =
            if scalar_positions = [] then ([], [])
@@ -2187,7 +2188,7 @@ let check_subgraph_lower (cache : Program.admitted_stage Cache.t) (req : J.t) : 
             ~artifact_ext:(Some ext)
             ~nki_source ~mosaic_source
             ~lifecycle_manifest:(Some manifest)
-            ~assurance_label:(Some "proved")
+            ~assurance_label:(Some assurance_label)
             ~theorem:(Some theorem)
             ~emission:code ~discarded ~plan_key ~source_identities ~params ()])
 
