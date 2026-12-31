@@ -207,10 +207,12 @@ class TpuTensorCoreSim:
         if rows is not None or cols is not None:
             r = rows if rows is not None else view.shape[0]
             c = cols if cols is not None else (view.shape[1] if view.ndim == 2 else None)
-            if view.ndim == 2:
-                view[:r, :c] = encoded[:r, :c]
+            if view.ndim == 2 and encoded.ndim == 2:
+                view[:r, :c] = encoded[: min(r, encoded.shape[0]), : min(c, encoded.shape[1])]
+            elif view.ndim == 2:
+                view[:r, :c] = encoded[: min(r, encoded.shape[0])]
             else:
-                view[:r] = encoded[:r]
+                view[:r] = encoded[: min(r, encoded.shape[0])]
         else:
             view[...] = encoded
 
@@ -440,9 +442,13 @@ class TpuTensorCoreSim:
         rows = op.attrs.get("rows")
         cols = op.attrs.get("cols")
         if rows is not None or cols is not None:
-            r = int(rows) if rows is not None else src_f32.shape[0]
-            c = int(cols) if cols is not None else (src_f32.shape[1] if src_f32.ndim == 2 else None)
-            sub = src_f32[:r, :c] if src_f32.ndim == 2 else src_f32[:r]
+            dst_shape = self.vmem_bufs[dst_name].mtype.shape
+            r = int(rows) if rows is not None else dst_shape[0]
+            c = int(cols) if cols is not None else (dst_shape[1] if len(dst_shape) == 2 else None)
+            if src_f32.ndim == 2:
+                sub = src_f32[: min(r, src_f32.shape[0]), : min(c, src_f32.shape[1])]
+            else:
+                sub = src_f32[: min(r, src_f32.shape[0])]
         else:
             r, c = None, None
             sub = src_f32
@@ -701,7 +707,7 @@ def build_bf16_gemm_mlir(
     tpu_arch: str = "tpu_v5e",
     zero_pad: bool = True,
 ) -> str:
-    """Build deterministic Mosaic MLIR for ``tpu.bf16_gemm`` (M x K @ K x N -> M x N FP32)."""
+    """Build deterministic Mosaic MLIR for BF16 GEMM (M x K @ K x N -> M x N FP32)."""
     tile = _ARCH_SPECS[tpu_arch]["mxu_dim"]
     m_pad = _ceil_div(m, tile) * tile
     n_pad = _ceil_div(n, tile) * tile
@@ -749,7 +755,7 @@ def build_rmsnorm_mlir(
     eps: float = 1e-5,
     tpu_arch: str = "tpu_v5e",
 ) -> str:
-    """Build deterministic Mosaic MLIR for ``tpu.rmsnorm`` (M x D FP32 + weight 1 x D FP32)."""
+    """Build deterministic Mosaic MLIR for RMSNorm (M x D FP32 + weight 1 x D FP32)."""
     tile_m = min(_ARCH_SPECS[tpu_arch]["mxu_dim"], max(8, _ceil_div(rows, 8) * 8))
     if rows > _ARCH_SPECS[tpu_arch]["mxu_dim"]:
         tile_m = _ARCH_SPECS[tpu_arch]["mxu_dim"]
@@ -801,7 +807,7 @@ def build_online_softmax_mlir(
     *,
     tpu_arch: str = "tpu_v5e",
 ) -> str:
-    """Build deterministic Mosaic MLIR for ``tpu.online_softmax`` (M x N FP32) with tiled online pass."""
+    """Build deterministic Mosaic MLIR for Online Softmax (M x N FP32) with tiled online pass."""
     tile = _ARCH_SPECS[tpu_arch]["mxu_dim"]
     tile_m = min(tile, rows)
     tile_n = min(tile, cols)
@@ -890,7 +896,7 @@ def build_fused_online_sdpa_mlir(
     *,
     tpu_arch: str = "tpu_v5e",
 ) -> str:
-    """Build deterministic Mosaic MLIR for ``tpu.fused_online_sdpa`` (FlashAttention-2 style).
+    """Build deterministic Mosaic MLIR for Fused Online SDPA (FlashAttention-2 style).
 
     Exercises MXU (``Q @ K^T`` and ``P @ V``), XLU transpose (``K -> K^T``),
     VPU online softmax reductions, and async DMA semaphores.

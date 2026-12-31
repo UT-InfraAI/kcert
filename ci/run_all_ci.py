@@ -49,12 +49,20 @@ def main(argv=None):
     if coqc_cmd:
         steps.append(run_step("Build Rocq Proofs", ["make", "proof"]))
         steps.append(run_step("Source Intake Regressions", ["make", "regression"]))
+        steps.append(run_step("Tile Compiler Regressions", ["make", "tile-regressions"]))
         steps.append(run_step("Source API Regressions", ["make", "source-public-regression"]))
         steps.append(run_step("Bytecode Public API Smoke", ["make", "bytecode-public-smoke"]))
         steps.append(run_step("Check Assumptions", [sys.executable, "ci/check_assumptions.py"]))
     else:
         print("FAILED: Proof compiler unavailable; required verification cannot be skipped.")
-        for name in ["Build Rocq Proofs", "Source Intake Regressions", "Source API Regressions", "Bytecode Public API Smoke", "Check Assumptions"]:
+        for name in [
+            "Build Rocq Proofs",
+            "Source Intake Regressions",
+            "Tile Compiler Regressions",
+            "Source API Regressions",
+            "Bytecode Public API Smoke",
+            "Check Assumptions",
+        ]:
             steps.append({"name": name, "passed": False, "duration_s": 0,
                           "returncode": 127, "reason": "Proof compiler unavailable"})
 
@@ -66,6 +74,10 @@ def main(argv=None):
                                                         "-p", "test_session_*.py", "-v"]))
     steps.append(run_step("Local Integrity Regressions", [sys.executable, "-m", "unittest",
                                                          "discover", "-s", "test/local", "-v"]))
+    steps.append(run_step("NKI Translation Validator Suite", [sys.executable, "test/trainium/test_nki_translation_validator.py", "-v"]))
+    steps.append(run_step("Mosaic Translation Validator Suite", [sys.executable, "test/tpu/test_mosaic_translation_validator.py", "-v"]))
+    steps.append(run_step("NKI ISA Simulator Suite", [sys.executable, "test/trainium/test_nki_isa_sim.py", "-v"]))
+    steps.append(run_step("Mosaic ISA Simulator Suite", [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "test/tpu/test_mosaic_sim.py"]))
     roundtrip_test = ROOT / "test" / "roundtrip" / "test_roundtrip.py"
     if roundtrip_test.exists():
         steps.append(run_step("MLIR Roundtrip Tests", [sys.executable, str(roundtrip_test)]))

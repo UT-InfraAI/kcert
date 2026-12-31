@@ -342,7 +342,8 @@ module attributes {kcert.schema = "kcert.program/v1"} {
 """
 
 # ---------------------------------------------------------------------------
-# 8. Void inner loop unroll-and-jam test (types = [], pre load + void inner + post store)
+# 8. Void read-only inner loop unroll-and-jam test (types = [], pre load + void inner + post store)
+#    and negative control with inner-loop store (rejected fail-closed).
 # ---------------------------------------------------------------------------
 VOID_INNER_UJ_MLIR = """
 module attributes {kcert.schema = "kcert.program/v1"} {
@@ -360,6 +361,29 @@ module attributes {kcert.schema = "kcert.program/v1"} {
         %dummy = memref.load %b[%k] : memref<4xf32>
       }
       memref.store %v, %out[%i] : memref<16xf32>
+    } {kcert.id = "outer"}
+    return
+  }
+}
+"""
+
+INNER_STORE_UJ_MLIR = """
+module attributes {kcert.schema = "kcert.program/v1"} {
+  func.func @pipeline(%a: memref<16xf32>, %b: memref<4xf32>, %out: memref<16xf32>) {
+    func.call @k(%a, %b, %out) {kcert.stage = "k"} : (memref<16xf32>, memref<4xf32>, memref<16xf32>) -> ()
+    return
+  }
+  func.func @k(%a: memref<16xf32>, %b: memref<4xf32>, %out: memref<16xf32>) {
+    %c0 = arith.constant 0 : index
+    %c1 = arith.constant 1 : index
+    %c4 = arith.constant 4 : index
+    scf.for %i = %c0 to %c4 step %c1 {
+      %row = arith.muli %i, %c4 : index
+      scf.for %k = %c0 to %c4 step %c1 {
+        %idx = arith.addi %row, %k : index
+        %v = memref.load %a[%idx] : memref<16xf32>
+        memref.store %v, %out[%idx] : memref<16xf32>
+      }
     } {kcert.id = "outer"}
     return
   }
@@ -677,6 +701,11 @@ class GenericLoopPassesTests(unittest.TestCase):
                 self.assert_bitwise(v0, v1, v_callers)
                 vrep = Session.replay(VOID_INNER_UJ_MLIR, v_ct, v1.recipe(), executable=EXE)
                 self.assertEqual(vrep.candidate_identity, v1.candidate_identity)
+
+        # Negative control: inner loop writing to memory must be rejected fail-closed
+        ws0 = Session(INNER_STORE_UJ_MLIR, v_ct, target="a100@v0", executable=EXE)
+        with self.assertRaises(Rejected):
+            ws0.lower("k", "loop.unroll_and_jam", at="outer", integers=[2, 1])
 
     def test_full_2x2_gemm_composition(self) -> None:
         """End-to-end 2x2 register-blocked GEMM using ONLY PR 2 proved passes:
