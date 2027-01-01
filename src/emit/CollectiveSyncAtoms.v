@@ -264,10 +264,12 @@ Qed.
 
     Checking through [SmLoop] and [SmBranch], these queries let every emitter
     prove universally (for all gate-accepted parameters) that
-    [extract_sync_manifest (body_stmts ...)] actually contains every
-    protocol-required synchronization atom — making it a Rocq proof error to
-    accidentally drop any required acquire, release, settle, or async fence
-    from the single-source-of-truth AST. *)
+    [extract_sync_manifest (body_stmts ...)] contains at least one instance of
+    each protocol-required synchronization-atom class (GPU settle scope, system
+    release/acquire, exit release/acquire, and async fence where applicable), so
+    omitting an entire required sync class is a Rocq proof error. Per-site
+    multiplicity and ordering across all branches are enforced separately by the
+    single-AST manifest extraction and PTX/SASS translation validator. *)
 
 Definition settle_scope_eqb (s1 s2 : settle_scope) : bool :=
   match s1, s2 with

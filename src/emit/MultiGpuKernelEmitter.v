@@ -2463,9 +2463,12 @@ Proof.
     reflexivity.
 Qed.
 
-(** Protocol-required sync-atom presence theorems for all 4 core emitters:
-    deleting ANY required acquire, release, settle, or exit bracket atom from
-    the emitted body AST causes these Rocq theorems to fail! *)
+(** Protocol-required sync-atom class presence theorems for all 4 core emitters:
+    every gate-accepted instantiation emits at least one instance of each
+    required sync-atom class (settle scope, system release/acquire, exit
+    release/acquire) in the single-source-of-truth body AST, so omitting an
+    entire required sync class fails to compile. Per-site counts and ordering
+    across branches are checked separately by the PTX/SASS translation validator. *)
 
 Theorem twoshot_allreduce_manifest_complete : forall W N blocks threads,
   twoshot_allreduce_gateb W N blocks threads = true ->

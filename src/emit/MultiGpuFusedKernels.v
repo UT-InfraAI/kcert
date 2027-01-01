@@ -3319,9 +3319,12 @@ Theorem tp_allgather_gemm_bf16_tc_rejects_W1 :
   tp_allgather_gemm_bf16_tc_labelled_text 1 128 128 128 8 = (MgpuRejected, "").
 Proof. reflexivity. Qed.
 
-(** Protocol-required sync-atom presence theorems for all 6 fused emitters:
-    deleting ANY required acquire, release, settle, or exit bracket atom from
-    the emitted body AST causes these Rocq theorems to fail! *)
+(** Protocol-required sync-atom class presence theorems for all 6 fused emitters:
+    every gate-accepted instantiation emits at least one instance of each
+    required sync-atom class (settle, system release/acquire, exit
+    release/acquire) in the single-source-of-truth body AST, so omitting an
+    entire required sync class fails to compile. Per-site counts and ordering
+    across branches are checked separately by the PTX/SASS translation validator. *)
 
 Theorem tp_gemm_rs_tf32_bk32_manifest_complete : forall W M N K BM BN blocks,
   tp_gemm_rs_tf32_bk32_gateb W M N K BM BN blocks = true ->

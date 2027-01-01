@@ -1652,7 +1652,12 @@ Theorem moe_alltoall_f32_rejects_misaligned_dim :
   moe_alltoall_f32_labelled_text 4 64 10 1 128 = (MgpuRejected, "").
 Proof. reflexivity. Qed.
 
-(** ** 8. Protocol-Required Sync-Atom Completeness & Single-Source-of-Truth AST Correspondence *)
+(** ** 8. Protocol-Required Sync-Atom Class Presence & Single-Source-of-Truth AST Correspondence
+
+    Each [*_manifest_complete] theorem proves universally (for all gate-accepted
+    parameters) that at least one instance of every protocol-required sync-atom
+    class is present in the emitted single-AST manifest; per-site multiplicity
+    and ordering are verified separately by the PTX/SASS translation validator. *)
 
 Theorem hopper_tma_twoshot_allreduce_f32_manifest_complete : forall W N blocks threads,
   hopper_tma_twoshot_allreduce_f32_gateb W N blocks threads = true ->
