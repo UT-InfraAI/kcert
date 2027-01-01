@@ -926,10 +926,10 @@ Definition nki_write_space (st : tile_exec_state) (sp : nki_mem_space)
   end.
 
 Definition nki_space_row_stride (st : tile_exec_state) (sp : nki_mem_space) (nm : string)
-    : nat :=
+    : list nat :=
   match sp with
   | NmsHbm => tes_hbm_row_stride st nm
-  | NmsSbuf | NmsPsum => 0%nat
+  | NmsSbuf | NmsPsum => []
   end.
 
 Definition eval_nki_ref_read (sp : nki_mem_space) (st : tile_exec_state)
