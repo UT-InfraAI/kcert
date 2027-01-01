@@ -3657,10 +3657,10 @@ Proof.
 Qed.
 
 (** Single-source-of-truth AST correspondence + protocol-required sync-atom
-    completeness theorems for all 6 fused emitters: every certified
+    class presence theorems for all 6 fused emitters: every certified
     [(mlir, manifest)] pair renders its MLIR and extracts its sync manifest
-    from the EXACT SAME [list mlir_stmt] AST AND contains every protocol-required
-    synchronization atom. *)
+    from the EXACT SAME [list mlir_stmt] AST AND contains at least one instance
+    of each protocol-required synchronization-atom class. *)
 
 Theorem tp_gemm_rs_tf32_bk32_labelled_certified : forall W M N K BM BN blocks mlir manifest,
   tp_gemm_rs_tf32_bk32_labelled W M N K BM BN blocks = (MgpuProtocolCertified, mlir, manifest) ->
