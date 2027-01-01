@@ -924,6 +924,15 @@ class NeuronCoreSim:
         scale: float | SimTensor = 1.0,
     ) -> np.ndarray:
         x = data.read_fp32()
+        if isinstance(scale, SimTensor):
+            if scale.dtype != FLOAT32:
+                raise TrnHardwareViolation(
+                    f"nisa.activation(..., scale=...) tensor scale must have dtype nl.float32, got {scale.dtype}"
+                )
+            if len(data.shape) < 1 or scale.shape != (data.shape[0], 1):
+                raise TrnHardwareViolation(
+                    f"nisa.activation(..., scale=...) tensor scale must have shape ({data.shape[0]}, 1), got {scale.shape}"
+                )
         s: np.ndarray | np.floating = scale.read_fp32() if isinstance(scale, SimTensor) else np.float32(scale)
         s = self._align_partition_operand(s, x.shape)
         x = (x * s).astype(np.float32)

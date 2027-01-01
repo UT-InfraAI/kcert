@@ -424,7 +424,7 @@
   "ci/check_layers.py": "cf22cf6b266e148a77d62cb4bf37a9f92b62fbf10ecf08fd7648f9e7f7dde6ca",
   "ci/check_protected_paths.py": "703d033a2ca30c0811e81fa0d24380d4c913d78dc2a6afabe81c3ffbeb2aaef3",
   "ci/check_public_hygiene.py": "0024516e5153d26cd9a49746d91f8bdcd163f11385888049742988059b22b5f0",
-  "ci/core_snapshot.sha256": "d0665e906ca4d6981b7bc6be79c5486e42dd5ce08687cb86f0483132016a486a",
+  "ci/core_snapshot.sha256": "4fb112f0ed01b06e67b13ce5a77d378edbdb9ee883beb185aee5e4b59c0a48bf",
   "ci/floating_foundation_policy.json": "49504ec6aa23a22f121136557d0f351979cb577052f10e2378fac599ca49cc59",
   "ci/floating_foundations.py": "c85505be10b1cda8abcd3cb3bea1ff17245670c998adde6c143a4d1fe2aece1c",
   "ci/freeze_core.py": "1dae5f465745158bbe8b457d7a85e46333e814a88ec2fe11ae852a2262bae887",
