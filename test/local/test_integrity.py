@@ -46,6 +46,7 @@ class RequiredVerificationTests(unittest.TestCase):
             self.assertFalse(report["all_passed"])
             failures = {step["name"] for step in report["steps"] if not step["passed"]}
             self.assertEqual(failures, {"Build Rocq Proofs", "Source Intake Regressions",
+                                        "Tile Compiler Regressions",
                                         "Source API Regressions", "Bytecode Public API Smoke", "Check Assumptions"})
             self.assertFalse((root / "ci/ci_report.json").exists())
 
