@@ -1,4 +1,11 @@
 {
+  "provenance": {
+    "emitter_status": "pre-cutover-legacy",
+    "origin_commit": "6182f1a",
+    "origin_pr": "#27",
+    "emitted_artifacts_emitter": "Deleted pre-cutover TrainiumNkiPrinter.v / legacy 14-task Genghan/NKIBench suite (removed/replaced in PR #38 commit b8bf540).",
+    "current_compiler_status": "kcert.tile.compile/v1 (NkiAtomicPrinter.v) verified under --sim; live trn1 hardware re-benchmarking pending."
+  },
   "source": "Genghan/NKIBench (all 14 official tasks on live AWS trn1.2xlarge NCv2)",
   "all_passed": true,
   "tasks": {

@@ -1,4 +1,11 @@
 {
+  "provenance": {
+    "emitter_status": "pre-cutover-legacy",
+    "origin_commit": "6182f1a",
+    "origin_pr": "#27",
+    "emitted_artifacts_emitter": "Deleted pre-cutover TrainiumNkiPrinter.v / legacy bench_nkibench_trn1.py (removed/replaced in PR #38 commit b8bf540).",
+    "current_compiler_status": "kcert.tile.compile/v1 (NkiAtomicPrinter.v) verified under --sim; live trn1 hardware re-benchmarking pending."
+  },
   "mode": "live_trn1",
   "nc_v2_peak_bf16_tflops_nominal": 91.75,
   "nc_v2_peak_bf16_tflops_max": 105.0,

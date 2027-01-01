@@ -1429,4 +1429,8 @@ Definition reg_pr6_refinement_theorem_witnesses :=
    online_sdpa_rescaled_signed_sum_error,
    lower_normalized_online_sdpa_bounded_refines,
    reg_pr6_transpose_tile_cap_and_recip_engine,
-   reg_pr6_contraction_guard_satisfiable).
+   reg_pr6_contraction_guard_satisfiable,
+   source_pipeline_exact_tile_slice_refinement,
+   source_api_tile_contraction_bounded_refinement,
+   source_api_tile_row_reduce_bounded_refinement,
+   source_api_tile_sdpa_bounded_refinement).
