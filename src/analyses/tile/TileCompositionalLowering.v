@@ -11416,11 +11416,11 @@ Proof.
   - rewrite Hst in Hw.
     destruct (slices_2d_window_strided (tes_hbm_row_stride s2 name) 0%nat axs) as [[[r0 c0] rl] cl].
     injection Hw as <-; eexists; split; [reflexivity|]; repeat split; cbn; try assumption; rewrite Hh; reflexivity.
-  - destruct (slices_2d_window_strided 0%nat 0%nat axs) as [[[r0 c0] rl] cl].
+  - destruct (slices_2d_window_strided [] 0%nat axs) as [[[r0 c0] rl] cl].
     injection Hw as <-; eexists; split; [reflexivity|]; repeat split; cbn; try assumption; rewrite Hs; reflexivity.
-  - destruct (slices_2d_window_strided 0%nat 0%nat axs) as [[[r0 c0] rl] cl].
+  - destruct (slices_2d_window_strided [] 0%nat axs) as [[[r0 c0] rl] cl].
     injection Hw as <-; eexists; split; [reflexivity|]; repeat split; cbn; try assumption; rewrite Hps; reflexivity.
-  - destruct (slices_2d_window_strided 0%nat 0%nat axs) as [[[r0 c0] rl] cl]; discriminate.
+  - destruct (slices_2d_window_strided [] 0%nat axs) as [[[r0 c0] rl] cl]; discriminate.
 Qed.
 
 Local Lemma eval_tile_scalar_agree_no_sbuf_dt : forall hw s1 s2 sc,

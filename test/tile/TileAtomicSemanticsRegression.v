@@ -1368,7 +1368,7 @@ Theorem wave1_per_row_sbuf_scale_semantics_witness :
       (sbuf_set
          (mk_tile_exec_state (fun _ => None) (fun _ => 0%Z)
             (fun _ _ _ => 0%Z) (fun _ _ _ => 0%Z) (fun _ _ _ => 0%Z)
-            (fun _ => TileF32) (fun _ => 0%nat))
+            (fun _ => TileF32) (fun _ => []))
          "x" (fun _ _ => 10%Z))
       "sc" (fun r _ => if Nat.eqb r 0%nat then 3%Z else 7%Z) in
   (exists st_t,
@@ -2088,7 +2088,7 @@ Theorem pr6_fix1_eval_nki_hbm_alloc_fresh_witness :
   let st0 :=
     mk_tile_exec_state (fun _ => None) (fun _ => 0%Z)
       (fun _ _ _ => 7%Z) (fun _ _ _ => 0%Z) (fun _ _ _ => 0%Z)
-      (fun _ => TileF32) (fun _ => 0%nat) in
+      (fun _ => TileF32) (fun _ => []) in
   exists st1 st2,
     eval_nki_stmt (fun _ => None) witness_hw_ops st0
       (NsHbmAlloc "X" [NixConst 128%Z; NixConst 128%Z] NkiF32 false) st1 /\
@@ -2152,7 +2152,7 @@ Theorem pr6_fix2_mosaic_copy_preserves_neg_zero_ieee :
     sbuf_set
       (mk_tile_exec_state (fun _ => None) (fun _ => 0%Z)
          (fun _ _ _ => 0%Z) (fun _ _ _ => 0%Z) (fun _ _ _ => 0%Z)
-         (fun _ => TileF32) (fun _ => 0%nat))
+         (fun _ => TileF32) (fun _ => []))
       "w_v" (fun _ _ => neg0) in
   exists st1,
     eval_mosaic_stmt (fun _ => true) shapes tile_hw_exact_ieee st0
@@ -2170,24 +2170,24 @@ Proof.
     reflexivity.
 Qed.
 
-(** *** 10c. Fix 3: 3D Buffer Leading-Batch Stride Non-Overlap *)
+(** *** 10c. Fix 3: 3D & 4D Buffer Leading Batch/Head Stride Non-Overlap *)
 
 Theorem pr6_fix3_3d_batch_stride_disjoint_regressions :
   let d3 := mk_tile_hbm_decl 0%nat "T3"
               [TixConst 2%Z; TixConst 256%Z; TixConst 64%Z] [2%nat; 256%nat; 64%nat]
               TileF32 false false in
-  hbm_decl_row_stride d3 = 256%nat /\
+  hbm_decl_row_stride d3 = [256%nat] /\
   (* Batch 0 [0:128, 0:64] -> rows [0..127] *)
-  slices_2d_window_strided 256%nat 0%nat [(0%nat, 1%nat); (0%nat, 128%nat); (0%nat, 64%nat)]
+  slices_2d_window_strided [256%nat] 0%nat [(0%nat, 1%nat); (0%nat, 128%nat); (0%nat, 64%nat)]
     = (0%nat, 0%nat, Some 128%nat, Some 64%nat) /\
   (* Batch 1 [0:128, 0:64] -> rows [256..383] (disjoint from Batch 0!) *)
-  slices_2d_window_strided 256%nat 0%nat [(1%nat, 1%nat); (0%nat, 128%nat); (0%nat, 64%nat)]
+  slices_2d_window_strided [256%nat] 0%nat [(1%nat, 1%nat); (0%nat, 128%nat); (0%nat, 64%nat)]
     = (256%nat, 0%nat, Some 128%nat, Some 64%nat) /\
   (* Batch 0 second tile [128:256, 0:64] -> rows [128..255] *)
-  slices_2d_window_strided 256%nat 0%nat [(0%nat, 1%nat); (128%nat, 128%nat); (0%nat, 64%nat)]
+  slices_2d_window_strided [256%nat] 0%nat [(0%nat, 1%nat); (128%nat, 128%nat); (0%nat, 64%nat)]
     = (128%nat, 0%nat, Some 128%nat, Some 64%nat) /\
   (* Batch 1 second tile [128:256, 0:64] -> rows [384..511] *)
-  slices_2d_window_strided 256%nat 0%nat [(1%nat, 1%nat); (128%nat, 128%nat); (0%nat, 64%nat)]
+  slices_2d_window_strided [256%nat] 0%nat [(1%nat, 1%nat); (128%nat, 128%nat); (0%nat, 64%nat)]
     = (384%nat, 0%nat, Some 128%nat, Some 64%nat) /\
   (* End-to-end eval_ref_write/read & eval_nki_ref_write/read batch isolation *)
   let st0 :=
@@ -2214,6 +2214,70 @@ Theorem pr6_fix3_3d_batch_stride_disjoint_regressions :
            | Some g0, Some g1 => g0 0%nat 0%nat = 111%Z /\ g1 0%nat 0%nat = 222%Z
            | _, _ => False
            end)
+      | None => False
+      end
+  | None => False
+  end.
+Proof.
+  vm_compute. repeat split; reflexivity.
+Qed.
+
+Theorem pr6_fix3b_4d_batch_head_stride_disjoint_regressions :
+  let d4 := mk_tile_hbm_decl 0%nat "T4"
+              [TixConst 2%Z; TixConst 4%Z; TixConst 256%Z; TixConst 64%Z]
+              [2%nat; 4%nat; 256%nat; 64%nat] TileF32 false false in
+  hbm_decl_row_stride d4 = [4%nat; 256%nat] /\
+  (* (b=0, h=0, r=0:128, c=0:64) -> rows [0..127] *)
+  slices_2d_window_strided [4%nat; 256%nat] 0%nat
+    [(0%nat, 1%nat); (0%nat, 1%nat); (0%nat, 128%nat); (0%nat, 64%nat)]
+    = (0%nat, 0%nat, Some 128%nat, Some 64%nat) /\
+  (* (b=0, h=1, r=0:128, c=0:64) -> rows [256..383] (disjoint from h=0!) *)
+  slices_2d_window_strided [4%nat; 256%nat] 0%nat
+    [(0%nat, 1%nat); (1%nat, 1%nat); (0%nat, 128%nat); (0%nat, 64%nat)]
+    = (256%nat, 0%nat, Some 128%nat, Some 64%nat) /\
+  (* (b=1, h=0, r=0:128, c=0:64) -> rows [1024..1151] (disjoint from b=0!) *)
+  slices_2d_window_strided [4%nat; 256%nat] 0%nat
+    [(1%nat, 1%nat); (0%nat, 1%nat); (0%nat, 128%nat); (0%nat, 64%nat)]
+    = (1024%nat, 0%nat, Some 128%nat, Some 64%nat) /\
+  (* (b=1, h=3, r=128:256, c=0:64) -> rows [1920..2047] *)
+  slices_2d_window_strided [4%nat; 256%nat] 0%nat
+    [(1%nat, 1%nat); (3%nat, 1%nat); (128%nat, 128%nat); (0%nat, 64%nat)]
+    = (1920%nat, 0%nat, Some 128%nat, Some 64%nat) /\
+  (* End-to-end eval_ref_write/read & eval_nki_ref_read isolation across heads & batches *)
+  let st0 :=
+    mk_tile_exec_state (fun _ => None) (fun _ => 0%Z)
+      (fun _ _ _ => 0%Z) (fun _ _ _ => 0%Z) (fun _ _ _ => 0%Z)
+      (fun _ => TileF32) (hbm_row_strides_of_decls [d4]) in
+  let r_00 := mk_tile_ref (TbrHbm 0%nat "T4")
+                [TisIndex (TixConst 0%Z); TisIndex (TixConst 0%Z);
+                 TisRange (TixConst 0%Z) (TixConst 128%Z);
+                 TisRange (TixConst 0%Z) (TixConst 64%Z)] in
+  let r_01 := mk_tile_ref (TbrHbm 0%nat "T4")
+                [TisIndex (TixConst 0%Z); TisIndex (TixConst 1%Z);
+                 TisRange (TixConst 0%Z) (TixConst 128%Z);
+                 TisRange (TixConst 0%Z) (TixConst 64%Z)] in
+  let r_10 := mk_tile_ref (TbrHbm 0%nat "T4")
+                [TisIndex (TixConst 1%Z); TisIndex (TixConst 0%Z);
+                 TisRange (TixConst 0%Z) (TixConst 128%Z);
+                 TisRange (TixConst 0%Z) (TixConst 64%Z)] in
+  match eval_ref_write st0 r_00 (Some (128%nat, 64%nat)) (fun _ _ => 11%Z) with
+  | Some st1 =>
+      match eval_ref_write st1 r_01 (Some (128%nat, 64%nat)) (fun _ _ => 22%Z) with
+      | Some st2 =>
+          match eval_ref_write st2 r_10 (Some (128%nat, 64%nat)) (fun _ _ => 33%Z) with
+          | Some st3 =>
+              (tes_hbm st3 "T4" 0%nat 0%nat = 11%Z /\
+               tes_hbm st3 "T4" 256%nat 0%nat = 22%Z /\
+               tes_hbm st3 "T4" 1024%nat 0%nat = 33%Z /\
+               match eval_ref_read st3 r_00,
+                     eval_ref_read st3 r_01,
+                     eval_nki_ref_read NmsHbm st3 (lower_ref_nki r_10) with
+               | Some g00, Some g01, Some g10 =>
+                   g00 0%nat 0%nat = 11%Z /\ g01 0%nat 0%nat = 22%Z /\ g10 0%nat 0%nat = 33%Z
+               | _, _, _ => False
+               end)
+          | None => False
+          end
       | None => False
       end
   | None => False
@@ -2251,7 +2315,7 @@ Theorem pr6_fix4_bf16_drain_rounding_regressions :
          (sbuf_alloc_state
             (mk_tile_exec_state (fun _ => None) (fun _ => 0%Z)
                (fun _ _ _ => 0%Z) (fun _ _ _ => 0%Z) (fun _ _ _ => 0%Z)
-               (fun _ => TileF32) (fun _ => 0%nat))
+               (fun _ => TileF32) (fun _ => []))
             "dst_bf" TileBF16 false)
          "dst_f32" TileF32 false)
       "acc" (fun _ _ => 100%Z) in
