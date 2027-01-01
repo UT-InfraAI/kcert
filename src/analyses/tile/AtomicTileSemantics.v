@@ -285,7 +285,7 @@ Record tile_exec_state : Type := mk_tile_exec_state {
   tes_sbuf : string -> tile_grid;
   tes_psum : string -> tile_grid;
   tes_sbuf_dt : string -> tile_dtype;
-  tes_hbm_row_stride : string -> nat
+  tes_hbm_row_stride : string -> list nat
 }.
 
 Definition env_set (env : string -> option Z) (v : string) (z : Z)
@@ -449,36 +449,68 @@ Fixpoint eval_slices_all (env : string -> option Z) (pid : nat -> Z)
   end.
 
 (** Flatten N-D evaluated axis slices [(off, len)] into a 2D window
-    [(r0, c0, rl_opt, cl_opt)] over [tile_grid], given optional leading-batch
-    row stride [r_stride] (for 3D [[B; M; N]] buffers, [r_stride = M]; [0]
-    falls back to [Nat.max 1 (mid + ml)]) and optional inner-free stride
-    [f_stride] ([0] falls back to [Nat.max 1 (c0 + cl)]):
+    [(r0, c0, rl_opt, cl_opt)] over [tile_grid], given optional leading
+    dimension strides [r_strides] (for 3D [[B; M; N]] buffers, [[M]];
+    for 4D [[B; H; M; N]] buffers, [[H; M]]; [[]] falls back to slice-local
+    strides) and optional inner-free stride [f_stride] ([0] falls back to
+    [Nat.max 1 (c0 + cl)]):
     - 0D: full grid [(0, 0, None, None)]
     - 1D: row slice [(r0, 0, Some rl, None)]
     - 2D: [(r0, c0, Some rl, Some cl)]
-    - 3D leading-batch slice [[(b0, 1); (r0, rl); (c0, cl)]] with [r_stride > 0]:
-      [r_off = b0 * r_stride + r0] with [Some rl, Some cl]
+    - 3D leading-batch slice [[(b0, 1); (r0, rl); (c0, cl)]] with [[m]] ([m > 0]):
+      [r_off = b0 * m + r0] with [Some rl, Some cl]
     - 3D strip slice [[(r0, rl); (mid, 1); (c0, cl)]] (e.g. [(128, 2, 128)] FP8/ping-pong):
       [c_off = mid * stride + c0] with full column width [Some cl]
-    - 3D leading-batch fallback ([r_stride = 0], [rl = 1], [ml <> 1]):
-      [r_off = b0 * max 1 (r0 + rl) + r0] with [Some rl, Some cl]. *)
-Definition slices_2d_window_strided (r_stride f_stride : nat) (axs : list (nat * nat))
+    - 4D leading-batch/head slice [[(b0, 1); (h0, 1); (r0, rl); (c0, cl)]]
+      with [[h_dim; m_dim]] ([h_dim > 0, m_dim > 0]):
+      [r_off = (b0 * h_dim + h0) * m_dim + r0] with [Some rl, Some cl] (injective
+      on all in-bounds 4D coordinates [(b, h, r, c)]). *)
+Definition slices_2d_window_strided (r_strides : list nat) (f_stride : nat) (axs : list (nat * nat))
     : nat * nat * option nat * option nat :=
   match axs with
   | [] => (0%nat, 0%nat, None, None)
   | [(r0, rl)] => (r0, 0%nat, Some rl, None)
   | [(r0, rl); (c0, cl)] => (r0, c0, Some rl, Some cl)
   | [(r0, rl); (mid, ml); (c0, cl)] =>
-      if Nat.eqb rl 1%nat && negb (Nat.eqb r_stride 0%nat) then
-        ((r0 * r_stride + mid)%nat, c0, Some ml, Some cl)
-      else if Nat.eqb ml 1%nat then
-        let stride := if Nat.eqb f_stride 0%nat then Nat.max 1%nat (c0 + cl) else f_stride in
-        (r0, (mid * stride + c0)%nat, Some rl, Some cl)
-      else if Nat.eqb rl 1%nat then
-        ((r0 * Nat.max 1%nat (mid + ml) + mid)%nat, c0, Some ml, Some cl)
-      else
-        let stride := if Nat.eqb f_stride 0%nat then Nat.max 1%nat (c0 + cl) else f_stride in
-        (r0, (mid * stride + c0)%nat, Some rl, Some (ml * cl)%nat)
+      match r_strides with
+      | [r_stride] =>
+          if Nat.eqb rl 1%nat && negb (Nat.eqb r_stride 0%nat) then
+            ((r0 * r_stride + mid)%nat, c0, Some ml, Some cl)
+          else if Nat.eqb ml 1%nat then
+            let stride := if Nat.eqb f_stride 0%nat then Nat.max 1%nat (c0 + cl) else f_stride in
+            (r0, (mid * stride + c0)%nat, Some rl, Some cl)
+          else if Nat.eqb rl 1%nat then
+            ((r0 * Nat.max 1%nat (mid + ml) + mid)%nat, c0, Some ml, Some cl)
+          else
+            let stride := if Nat.eqb f_stride 0%nat then Nat.max 1%nat (c0 + cl) else f_stride in
+            (r0, (mid * stride + c0)%nat, Some rl, Some (ml * cl)%nat)
+      | _ =>
+          if Nat.eqb ml 1%nat then
+            let stride := if Nat.eqb f_stride 0%nat then Nat.max 1%nat (c0 + cl) else f_stride in
+            (r0, (mid * stride + c0)%nat, Some rl, Some cl)
+          else if Nat.eqb rl 1%nat then
+            ((r0 * Nat.max 1%nat (mid + ml) + mid)%nat, c0, Some ml, Some cl)
+          else
+            let stride := if Nat.eqb f_stride 0%nat then Nat.max 1%nat (c0 + cl) else f_stride in
+            (r0, (mid * stride + c0)%nat, Some rl, Some (ml * cl)%nat)
+      end
+  | [(b0, bl); (h0, hl); (r0, rl); (c0, cl)] =>
+      match r_strides with
+      | [h_dim; m_dim] =>
+          if Nat.eqb bl 1%nat && Nat.eqb hl 1%nat &&
+             negb (Nat.eqb h_dim 0%nat) && negb (Nat.eqb m_dim 0%nat) then
+            (((b0 * h_dim + h0) * m_dim + r0)%nat, c0, Some rl, Some cl)
+          else
+            let stride := if Nat.eqb f_stride 0%nat then Nat.max 1%nat (r0 + rl) else f_stride in
+            let c_base := (h0 * stride + r0)%nat in
+            let c_off := (c_base * Nat.max 1%nat cl + c0)%nat in
+            (b0, c_off, Some bl, Some (if Nat.eqb hl 1%nat then rl else (hl * rl)%nat))
+      | _ =>
+          let stride := if Nat.eqb f_stride 0%nat then Nat.max 1%nat (r0 + rl) else f_stride in
+          let c_base := (h0 * stride + r0)%nat in
+          let c_off := (c_base * Nat.max 1%nat cl + c0)%nat in
+          (b0, c_off, Some bl, Some (if Nat.eqb hl 1%nat then rl else (hl * rl)%nat))
+      end
   | (r0, rl) :: (mid, ml) :: (c0, cl) :: rest =>
       let stride := if Nat.eqb f_stride 0%nat then Nat.max 1%nat (c0 + cl) else f_stride in
       let c_base := (mid * stride + c0)%nat in
@@ -488,55 +520,92 @@ Definition slices_2d_window_strided (r_stride f_stride : nat) (axs : list (nat *
 
 Definition slices_2d_window (axs : list (nat * nat))
     : nat * nat * option nat * option nat :=
-  slices_2d_window_strided 0%nat 0%nat axs.
+  slices_2d_window_strided [] 0%nat axs.
 
 Lemma slices_2d_window_strided_strip3d : forall f_stride r0 rl mid c0 cl,
   (0 < f_stride)%nat ->
-  slices_2d_window_strided 0%nat f_stride [(r0, rl); (mid, 1%nat); (c0, cl)] =
+  slices_2d_window_strided [] f_stride [(r0, rl); (mid, 1%nat); (c0, cl)] =
   (r0, (mid * f_stride + c0)%nat, Some rl, Some cl).
 Proof.
   intros f_stride r0 rl mid c0 cl Hpos.
   destruct f_stride as [|fs]; [lia|].
-  cbn [slices_2d_window_strided Nat.eqb negb].
-  rewrite Bool.andb_false_r. reflexivity.
+  reflexivity.
 Qed.
 
 Lemma slices_2d_window_strided_batch3d : forall r_stride f_stride b0 r0 rl c0 cl,
   (0 < r_stride)%nat ->
-  slices_2d_window_strided r_stride f_stride [(b0, 1%nat); (r0, rl); (c0, cl)] =
+  slices_2d_window_strided [r_stride] f_stride [(b0, 1%nat); (r0, rl); (c0, cl)] =
   ((b0 * r_stride + r0)%nat, c0, Some rl, Some cl).
 Proof.
   intros r_stride f_stride b0 r0 rl c0 cl Hpos.
   destruct r_stride as [|rs]; [lia | reflexivity].
 Qed.
 
+Lemma slices_2d_window_strided_batch3d_injective :
+  forall (m_dim b1 r1 c1 b2 r2 c2 : nat),
+    (r1 < m_dim)%nat -> (r2 < m_dim)%nat ->
+    (b1 * m_dim + r1 = b2 * m_dim + r2)%nat ->
+    c1 = c2 ->
+    b1 = b2 /\ r1 = r2 /\ c1 = c2.
+Proof.
+  intros m_dim b1 r1 c1 b2 r2 c2 Hr1 Hr2 Hrow Hcol.
+  assert (Hb : b1 = b2) by nia.
+  subst b2. repeat split; lia.
+Qed.
+
+Lemma slices_2d_window_strided_batch4d : forall h_dim m_dim f_stride b0 h0 r0 rl c0 cl,
+  (0 < h_dim)%nat -> (0 < m_dim)%nat ->
+  slices_2d_window_strided [h_dim; m_dim] f_stride
+    [(b0, 1%nat); (h0, 1%nat); (r0, rl); (c0, cl)] =
+  (((b0 * h_dim + h0) * m_dim + r0)%nat, c0, Some rl, Some cl).
+Proof.
+  intros h_dim m_dim f_stride b0 h0 r0 rl c0 cl Hh Hm.
+  destruct h_dim as [|hd]; [lia|].
+  destruct m_dim as [|md]; [lia|].
+  reflexivity.
+Qed.
+
+Lemma slices_2d_window_strided_batch4d_injective :
+  forall (h_dim m_dim b1 h1 r1 c1 b2 h2 r2 c2 : nat),
+    (h1 < h_dim)%nat -> (h2 < h_dim)%nat ->
+    (r1 < m_dim)%nat -> (r2 < m_dim)%nat ->
+    ((b1 * h_dim + h1) * m_dim + r1 = (b2 * h_dim + h2) * m_dim + r2)%nat ->
+    c1 = c2 ->
+    b1 = b2 /\ h1 = h2 /\ r1 = r2 /\ c1 = c2.
+Proof.
+  intros h_dim m_dim b1 h1 r1 c1 b2 h2 r2 c2 Hh1 Hh2 Hr1 Hr2 Hrow Hcol.
+  assert (Hbh : (b1 * h_dim + h1 = b2 * h_dim + h2)%nat) by nia.
+  assert (Hr : r1 = r2) by lia.
+  assert (Hb : b1 = b2) by nia.
+  subst b2 r2. repeat split; lia.
+Qed.
+
 Lemma slices_2d_window_strip3d : forall r0 rl mid c0 cl,
   slices_2d_window [(r0, rl); (mid, 1%nat); (c0, cl)] =
   (r0, (mid * Nat.max 1%nat (c0 + cl) + c0)%nat, Some rl, Some cl).
 Proof.
-  intros r0 rl mid c0 cl.
-  unfold slices_2d_window. cbn [slices_2d_window_strided Nat.eqb negb].
-  rewrite Bool.andb_false_r. reflexivity.
+  intros r0 rl mid c0 cl. reflexivity.
 Qed.
 
-Definition hbm_decl_row_stride (d : tile_hbm_decl) : nat :=
+Definition hbm_decl_row_stride (d : tile_hbm_decl) : list nat :=
   match thd_static_shape d with
-  | [_ ; m ; _] => m
-  | _ => 0%nat
+  | [_ ; m ; _] => [m]
+  | [_ ; h ; m ; _] => [h; m]
+  | _ => []
   end.
 
-Fixpoint hbm_row_strides_of_decls (decls : list tile_hbm_decl) (nm : string) : nat :=
+Fixpoint hbm_row_strides_of_decls (decls : list tile_hbm_decl) (nm : string) : list nat :=
   match decls with
-  | [] => 0%nat
+  | [] => []
   | d :: rest =>
       if String.eqb (thd_name d) nm then hbm_decl_row_stride d
       else hbm_row_strides_of_decls rest nm
   end.
 
-Definition ref_row_stride (st : tile_exec_state) (b : tile_buf_ref) : nat :=
+Definition ref_row_stride (st : tile_exec_state) (b : tile_buf_ref) : list nat :=
   match b with
   | TbrHbm _ nm => tes_hbm_row_stride st nm
-  | _ => 0%nat
+  | _ => []
   end.
 
 Definition tile_ref_name (r : tile_ref) : string :=

@@ -2842,17 +2842,20 @@ Proof.
     injection H as <-. cbn. f_equal. apply IH. reflexivity.
 Qed.
 
-Local Lemma slices_2d_window_strided_len_ge2 : forall r_stride f_stride axs,
+Local Lemma slices_2d_window_strided_len_ge2 : forall r_strides f_stride axs,
   (2 <= length axs)%nat ->
-  exists r0 c0 rl cl, slices_2d_window_strided r_stride f_stride axs = (r0, c0, Some rl, Some cl).
+  exists r0 c0 rl cl, slices_2d_window_strided r_strides f_stride axs = (r0, c0, Some rl, Some cl).
 Proof.
-  intros r_stride f_stride [|[r0 rl] [|[c0 cl] [|[c1 cl1] rest]]] Hlen; cbn in Hlen; try lia.
+  intros r_strides f_stride [|[r0 rl] [|[c0 cl] [|[c1 cl1] rest]]] Hlen; cbn in Hlen; try lia.
   - unfold slices_2d_window_strided. repeat eexists.
   - unfold slices_2d_window_strided.
-    destruct rest as [|hd tl].
-    + destruct (Nat.eqb rl 1%nat && negb (Nat.eqb r_stride 0%nat)); [repeat eexists|].
-      destruct (Nat.eqb cl 1%nat); [repeat eexists|].
-      destruct (Nat.eqb rl 1%nat); repeat eexists.
+    destruct rest as [|[c2 cl2] [|hd tl]].
+    + destruct r_strides as [|rs [|? ?]];
+        repeat match goal with |- context [if ?b then _ else _] => destruct b end;
+        repeat eexists.
+    + destruct r_strides as [|hs [|ms [|? ?]]];
+        repeat match goal with |- context [if ?b then _ else _] => destruct b end;
+        repeat eexists.
     + repeat eexists.
 Qed.
 
@@ -5706,7 +5709,7 @@ Proof.
                       Hsl_dst Hdst_idx Hd_il) as [d_axs [Hd_ev Hd_win]];
           rewrite Hs_off in Hs_win; rewrite Hd_off in Hd_win;
           specialize (Hs_win (tes_hbm_row_stride st hbm_v));
-          specialize (Hd_win 0%nat);
+          specialize (Hd_win []);
           destruct (slices_2d_window_strided (tes_hbm_row_stride st hbm_v) 0%nat s_axs)
             as [[[sr0' sc0'] srl] scl] eqn:Esw;
           destruct Hs_win as [-> [-> [Hsrl Hscl]]];
@@ -5748,11 +5751,11 @@ Proof.
                       Hsl_dst Hdst_idx Hd_il) as [d_axs [Hd_ev Hd_win]];
           rewrite Hs_off in Hs_win; rewrite Hd_off in Hd_win;
           specialize (Hs_win (tes_hbm_row_stride st hbm_v));
-          specialize (Hd_win 0%nat);
+          specialize (Hd_win []);
           destruct (slices_2d_window_strided (tes_hbm_row_stride st hbm_v) 0%nat s_axs)
             as [[[sr0' sc0'] srl] scl] eqn:Esw;
           destruct Hs_win as [-> [-> [Hsrl Hscl]]];
-          destruct (slices_2d_window_strided 0%nat 0%nat d_axs) as [[[dr0' dc0'] drl] dcl] eqn:Edw;
+          destruct (slices_2d_window_strided [] 0%nat d_axs) as [[[dr0' dc0'] drl] dcl] eqn:Edw;
           destruct Hd_win as [-> [-> [Hdrl Hdcl]]];
           set (g_src := fun i j =>
                  let in_r := match srl with Some rl => (i <? rl)%nat | None => true end in
@@ -5820,9 +5823,9 @@ Proof.
         destruct (eval_tile_slices_mos_sound (tes_env st) (tes_pid st) dst_sls p_len f_len
                     dst_idx do0 Hsl_dst Hdst_idx Hd_il) as [d_axs [Hd_ev Hd_win]];
         rewrite Hs_off in Hs_win; rewrite Hd_off in Hd_win;
-        specialize (Hs_win 0%nat);
+        specialize (Hs_win []);
         specialize (Hd_win (tes_hbm_row_stride st hbm_v));
-        destruct (slices_2d_window_strided 0%nat 0%nat s_axs) as [[[sr0' sc0'] srl] scl] eqn:Esw;
+        destruct (slices_2d_window_strided [] 0%nat s_axs) as [[[sr0' sc0'] srl] scl] eqn:Esw;
         destruct Hs_win as [-> [-> [Hsrl Hscl]]];
         destruct (slices_2d_window_strided (tes_hbm_row_stride st hbm_v) 0%nat d_axs)
           as [[[dr0' dc0'] drl] dcl] eqn:Edw;

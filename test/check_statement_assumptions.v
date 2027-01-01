@@ -25538,6 +25538,10 @@ Print Assumptions Kcert.Analyses.tile.AtomicTileSemantics.fp32_exact_eval_sci_in
 Print Assumptions Kcert.Analyses.tile.AtomicTileSemantics.fp32_exact_eval_sci_zero.
 Print Assumptions Kcert.Analyses.tile.AtomicTileSemantics.tile_hw_exact_ieee_laws.
 Print Assumptions Kcert.Analyses.tile.AtomicTileSemantics.slices_2d_window_strided_strip3d.
+Print Assumptions Kcert.Analyses.tile.AtomicTileSemantics.slices_2d_window_strided_batch3d.
+Print Assumptions Kcert.Analyses.tile.AtomicTileSemantics.slices_2d_window_strided_batch3d_injective.
+Print Assumptions Kcert.Analyses.tile.AtomicTileSemantics.slices_2d_window_strided_batch4d.
+Print Assumptions Kcert.Analyses.tile.AtomicTileSemantics.slices_2d_window_strided_batch4d_injective.
 Print Assumptions Kcert.Analyses.tile.AtomicTileSemantics.slices_2d_window_strip3d.
 Print Assumptions Kcert.Analyses.tile.AtomicTileSemantics.tix_eval_const_sound.
 Print Assumptions Kcert.Analyses.tile.AtomicTileSemantics.tix_simplify_sound.
