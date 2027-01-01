@@ -51,7 +51,7 @@ From Kcert.Spec.profiles.tpu_v5e_v0 Require Import Baseline.
 From Kcert.Spec.profiles.tpu_v6e_v0 Require Import Baseline.
 From Kcert.Analyses.tile Require Import
   ScratchpadTileIR TileSchedulePasses TileScratchpadAlloc
-  TileKernelIR AtomicTileSemantics TileProgramAlloc.
+  TileKernelIR AtomicTileSemantics TileProgramAlloc TileTargetPasses.
 From Kcert.Emit Require Import
   NormalizedPrinter NkiAtomicPrinter MosaicAtomicPrinter AtomicBackendSemantics TileBackendCodegen.
 Import ListNotations.
@@ -1407,6 +1407,78 @@ Proof.
       * reflexivity.
     + reflexivity.
     + reflexivity.
+Qed.
+
+(** 8b. T5(b) fusion regressions: SBUF [TscRef] & const scales, both in-place and out-of-place,
+    plus negative controls and end-to-end compilation on Trainium NKI. *)
+Definition tp_nki_t5b_sbuf_scale_inplace : tile_program :=
+  mk_tile_program "nki_t5b_sbuf_scale_inplace" "nc_v2"
+    [ hbm_decl_in 0%nat "X" 128%nat 128%nat TileF32;
+      hbm_decl_in 1%nat "S" 128%nat 1%nat TileF32;
+      hbm_decl_out 2%nat "Y" 128%nat 128%nat TileF32 ]
+    ["X"; "S"] ["Y"] [0%nat; 1%nat; 2%nat] [2%nat] [] 1%Z false
+    [ TsAllocTile 0%nat "delta" 128%nat [128%nat] TileF32 false;
+      TsAllocTile 1%nat "a_sbuf" 128%nat [1%nat] TileF32 false;
+      TsHbmLoad (tile_var_ref 0%nat "delta") (hbm_var_ref 0%nat "X") 128%nat 128%nat false;
+      TsHbmLoad (tile_var_ref 1%nat "a_sbuf") (hbm_var_ref 1%nat "S") 128%nat 1%nat false;
+      TsElemScalar (tile_var_ref 0%nat "delta") (tile_var_ref 0%nat "delta")
+        TileBinMul (TscRef (tile_var_ref 1%nat "a_sbuf")) None false (Some (128%nat, 128%nat));
+      TsElemLut (tile_var_ref 0%nat "delta") (tile_var_ref 0%nat "delta")
+        TileLutExp None None false (Some (128%nat, 128%nat));
+      TsHbmStore (hbm_var_ref 2%nat "Y") (tile_var_ref 0%nat "delta") 128%nat 128%nat;
+      TsFreeTile 1%nat; TsFreeTile 0%nat ].
+
+Theorem wave1_t5b_fusion_regressions :
+  let sc_sbuf := TscRef (tile_var_ref 1%nat "a_sbuf") in
+  let sc_const := TscRatio 1%Z 2%Z in
+  let s_mul_in := TsElemScalar (tile_var_ref 0%nat "delta") (tile_var_ref 0%nat "delta")
+                    TileBinMul sc_sbuf None false (Some (128%nat, 128%nat)) in
+  let s_exp_in := TsElemLut (tile_var_ref 0%nat "delta") (tile_var_ref 0%nat "delta")
+                    TileLutExp None None false (Some (128%nat, 128%nat)) in
+  let s_mul_out := TsElemScalar (tile_var_ref 3%nat "tmp") (tile_var_ref 0%nat "delta")
+                     TileBinMul sc_sbuf None false (Some (128%nat, 128%nat)) in
+  let s_exp_out := TsElemLut (tile_var_ref 2%nat "out") (tile_var_ref 3%nat "tmp")
+                     TileLutExp None None false (Some (128%nat, 128%nat)) in
+  let live_delta := [TsHbmStore (hbm_var_ref 2%nat "Y") (tile_var_ref 0%nat "delta") 128%nat 128%nat] in
+  let live_tmp := [TsHbmStore (hbm_var_ref 2%nat "Y") (tile_var_ref 3%nat "tmp") 128%nat 128%nat] in
+  (* In-place SBUF scale fuses even when [delta] is live afterwards; [opt_elim = None] *)
+  try_fuse_pair TilePolicyBounded true true live_delta s_mul_in s_exp_in =
+    Some (TsElemLut (tile_var_ref 0%nat "delta") (tile_var_ref 0%nat "delta")
+            TileLutExp (Some sc_sbuf) None false (Some (128%nat, 128%nat)), None) /\
+  (* Out-of-place SBUF scale fuses when [tmp] is dead; [opt_elim = Some "tmp"] *)
+  try_fuse_pair TilePolicyBounded true true [] s_mul_out s_exp_out =
+    Some (TsElemLut (tile_var_ref 2%nat "out") (tile_var_ref 0%nat "delta")
+            TileLutExp (Some sc_sbuf) None false (Some (128%nat, 128%nat)), Some "tmp") /\
+  (* In-place const scale also fuses *)
+  try_fuse_pair TilePolicyBounded true true live_delta
+    (TsElemScalar (tile_var_ref 0%nat "delta") (tile_var_ref 0%nat "delta")
+       TileBinMul sc_const None false (Some (128%nat, 128%nat))) s_exp_in =
+    Some (TsElemLut (tile_var_ref 0%nat "delta") (tile_var_ref 0%nat "delta")
+            TileLutExp (Some sc_const) None false (Some (128%nat, 128%nat)), None) /\
+  (* Negative controls: exact policy, allow_exp_scale=false, live out-of-place tmp, self-scale *)
+  try_fuse_pair TilePolicyExact true true live_delta s_mul_in s_exp_in = None /\
+  try_fuse_pair TilePolicyBounded true false live_delta s_mul_in s_exp_in = None /\
+  try_fuse_pair TilePolicyBounded true true live_tmp s_mul_out s_exp_out = None /\
+  try_fuse_pair TilePolicyBounded true true []
+    (TsElemScalar (tile_var_ref 0%nat "delta") (tile_var_ref 0%nat "delta")
+       TileBinMul (TscRef (tile_var_ref 0%nat "delta")) None false (Some (128%nat, 128%nat)))
+    s_exp_in = None /\
+  (* End-to-end: pass fuses in-place SBUF scale and compiles cleanly on nc_v2 *)
+  let tp_opt :=
+    mk_tile_program "nki_t5b_sbuf_scale_inplace" "nc_v2"
+      (tp_hbm_decls tp_nki_t5b_sbuf_scale_inplace)
+      (tp_param_names tp_nki_t5b_sbuf_scale_inplace)
+      (tp_return_names tp_nki_t5b_sbuf_scale_inplace)
+      (tp_arg_bufs tp_nki_t5b_sbuf_scale_inplace)
+      (tp_written_bufs tp_nki_t5b_sbuf_scale_inplace)
+      (tp_discarded_bufs tp_nki_t5b_sbuf_scale_inplace)
+      1%Z false
+      (pass_local_isa_fusion_stmts_cfg TilePolicyBounded true true
+         (tp_body tp_nki_t5b_sbuf_scale_inplace)) in
+  artifact_summary (alloc_and_compile "nc_v2" (trn1_default_target "dev") TilePolicyBounded tp_opt)
+    = Some ("neuron-nki", "bounded", 1%Z, ["trn_activation_conformance"]).
+Proof.
+  vm_compute. repeat split; reflexivity.
 Qed.
 
 (** 8c. Sliced [TsTranspose] directly on 2D-sliced SBUF [src] (zero extra [tensor_copy]!). *)
