@@ -148,8 +148,10 @@
     "src/numerics/attention/WideScore.v": "Kcert.Numerics.attention.WideScore",
     "src/numerics/online/ExpContract.v": "Kcert.Numerics.online.ExpContract",
     "src/numerics/online/LogTail.v": "Kcert.Numerics.online.LogTail",
+    "src/numerics/online/OnlineAttention.v": "Kcert.Numerics.online.OnlineAttention",
     "src/numerics/online/OnlineSoftmax.v": "Kcert.Numerics.online.OnlineSoftmax",
     "src/numerics/online/Persistent.v": "Kcert.Numerics.online.Persistent",
+    "src/numerics/online/RescaledSignedSum.v": "Kcert.Numerics.online.RescaledSignedSum",
     "src/numerics/online/RescaledSum.v": "Kcert.Numerics.online.RescaledSum",
     "src/numerics/online/RowTail.v": "Kcert.Numerics.online.RowTail",
     "src/numerics/online/ShuffleRow.v": "Kcert.Numerics.online.ShuffleRow",
@@ -243,6 +245,7 @@
     "src/numerics/registry/Fp8NativePass.v": "Kcert.Numerics.registry.Fp8NativePass",
     "src/numerics/registry/NestedExecutionGateway.v": "Kcert.Numerics.registry.NestedExecutionGateway",
     "src/numerics/registry/NumericalCatalog.v": "Kcert.Numerics.registry.NumericalCatalog",
+    "src/numerics/registry/OnlineAttentionRegisteredPass.v": "Kcert.Numerics.registry.OnlineAttentionRegisteredPass",
     "src/numerics/registry/OnlineSoftmaxKernel.v": "Kcert.Numerics.registry.OnlineSoftmaxKernel",
     "src/numerics/registry/OnlineSoftmaxRegisteredPass.v": "Kcert.Numerics.registry.OnlineSoftmaxRegisteredPass",
     "src/numerics/registry/OriginalParallelRegisteredPass.v": "Kcert.Numerics.registry.OriginalParallelRegisteredPass",
@@ -6497,6 +6500,340 @@
       "FunctionalExtensionality.functional_extensionality_dep"
     ],
     "Kcert.Numerics.online.LogTail.row_lse_output": [],
+    "Kcert.Numerics.online.OnlineAttention.oa_abs_growth": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.oa_abs_growth_mono": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.oa_abs_growth_step": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.oa_causal_exact_mean": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.oa_causal_mask_score": [],
+    "Kcert.Numerics.online.OnlineAttention.oa_causal_masked_output_bound": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.oa_causal_masked_vs_three_stage": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.oa_causal_mass": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.oa_causal_mass_prefix": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.oa_causal_prefix_refines": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.oa_causal_weight": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.oa_count": [],
+    "Kcert.Numerics.online.OnlineAttention.oa_count_mono": [],
+    "Kcert.Numerics.online.OnlineAttention.oa_count_pos": [],
+    "Kcert.Numerics.online.OnlineAttention.oa_count_uniform": [],
+    "Kcert.Numerics.online.OnlineAttention.oa_count_uniform_partial": [],
+    "Kcert.Numerics.online.OnlineAttention.oa_den_run": [],
+    "Kcert.Numerics.online.OnlineAttention.oa_divide_real_ext": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.oa_exact_mean": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.oa_exact_mean_causal_prefix": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.oa_exact_mean_probabilities": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.oa_exact_mean_shift": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.oa_floor": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.oa_floor_mono": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.oa_growth": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.oa_growth_le_abs_growth": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.oa_growth_step": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.oa_key": [],
+    "Kcert.Numerics.online.OnlineAttention.oa_load_abs_growth_bound": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.oa_load_floor_bound": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.oa_mass": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.oa_mass_abs_bound": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.oa_mass_den_pos": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.oa_mass_shift": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.oa_max": [],
+    "Kcert.Numerics.online.OnlineAttention.oa_max_causal_masked": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.oa_max_exact": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.oa_max_flatten": [],
+    "Kcert.Numerics.online.OnlineAttention.oa_max_monotone": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.oa_num_run": [],
+    "Kcert.Numerics.online.OnlineAttention.oa_num_run_causal_masked_real": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.oa_online_load": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.oa_online_load_mono": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.oa_online_load_nonneg": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.oa_online_relative": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.oa_online_relative_mono": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.oa_output": [],
+    "Kcert.Numerics.online.OnlineAttention.oa_rescale": [],
+    "Kcert.Numerics.online.OnlineAttention.oa_rescale_same": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.oa_row_bound": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.oa_run_causal_masked_real": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.oa_run_invariant": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.oa_term": [],
+    "Kcert.Numerics.online.OnlineAttention.oa_term_neg_inf": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.oa_three_load_mono": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.oa_three_stage_absolute": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.oa_three_stage_absolute_mono": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.oa_three_stage_bound": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.oa_three_stage_causal_masked_eq": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.oa_three_stage_reference": [],
+    "Kcert.Numerics.online.OnlineAttention.oa_three_stage_relative": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.oa_three_stage_relative_mono": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.oa_tile_count": [],
+    "Kcert.Numerics.online.OnlineAttention.oa_tile_count_mono": [],
+    "Kcert.Numerics.online.OnlineAttention.oa_tile_count_pos": [],
+    "Kcert.Numerics.online.OnlineAttention.oa_tile_fma": [],
+    "Kcert.Numerics.online.OnlineAttention.oa_tile_width": [],
+    "Kcert.Numerics.online.OnlineAttention.oa_tile_width_pos": [],
+    "Kcert.Numerics.online.OnlineAttention.oa_uniform_diag_geometry": [],
+    "Kcert.Numerics.online.OnlineAttention.oa_vs_three_stage": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.policy_add_zero_right": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.policy_fma_chain_real_ext": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.policy_fma_zero_weight_noop": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.policy_fold_add_add_range": [],
+    "Kcert.Numerics.online.OnlineAttention.policy_fold_add_ext": [],
+    "Kcert.Numerics.online.OnlineAttention.policy_fold_add_range": [],
+    "Kcert.Numerics.online.OnlineAttention.policy_fold_add_zeros": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.policy_fold_ext": [],
+    "Kcert.Numerics.online.OnlineAttention.policy_fold_masked_fma_noop": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.policy_max_fold_add_range": [],
+    "Kcert.Numerics.online.OnlineAttention.policy_max_fold_ext": [],
+    "Kcert.Numerics.online.OnlineAttention.policy_max_fold_neg_inf": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.three_maximum_causal_masked": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.three_output_causal_masked_real": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.OnlineAttention.three_total_causal_masked_real": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
     "Kcert.Numerics.online.OnlineSoftmax.online_absolute": [
       "ClassicalDedekindReals.sig_forall_dec",
       "FunctionalExtensionality.functional_extensionality_dep"
@@ -6822,6 +7159,152 @@
     ],
     "Kcert.Numerics.online.Persistent.persistent_scaled_word": [],
     "Kcert.Numerics.online.Persistent.persistent_scaled_word_uses_registered_budget": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.RescaledSignedSum.causal_masked_fma_noop": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.RescaledSignedSum.causal_masked_term_zero": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.RescaledSignedSum.contract_subtract_exp_signed_err": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.RescaledSignedSum.exp_sub_abs": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.RescaledSignedSum.exp_sub_abs_bound": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.RescaledSignedSum.exp_sub_abs_nonneg": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.RescaledSignedSum.policy_compare_neg_inf_self": [],
+    "Kcert.Numerics.online.RescaledSignedSum.policy_max_step_neg_inf_both": [],
+    "Kcert.Numerics.online.RescaledSignedSum.policy_max_step_neg_inf_right": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.RescaledSignedSum.policy_subtract_neg_inf_finite": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.RescaledSignedSum.signed_exp_one_err": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.RescaledSignedSum.signed_online_rescale": [],
+    "Kcert.Numerics.online.RescaledSignedSum.signed_online_rescale_err": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.RescaledSignedSum.signed_online_rescale_from_neg_inf": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.RescaledSignedSum.signed_online_term": [],
+    "Kcert.Numerics.online.RescaledSignedSum.signed_online_term_finite": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.RescaledSignedSum.signed_rescale_floor": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.RescaledSignedSum.signed_rescaled_fma_fold": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.RescaledSignedSum.signed_rescaled_fma_step": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.RescaledSignedSum.signed_rescaled_mass_nonneg": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.RescaledSignedSum.signed_rescaled_mul_add_step": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.RescaledSignedSum.signed_rescaled_normalize": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.RescaledSignedSum.signed_rescaled_normalize_split": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.RescaledSignedSum.signed_rescaled_rescale": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.RescaledSignedSum.signed_rescaled_size": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.RescaledSignedSum.signed_rescaled_tile_fma_fold": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.RescaledSignedSum.signed_rescaled_weaken": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.RescaledSignedSum.signed_rescaled_word": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.online.RescaledSignedSum.signed_rescaled_zero": [
       "ClassicalDedekindReals.sig_forall_dec",
       "ClassicalDedekindReals.sig_not_dec",
       "Classical_Prop.classic",
@@ -9957,6 +10440,55 @@
       "Classical_Prop.classic",
       "FunctionalExtensionality.functional_extensionality_dep"
     ],
+    "Kcert.Numerics.registry.OnlineAttentionRegisteredPass.oa_online_load_implies_reference_load": [],
+    "Kcert.Numerics.registry.OnlineAttentionRegisteredPass.oa_online_load_ok": [],
+    "Kcert.Numerics.registry.OnlineAttentionRegisteredPass.oa_online_load_sound": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.registry.OnlineAttentionRegisteredPass.oa_overflow_limit": [],
+    "Kcert.Numerics.registry.OnlineAttentionRegisteredPass.oa_overflow_ok": [],
+    "Kcert.Numerics.registry.OnlineAttentionRegisteredPass.oa_overflow_sound": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.registry.OnlineAttentionRegisteredPass.online_attention_accepted": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.registry.OnlineAttentionRegisteredPass.online_attention_candidate_algorithm": [],
+    "Kcert.Numerics.registry.OnlineAttentionRegisteredPass.online_attention_causal_masked_pass_refines": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.registry.OnlineAttentionRegisteredPass.online_attention_entry_name": [],
+    "Kcert.Numerics.registry.OnlineAttentionRegisteredPass.online_attention_entry_version": [],
+    "Kcert.Numerics.registry.OnlineAttentionRegisteredPass.online_attention_pass_refines": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.registry.OnlineAttentionRegisteredPass.online_attention_plan": [],
+    "Kcert.Numerics.registry.OnlineAttentionRegisteredPass.online_attention_policy_name": [],
+    "Kcert.Numerics.registry.OnlineAttentionRegisteredPass.online_attention_refusal": [],
+    "Kcert.Numerics.registry.OnlineAttentionRegisteredPass.online_attention_refusal_name": [],
+    "Kcert.Numerics.registry.OnlineAttentionRegisteredPass.online_attention_request": [],
+    "Kcert.Numerics.registry.OnlineAttentionRegisteredPass.online_attention_source_algorithm": [],
+    "Kcert.Numerics.registry.OnlineAttentionRegisteredPass.online_attention_validate": [],
+    "Kcert.Numerics.registry.OnlineAttentionRegisteredPass.online_attention_validate_sound": [
+      "ClassicalDedekindReals.sig_forall_dec",
+      "ClassicalDedekindReals.sig_not_dec",
+      "Classical_Prop.classic",
+      "FunctionalExtensionality.functional_extensionality_dep"
+    ],
+    "Kcert.Numerics.registry.OnlineAttentionRegisteredPass.online_attention_verdict": [],
+    "Kcert.Numerics.registry.OnlineAttentionRegisteredPass.online_softmax_kappa_from_bound": [],
     "Kcert.Numerics.registry.OnlineSoftmaxKernel.online_add_commutative": [],
     "Kcert.Numerics.registry.OnlineSoftmaxKernel.online_apply_binary": [],
     "Kcert.Numerics.registry.OnlineSoftmaxKernel.online_apply_compare": [],
@@ -10177,6 +10709,7 @@
     "Kcert.Numerics.registry.PassCatalog.tracked_pass": [],
     "Kcert.Numerics.registry.PipelinePassCatalog.kdsl_pipeline_numerical_pass_names": [],
     "Kcert.Numerics.registry.PipelinePassCatalog.kdsl_pipeline_numerical_passes": [],
+    "Kcert.Numerics.registry.PipelinePassCatalog.online_attention_pipeline_pass": [],
     "Kcert.Numerics.registry.PipelinePassCatalog.online_softmax_pipeline_pass": [],
     "Kcert.Numerics.registry.PipelinePassCatalog.pipeline_numerical_pass": [],
     "Kcert.Numerics.registry.ReassociateFmaRegisteredPass.awq_reassociate_fma_candidate": [
@@ -24336,5 +24869,5 @@
     "src/numerics/row_reduce"
   ],
   "schema": "kcert.floating-foundations/v1",
-  "strict_audit_sha256": "04d49cf40cf68a82709223baa915faa7700078d4957c927f611060905df4d3f7"
+  "strict_audit_sha256": "9a9f9b675aedd15e3b3f512a4556f7be024fddb0a0e400e963978cf39dfcd281"
 }
